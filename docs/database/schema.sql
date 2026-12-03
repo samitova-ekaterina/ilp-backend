@@ -4203,6 +4203,116 @@ COMMENT ON COLUMN core.shown_tooltip.shown_at IS 'Moment the tooltip was shown.'
 
 
 --
+-- Name: spring_session; Type: TABLE; Schema: core; Owner: -
+--
+
+CREATE TABLE core.spring_session (
+    primary_id character(36) NOT NULL,
+    session_id character(36) NOT NULL,
+    creation_time bigint NOT NULL,
+    last_access_time bigint NOT NULL,
+    max_inactive_interval integer NOT NULL,
+    expiry_time bigint NOT NULL,
+    principal_name character varying(100)
+);
+
+
+--
+-- Name: TABLE spring_session; Type: COMMENT; Schema: core; Owner: -
+--
+
+COMMENT ON TABLE core.spring_session IS 'Session of a signed-in user. Service table of the library Spring Session: the application code does not query it directly.';
+
+
+--
+-- Name: COLUMN spring_session.primary_id; Type: COMMENT; Schema: core; Owner: -
+--
+
+COMMENT ON COLUMN core.spring_session.primary_id IS 'Key of the row. Stays the same when the session id changes.';
+
+
+--
+-- Name: COLUMN spring_session.session_id; Type: COMMENT; Schema: core; Owner: -
+--
+
+COMMENT ON COLUMN core.spring_session.session_id IS 'Session id that the browser holds in its cookie. Replaced at sign-in.';
+
+
+--
+-- Name: COLUMN spring_session.creation_time; Type: COMMENT; Schema: core; Owner: -
+--
+
+COMMENT ON COLUMN core.spring_session.creation_time IS 'Moment the session was created, in milliseconds since 1970-01-01 UTC.';
+
+
+--
+-- Name: COLUMN spring_session.last_access_time; Type: COMMENT; Schema: core; Owner: -
+--
+
+COMMENT ON COLUMN core.spring_session.last_access_time IS 'Moment of the last request in the session, in milliseconds since 1970-01-01 UTC.';
+
+
+--
+-- Name: COLUMN spring_session.max_inactive_interval; Type: COMMENT; Schema: core; Owner: -
+--
+
+COMMENT ON COLUMN core.spring_session.max_inactive_interval IS 'Number of seconds without requests after which the session expires.';
+
+
+--
+-- Name: COLUMN spring_session.expiry_time; Type: COMMENT; Schema: core; Owner: -
+--
+
+COMMENT ON COLUMN core.spring_session.expiry_time IS 'Moment the session expires, in milliseconds since 1970-01-01 UTC.';
+
+
+--
+-- Name: COLUMN spring_session.principal_name; Type: COMMENT; Schema: core; Owner: -
+--
+
+COMMENT ON COLUMN core.spring_session.principal_name IS 'Name under which the user is signed in. NULL for a session without sign-in.';
+
+
+--
+-- Name: spring_session_attributes; Type: TABLE; Schema: core; Owner: -
+--
+
+CREATE TABLE core.spring_session_attributes (
+    session_primary_id character(36) NOT NULL,
+    attribute_name character varying(200) NOT NULL,
+    attribute_bytes bytea NOT NULL
+);
+
+
+--
+-- Name: TABLE spring_session_attributes; Type: COMMENT; Schema: core; Owner: -
+--
+
+COMMENT ON TABLE core.spring_session_attributes IS 'What a session remembers: one row per named value. Service table of the library Spring Session.';
+
+
+--
+-- Name: COLUMN spring_session_attributes.session_primary_id; Type: COMMENT; Schema: core; Owner: -
+--
+
+COMMENT ON COLUMN core.spring_session_attributes.session_primary_id IS 'Session the value belongs to.';
+
+
+--
+-- Name: COLUMN spring_session_attributes.attribute_name; Type: COMMENT; Schema: core; Owner: -
+--
+
+COMMENT ON COLUMN core.spring_session_attributes.attribute_name IS 'Name of the value.';
+
+
+--
+-- Name: COLUMN spring_session_attributes.attribute_bytes; Type: COMMENT; Schema: core; Owner: -
+--
+
+COMMENT ON COLUMN core.spring_session_attributes.attribute_bytes IS 'The value as the library serialized it. For a signed-in user it holds who is signed in.';
+
+
+--
 -- Name: study_group; Type: TABLE; Schema: core; Owner: -
 --
 
@@ -5474,6 +5584,22 @@ ALTER TABLE ONLY core.shown_tooltip
 
 
 --
+-- Name: spring_session pk_spring_session; Type: CONSTRAINT; Schema: core; Owner: -
+--
+
+ALTER TABLE ONLY core.spring_session
+    ADD CONSTRAINT pk_spring_session PRIMARY KEY (primary_id);
+
+
+--
+-- Name: spring_session_attributes pk_spring_session_attributes; Type: CONSTRAINT; Schema: core; Owner: -
+--
+
+ALTER TABLE ONLY core.spring_session_attributes
+    ADD CONSTRAINT pk_spring_session_attributes PRIMARY KEY (session_primary_id, attribute_name);
+
+
+--
 -- Name: study_group pk_study_group; Type: CONSTRAINT; Schema: core; Owner: -
 --
 
@@ -5831,6 +5957,14 @@ ALTER TABLE ONLY core.scale
 
 ALTER TABLE ONLY core.scale_level
     ADD CONSTRAINT uq_scale_level__pair UNIQUE (learning_link_id, scale_id);
+
+
+--
+-- Name: spring_session uq_spring_session__session_id; Type: CONSTRAINT; Schema: core; Owner: -
+--
+
+ALTER TABLE ONLY core.spring_session
+    ADD CONSTRAINT uq_spring_session__session_id UNIQUE (session_id);
 
 
 --
@@ -6345,6 +6479,20 @@ CREATE INDEX ix_revision_record__link_next_date ON core.revision_record USING bt
 --
 
 CREATE INDEX ix_revision_record__task ON core.revision_record USING btree (task_id);
+
+
+--
+-- Name: ix_spring_session__expiry_time; Type: INDEX; Schema: core; Owner: -
+--
+
+CREATE INDEX ix_spring_session__expiry_time ON core.spring_session USING btree (expiry_time);
+
+
+--
+-- Name: ix_spring_session__principal_name; Type: INDEX; Schema: core; Owner: -
+--
+
+CREATE INDEX ix_spring_session__principal_name ON core.spring_session USING btree (principal_name);
 
 
 --
@@ -7284,6 +7432,14 @@ ALTER TABLE ONLY core.shown_tooltip
 
 
 --
+-- Name: spring_session_attributes fk_spring_session_attributes__spring_session; Type: FK CONSTRAINT; Schema: core; Owner: -
+--
+
+ALTER TABLE ONLY core.spring_session_attributes
+    ADD CONSTRAINT fk_spring_session_attributes__spring_session FOREIGN KEY (session_primary_id) REFERENCES core.spring_session(primary_id) ON DELETE CASCADE;
+
+
+--
 -- Name: study_group fk_study_group__study_language; Type: FK CONSTRAINT; Schema: core; Owner: -
 --
 
@@ -8089,6 +8245,22 @@ GRANT ALL ON TABLE core.scale_level TO ilp_admin;
 GRANT SELECT ON TABLE core.shown_tooltip TO ilp_read;
 GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE core.shown_tooltip TO ilp_write;
 GRANT ALL ON TABLE core.shown_tooltip TO ilp_admin;
+
+
+--
+-- Name: TABLE spring_session; Type: ACL; Schema: core; Owner: -
+--
+
+GRANT ALL ON TABLE core.spring_session TO ilp_admin;
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE core.spring_session TO ilp_write;
+
+
+--
+-- Name: TABLE spring_session_attributes; Type: ACL; Schema: core; Owner: -
+--
+
+GRANT ALL ON TABLE core.spring_session_attributes TO ilp_admin;
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE core.spring_session_attributes TO ilp_write;
 
 
 --

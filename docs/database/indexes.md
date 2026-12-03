@@ -16,12 +16,12 @@ No index was added "just in case" on text, dates or flags.
 
 | What | How many |
 |---|---|
-| Foreign keys in the database | 119 |
-| Already served by the index of a primary key or a unique constraint whose first column is the foreign key | 22 |
+| Foreign keys in the database | 120 |
+| Already served by the index of a primary key or a unique constraint whose first column is the foreign key | 23 |
 | Indexed by an `ix_` index | 66 |
 | Left without an index on purpose: references to reference tables | 31 |
-| Indexes for queries | 5 |
-| All `ix_` indexes | 70 |
+| Indexes for queries | 7 |
+| All `ix_` indexes | 72 |
 
 A check against the catalogue confirms that no foreign key to a working table is left without an index and that no `ix_` index repeats an index that already exists.
 
@@ -32,6 +32,8 @@ A check against the catalogue confirms that no foreign key to a working table is
 | `ix_answer__learning_link_answered_at` | `core.answer (learning_link_id, answered_at)` | The history of answers of a learning link in time order; the latest answers for the level and for adaptation. Also serves the foreign key to the learning link, so no separate index on that column exists |
 | `ix_material__retained_until` | `core.material (retained_until) WHERE (retained_until IS NOT NULL)` | The daily clean-up of retained materials. A partial index: it contains only the few materials that wait for deletion |
 | `ix_revision_record__link_next_date` | `core.revision_record (learning_link_id, next_revision_date)` | The revision queue of a learner for a day |
+| `ix_spring_session__expiry_time` | `core.spring_session (expiry_time)` | The removal of expired sessions, which runs once an hour |
+| `ix_spring_session__principal_name` | `core.spring_session (principal_name)` | All sessions of one user, for example to close them when the password changes |
 | `ix_statistics_event__event_date` | `stats.statistics_event (event_date)` | Statistics for a period |
 | `ix_statistics_event__link_code` | `stats.statistics_event (link_code)` | The events of one anonymous learning link; counting how many links stand behind a figure |
 

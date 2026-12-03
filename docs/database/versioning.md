@@ -53,14 +53,15 @@ Together with Git this gives two views of the same history: Git answers who wrot
 | `0039`, `0040` | Test data for the corrected structure |
 | `0041`-`0046` | Views, the function, the trigger, procedures, the materialized view |
 | `0047`-`0050` | Retention of materials after an erasure and access after the end of lessons |
+| `0051` | Tables for the sessions of signed-in users, kept by the library Spring Session |
 
-In total there are 50 migration files with 129 changesets, of which 7 are test data.
+In total there are 51 migration files with 132 changesets, of which 7 are test data.
 
 ## How to check it
 
 **From scratch.** The strongest check of a set of migrations is to apply all of them to an empty database. This was done repeatedly during the work, on a second database of the same server, each time ending with every changeset applied and no error. The commands are in [README.md](README.md).
 
-**Rollback.** Every migration from `0021` on was also rolled back and applied again on a test database, and the structure after the rollback was compared with the structure before the migration.
+**Rollback.** Every migration from `0021` on was also rolled back and applied again on a test database, and the structure after the rollback was compared with the structure before the migration. From `0051` on this is done by a test instead of by hand: on every run of the checks `MigrationsIT` rolls back the last migration, compares the structure with that of a database to which this migration was never applied, and applies it again.
 
 **Without test data.** The structural migrations were applied without the test data to make sure that none of them depends on a test row.
 

@@ -8,8 +8,8 @@ The roles are groups of rights. They cannot log in and have no passwords; a real
 
 | Role | For whom | May | May not |
 |---|---|---|---|
-| `ilp_read` | Reports, support, analysis | Read 51 of the 57 tables in full, and the remaining six without their protected columns or not at all; read the views | Change anything; read e-mail addresses, names, password hashes, texts of notes, invitation and summary codes, or the table that links a learning link to its statistics code |
-| `ilp_write` | The application | Read everything; insert, update and delete rows in the 45 working tables; insert statistics events; run the procedures of erasure, clean-up and summary refresh | Change the 11 reference tables; update or delete statistics events; create or alter tables |
+| `ilp_read` | Reports, support, analysis | Read 51 of the 59 tables in full, six without their protected columns or not at all, and the two session tables not at all; read the views | Change anything; read e-mail addresses, names, password hashes, texts of notes, invitation and summary codes, the table that links a learning link to its statistics code, or the sessions of signed-in users |
+| `ilp_write` | The application | Read everything; insert, update and delete rows in the 47 working tables; insert statistics events; run the procedures of erasure, clean-up and summary refresh | Change the 11 reference tables; update or delete statistics events; create or alter tables |
 | `ilp_admin` | Migrations and administration | Everything in both schemas, including creating objects; receives rights on future tables automatically | — |
 
 The reasons behind the three limits of the writing role are these. Reference tables are filled by migrations, so their content is versioned together with the structure and cannot be changed by a mistake in the application. A statistics event is written once and never corrected, which is what makes the statistics trustworthy. And the application has no reason to manage the structure at all.
@@ -24,12 +24,13 @@ The reasons behind the three limits of the writing role are these. Reference tab
 | `core.invitation` | `code` | The other columns |
 | `core.summary_link` | `code` | The other columns |
 | `core.learning_link_pseudonym` | The whole table | Nothing: it is the key that connects statistics to a person |
+| `core.spring_session`, `core.spring_session_attributes` | Both tables | Nothing: the id of a session is all a browser needs to act as the signed-in user |
 
 The protection is made of column-level rights, not of a convention: a query from the reading role that names a hidden column fails with "permission denied". Masking is described in [personal-data.md](personal-data.md).
 
 ### Rights on new objects
 
-The reading and the writing role receive no rights on a new table by themselves. Each migration that creates a table, a view or a procedure grants the rights in the same file, so the decision who may see a new object is made at the moment the object appears and is reviewed with it. Migration `0037`, which adds three tables for pronunciation, and migrations `0041`-`0049`, which add views and procedures, follow this rule.
+The reading and the writing role receive no rights on a new table by themselves. Each migration that creates a table, a view or a procedure grants the rights in the same file, so the decision who may see a new object is made at the moment the object appears and is reviewed with it. Migration `0037`, which adds three tables for pronunciation, and migrations `0041`-`0049`, which add views and procedures, follow this rule. Migration `0051`, which adds the two session tables, grants them to the writing role only.
 
 Functions and procedures in PostgreSQL may be executed by everyone unless this right is taken away. The three procedures that change data have it revoked from `PUBLIC` and granted to `ilp_write` and `ilp_admin` only.
 

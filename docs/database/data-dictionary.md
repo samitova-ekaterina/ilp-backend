@@ -1,8 +1,8 @@
 # Data dictionary
 
-This file is generated from the database catalogue after all migrations (`0001`-`0050`). Table and column descriptions are the comments stored in the database itself (`COMMENT ON`), so the dictionary and the database cannot drift apart: when a migration changes a comment, the dictionary is regenerated.
+This file is generated from the database catalogue after all migrations (`0001`-`0051`). Table and column descriptions are the comments stored in the database itself (`COMMENT ON`), so the dictionary and the database cannot drift apart: when a migration changes a comment, the dictionary is regenerated.
 
-The database has 57 tables in two schemas: `core` (56 tables, operational data) and `stats` (1 table, anonymous statistics). Views, functions and procedures are described in [database-objects.md](database-objects.md).
+The database has 59 tables in two schemas: `core` (58 tables: operational data and the two service tables of the session library) and `stats` (1 table, anonymous statistics). Views, functions and procedures are described in [database-objects.md](database-objects.md).
 
 ## How to read it
 
@@ -26,6 +26,7 @@ The database has 57 tables in two schemas: `core` (56 tables, operational data) 
 | [Adaptation](#adaptation) | `adaptation_proposal`, `adaptation_proposal_item` |
 | [Competitions](#competitions) | `competition`, `competition_participation` |
 | [Anonymous statistics (schema stats)](#anonymous-statistics-schema-stats) | `statistics_event` |
+| [Service tables of the session library](#service-tables-of-the-session-library) | `spring_session`, `spring_session_attributes` |
 
 ## Reference data
 
@@ -1514,3 +1515,45 @@ Indexes besides those behind the constraints:
 - `ix_statistics_event__link_code`: `(link_code)`
 - `ix_statistics_event__topic`: `(topic_id)`
 
+## Service tables of the session library
+
+Sessions of signed-in users. The two tables are read and written by the library Spring Session, not by the code of the application. Why their keys and types differ from the other tables is explained in [architecture-decisions.md](architecture-decisions.md#tables-of-a-library).
+
+### core.spring_session
+
+Session of a signed-in user. Service table of the library Spring Session: the application code does not query it directly.
+
+| Column | Type | Null | Key | Description |
+|---|---|---|---|---|
+| `primary_id` | character(36) | no | PK | Key of the row. Stays the same when the session id changes. |
+| `session_id` | character(36) | no | UQ | Session id that the browser holds in its cookie. Replaced at sign-in. |
+| `creation_time` | bigint | no |  | Moment the session was created, in milliseconds since 1970-01-01 UTC. |
+| `last_access_time` | bigint | no |  | Moment of the last request in the session, in milliseconds since 1970-01-01 UTC. |
+| `max_inactive_interval` | integer | no |  | Number of seconds without requests after which the session expires. |
+| `expiry_time` | bigint | no |  | Moment the session expires, in milliseconds since 1970-01-01 UTC. |
+| `principal_name` | character varying(100) | yes |  | Name under which the user is signed in. NULL for a session without sign-in. |
+
+Constraints:
+
+- `pk_spring_session`: `PRIMARY KEY (primary_id)`
+- `uq_spring_session__session_id`: `UNIQUE (session_id)`
+
+Indexes besides those behind the constraints:
+
+- `ix_spring_session__expiry_time`: `(expiry_time)`
+- `ix_spring_session__principal_name`: `(principal_name)`
+
+### core.spring_session_attributes
+
+What a session remembers: one row per named value. Service table of the library Spring Session.
+
+| Column | Type | Null | Key | Description |
+|---|---|---|---|---|
+| `session_primary_id` | character(36) | no | PK; FK → `core.spring_session`, on delete CASCADE | Session the value belongs to. |
+| `attribute_name` | character varying(200) | no | PK | Name of the value. |
+| `attribute_bytes` | bytea | no |  | The value as the library serialized it. For a signed-in user it holds who is signed in. |
+
+Constraints:
+
+- `pk_spring_session_attributes`: `PRIMARY KEY (session_primary_id, attribute_name)`
+- `fk_spring_session_attributes__spring_session`: `FOREIGN KEY (session_primary_id) REFERENCES core.spring_session(primary_id) ON DELETE CASCADE`

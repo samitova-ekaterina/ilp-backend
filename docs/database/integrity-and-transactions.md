@@ -6,10 +6,10 @@ The rule behind this database is that a wrong row should be impossible to store,
 
 | Kind of rule | How many | What it protects | Example |
 |---|---|---|---|
-| Primary key | 57, one per table | Every row can be addressed | `pk_answer` |
-| Foreign key | 119 | A row cannot point to something that does not exist | `fk_answer__task`: an answer always belongs to an existing task |
-| `NOT NULL` | 260 of 377 columns | A value that must be known is known | `answer.answered_at` |
-| Unique constraint | 45 | What is unique by meaning stays unique | `uq_app_user__email` |
+| Primary key | 59, one per table | Every row can be addressed | `pk_answer` |
+| Foreign key | 120 | A row cannot point to something that does not exist | `fk_answer__task`: an answer always belongs to an existing task |
+| `NOT NULL` | 269 of 387 columns | A value that must be known is known | `answer.answered_at` |
+| Unique constraint | 46 | What is unique by meaning stays unique | `uq_app_user__email` |
 | Partial unique index | 6 | Uniqueness that holds only for some rows | `uq_group_membership__active`: one open membership per learner and group |
 | Check constraint | 96 | Values and combinations of values make sense | `ck_homework__due_after_assigned` |
 
@@ -58,7 +58,7 @@ Every foreign key states what happens when the row it points to is deleted. Ther
 
 | Action | How many | When it is used | Example |
 |---|---|---|---|
-| `CASCADE` | 66 | The child has no meaning without the parent | Tasks go with their exercise, answers with their learning link |
+| `CASCADE` | 67 | The child has no meaning without the parent | Tasks go with their exercise, answers with their learning link |
 | `RESTRICT` | 37 | The parent must not disappear while it is in use | A reference value, a word used by a task, a folder with subfolders |
 | `SET NULL` | 16 | The child keeps its meaning without the parent | An answer stays when its homework assignment is removed; a closed link stays when the teacher erases the account |
 
