@@ -6,6 +6,7 @@ import java.util.List;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpStatusCode;
 import org.springframework.http.MediaType;
 import org.springframework.stereotype.Service;
@@ -50,10 +51,10 @@ public class BrevoMailService implements MailService {
                     .retrieve()
                     .toBodilessEntity()
                     .getStatusCode();
-            if (answer.is2xxSuccessful()) {
+            if (answer.isSameCodeAs(HttpStatus.CREATED)) {
                 return true;
             }
-            // A redirect, for example: the HTTP client does not call it a failure, yet no letter was accepted.
+            // Brevo confirms an accepted letter with 201; a redirect or an empty success is not that confirmation.
             log.warn("A letter was not sent: the mail service answered {}", answer.value());
             return false;
         } catch (RestClientException e) {

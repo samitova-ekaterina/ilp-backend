@@ -5,14 +5,12 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Set;
 import java.util.function.ToIntFunction;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.ApplicationContext;
 import org.springframework.http.HttpMethod;
 import org.springframework.test.web.servlet.MockMvc;
-import org.springframework.web.bind.annotation.RequestMethod;
 import org.springframework.web.servlet.mvc.method.RequestMappingInfo;
 import org.springframework.web.servlet.mvc.method.RequestMappingInfoHandlerMapping;
 
@@ -45,7 +43,8 @@ class NoAddressIsOpenByAccidentIT extends IntegrationTestBase {
                 .contains(
                         new Address(HttpMethod.GET, "/api/v1/languages"),
                         new Address(HttpMethod.GET, "/actuator/info"),
-                        // The error page names no method, so it must be in the list with every method.
+                        // Spring MVC answers methods the code does not name, so every method must be in the list.
+                        new Address(HttpMethod.HEAD, "/api/v1/languages"),
                         new Address(HttpMethod.POST, "/error"));
         assertThat(openByAccident(addresses, this::statusWithoutSignIn)).isEmpty();
     }
@@ -122,22 +121,17 @@ class NoAddressIsOpenByAccidentIT extends IntegrationTestBase {
         for (RequestMappingInfoHandlerMapping mapping :
                 context.getBeansOfType(RequestMappingInfoHandlerMapping.class).values()) {
             for (RequestMappingInfo info : mapping.getHandlerMethods().keySet()) {
-                Set<RequestMethod> methods = info.getMethodsCondition().getMethods();
                 for (String pattern : info.getPatternValues()) {
                     String path = pattern.replaceAll("\\{[^}]*}", "x")
                             .replace("**", "x")
                             .replace("*", "x");
-                    // A handler that names no method answers every method.
-                    List<HttpMethod> answered = methods.isEmpty()
-                            ? EVERY_METHOD
-                            : methods.stream().map(RequestMethod::asHttpMethod).toList();
-                    for (HttpMethod method : answered) {
+                    for (HttpMethod method : EVERY_METHOD) {
                         addresses.add(new Address(method, path));
                     }
                 }
             }
         }
-        return addresses;
+        return addresses.stream().distinct().toList();
     }
 
     private record Address(HttpMethod method, String path) {}

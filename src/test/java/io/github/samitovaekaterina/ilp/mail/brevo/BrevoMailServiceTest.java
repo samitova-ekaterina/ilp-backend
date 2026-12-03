@@ -103,6 +103,16 @@ class BrevoMailServiceTest {
     }
 
     @Test
+    void aSuccessAnswerWithoutTheConfirmationOfBrevoIsReportedAsNotSent() {
+        brevo.expect(requestTo(ADDRESS + "/smtp/email")).andRespond(withStatus(HttpStatus.NO_CONTENT));
+
+        boolean sent = serviceWithKey("test-key").send(LETTER);
+
+        assertThat(sent).isFalse();
+        assertThat(logged()).containsExactly("A letter was not sent: the mail service answered 204");
+    }
+
+    @Test
     void aFailureOfBrevoIsReportedAndDoesNotThrow() {
         brevo.expect(requestTo(ADDRESS + "/smtp/email")).andRespond(withServerError());
 
