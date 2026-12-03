@@ -26,6 +26,7 @@ public class SecurityConfig {
             HttpSecurity http,
             RefusalHandler refusals,
             SessionSettings session,
+            Clock clock,
             Environment environment,
             @Value("${server.servlet.session.cookie.secure}") boolean secureCookies)
             throws Exception {
@@ -41,8 +42,7 @@ public class SecurityConfig {
                 })
                 .csrf(csrf -> csrf.spa().csrfTokenRepository(csrfTokenRepository(secureCookies)))
                 .addFilterBefore(
-                        new SessionLifetimeFilter(session.sessionLifetime(), Clock.systemUTC()),
-                        SecurityContextHolderFilter.class)
+                        new SessionLifetimeFilter(session.sessionLifetime(), clock), SecurityContextHolderFilter.class)
                 .exceptionHandling(
                         handling -> handling.authenticationEntryPoint(refusals).accessDeniedHandler(refusals))
                 // By default a refused request is remembered in a session: every refusal would create one.

@@ -27,9 +27,9 @@ These rules apply to every request the server accepts. They are checked in code 
 | 201 | Created; the `Location` header holds the address of the new item |
 | 204 | Done, there is nothing to return |
 | 400 | The input did not pass validation or the request cannot be read |
-| 401 | The user is not signed in |
-| 403 | The user is signed in but has no right to do this |
-| 404 | There is no such address or item |
+| 401 | The user is not signed in or the session has ended |
+| 403 | The role of the user has no right to do this, or a changing request came without the anti-forgery token |
+| 404 | There is no such address or item. Only a signed-in user gets this answer, see "Sign-in and access" |
 | 409 | The request contradicts the current state |
 | 415 | The type of the sent data is not supported |
 | 500 | An unexpected error on the server |
@@ -42,12 +42,27 @@ An error is never returned with the code 200.
 - Field names are written in camel case: `createdAt`.
 - Dates and times are strings in the ISO 8601 format, in UTC: `2026-11-21T12:00:00Z`.
 - A long list is returned in pages: `?page=0&size=20&sort=createdAt,desc`. Reference lists, such as languages, are short and are returned as a whole.
+- A response always holds all its fields: a field without a value is sent as `null`, not left out. The generated description of the API therefore marks every field of a response as required. The error body is the exception: its fields `instance` and `errors` are not always sent.
 
 ## Request number
 
 - The server gives every request a number and returns it in the `X-Request-Id` header of every response, successful or not.
 - The number is always created by the server; a value sent by the client in this header is ignored.
 - Every log line written while the request is processed carries this number.
+
+## Sign-in and access
+
+- Every address requires sign-in, except the open ones. They are listed in one place, the class `OpenAddresses`: the health check, the build information, the description of the API with its page and the list of languages. The metrics are open only on a developer's computer.
+- A visitor who is not signed in gets the answer 401 at every other address, also at one that does not exist: the answer does not tell which addresses exist.
+- A changing request (`POST`, `PUT`, `PATCH`, `DELETE`) carries the anti-forgery token. The server gives the token in the cookie `XSRF-TOKEN` with its first answer; the front end returns the value of the cookie in the header `X-XSRF-TOKEN`. A reading request needs no token.
+
+| Code | Name of the error | When |
+|---|---|---|
+| 401 | `auth.unauthenticated` | The user is not signed in or the session has ended |
+| 403 | `auth.forbidden` | The role of the user does not allow the action |
+| 403 | `auth.csrf` | A changing request has no anti-forgery token, or the token is wrong |
+
+The generated description of the API shows these rules as well: the answers 401 and 403 at every address outside the open list and the token header at every changing request. They are added in the class `ApiDescriptionCustomizer`.
 
 ## Errors
 

@@ -10,6 +10,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import io.github.samitovaekaterina.ilp.AntiForgery;
+import io.github.samitovaekaterina.ilp.common.time.ClockConfig;
 import jakarta.servlet.http.Cookie;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -25,7 +26,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 // The security rules with a controller of this test only: no database and no other part of the application.
 @WebMvcTest(controllers = SecurityRulesTest.ProbeController.class)
-@Import({SecurityConfig.class, RefusalHandler.class, SecurityRulesTest.ProbeController.class})
+@Import({SecurityConfig.class, RefusalHandler.class, ClockConfig.class, SecurityRulesTest.ProbeController.class})
 class SecurityRulesTest {
 
     @Autowired

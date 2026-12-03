@@ -53,10 +53,13 @@ class MigrationsIT {
     void theLastMigrationRollsBackAndAppliesAgain() throws IOException, LiquibaseException {
         int all = changeSetsInTheFiles();
         int last = changeSetsIn(lastMigrationFile());
+        List<String> withoutTheLastMigration = DatabaseStructure.of(databaseWithTheFirstChangeSets(all - last));
         try {
             rollBackTheLastChangeSets(last);
 
             assertThat(appliedChangeSets()).isEqualTo(all - last);
+            // Not the number of change sets alone: a rollback may remove too much or leave something behind.
+            assertThat(DatabaseStructure.of(owner)).isNotEmpty().containsExactlyElementsOf(withoutTheLastMigration);
         } finally {
             // The other tests of this class expect the database with every migration applied.
             applyMigrations();
@@ -65,21 +68,37 @@ class MigrationsIT {
     }
 
     private static void applyMigrations() throws LiquibaseException {
-        run(new SpringLiquibase());
+        run(new SpringLiquibase(), owner);
     }
 
     private static void rollBackTheLastChangeSets(int count) throws LiquibaseException {
         // The same preparation as for applying, so that Liquibase recognises the change sets it has applied.
-        run(new SpringLiquibase() {
-            @Override
-            protected void performUpdate(Liquibase prepared) throws LiquibaseException {
-                prepared.rollback(count, "");
-            }
-        });
+        run(
+                new SpringLiquibase() {
+                    @Override
+                    protected void performUpdate(Liquibase prepared) throws LiquibaseException {
+                        prepared.rollback(count, "");
+                    }
+                },
+                owner);
     }
 
-    private static void run(SpringLiquibase liquibase) throws LiquibaseException {
-        liquibase.setDataSource(owner);
+    // One more database: the structure before the last migration can be seen only where it was never applied.
+    private static DataSource databaseWithTheFirstChangeSets(int count) throws LiquibaseException {
+        DataSource database = TestDatabase.start().ownerDataSource();
+        run(
+                new SpringLiquibase() {
+                    @Override
+                    protected void performUpdate(Liquibase prepared) throws LiquibaseException {
+                        prepared.update(count, "");
+                    }
+                },
+                database);
+        return database;
+    }
+
+    private static void run(SpringLiquibase liquibase, DataSource database) throws LiquibaseException {
+        liquibase.setDataSource(database);
         liquibase.setChangeLog(CHANGELOG);
         liquibase.setResourceLoader(new DefaultResourceLoader());
         liquibase.afterPropertiesSet();

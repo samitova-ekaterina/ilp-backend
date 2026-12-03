@@ -2,54 +2,65 @@ package io.github.samitovaekaterina.ilp.common.web;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import io.swagger.v3.oas.models.Components;
 import io.swagger.v3.oas.models.OpenAPI;
 import io.swagger.v3.oas.models.Operation;
 import io.swagger.v3.oas.models.PathItem;
 import io.swagger.v3.oas.models.Paths;
+import io.swagger.v3.oas.models.media.ArraySchema;
+import io.swagger.v3.oas.models.media.Content;
+import io.swagger.v3.oas.models.media.MediaType;
 import io.swagger.v3.oas.models.media.Schema;
+import io.swagger.v3.oas.models.parameters.Parameter;
+import io.swagger.v3.oas.models.parameters.RequestBody;
 import io.swagger.v3.oas.models.responses.ApiResponse;
 import io.swagger.v3.oas.models.responses.ApiResponses;
+import java.util.List;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
+import org.springframework.mock.web.MockHttpServletRequest;
+import org.springframework.security.web.csrf.CookieCsrfTokenRepository;
 
 class ApiDescriptionCustomizerTest {
+
+    // Not in the list of open addresses, so it stands for every closed one.
+    private static final String CLOSED = "/api/v1/items";
+
+    private static final String OPEN = "/api/v1/languages";
 
     private final ApiDescriptionCustomizer customizer = new ApiDescriptionCustomizer();
 
     @Test
     void everyAnswerGetsTheRequestNumberHeader() {
-        OpenAPI description = descriptionWithOneOperation();
+        OpenAPI description = describing(CLOSED, PathItem.HttpMethod.GET);
 
         customizer.customise(description);
 
-        ApiResponses answers = answersOfTheOperation(description);
-        assertThat(answers.get("200").getHeaders()).containsOnlyKeys("X-Request-Id");
-        assertThat(answers.get("default").getHeaders()).containsOnlyKeys("X-Request-Id");
-        assertThat(answers.get("200").getHeaders().get("X-Request-Id").getRequired())
-                .isTrue();
-        assertThat(answers.get("default").getHeaders().get("X-Request-Id").getRequired())
-                .isTrue();
+        ApiResponses answers = answers(description, CLOSED, PathItem.HttpMethod.GET);
+        assertThat(answers).containsOnlyKeys("200", "401", "403", "default");
+        for (ApiResponse answer : answers.values()) {
+            assertThat(answer.getHeaders()).containsOnlyKeys("X-Request-Id");
+            assertThat(answer.getHeaders().get("X-Request-Id").getRequired()).isTrue();
+        }
         Schema<?> header = answers.get("200").getHeaders().get("X-Request-Id").getSchema();
         assertThat(header.getTypes()).containsExactly("string");
     }
 
     @Test
     void everyOperationGetsTheCommonErrorAnswer() {
-        OpenAPI description = descriptionWithOneOperation();
+        OpenAPI description = describing(OPEN, PathItem.HttpMethod.GET);
 
         customizer.customise(description);
 
-        ApiResponse error = answersOfTheOperation(description).get("default");
-        assertThat(error.getContent()).containsOnlyKeys("application/problem+json");
-        assertThat(error.getContent()
-                        .get("application/problem+json")
-                        .getSchema()
-                        .get$ref())
-                .isEqualTo("#/components/schemas/Problem");
+        ApiResponse error = answers(description, OPEN, PathItem.HttpMethod.GET).get("default");
+        assertThat(error.getDescription()).isEqualTo("Any error. The body is the same for every status.");
+        assertThatItHasTheErrorBody(error);
     }
 
     @Test
     void theErrorSchemaListsTheFieldsOfTheErrorBody() {
-        OpenAPI description = descriptionWithOneOperation();
+        OpenAPI description = describing(OPEN, PathItem.HttpMethod.GET);
 
         customizer.customise(description);
 
@@ -67,13 +78,168 @@ class ApiDescriptionCustomizerTest {
         assertThat(errors.getItems().getRequired()).containsExactlyInAnyOrder("field", "code");
     }
 
-    private static OpenAPI descriptionWithOneOperation() {
-        ApiResponses answers = new ApiResponses().addApiResponse("200", new ApiResponse().description("OK"));
-        return new OpenAPI()
-                .paths(new Paths().addPathItem("/items", new PathItem().get(new Operation().responses(answers))));
+    @Test
+    void aClosedAddressGetsTheAnswersNotSignedInAndNoRight() {
+        OpenAPI description = describing(CLOSED, PathItem.HttpMethod.GET);
+
+        customizer.customise(description);
+
+        ApiResponses answers = answers(description, CLOSED, PathItem.HttpMethod.GET);
+        assertThat(answers.get("401").getDescription()).isEqualTo("auth.unauthenticated: Sign in to continue.");
+        assertThat(answers.get("403").getDescription())
+                .isEqualTo("auth.forbidden: This action is not allowed for the account.");
+        assertThatItHasTheErrorBody(answers.get("401"));
+        assertThatItHasTheErrorBody(answers.get("403"));
     }
 
-    private static ApiResponses answersOfTheOperation(OpenAPI description) {
-        return description.getPaths().get("/items").getGet().getResponses();
+    @Test
+    void anOpenAddressGetsNoRefusals() {
+        OpenAPI description = describing(OPEN, PathItem.HttpMethod.GET);
+
+        customizer.customise(description);
+
+        assertThat(answers(description, OPEN, PathItem.HttpMethod.GET)).containsOnlyKeys("200", "default");
+    }
+
+    @ParameterizedTest
+    @EnumSource(
+            value = PathItem.HttpMethod.class,
+            names = {"POST", "PUT", "PATCH", "DELETE"})
+    void aChangingRequestNeedsTheAntiForgeryTokenInAHeader(PathItem.HttpMethod method) {
+        OpenAPI description = describing(CLOSED, method);
+
+        customizer.customise(description);
+
+        List<Parameter> parameters = operation(description, CLOSED, method).getParameters();
+        assertThat(parameters).hasSize(1);
+        Parameter token = parameters.get(0);
+        assertThat(token.getName()).isEqualTo("X-XSRF-TOKEN");
+        assertThat(token.getIn()).isEqualTo("header");
+        assertThat(token.getRequired()).isTrue();
+        Schema<?> type = token.getSchema();
+        assertThat(type.getTypes()).containsExactly("string");
+        assertThat(answers(description, CLOSED, method).get("403").getDescription())
+                .isEqualTo("auth.forbidden: This action is not allowed for the account."
+                        + " auth.csrf: The request has no valid anti-forgery token.");
+    }
+
+    @ParameterizedTest
+    @EnumSource(
+            value = PathItem.HttpMethod.class,
+            names = {"GET", "HEAD", "OPTIONS", "TRACE"})
+    void aReadingRequestNeedsNoToken(PathItem.HttpMethod method) {
+        OpenAPI description = describing(CLOSED, method);
+
+        customizer.customise(description);
+
+        assertThat(operation(description, CLOSED, method).getParameters()).isNull();
+        assertThat(answers(description, CLOSED, method).get("403").getDescription())
+                .doesNotContain("auth.csrf");
+    }
+
+    @Test
+    void theHeaderInTheDescriptionIsTheOneSpringSecurityReads() {
+        String expected = CookieCsrfTokenRepository.withHttpOnlyFalse()
+                .generateToken(new MockHttpServletRequest())
+                .getHeaderName();
+
+        assertThat(ApiDescriptionCustomizer.TOKEN_HEADER).isEqualTo(expected);
+    }
+
+    @Test
+    void everyFieldOfAnAnswerIsRequired() {
+        OpenAPI description = describing(OPEN, PathItem.HttpMethod.GET);
+        Schema<?> item = objectWith("name", "code");
+        description.components(new Components().addSchemas("Item", item));
+        ApiResponse answer = answers(description, OPEN, PathItem.HttpMethod.GET).get("200");
+        answer.content(json(new ArraySchema().items(to("Item"))));
+
+        customizer.customise(description);
+
+        assertThat(item.getRequired()).containsExactly("code", "name");
+    }
+
+    @Test
+    void theFieldsOfAnAnswerInsideAnAnswerAreRequiredToo() {
+        OpenAPI description = describing(OPEN, PathItem.HttpMethod.GET);
+        Schema<?> owner = objectWith("name");
+        Schema<?> place = objectWith("room");
+        Schema<?> item = objectWith("code");
+        item.addProperty("owner", to("Owner"));
+        item.addProperty("place", place);
+        description.components(new Components().addSchemas("Item", item).addSchemas("Owner", owner));
+        answers(description, OPEN, PathItem.HttpMethod.GET).get("200").content(json(to("Item")));
+
+        customizer.customise(description);
+
+        assertThat(item.getRequired()).containsExactly("code", "owner", "place");
+        assertThat(owner.getRequired()).containsExactly("name");
+        assertThat(place.getRequired()).containsExactly("room");
+    }
+
+    @Test
+    void anAnswerThatRefersToItselfIsDescribedOnce() {
+        OpenAPI description = describing(OPEN, PathItem.HttpMethod.GET);
+        Schema<?> folder = objectWith("name");
+        folder.addProperty("parent", to("Folder"));
+        description.components(new Components().addSchemas("Folder", folder));
+        answers(description, OPEN, PathItem.HttpMethod.GET).get("200").content(json(to("Folder")));
+
+        customizer.customise(description);
+
+        assertThat(folder.getRequired()).containsExactly("name", "parent");
+    }
+
+    @Test
+    void theFieldsOfARequestStayAsTheCodeMarkedThem() {
+        OpenAPI description = describing(CLOSED, PathItem.HttpMethod.POST);
+        Schema<?> request = objectWith("code", "name");
+        description.components(new Components().addSchemas("ItemRequest", request));
+        operation(description, CLOSED, PathItem.HttpMethod.POST)
+                .requestBody(new RequestBody().content(json(to("ItemRequest"))));
+
+        customizer.customise(description);
+
+        assertThat(request.getRequired()).isNull();
+    }
+
+    private static void assertThatItHasTheErrorBody(ApiResponse answer) {
+        assertThat(answer.getContent()).containsOnlyKeys("application/problem+json");
+        assertThat(answer.getContent()
+                        .get("application/problem+json")
+                        .getSchema()
+                        .get$ref())
+                .isEqualTo("#/components/schemas/Problem");
+    }
+
+    private static OpenAPI describing(String address, PathItem.HttpMethod method) {
+        ApiResponses answers = new ApiResponses().addApiResponse("200", new ApiResponse().description("OK"));
+        PathItem path = new PathItem();
+        path.operation(method, new Operation().responses(answers));
+        return new OpenAPI().paths(new Paths().addPathItem(address, path));
+    }
+
+    private static Operation operation(OpenAPI description, String address, PathItem.HttpMethod method) {
+        return description.getPaths().get(address).readOperationsMap().get(method);
+    }
+
+    private static ApiResponses answers(OpenAPI description, String address, PathItem.HttpMethod method) {
+        return operation(description, address, method).getResponses();
+    }
+
+    private static Schema<?> objectWith(String... fields) {
+        Schema<?> object = new Schema<>();
+        for (String field : fields) {
+            object.addProperty(field, new Schema<>());
+        }
+        return object;
+    }
+
+    private static Schema<?> to(String name) {
+        return new Schema<>().$ref("#/components/schemas/" + name);
+    }
+
+    private static Content json(Schema<?> schema) {
+        return new Content().addMediaType("application/json", new MediaType().schema(schema));
     }
 }
