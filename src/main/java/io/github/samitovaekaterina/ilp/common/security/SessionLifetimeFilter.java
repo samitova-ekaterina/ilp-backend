@@ -28,14 +28,20 @@ final class SessionLifetimeFilter extends OncePerRequestFilter {
             throws ServletException, IOException {
         // The session store alone would not do it: it counts the time from the last request.
         HttpSession session = request.getSession(false);
-        if (session != null && livedLongerThanAllowed(session)) {
-            session.invalidate();
+        if (session != null) {
+            long secondsLeft = secondsLeftToLive(session);
+            if (secondsLeft <= 0) {
+                session.invalidate();
+            } else {
+                // Told how little is left, the session store removes the row when the life ends, not later.
+                session.setMaxInactiveInterval((int) secondsLeft);
+            }
         }
         chain.doFilter(request, response);
     }
 
-    private boolean livedLongerThanAllowed(HttpSession session) {
-        Instant created = Instant.ofEpochMilli(session.getCreationTime());
-        return created.plus(lifetime).isBefore(clock.instant());
+    private long secondsLeftToLive(HttpSession session) {
+        Instant end = Instant.ofEpochMilli(session.getCreationTime()).plus(lifetime);
+        return Duration.between(clock.instant(), end).toSeconds();
     }
 }

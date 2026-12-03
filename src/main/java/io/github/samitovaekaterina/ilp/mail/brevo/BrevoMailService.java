@@ -6,6 +6,7 @@ import java.util.List;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.http.HttpStatusCode;
 import org.springframework.http.MediaType;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
@@ -41,14 +42,20 @@ public class BrevoMailService implements MailService {
         Sender sender = new Sender(settings.senderName(), settings.senderAddress());
         Message message = new Message(sender, List.of(new Recipient(mail.to())), mail.subject(), mail.text());
         try {
-            client.post()
+            HttpStatusCode answer = client.post()
                     .uri(PATH)
                     .header(KEY_HEADER, key)
                     .contentType(MediaType.APPLICATION_JSON)
                     .body(message)
                     .retrieve()
-                    .toBodilessEntity();
-            return true;
+                    .toBodilessEntity()
+                    .getStatusCode();
+            if (answer.is2xxSuccessful()) {
+                return true;
+            }
+            // A redirect, for example: the HTTP client does not call it a failure, yet no letter was accepted.
+            log.warn("A letter was not sent: the mail service answered {}", answer.value());
+            return false;
         } catch (RestClientException e) {
             // Only the kind of the failure is logged: its text may hold the address of the recipient.
             log.warn("A letter was not sent: {}", e.getClass().getSimpleName());

@@ -20,6 +20,16 @@ class NoAddressIsOpenByAccidentIT extends IntegrationTestBase {
 
     private static final int NOT_SIGNED_IN = 401;
 
+    // Without TRACE: Spring Security rejects it before any rule is applied.
+    private static final List<HttpMethod> EVERY_METHOD = List.of(
+            HttpMethod.GET,
+            HttpMethod.HEAD,
+            HttpMethod.POST,
+            HttpMethod.PUT,
+            HttpMethod.PATCH,
+            HttpMethod.DELETE,
+            HttpMethod.OPTIONS);
+
     @Autowired
     private MockMvc mockMvc;
 
@@ -34,7 +44,9 @@ class NoAddressIsOpenByAccidentIT extends IntegrationTestBase {
         assertThat(addresses)
                 .contains(
                         new Address(HttpMethod.GET, "/api/v1/languages"),
-                        new Address(HttpMethod.GET, "/actuator/info"));
+                        new Address(HttpMethod.GET, "/actuator/info"),
+                        // The error page names no method, so it must be in the list with every method.
+                        new Address(HttpMethod.POST, "/error"));
         assertThat(openByAccident(addresses, this::statusWithoutSignIn)).isEmpty();
     }
 
@@ -115,11 +127,12 @@ class NoAddressIsOpenByAccidentIT extends IntegrationTestBase {
                     String path = pattern.replaceAll("\\{[^}]*}", "x")
                             .replace("**", "x")
                             .replace("*", "x");
-                    if (methods.isEmpty()) {
-                        addresses.add(new Address(HttpMethod.GET, path));
-                    }
-                    for (RequestMethod method : methods) {
-                        addresses.add(new Address(method.asHttpMethod(), path));
+                    // A handler that names no method answers every method.
+                    List<HttpMethod> answered = methods.isEmpty()
+                            ? EVERY_METHOD
+                            : methods.stream().map(RequestMethod::asHttpMethod).toList();
+                    for (HttpMethod method : answered) {
+                        addresses.add(new Address(method, path));
                     }
                 }
             }

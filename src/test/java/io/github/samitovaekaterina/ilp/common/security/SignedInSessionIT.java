@@ -75,6 +75,22 @@ class SignedInSessionIT extends IntegrationTestBase {
     }
 
     @Test
+    void theRowOfAUsedSessionIsStillRemovedThirtyDaysAfterItsCreation() throws Exception {
+        String sessionId = storeASessionOfASignedInUser(sessions);
+        makeOlder(sessionId, Duration.ofDays(29));
+
+        mockMvc.perform(get(CLOSED_ADDRESS).cookie(cookieOf(sessionId))).andExpect(status().isNotFound());
+
+        Long keptForMillis = asOwner()
+                .queryForObject(
+                        "SELECT expiry_time - creation_time FROM core.spring_session WHERE session_id = ?",
+                        Long.class,
+                        sessionId);
+        // The request came on day 29: counted from it, the row would be kept until day 59.
+        assertThat(Duration.ofMillis(keptForMillis)).isCloseTo(Duration.ofDays(30), Duration.ofSeconds(5));
+    }
+
+    @Test
     void aRefusalDoesNotCreateASession() throws Exception {
         mockMvc.perform(get(CLOSED_ADDRESS)).andExpect(status().isUnauthorized());
 

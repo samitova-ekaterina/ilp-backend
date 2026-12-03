@@ -1,6 +1,5 @@
 package io.github.samitovaekaterina.ilp;
 
-import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -34,13 +33,14 @@ class ServiceEndpointsIT extends IntegrationTestBase {
 
     @Test
     void thePageOfTheApiDescriptionIsOpen() throws Exception {
-        int status = mockMvc.perform(get("/swagger-ui.html"))
+        // The address sends the browser on to the page itself, so the page is opened too.
+        String page = mockMvc.perform(get("/swagger-ui.html"))
+                .andExpect(status().is3xxRedirection())
                 .andReturn()
                 .getResponse()
-                .getStatus();
+                .getRedirectedUrl();
 
-        // The address forwards the browser to the page itself, so the answer is not 200, but it is not a refusal.
-        assertThat(status).isNotIn(401, 403, 404);
+        mockMvc.perform(get(page)).andExpect(status().isOk());
     }
 
     @Test
