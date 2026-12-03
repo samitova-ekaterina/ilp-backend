@@ -4,7 +4,7 @@ The diagrams are generated from the database catalogue after all migrations, so 
 
 ## Overview
 
-All 57 tables are grouped into nine blocks. A block is a group of tables that serve one part of the product, and its colour is the same in every diagram below. Each box lists the tables of the block. An arrow from one block to another means that tables of the first refer to tables of the second, and the number on the arrow says how many foreign keys do so. Arrows to the reference data are drawn in light grey so that the main structure stays visible. The relationships between individual tables are shown in the diagrams of the blocks further down.
+The database has 59 tables. The 57 tables of the product are grouped into nine blocks; the two service tables of the library that keeps sessions stand apart and are described [at the end](#service-tables-of-the-session-library). A block is a group of tables that serve one part of the product, and its colour is the same in every diagram below. Each box lists the tables of the block. An arrow from one block to another means that tables of the first refer to tables of the second, and the number on the arrow says how many foreign keys do so. Arrows to the reference data are drawn in light grey so that the main structure stays visible. The relationships between individual tables are shown in the diagrams of the blocks further down.
 
 ![Overview](img/schema-overview.svg)
 
@@ -93,3 +93,9 @@ Competitions in a lesson and between learners of the same level.
 Events without personal data, linked to a learning link only through a random code.
 
 ![Anonymous statistics (schema stats)](img/schema-statistics.svg)
+
+## Service tables of the session library
+
+The sessions of signed-in users are kept by the library Spring Session in two tables of the schema `core`: `spring_session` and `spring_session_attributes`. They are not drawn in the diagrams: no table of the product refers to them and they refer to none, so each would be a box without arrows. The only relationship is between the two: a row of `spring_session_attributes` belongs to a session through `session_primary_id` and is deleted with it.
+
+Their columns are listed in [data-dictionary.md](data-dictionary.md#service-tables-of-the-session-library). Why they look different from the other tables is explained in [architecture-decisions.md](architecture-decisions.md#tables-of-a-library).

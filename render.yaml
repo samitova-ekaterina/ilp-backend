@@ -18,3 +18,7 @@ services:
         sync: false
       - key: LIQUIBASE_COMMAND_PASSWORD
         sync: false
+      - key: ILP_MAIL_API_KEY
+        sync: false
+      - key: ILP_MAIL_SENDER_ADDRESS
+        sync: false

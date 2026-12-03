@@ -30,7 +30,7 @@ Test data are added by seven migrations, `0026`-`0029`, `0039`, `0040` and `0050
 
 Everything in the test data is invented. No sentence comes from a textbook, the users do not exist and their addresses are in the domain `example.com`, which is reserved for examples. All five users have the password `TestPassword1`, of which the database stores only the Argon2id hash.
 
-After all migrations every one of the 57 tables contains rows: 100 rows in the reference tables and 176 in the others.
+After all migrations every one of the 57 tables of the product contains rows: 100 rows in the reference tables and 176 in the others. The two session tables stay empty: a session appears only when somebody uses the application.
 
 ### The people in the test data
 

@@ -12,7 +12,7 @@ The project is a diploma project at the European Humanities University, academic
 
 | Path | What it is |
 |---|---|
-| [`src/main/resources/db/changelog/migrations/`](src/main/resources/db/changelog/migrations/) | 50 Liquibase migrations in plain SQL: structure, reference data, roles, test data, indexes, views, functions and procedures |
+| [`src/main/resources/db/changelog/migrations/`](src/main/resources/db/changelog/migrations/) | 51 Liquibase migrations in plain SQL: structure, reference data, roles, test data, indexes, views, functions and procedures |
 | [`src/main/resources/db/changelog/db.changelog-master.yaml`](src/main/resources/db/changelog/db.changelog-master.yaml) | The order in which the migrations are applied |
 | [`docs/database/`](docs/database/) | The documentation of the database; start with its [README](docs/database/README.md) |
 | [`docs/database/data-dictionary.md`](docs/database/data-dictionary.md) | The data dictionary: every table and column |
@@ -22,7 +22,7 @@ The project is a diploma project at the European Humanities University, academic
 
 ## The database at a glance
 
-PostgreSQL 17, two schemas: `core` for operational data and `stats` for anonymous statistics. 57 tables, 119 foreign keys, 96 check constraints, 4 views and a materialized view, a trigger, 2 functions and 3 procedures.
+PostgreSQL 17, two schemas: `core` for operational data and `stats` for anonymous statistics. 59 tables, 120 foreign keys, 96 check constraints, 4 views and a materialized view, a trigger, 2 functions and 3 procedures.
 
 ## Roles
 
@@ -51,7 +51,7 @@ The steps assume PostgreSQL 17 and Liquibase 5 are installed. Neither the addres
    liquibase update
    ```
 
-   On an empty database the expected summary is `Run: 129, Previously run: 0`.
+   On an empty database the expected summary is `Run: 132, Previously run: 0`.
 
 3. To deploy without the test data, exclude the changesets marked with the context `test`:
 
@@ -59,7 +59,7 @@ The steps assume PostgreSQL 17 and Liquibase 5 are installed. Neither the addres
    liquibase update --context-filter="!test"
    ```
 
-   The expected summary is `Run: 122` and `Filtered out: 7`.
+   The expected summary is `Run: 125` and `Filtered out: 7`.
 
 4. Create the account of the application outside the repository and give it the writing role only:
 
@@ -86,13 +86,15 @@ The public address is `https://ilp-backend-7jv7.onrender.com`. It has no start p
 - [`render.yaml`](render.yaml) describes the service for Render: the plan, the region, the health check and the names of the settings.
 - Render builds and starts a new version only when all checks of the commit have passed.
 
-The service reads three secrets from the closed settings of the platform; none of them is in the repository:
+The service reads five values from the closed settings of the platform; none of them is in the repository:
 
 | Setting | What it holds |
 |---|---|
 | `ILP_DB_URL` | The JDBC address of the database |
 | `ILP_APP_PASSWORD` | The password of `ilp_app`, the account the application works under |
 | `LIQUIBASE_COMMAND_PASSWORD` | The password of `ilp_owner`, the account that applies the migrations at start-up |
+| `ILP_MAIL_API_KEY` | The key of Brevo, the mail service the application sends letters through. While it is not set, letters are not sent and a warning is written to the log |
+| `ILP_MAIL_SENDER_ADDRESS` | The address letters are sent from |
 
 The free service on Render stops after 15 minutes without requests, so the first request after a pause is slow. In two runs on 23.11.2026 the first answer came after about two and about three minutes.
 
@@ -116,7 +118,9 @@ At start-up the application applies the migrations as `ilp_owner` and then conne
 
 ## Security
 
-The repository contains no password, key or token: the password of the migration account is read from an environment variable, and `.gitignore` excludes local settings files. Passwords of users are stored only as Argon2id hashes.
+The repository contains no password, key or token: they are read from environment variables, and `.gitignore` excludes local settings files. Passwords of users are stored only as Argon2id hashes; the parameters of the hash are the named settings `ilp.security.password-hash.*` in [`application.yaml`](src/main/resources/application.yaml).
+
+Every address of the application is closed to a visitor who is not signed in, except a short list of open ones kept in one class. A session is kept in the database and ends 30 days after it was created, however recently it was used; the period is the setting `ilp.security.session-lifetime`. The cookie of the session is not readable by scripts and is sent only over HTTPS and only with requests from the site itself. Every changing request carries an anti-forgery token. The rules and the answers of a refusal are described in [`docs/api-conventions.md`](docs/api-conventions.md#sign-in-and-access).
 
 ## Status and plan
 

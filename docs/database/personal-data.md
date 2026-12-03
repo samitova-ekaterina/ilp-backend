@@ -30,6 +30,12 @@ The domain of the address is kept because support needs to tell a mistyped addre
 
 Masking protects against a reader of the database. The application itself works with the writing role and sees real values, because it has to send e-mails and show names.
 
+## Sessions
+
+A session is the record that a browser is signed in. The library Spring Session keeps it in two tables, `core.spring_session` and `core.spring_session_attributes`: the id of the session, the moments of its creation, last request and expiry, and who is signed in. A session holds no password.
+
+The id of a session is all a browser needs to act as the signed-in user, so both tables are closed to the reading role as a whole, without a masked view: a report needs nothing from a session. A session ends 30 days after it was created at the latest, and expired sessions are deleted by a clean-up that runs once an hour.
+
 ## Erasure
 
 A user may erase one learning link or the whole account. The request is stored in `core.erasure_request` and must be confirmed through a link sent by e-mail; an unconfirmed request is never executed. The procedure `core.erase_personal_data` executes a confirmed request in a single transaction.

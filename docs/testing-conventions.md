@@ -15,6 +15,10 @@ A fast test that checks a property on generated values instead of single example
 
 An integration test extends `IntegrationTestBase`. The base class starts one PostgreSQL 17.5 in a Docker container for the whole run, creates the database accounts in it with passwords generated for this run, and starts the application against it. The test of the migrations, `MigrationsIT`, starts its own empty database.
 
+A test that sends a changing request (`POST`, `PUT`, `PATCH` or `DELETE`) adds the anti-forgery token with `AntiForgery.token()`, the way the front end does; without the token the server answers 403 before the request reaches the code under test.
+
+The properties of the session cookie are checked by a test with a started server, as in `SessionCookieIT`: without a started server the settings from `application.yaml` do not reach the cookie.
+
 ## Front end
 
 - A component test is named `Name.test.tsx` and lies next to the component `Name.tsx`.
