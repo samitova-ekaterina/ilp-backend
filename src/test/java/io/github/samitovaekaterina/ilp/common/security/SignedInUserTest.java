@@ -4,6 +4,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.Set;
 import org.junit.jupiter.api.Test;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.Authentication;
 import org.springframework.security.core.GrantedAuthority;
 
 class SignedInUserTest {
@@ -20,6 +22,13 @@ class SignedInUserTest {
         assertThat(user.authorities())
                 .extracting(GrantedAuthority::getAuthority)
                 .containsExactly("ROLE_TEACHER", "ROLE_LEARNER");
+    }
+
+    @Test
+    void theSignedInUserOfARequestIsTheOneTheSignInHasRemembered() {
+        Authentication remembered = UsernamePasswordAuthenticationToken.authenticated(user, null, user.authorities());
+
+        assertThat(SignedInUser.from(remembered)).isSameAs(user);
     }
 
     @Test

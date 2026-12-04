@@ -7,7 +7,9 @@ import io.github.samitovaekaterina.ilp.common.error.RefusalException;
 import io.github.samitovaekaterina.ilp.common.security.SignedInUser;
 import io.github.samitovaekaterina.ilp.users.model.AppUser;
 import io.github.samitovaekaterina.ilp.users.model.AttemptKind;
+import java.time.Clock;
 import java.time.Duration;
+import java.time.LocalDate;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -24,13 +26,17 @@ public class SignInService {
 
     private final PasswordEncoder passwordEncoder;
 
+    private final Clock clock;
+
     // A hash of a password nobody knows: an address without an account is checked against it.
     private final String hashForAnUnknownAddress;
 
-    public SignInService(AttemptCounter attemptCounter, Accounts accounts, PasswordEncoder passwordEncoder) {
+    public SignInService(
+            AttemptCounter attemptCounter, Accounts accounts, PasswordEncoder passwordEncoder, Clock clock) {
         this.attemptCounter = attemptCounter;
         this.accounts = accounts;
         this.passwordEncoder = passwordEncoder;
+        this.clock = clock;
         this.hashForAnUnknownAddress = passwordEncoder.encode(UUID.randomUUID().toString());
     }
 
@@ -57,6 +63,11 @@ public class SignInService {
         // A hash made with weaker settings than the current ones is replaced while the password is at hand.
         if (passwordEncoder.upgradeEncoding(hash)) {
             accounts.replacePasswordHash(email, passwordEncoder.encode(password));
+        }
+        // The day is the first day of the month after the 18th birthday; the person does not have to ask for it.
+        LocalDate adultFrom = user.get().getAdultFrom();
+        if (adultFrom != null && !LocalDate.now(clock).isBefore(adultFrom)) {
+            accounts.moveToAdults(email, clock.instant());
         }
         return SignedInUsers.of(user.get());
     }

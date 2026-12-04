@@ -30,6 +30,10 @@ public class Consent extends BaseEntity {
     @Column(name = "policy_version_id", nullable = false)
     private Long policyVersionId;
 
+    // A withdrawn consent stays as history; only this moment is added to it.
+    @Column(name = "withdrawn_at")
+    private Instant withdrawnAt;
+
     protected Consent() {}
 
     public Consent(AppUser appUser, ConsentKind consentKind, Instant givenAt, Long policyVersionId) {

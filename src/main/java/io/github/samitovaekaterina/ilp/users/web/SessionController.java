@@ -1,6 +1,7 @@
 package io.github.samitovaekaterina.ilp.users.web;
 
 import io.github.samitovaekaterina.ilp.common.security.SessionSignIn;
+import io.github.samitovaekaterina.ilp.common.security.SessionSignOut;
 import io.github.samitovaekaterina.ilp.common.security.SignedInUser;
 import io.github.samitovaekaterina.ilp.users.service.SignInService;
 import jakarta.servlet.http.HttpServletRequest;
@@ -9,6 +10,8 @@ import jakarta.validation.Valid;
 import java.net.URI;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.Authentication;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -25,9 +28,12 @@ public class SessionController {
 
     private final SessionSignIn sessionSignIn;
 
-    public SessionController(SignInService signInService, SessionSignIn sessionSignIn) {
+    private final SessionSignOut sessionSignOut;
+
+    public SessionController(SignInService signInService, SessionSignIn sessionSignIn, SessionSignOut sessionSignOut) {
         this.signInService = signInService;
         this.sessionSignIn = sessionSignIn;
+        this.sessionSignOut = sessionSignOut;
     }
 
     // A sign-in creates a session, so the answer is "created" with the address of the session and without a body.
@@ -39,5 +45,12 @@ public class SessionController {
         sessionSignIn.signIn(user, request, response);
         return ResponseEntity.created(URI.create(ADDRESS_OF_THE_CURRENT_SESSION))
                 .build();
+    }
+
+    // Only the session of this request is closed; the answer has no body and sends the browser nowhere.
+    @DeleteMapping("/current")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void signOut(HttpServletRequest request, HttpServletResponse response, Authentication authentication) {
+        sessionSignOut.signOut(request, response, authentication);
     }
 }

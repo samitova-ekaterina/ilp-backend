@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import io.github.samitovaekaterina.ilp.common.error.RefusalException;
 import io.github.samitovaekaterina.ilp.common.security.SessionSignIn;
+import io.github.samitovaekaterina.ilp.common.security.SessionSignOut;
 import io.github.samitovaekaterina.ilp.users.TestRegistration;
 import io.github.samitovaekaterina.ilp.users.TestSignIn;
 import java.net.URI;
@@ -26,8 +27,10 @@ class SessionControllerTest {
 
     private final TestSignIn signIn = new TestSignIn();
 
+    private final CookieCsrfTokenRepository tokens = CookieCsrfTokenRepository.withHttpOnlyFalse();
+
     private final SessionController controller =
-            new SessionController(signIn.service(), new SessionSignIn(CookieCsrfTokenRepository.withHttpOnlyFalse()));
+            new SessionController(signIn.service(), new SessionSignIn(tokens), new SessionSignOut(tokens));
 
     private final MockHttpServletRequest request = new MockHttpServletRequest();
 
@@ -64,6 +67,16 @@ class SessionControllerTest {
                 .isInstanceOf(RefusalException.class);
 
         assertThat(request.getSession(false)).isNull();
+    }
+
+    @Test
+    void aSignOutClosesTheSessionOfTheRequest() {
+        controller.signIn(new SignInRequest(EMAIL, TestRegistration.PASSWORD_OF_THE_OWNER), request, response);
+
+        controller.signOut(request, response, SecurityContextHolder.getContext().getAuthentication());
+
+        assertThat(request.getSession(false)).isNull();
+        assertThat(SecurityContextHolder.getContext().getAuthentication()).isNull();
     }
 
     @Test

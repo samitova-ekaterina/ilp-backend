@@ -9,4 +9,6 @@ public interface AppUserRepository extends Repository<AppUser, Long> {
     AppUser save(AppUser user);
 
     Optional<AppUser> findByEmail(String email);
+
+    Optional<AppUser> findById(Long id);
 }

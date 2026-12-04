@@ -190,6 +190,61 @@ class SignInIT extends IntegrationTestBase {
     }
 
     @Test
+    void aPersonWhoseDayOfComingOfAgeHasComeBecomesAnAdultAtSignInAndIsToBeAskedAboutStatisticsAnew() throws Exception {
+        asOwner().update("""
+                        INSERT INTO core.consent (app_user_id, consent_kind, given_at, policy_version_id)
+                        SELECT u.id, 'statistics', u.registered_at, c.policy_version_id
+                          FROM core.app_user u JOIN core.consent c ON c.app_user_id = u.id
+                         WHERE u.email = ?
+                        """, EMAIL);
+        asOwner()
+                .update(
+                        "UPDATE core.app_user SET age_group = '14-17', adult_from = date '2020-01-01' WHERE email = ?",
+                        EMAIL);
+
+        Cookie session = signIn(EMAIL, PASSWORD)
+                .andExpect(status().isCreated())
+                .andReturn()
+                .getResponse()
+                .getCookie("SESSION");
+
+        assertThat(asOwner()
+                        .queryForObject(
+                                "SELECT age_group || ' ' || (adult_from IS NULL) || ' '"
+                                        + " || statistics_consent_question_pending FROM core.app_user WHERE email = ?",
+                                String.class,
+                                EMAIL))
+                .isEqualTo("adult true true");
+        // The consent given before 18 stays as history with the moment it was withdrawn; the main one is in force.
+        assertThat(asOwner().queryForList("""
+                        SELECT c.consent_kind || ' ' || (c.withdrawn_at IS NOT NULL)
+                          FROM core.consent c JOIN core.app_user u ON u.id = c.app_user_id
+                         WHERE u.email = ? ORDER BY 1
+                        """, String.class, EMAIL)).containsExactly("main false", "statistics true");
+        mockMvc.perform(get("/api/v1/users/me").cookie(session))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.statisticsConsentQuestionPending").value(true));
+    }
+
+    @Test
+    void aPersonWhoseDayOfComingOfAgeIsStillAheadStaysInTheGroupUnder18() throws Exception {
+        asOwner()
+                .update(
+                        "UPDATE core.app_user SET age_group = '14-17', adult_from = date '2999-01-01' WHERE email = ?",
+                        EMAIL);
+
+        signIn(EMAIL, PASSWORD).andExpect(status().isCreated());
+
+        assertThat(asOwner()
+                        .queryForObject(
+                                "SELECT age_group || ' ' || adult_from || ' ' || statistics_consent_question_pending"
+                                        + " FROM core.app_user WHERE email = ?",
+                                String.class,
+                                EMAIL))
+                .isEqualTo("14-17 2999-01-01 false");
+    }
+
+    @Test
     void anEmptyFormNamesBothFieldsAndIsNotCountedAsAnAttempt() throws Exception {
         mockMvc.perform(post("/api/v1/sessions")
                         .with(AntiForgery.token())

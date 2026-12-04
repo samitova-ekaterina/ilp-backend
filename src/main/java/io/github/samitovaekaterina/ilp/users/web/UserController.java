@@ -2,6 +2,7 @@ package io.github.samitovaekaterina.ilp.users.web;
 
 import io.github.samitovaekaterina.ilp.common.security.SessionSignIn;
 import io.github.samitovaekaterina.ilp.common.security.SignedInUser;
+import io.github.samitovaekaterina.ilp.users.service.ProfileService;
 import io.github.samitovaekaterina.ilp.users.service.RegistrationService;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
@@ -9,6 +10,8 @@ import jakarta.validation.Valid;
 import java.net.URI;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.Authentication;
+import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -23,10 +26,14 @@ public class UserController {
 
     private final RegistrationService registrationService;
 
+    private final ProfileService profileService;
+
     private final SessionSignIn sessionSignIn;
 
-    public UserController(RegistrationService registrationService, SessionSignIn sessionSignIn) {
+    public UserController(
+            RegistrationService registrationService, ProfileService profileService, SessionSignIn sessionSignIn) {
         this.registrationService = registrationService;
+        this.profileService = profileService;
         this.sessionSignIn = sessionSignIn;
     }
 
@@ -39,5 +46,12 @@ public class UserController {
         // The person works at once after registration, without a separate sign-in.
         sessionSignIn.signIn(user, request, response);
         return ResponseEntity.created(URI.create(ADDRESS_OF_ME)).build();
+    }
+
+    // The roles are the ones collected at sign-in and kept in the session; the rest is read from the database.
+    @GetMapping("/me")
+    public MeResponse findMe(Authentication authentication) {
+        SignedInUser signedIn = SignedInUser.from(authentication);
+        return MeResponse.from(profileService.findProfile(signedIn.id()), signedIn.roles());
     }
 }

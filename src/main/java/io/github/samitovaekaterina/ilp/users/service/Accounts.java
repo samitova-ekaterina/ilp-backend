@@ -40,6 +40,24 @@ public class Accounts {
         return appUserRepository.findByEmail(email);
     }
 
+    @Transactional(readOnly = true)
+    public Optional<AppUser> findById(Long id) {
+        return appUserRepository.findById(id);
+    }
+
+    /**
+     * Moves a person who has come of age to the adult group. The statistics consent given before is withdrawn: it is
+     * asked anew. The row is read again inside the operation, so a second request with the same aim changes nothing.
+     */
+    @Transactional
+    public void moveToAdults(String email, Instant moment) {
+        Optional<AppUser> user = appUserRepository.findByEmail(email);
+        if (user.isPresent() && user.get().getAdultFrom() != null) {
+            user.get().becomeAdult();
+            consentRepository.withdraw(user.get(), ConsentKind.STATISTICS, moment);
+        }
+    }
+
     /** The row is read again inside the operation: nothing changed by another request in the meantime is lost. */
     @Transactional
     public void replacePasswordHash(String email, String passwordHash) {

@@ -12,8 +12,10 @@ import io.github.samitovaekaterina.ilp.common.security.SignedInUser;
 import io.github.samitovaekaterina.ilp.users.TestRegistration;
 import io.github.samitovaekaterina.ilp.users.TestRegistration.MarkingEncoder;
 import io.github.samitovaekaterina.ilp.users.TestSignIn;
+import io.github.samitovaekaterina.ilp.users.model.AgeGroup;
 import io.github.samitovaekaterina.ilp.users.model.AppUser;
 import java.time.Duration;
+import java.time.LocalDate;
 import java.util.Set;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -171,6 +173,64 @@ class SignInServiceTest {
         String longest = "\uD83C\uDF3F".repeat(128);
 
         assertRefused(EMAIL, longest, ErrorCode.INVALID_CREDENTIALS, null);
+    }
+
+    // The clock of these tests stands at 4 December 2026.
+    @Test
+    void aPersonWhoseDayOfComingOfAgeHasPassedBecomesAnAdultAtSignIn() {
+        under18UntilThe(LocalDate.of(2026, 12, 1));
+
+        service.signIn(EMAIL, PASSWORD);
+
+        assertThat(owner.getAgeGroup()).isEqualTo(AgeGroup.ADULT);
+        assertThat(owner.getAdultFrom()).isNull();
+    }
+
+    @Test
+    void theMoveHappensOnTheDayItselfAndNotADayEarlier() {
+        under18UntilThe(LocalDate.of(2026, 12, 4));
+        service.signIn(EMAIL, PASSWORD);
+        assertThat(owner.getAgeGroup()).isEqualTo(AgeGroup.ADULT);
+
+        under18UntilThe(LocalDate.of(2026, 12, 5));
+        service.signIn(EMAIL, PASSWORD);
+        assertThat(owner.getAgeGroup()).isEqualTo(AgeGroup.FROM_14_TO_17);
+        assertThat(owner.getAdultFrom()).isEqualTo(LocalDate.of(2026, 12, 5));
+    }
+
+    @Test
+    void atTheMoveTheStatisticsConsentIsWithdrawnAndTheQuestionAboutItWaitsForAnAnswer() {
+        under18UntilThe(LocalDate.of(2026, 12, 1));
+
+        service.signIn(EMAIL, PASSWORD);
+
+        assertThat(owner.isStatisticsConsentQuestionPending()).isTrue();
+        assertThat(signIn.registration.withdrawnConsents)
+                .containsExactly(EMAIL + ", STATISTICS, " + TestRegistration.NOW);
+    }
+
+    @Test
+    void anAdultIsNotMovedAndIsAskedNothing() {
+        service.signIn(EMAIL, PASSWORD);
+
+        assertThat(owner.getAgeGroup()).isEqualTo(AgeGroup.ADULT);
+        assertThat(owner.isStatisticsConsentQuestionPending()).isFalse();
+        assertThat(signIn.registration.withdrawnConsents).isEmpty();
+    }
+
+    @Test
+    void aRefusedSignInMovesNobody() {
+        under18UntilThe(LocalDate.of(2026, 12, 1));
+
+        assertRefused(EMAIL, "another password of enough length", ErrorCode.INVALID_CREDENTIALS, null);
+
+        assertThat(owner.getAgeGroup()).isEqualTo(AgeGroup.FROM_14_TO_17);
+        assertThat(signIn.registration.withdrawnConsents).isEmpty();
+    }
+
+    private void under18UntilThe(LocalDate adultFrom) {
+        ReflectionTestUtils.setField(owner, "ageGroup", AgeGroup.FROM_14_TO_17);
+        ReflectionTestUtils.setField(owner, "adultFrom", adultFrom);
     }
 
     private void failTimes(String email, int times) {

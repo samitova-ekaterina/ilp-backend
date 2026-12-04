@@ -12,6 +12,7 @@ public final class TestSignIn {
     public final TestClock clock = new TestClock(TestRegistration.NOW);
 
     public SignInService service() {
-        return new SignInService(registration.attempts.counter(clock), registration.accounts(), registration.encoder);
+        return new SignInService(
+                registration.attempts.counter(clock), registration.accounts(), registration.encoder, clock);
     }
 }

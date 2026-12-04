@@ -13,11 +13,14 @@ import io.github.samitovaekaterina.ilp.reference.service.PolicyVersionService;
 import io.github.samitovaekaterina.ilp.users.model.AgeGroup;
 import io.github.samitovaekaterina.ilp.users.model.AppUser;
 import io.github.samitovaekaterina.ilp.users.model.Consent;
+import io.github.samitovaekaterina.ilp.users.model.ConsentKind;
 import io.github.samitovaekaterina.ilp.users.model.RegistrationRole;
 import io.github.samitovaekaterina.ilp.users.repository.AppUserRepository;
+import io.github.samitovaekaterina.ilp.users.repository.ConsentRepository;
 import io.github.samitovaekaterina.ilp.users.service.Accounts;
 import io.github.samitovaekaterina.ilp.users.service.LeakedPasswordFile;
 import io.github.samitovaekaterina.ilp.users.service.PasswordRules;
+import io.github.samitovaekaterina.ilp.users.service.ProfileService;
 import io.github.samitovaekaterina.ilp.users.service.RegistrationCommand;
 import io.github.samitovaekaterina.ilp.users.service.RegistrationService;
 import io.github.samitovaekaterina.ilp.users.service.TakenEmailNotice;
@@ -55,6 +58,9 @@ public final class TestRegistration {
 
     public final List<Consent> savedConsents = new ArrayList<>();
 
+    /** What the stand-in was asked to withdraw: "the address, the kind of consent, the moment". */
+    public final List<String> withdrawnConsents = new ArrayList<>();
+
     public final RecordingMailService letters = new RecordingMailService();
 
     public final TestAttempts attempts = new TestAttempts();
@@ -73,8 +79,7 @@ public final class TestRegistration {
         Clock clock = Clock.fixed(NOW, ZoneOffset.UTC);
         CountryService countries =
                 new CountryService(TestCountries.repositoryOf(country(ID_OF_LITHUANIA, "LT", "Lithuania", 14)));
-        LanguageService languages = new LanguageService(
-                TestLanguages.repositoryOf(language(1, "en", "English"), language(ID_OF_RUSSIAN, "ru", "Russian")));
+        LanguageService languages = languages();
         PolicyVersionService policies =
                 new PolicyVersionService(day -> Optional.of(policyVersion(ID_OF_THE_POLICY, "1.0")), clock);
         PasswordRules passwords = new PasswordRules(new LeakedPasswordFile(), password -> false);
@@ -83,12 +88,18 @@ public final class TestRegistration {
                 countries, languages, policies, passwords, encoder, accounts(), attempts.counter(clock), notice, clock);
     }
 
+    public LanguageService languages() {
+        return new LanguageService(
+                TestLanguages.repositoryOf(language(1, "en", "English"), language(ID_OF_RUSSIAN, "ru", "Russian")));
+    }
+
     /** The accounts on the same stand-ins: what the registration saves, the sign-in finds. */
     public Accounts accounts() {
-        return new Accounts(new Users(), consent -> {
-            savedConsents.add(consent);
-            return consent;
-        });
+        return new Accounts(new Users(), new Consents());
+    }
+
+    public ProfileService profiles() {
+        return new ProfileService(accounts(), languages());
     }
 
     /** An account that existed before the test: an adult learner with the screen in the given language. */
@@ -167,6 +178,28 @@ public final class TestRegistration {
             return Stream.concat(savedUsers.stream(), usersOfOthers.stream())
                     .filter(user -> user.getEmail().equals(email))
                     .findFirst();
+        }
+
+        @Override
+        public Optional<AppUser> findById(Long id) {
+            return Stream.concat(savedUsers.stream(), usersOfOthers.stream())
+                    .filter(user -> id.equals(user.getId()))
+                    .findFirst();
+        }
+    }
+
+    private final class Consents implements ConsentRepository {
+
+        @Override
+        public Consent save(Consent consent) {
+            savedConsents.add(consent);
+            return consent;
+        }
+
+        @Override
+        public int withdraw(AppUser user, ConsentKind kind, Instant moment) {
+            withdrawnConsents.add(user.getEmail() + ", " + kind + ", " + moment);
+            return 1;
         }
     }
 

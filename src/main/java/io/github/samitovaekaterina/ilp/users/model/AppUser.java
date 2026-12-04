@@ -32,6 +32,9 @@ public class AppUser extends BaseEntity {
     @Column(name = "registration_role", nullable = false)
     private RegistrationRole registrationRole;
 
+    @Column(name = "display_name")
+    private String displayName;
+
     @Column(name = "interface_language_id", nullable = false)
     private Long interfaceLanguageId;
 
@@ -46,6 +49,12 @@ public class AppUser extends BaseEntity {
 
     @Column(name = "adult_from")
     private LocalDate adultFrom;
+
+    @Column(name = "email_confirmed_at")
+    private Instant emailConfirmedAt;
+
+    @Column(name = "statistics_consent_question_pending", nullable = false)
+    private boolean statisticsConsentQuestionPending;
 
     protected AppUser() {}
 
@@ -102,5 +111,28 @@ public class AppUser extends BaseEntity {
 
     public LocalDate getAdultFrom() {
         return adultFrom;
+    }
+
+    public String getDisplayName() {
+        return displayName;
+    }
+
+    public String getTimeZone() {
+        return timeZone;
+    }
+
+    public boolean isEmailConfirmed() {
+        return emailConfirmedAt != null;
+    }
+
+    public boolean isStatisticsConsentQuestionPending() {
+        return statisticsConsentQuestionPending;
+    }
+
+    /** The person has come of age: the day is erased, and the statistics consent is to be asked anew. */
+    public void becomeAdult() {
+        ageGroup = AgeGroup.ADULT;
+        adultFrom = null;
+        statisticsConsentQuestionPending = true;
     }
 }
