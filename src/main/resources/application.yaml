@@ -45,6 +45,12 @@ ilp:
       parallelism: 1
       salt-length-bytes: 16
       hash-length-bytes: 32
+    leaked-passwords:
+      # Have I Been Pwned: only the first five characters of a hash of the password are sent there.
+      base-url: https://api.pwnedpasswords.com/range/
+      # Short limits: a registration waits for this answer, and the list in the project has already been checked.
+      connect-timeout: 1s
+      read-timeout: 2s
   mail:
     sender-address: ${ILP_MAIL_SENDER_ADDRESS:}
     sender-name: ILP
