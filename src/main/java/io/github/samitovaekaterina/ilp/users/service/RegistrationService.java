@@ -4,7 +4,6 @@ import io.github.samitovaekaterina.ilp.common.error.ErrorCode;
 import io.github.samitovaekaterina.ilp.common.error.InvalidInputException;
 import io.github.samitovaekaterina.ilp.common.error.InvalidInputException.Violation;
 import io.github.samitovaekaterina.ilp.common.error.RefusalException;
-import io.github.samitovaekaterina.ilp.common.security.Role;
 import io.github.samitovaekaterina.ilp.common.security.SignedInUser;
 import io.github.samitovaekaterina.ilp.reference.service.CountryInfo;
 import io.github.samitovaekaterina.ilp.reference.service.CountryService;
@@ -25,7 +24,6 @@ import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
-import java.util.Set;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
@@ -57,7 +55,7 @@ public class RegistrationService {
 
     private final PasswordEncoder passwordEncoder;
 
-    private final AccountCreation accountCreation;
+    private final Accounts accounts;
 
     private final AttemptCounter attemptCounter;
 
@@ -71,7 +69,7 @@ public class RegistrationService {
             PolicyVersionService policyVersionService,
             PasswordRules passwordRules,
             PasswordEncoder passwordEncoder,
-            AccountCreation accountCreation,
+            Accounts accounts,
             AttemptCounter attemptCounter,
             TakenEmailNotice takenEmailNotice,
             Clock clock) {
@@ -80,7 +78,7 @@ public class RegistrationService {
         this.policyVersionService = policyVersionService;
         this.passwordRules = passwordRules;
         this.passwordEncoder = passwordEncoder;
-        this.accountCreation = accountCreation;
+        this.accounts = accounts;
         this.attemptCounter = attemptCounter;
         this.takenEmailNotice = takenEmailNotice;
         this.clock = clock;
@@ -148,7 +146,7 @@ public class RegistrationService {
 
         String email = EmailAddress.normalize(command.email());
         // Before the password is hashed: hashing is slow on purpose, and a refused form needs no hash.
-        Optional<AppUser> owner = accountCreation.findByEmail(email);
+        Optional<AppUser> owner = accounts.findByEmail(email);
         if (owner.isPresent()) {
             throw takenBy(owner.get());
         }
@@ -167,16 +165,16 @@ public class RegistrationService {
                 : List.of(ConsentKind.MAIN);
         AppUser saved;
         try {
-            saved = accountCreation.create(user, consents, policy.id(), now);
+            saved = accounts.create(user, consents, policy.id(), now);
         } catch (DataIntegrityViolationException refusedByTheDatabase) {
             // Two forms with one address at once: both pass the check above, and the database lets one in.
-            Optional<AppUser> savedFirst = accountCreation.findByEmail(email);
+            Optional<AppUser> savedFirst = accounts.findByEmail(email);
             if (savedFirst.isEmpty()) {
                 throw refusedByTheDatabase;
             }
             throw takenBy(savedFirst.get());
         }
-        return new SignedInUser(saved.getId(), email, Set.of(saved.isTeaches() ? Role.TEACHER : Role.LEARNER));
+        return SignedInUsers.of(saved);
     }
 
     // The owner learns about the attempt from a letter. Repeated attempts are paused: otherwise anyone could fill

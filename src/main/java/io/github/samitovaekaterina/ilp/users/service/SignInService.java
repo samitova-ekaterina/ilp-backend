@@ -1,0 +1,63 @@
+package io.github.samitovaekaterina.ilp.users.service;
+
+import io.github.samitovaekaterina.ilp.common.error.ErrorCode;
+import io.github.samitovaekaterina.ilp.common.error.InvalidInputException;
+import io.github.samitovaekaterina.ilp.common.error.InvalidInputException.Violation;
+import io.github.samitovaekaterina.ilp.common.error.RefusalException;
+import io.github.samitovaekaterina.ilp.common.security.SignedInUser;
+import io.github.samitovaekaterina.ilp.users.model.AppUser;
+import io.github.samitovaekaterina.ilp.users.model.AttemptKind;
+import java.time.Duration;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.stereotype.Service;
+
+/** The rules of sign-in: the pauses after failures and one answer to a wrong address and to a wrong password. */
+@Service
+public class SignInService {
+
+    private final AttemptCounter attemptCounter;
+
+    private final Accounts accounts;
+
+    private final PasswordEncoder passwordEncoder;
+
+    // A hash of a password nobody knows: an address without an account is checked against it.
+    private final String hashForAnUnknownAddress;
+
+    public SignInService(AttemptCounter attemptCounter, Accounts accounts, PasswordEncoder passwordEncoder) {
+        this.attemptCounter = attemptCounter;
+        this.accounts = accounts;
+        this.passwordEncoder = passwordEncoder;
+        this.hashForAnUnknownAddress = passwordEncoder.encode(UUID.randomUUID().toString());
+    }
+
+    /** Returns who is now signed in, or refuses: a pause is on, or the address and the password do not fit. */
+    public SignedInUser signIn(String typedEmail, String password) {
+        // Longer than any password the application accepts: it cannot fit, and it is not worth a slow check.
+        if (password.codePointCount(0, password.length()) > PasswordRules.MAX_LENGTH) {
+            throw new InvalidInputException(List.of(new Violation("password", PasswordFault.SIZE.getCode())));
+        }
+        String email = EmailAddress.normalize(typedEmail);
+        // Counted for an address without an account too: the answer must not tell whether the account exists.
+        Optional<Duration> pause = attemptCounter.tryAttempt(AttemptKind.SIGN_IN, email);
+        if (pause.isPresent()) {
+            throw new RefusalException(ErrorCode.TOO_MANY_ATTEMPTS, pause.get());
+        }
+        Optional<AppUser> user = accounts.findByEmail(email);
+        // The check takes as long for an unknown address as for a wrong password: the time tells nothing either.
+        String hash = user.map(AppUser::getPasswordHash).orElse(hashForAnUnknownAddress);
+        boolean fits = passwordEncoder.matches(password, hash);
+        if (user.isEmpty() || !fits) {
+            throw new RefusalException(ErrorCode.INVALID_CREDENTIALS);
+        }
+        attemptCounter.forget(AttemptKind.SIGN_IN, email);
+        // A hash made with weaker settings than the current ones is replaced while the password is at hand.
+        if (passwordEncoder.upgradeEncoding(hash)) {
+            accounts.replacePasswordHash(email, passwordEncoder.encode(password));
+        }
+        return SignedInUsers.of(user.get());
+    }
+}

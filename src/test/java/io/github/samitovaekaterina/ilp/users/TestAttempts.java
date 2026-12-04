@@ -73,6 +73,13 @@ public final class TestAttempts {
         }
 
         @Override
+        public int deleteByKindAndSubjectHash(AttemptKind kind, String subjectHash) {
+            int before = rows.size();
+            rows.removeIf(row -> field(row, "kind") == kind && subjectHash.equals(field(row, "subjectHash")));
+            return before - rows.size();
+        }
+
+        @Override
         public int deleteOlderThan(Instant moment) {
             int before = rows.size();
             rows.removeIf(row -> ((Instant) field(row, "lastFailureAt")).isBefore(moment));

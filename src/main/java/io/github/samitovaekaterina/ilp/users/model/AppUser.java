@@ -76,6 +76,14 @@ public class AppUser extends BaseEntity {
         return email;
     }
 
+    public String getPasswordHash() {
+        return passwordHash;
+    }
+
+    public void changePasswordHash(String passwordHash) {
+        this.passwordHash = passwordHash;
+    }
+
     public AgeGroup getAgeGroup() {
         return ageGroup;
     }

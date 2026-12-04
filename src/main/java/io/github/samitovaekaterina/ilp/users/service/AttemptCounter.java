@@ -62,6 +62,12 @@ public class AttemptCounter {
         return Optional.empty();
     }
 
+    /** Forgets the attempts for the address: after a success the count starts anew. */
+    public void forget(AttemptKind kind, String address) {
+        String hash = Sha256.hex(address);
+        transaction.executeWithoutResult(status -> failedAttemptRepository.deleteByKindAndSubjectHash(kind, hash));
+    }
+
     /** Removes the rows without failures for the time from the settings: the count for such an address starts anew. */
     @Scheduled(cron = "${ilp.security.failed-attempts.cleanup-cron}")
     public void forgetOld() {

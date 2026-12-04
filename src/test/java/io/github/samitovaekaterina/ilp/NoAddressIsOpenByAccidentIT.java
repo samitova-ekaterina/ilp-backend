@@ -45,6 +45,7 @@ class NoAddressIsOpenByAccidentIT extends IntegrationTestBase {
                         new Address(HttpMethod.GET, "/api/v1/countries"),
                         new Address(HttpMethod.GET, "/api/v1/policy-versions/current"),
                         new Address(HttpMethod.POST, "/api/v1/users"),
+                        new Address(HttpMethod.POST, "/api/v1/sessions"),
                         new Address(HttpMethod.GET, "/api/v1/users"),
                         new Address(HttpMethod.GET, "/actuator/info"),
                         // Spring MVC answers methods the code does not name, so every method must be in the list.
@@ -78,6 +79,7 @@ class NoAddressIsOpenByAccidentIT extends IntegrationTestBase {
                 new Address(HttpMethod.GET, "/api/v1/countries"),
                 new Address(HttpMethod.GET, "/api/v1/policy-versions/current"),
                 new Address(HttpMethod.POST, "/api/v1/users"),
+                new Address(HttpMethod.POST, "/api/v1/sessions"),
                 new Address(HttpMethod.GET, "/actuator/health"),
                 new Address(HttpMethod.GET, "/actuator/health/x"),
                 new Address(HttpMethod.GET, "/actuator/info"),
@@ -93,7 +95,7 @@ class NoAddressIsOpenByAccidentIT extends IntegrationTestBase {
     private static boolean meantToBeOpen(Address address) {
         String path = address.path();
         if (address.method().equals(HttpMethod.POST)) {
-            return path.equals("/api/v1/users");
+            return path.equals("/api/v1/users") || path.equals("/api/v1/sessions");
         }
         return address.method().equals(HttpMethod.GET)
                 && (path.equals("/api/v1/languages")

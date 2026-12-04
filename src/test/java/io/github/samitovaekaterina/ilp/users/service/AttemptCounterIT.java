@@ -110,6 +110,22 @@ class AttemptCounterIT extends IntegrationTestBase {
     }
 
     @Test
+    void forgettingAnAddressRemovesItsRowOfThatKindAndNoOther() {
+        counter.tryAttempt(AttemptKind.SIGN_IN, ADDRESS);
+        counter.tryAttempt(AttemptKind.REGISTRATION, ADDRESS);
+        counter.tryAttempt(AttemptKind.SIGN_IN, "boris@attempt-counter.test");
+
+        counter.forget(AttemptKind.SIGN_IN, ADDRESS);
+
+        assertThat(asOwner()
+                        .queryForList(
+                                "SELECT attempt_kind || ' ' || subject_hash FROM core.failed_attempt ORDER BY 1",
+                                String.class))
+                .containsExactly(
+                        "registration " + Sha256.hex(ADDRESS), "sign_in " + Sha256.hex("boris@attempt-counter.test"));
+    }
+
+    @Test
     void rowsWithoutAFailureForADayAreRemovedAndFresherRowsStay() {
         asOwner().update(ADD_ROW, Sha256.hex("old@attempt-counter.test"), "25 hours");
         asOwner().update(ADD_ROW, Sha256.hex("fresh@attempt-counter.test"), "23 hours");

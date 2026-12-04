@@ -1,0 +1,43 @@
+package io.github.samitovaekaterina.ilp.users.web;
+
+import io.github.samitovaekaterina.ilp.common.security.SessionSignIn;
+import io.github.samitovaekaterina.ilp.common.security.SignedInUser;
+import io.github.samitovaekaterina.ilp.users.service.SignInService;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
+import jakarta.validation.Valid;
+import java.net.URI;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.ResponseStatus;
+import org.springframework.web.bind.annotation.RestController;
+
+@RestController
+@RequestMapping("/api/v1/sessions")
+public class SessionController {
+
+    static final String ADDRESS_OF_THE_CURRENT_SESSION = "/api/v1/sessions/current";
+
+    private final SignInService signInService;
+
+    private final SessionSignIn sessionSignIn;
+
+    public SessionController(SignInService signInService, SessionSignIn sessionSignIn) {
+        this.signInService = signInService;
+        this.sessionSignIn = sessionSignIn;
+    }
+
+    // A sign-in creates a session, so the answer is "created" with the address of the session and without a body.
+    @PostMapping
+    @ResponseStatus(HttpStatus.CREATED)
+    public ResponseEntity<Void> signIn(
+            @Valid @RequestBody SignInRequest body, HttpServletRequest request, HttpServletResponse response) {
+        SignedInUser user = signInService.signIn(body.email(), body.password());
+        sessionSignIn.signIn(user, request, response);
+        return ResponseEntity.created(URI.create(ADDRESS_OF_THE_CURRENT_SESSION))
+                .build();
+    }
+}

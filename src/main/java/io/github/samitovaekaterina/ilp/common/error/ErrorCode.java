@@ -6,6 +6,8 @@ import org.springframework.http.HttpStatusCode;
 public enum ErrorCode {
     BAD_REQUEST(HttpStatus.BAD_REQUEST, "common.bad-request", "The request cannot be processed as it was sent."),
     UNAUTHENTICATED(HttpStatus.UNAUTHORIZED, "auth.unauthenticated", "Sign in to continue."),
+    INVALID_CREDENTIALS(
+            HttpStatus.UNAUTHORIZED, "auth.invalid-credentials", "The e-mail address or the password is wrong."),
     FORBIDDEN(HttpStatus.FORBIDDEN, "auth.forbidden", "This action is not allowed for the account."),
     CSRF(HttpStatus.FORBIDDEN, "auth.csrf", "The request has no valid anti-forgery token."),
     NOT_FOUND(HttpStatus.NOT_FOUND, "common.not-found", "The requested address does not exist."),

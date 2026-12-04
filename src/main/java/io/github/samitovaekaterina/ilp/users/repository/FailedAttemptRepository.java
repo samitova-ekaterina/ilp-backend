@@ -19,7 +19,12 @@ public interface FailedAttemptRepository extends Repository<FailedAttempt, Long>
 
     FailedAttempt save(FailedAttempt attempt);
 
-    // Allowed for this table by a decision of the project: rows without failures for a day are removed.
+    // Allowed for this table by a decision of the project: a successful sign-in removes the count of the address.
+    @Modifying
+    @Query("delete from FailedAttempt a where a.kind = :kind and a.subjectHash = :subjectHash")
+    int deleteByKindAndSubjectHash(@Param("kind") AttemptKind kind, @Param("subjectHash") String subjectHash);
+
+    // Allowed by the same decision: rows without failures for a day are removed.
     @Modifying
     @Query("delete from FailedAttempt a where a.lastFailureAt < :moment")
     int deleteOlderThan(@Param("moment") Instant moment);

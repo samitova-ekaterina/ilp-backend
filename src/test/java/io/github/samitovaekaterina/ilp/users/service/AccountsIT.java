@@ -18,14 +18,14 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DataIntegrityViolationException;
 
-class AccountCreationIT extends IntegrationTestBase {
+class AccountsIT extends IntegrationTestBase {
 
     private static final String EMAIL = "carla@account-creation.test";
 
     private static final Instant MOMENT = Instant.parse("2026-12-04T10:00:00Z");
 
     @Autowired
-    private AccountCreation accountCreation;
+    private Accounts accounts;
 
     @PersistenceContext
     private EntityManager entityManager;
@@ -37,7 +37,7 @@ class AccountCreationIT extends IntegrationTestBase {
 
     @Test
     void theUserAndTheConsentsAreSavedTogetherWithTheWordsTheDatabaseExpects() {
-        AppUser saved = accountCreation.create(
+        AppUser saved = accounts.create(
                 aLearnerUnder18(), List.of(ConsentKind.MAIN, ConsentKind.STATISTICS), idOfThePolicy(), MOMENT);
 
         assertThat(saved.getId()).isNotNull();
@@ -58,8 +58,8 @@ class AccountCreationIT extends IntegrationTestBase {
 
     @Test
     void theWordsOfTheDatabaseAreReadBackAsTheValuesOfTheLists() {
-        Long id = accountCreation
-                .create(aLearnerUnder18(), List.of(ConsentKind.MAIN, ConsentKind.STATISTICS), idOfThePolicy(), MOMENT)
+        Long id = accounts.create(
+                        aLearnerUnder18(), List.of(ConsentKind.MAIN, ConsentKind.STATISTICS), idOfThePolicy(), MOMENT)
                 .getId();
 
         AppUser read = entityManager.find(AppUser.class, id);
@@ -80,13 +80,46 @@ class AccountCreationIT extends IntegrationTestBase {
         long noSuchPolicy = -1;
 
         // The user is saved first; the consent then points to a policy version that does not exist.
-        assertThatThrownBy(() ->
-                        accountCreation.create(aLearnerUnder18(), List.of(ConsentKind.MAIN), noSuchPolicy, MOMENT))
+        assertThatThrownBy(() -> accounts.create(aLearnerUnder18(), List.of(ConsentKind.MAIN), noSuchPolicy, MOMENT))
                 .isInstanceOf(DataIntegrityViolationException.class);
 
         Integer users =
                 asOwner().queryForObject("SELECT count(*) FROM core.app_user WHERE email = ?", Integer.class, EMAIL);
         assertThat(users).isZero();
+    }
+
+    @Test
+    void theHashOfThePasswordIsReplacedAndTheRestOfTheRowStays() {
+        Long id = accounts.create(aLearnerUnder18(), List.of(ConsentKind.MAIN), idOfThePolicy(), MOMENT)
+                .getId();
+
+        accounts.replacePasswordHash(EMAIL, "another-hash");
+
+        assertThat(asOwner()
+                        .queryForObject(
+                                "SELECT password_hash || ' ' || age_group || ' ' || adult_from FROM core.app_user"
+                                        + " WHERE id = ?",
+                                String.class,
+                                id))
+                .isEqualTo("another-hash 14-17 2028-06-01");
+    }
+
+    @Test
+    void replacingTheHashForAnAddressWithoutAnAccountChangesNothingAndIsNotAnError() {
+        accounts.replacePasswordHash("nobody@account-creation.test", "another-hash");
+
+        Integer users = asOwner()
+                .queryForObject(
+                        "SELECT count(*) FROM core.app_user WHERE password_hash = 'another-hash'", Integer.class);
+        assertThat(users).isZero();
+    }
+
+    @Test
+    void anAccountIsFoundByItsAddress() {
+        accounts.create(aLearnerUnder18(), List.of(ConsentKind.MAIN), idOfThePolicy(), MOMENT);
+
+        assertThat(accounts.findByEmail(EMAIL)).map(AppUser::getEmail).contains(EMAIL);
+        assertThat(accounts.findByEmail("nobody@account-creation.test")).isEmpty();
     }
 
     private static AppUser aLearnerUnder18() {

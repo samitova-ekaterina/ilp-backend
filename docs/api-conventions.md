@@ -53,13 +53,14 @@ An error is never returned with the code 200.
 
 ## Sign-in and access
 
-- Every address requires sign-in, except the open ones. They are listed in one place, the class `OpenAddresses`: the health check, the build information, the description of the API with its page and the reference lists the registration form needs (languages, countries and the current policy version) and the registration itself, `POST /api/v1/users`. The metrics are open only on a developer's computer.
+- Every address requires sign-in, except the open ones. They are listed in one place, the class `OpenAddresses`: the health check, the build information, the description of the API with its page, the reference lists the registration form needs (languages, countries and the current policy version), the registration, `POST /api/v1/users`, and the sign-in, `POST /api/v1/sessions`. The metrics are open only on a developer's computer.
 - A visitor who is not signed in gets the answer 401 at every other address, also at one that does not exist: the answer does not tell which addresses exist.
 - A changing request (`POST`, `PUT`, `PATCH`, `DELETE`) carries the anti-forgery token. The server gives the token in the cookie `XSRF-TOKEN` with its first answer; the front end returns the value of the cookie in the header `X-XSRF-TOKEN`. A reading request needs no token.
 
 | Code | Name of the error | When |
 |---|---|---|
 | 401 | `auth.unauthenticated` | The user is not signed in or the session has ended |
+| 401 | `auth.invalid-credentials` | A sign-in with a wrong e-mail address or a wrong password: one answer for both, so it does not tell whether the address has an account |
 | 403 | `auth.forbidden` | The role of the user does not allow the action |
 | 403 | `auth.csrf` | A changing request has no anti-forgery token, or the token is wrong |
 

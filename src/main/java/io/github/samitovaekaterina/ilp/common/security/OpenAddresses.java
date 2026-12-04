@@ -22,7 +22,8 @@ public final class OpenAddresses {
             new Address(HttpMethod.GET, "/api/v1/languages"),
             new Address(HttpMethod.GET, "/api/v1/countries"),
             new Address(HttpMethod.GET, "/api/v1/policy-versions/current"),
-            new Address(HttpMethod.POST, "/api/v1/users"));
+            new Address(HttpMethod.POST, "/api/v1/users"),
+            new Address(HttpMethod.POST, "/api/v1/sessions"));
 
     private static final List<Address> ONLY_ON_A_DEVELOPER_COMPUTER = List.of(
             new Address(HttpMethod.GET, "/actuator/metrics"), new Address(HttpMethod.GET, "/actuator/metrics/**"));

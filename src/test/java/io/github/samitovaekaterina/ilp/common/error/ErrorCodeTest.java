@@ -30,6 +30,13 @@ class ErrorCodeTest {
     }
 
     @Test
+    void aSignInThatDoesNotFitHasANameOfItsOwnAndNotSignedInStaysTheGeneralNameOfItsStatus() {
+        assertThat(ErrorCode.INVALID_CREDENTIALS.getCode()).isEqualTo("auth.invalid-credentials");
+        assertThat(ErrorCode.INVALID_CREDENTIALS.getStatus()).isEqualTo(HttpStatus.UNAUTHORIZED);
+        assertThat(ErrorCode.forStatus(HttpStatus.UNAUTHORIZED)).isEqualTo(ErrorCode.UNAUTHENTICATED);
+    }
+
+    @Test
     void aTakenAddressAndTooManyAttemptsHaveTheirOwnNames() {
         assertThat(ErrorCode.EMAIL_TAKEN.getCode()).isEqualTo("user.email-taken");
         assertThat(ErrorCode.EMAIL_TAKEN.getStatus()).isEqualTo(HttpStatus.CONFLICT);

@@ -62,6 +62,14 @@ class OpenAddressesTest {
     }
 
     @Test
+    void signInIsOpenOnlyForCreatingASession() {
+        assertThat(OpenAddresses.isOpen(HttpMethod.POST, "/api/v1/sessions")).isTrue();
+        assertThat(OpenAddresses.isOpen(HttpMethod.GET, "/api/v1/sessions")).isFalse();
+        assertThat(OpenAddresses.isOpen(HttpMethod.DELETE, "/api/v1/sessions/current"))
+                .isFalse();
+    }
+
+    @Test
     void metricsAreOpenOnlyOnADeveloperComputer() {
         assertThat(OpenAddresses.on(false))
                 .extracting(OpenAddresses.Address::pattern)

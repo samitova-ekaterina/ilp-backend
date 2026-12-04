@@ -11,19 +11,20 @@ import java.util.Optional;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-/** Writes a new account to the database, the user and the consents, all of them or nothing; tells whose an address is. */
+/** The accounts in the database. Every method is one short operation: all of it is done or nothing. */
 @Service
-public class AccountCreation {
+public class Accounts {
 
     private final AppUserRepository appUserRepository;
 
     private final ConsentRepository consentRepository;
 
-    public AccountCreation(AppUserRepository appUserRepository, ConsentRepository consentRepository) {
+    public Accounts(AppUserRepository appUserRepository, ConsentRepository consentRepository) {
         this.appUserRepository = appUserRepository;
         this.consentRepository = consentRepository;
     }
 
+    /** A new account: the user and the consents. */
     @Transactional
     public AppUser create(AppUser user, List<ConsentKind> consents, Long policyVersionId, Instant moment) {
         AppUser saved = appUserRepository.save(user);
@@ -37,5 +38,11 @@ public class AccountCreation {
     @Transactional(readOnly = true)
     public Optional<AppUser> findByEmail(String email) {
         return appUserRepository.findByEmail(email);
+    }
+
+    /** The row is read again inside the operation: nothing changed by another request in the meantime is lost. */
+    @Transactional
+    public void replacePasswordHash(String email, String passwordHash) {
+        appUserRepository.findByEmail(email).ifPresent(user -> user.changePasswordHash(passwordHash));
     }
 }

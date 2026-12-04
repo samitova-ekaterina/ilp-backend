@@ -92,6 +92,19 @@ class AttemptCounterTest {
     }
 
     @Test
+    void forgettingAnAddressRemovesItsCountOfThatKindAndNoOther() {
+        attempt(2);
+        counter.tryAttempt(AttemptKind.REGISTRATION, ADDRESS);
+        counter.tryAttempt(AttemptKind.SIGN_IN, "boris@example.com");
+
+        counter.forget(AttemptKind.SIGN_IN, ADDRESS);
+
+        assertThat(attempts.rows).hasSize(2);
+        attempt(3);
+        assertThat(counter.tryAttempt(AttemptKind.SIGN_IN, ADDRESS)).contains(Duration.ofSeconds(60));
+    }
+
+    @Test
     void anAddressWithoutFailuresForADayStartsItsCountAnew() {
         attempt(3);
         clock.advance(TestAttempts.FORGET_AFTER.plusSeconds(1));
