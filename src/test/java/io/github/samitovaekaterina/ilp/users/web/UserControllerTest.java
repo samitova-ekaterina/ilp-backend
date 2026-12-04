@@ -65,6 +65,7 @@ class UserControllerTest {
     @Test
     void theTextOfTheFormForTheLogHasNeitherThePasswordNorTheEmail() {
         assertThat(form("a quiet walk before breakfast").toString())
+                .isNotBlank()
                 .doesNotContain("quiet walk")
                 .doesNotContain("anna");
     }
