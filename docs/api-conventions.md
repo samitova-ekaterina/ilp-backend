@@ -32,6 +32,7 @@ These rules apply to every request the server accepts. They are checked in code 
 | 404 | There is no such address or item. Only a signed-in user gets this answer, see "Sign-in and access" |
 | 409 | The request contradicts the current state |
 | 415 | The type of the sent data is not supported |
+| 429 | Too many attempts in a row; the `Retry-After` header holds the number of seconds to wait |
 | 500 | An unexpected error on the server |
 
 An error is never returned with the code 200.
@@ -85,6 +86,13 @@ Every error has the same body, in the format of RFC 9457 (Problem Details for HT
 | `code` | The permanent name of the error. The front end uses it to show a message in the language of the user; the server does not translate messages |
 | `requestId` | The number of the request, the same as in the `X-Request-Id` header. A user can quote it when reporting a problem |
 | `errors` | Only when the input is invalid: the list of form fields or request parameters to correct. Each item holds `field`, the name of the field or parameter, and `code`, the permanent name of the reason, such as `not-blank`, `email`, `min`, `type-mismatch` or `missing`. The entered value is never returned |
+
+A refusal by a rule of the application has a name of its own:
+
+| Code | Name of the error | When |
+|---|---|---|
+| 409 | `user.email-taken` | A registration with an e-mail address that already has an account. The owner of the address gets a letter about the attempt |
+| 429 | `auth.too-many-attempts` | Too many failed attempts in a row for one e-mail address. The `Retry-After` header holds the number of seconds until the next attempt is accepted |
 
 The names of errors are kept in one place, the enum `ErrorCode`. The response never contains a stack trace, a class name or the text of a database query: these go to the log only.
 

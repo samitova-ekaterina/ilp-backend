@@ -29,12 +29,6 @@ class LeakedPasswordFileTest {
     }
 
     @Test
-    void aPasswordIsLookedUpByItsSha256HashInLowerCaseHex() {
-        assertThat(LeakedPasswordFile.hashOf("123456789987654321"))
-                .isEqualTo("5ffed2e1bd56b37e3a974a269a1c26a9af87f6854ca60448473a729256ee040f");
-    }
-
-    @Test
     void theFileHoldsOnlyHashesAndAsManyAsTheDocumentationSays() throws IOException {
         List<String> lines = new ClassPathResource(LeakedPasswordFile.RESOURCE)
                 .getContentAsString(StandardCharsets.US_ASCII)

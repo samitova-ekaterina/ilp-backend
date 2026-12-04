@@ -33,4 +33,15 @@ class LanguageServiceTest {
     void aCodeOfNoLanguageGivesNothing() {
         assertThat(service.findIdByCode("xx")).isEmpty();
     }
+
+    @Test
+    void anotherModuleGetsTheCodeOfALanguageByItsRowNumber() {
+        assertThat(service.findCodeById(2L)).contains("ru");
+        assertThat(service.findCodeById(1L)).contains("en");
+    }
+
+    @Test
+    void aRowNumberOfNoLanguageGivesNothing() {
+        assertThat(service.findCodeById(99L)).isEmpty();
+    }
 }

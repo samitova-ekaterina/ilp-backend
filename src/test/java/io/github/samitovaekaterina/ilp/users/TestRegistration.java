@@ -4,24 +4,31 @@ import static io.github.samitovaekaterina.ilp.reference.TestCountries.country;
 import static io.github.samitovaekaterina.ilp.reference.TestLanguages.language;
 import static io.github.samitovaekaterina.ilp.reference.TestPolicyVersions.policyVersion;
 
+import io.github.samitovaekaterina.ilp.mail.service.RecordingMailService;
 import io.github.samitovaekaterina.ilp.reference.TestCountries;
 import io.github.samitovaekaterina.ilp.reference.TestLanguages;
 import io.github.samitovaekaterina.ilp.reference.service.CountryService;
 import io.github.samitovaekaterina.ilp.reference.service.LanguageService;
 import io.github.samitovaekaterina.ilp.reference.service.PolicyVersionService;
+import io.github.samitovaekaterina.ilp.users.model.AgeGroup;
 import io.github.samitovaekaterina.ilp.users.model.AppUser;
 import io.github.samitovaekaterina.ilp.users.model.Consent;
+import io.github.samitovaekaterina.ilp.users.model.RegistrationRole;
+import io.github.samitovaekaterina.ilp.users.repository.AppUserRepository;
 import io.github.samitovaekaterina.ilp.users.service.AccountCreation;
 import io.github.samitovaekaterina.ilp.users.service.LeakedPasswordFile;
 import io.github.samitovaekaterina.ilp.users.service.PasswordRules;
 import io.github.samitovaekaterina.ilp.users.service.RegistrationCommand;
 import io.github.samitovaekaterina.ilp.users.service.RegistrationService;
+import io.github.samitovaekaterina.ilp.users.service.TakenEmailNotice;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.stream.Stream;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.util.ReflectionTestUtils;
 
@@ -44,6 +51,18 @@ public final class TestRegistration {
 
     public final List<Consent> savedConsents = new ArrayList<>();
 
+    public final RecordingMailService letters = new RecordingMailService();
+
+    public final TestAttempts attempts = new TestAttempts();
+
+    /** Set by a test: another form with the same address is saved at the moment this one is. */
+    public boolean anotherFormIsSavedFirst;
+
+    /** Set by a test: the database refuses the account for a reason that has nothing to do with the address. */
+    public boolean theDatabaseRefusesTheAccount;
+
+    private final List<AppUser> usersOfOthers = new ArrayList<>();
+
     public RegistrationService service() {
         Clock clock = Clock.fixed(NOW, ZoneOffset.UTC);
         CountryService countries =
@@ -53,18 +72,35 @@ public final class TestRegistration {
         PolicyVersionService policies =
                 new PolicyVersionService(day -> Optional.of(policyVersion(ID_OF_THE_POLICY, "1.0")), clock);
         PasswordRules passwords = new PasswordRules(new LeakedPasswordFile(), password -> false);
-        AccountCreation accounts = new AccountCreation(
-                user -> {
-                    // The database gives the number of the row when it saves; here the stand-in does.
-                    ReflectionTestUtils.setField(user, "id", ID_OF_THE_NEW_USER);
-                    savedUsers.add(user);
-                    return user;
-                },
-                consent -> {
-                    savedConsents.add(consent);
-                    return consent;
-                });
-        return new RegistrationService(countries, languages, policies, passwords, markingEncoder(), accounts, clock);
+        AccountCreation accounts = new AccountCreation(new Users(), consent -> {
+            savedConsents.add(consent);
+            return consent;
+        });
+        TakenEmailNotice notice = new TakenEmailNotice(TestMailTexts.source(), languages, letters);
+        return new RegistrationService(
+                countries,
+                languages,
+                policies,
+                passwords,
+                markingEncoder(),
+                accounts,
+                attempts.counter(clock),
+                notice,
+                clock);
+    }
+
+    /** An account that existed before the test: an adult learner with the screen in the given language. */
+    public void alreadyRegistered(String email, long languageId) {
+        usersOfOthers.add(new AppUser(
+                email,
+                "hashed:the password of the owner",
+                ID_OF_LITHUANIA,
+                AgeGroup.ADULT,
+                RegistrationRole.LEARNER,
+                languageId,
+                NOW,
+                "Europe/Vilnius",
+                null));
     }
 
     /** A form of an adult learner from Lithuania with everything in order; a test changes what it checks. */
@@ -85,6 +121,32 @@ public final class TestRegistration {
                 return encode(rawPassword).equals(encodedPassword);
             }
         };
+    }
+
+    private final class Users implements AppUserRepository {
+
+        @Override
+        public AppUser save(AppUser user) {
+            if (theDatabaseRefusesTheAccount) {
+                throw new DataIntegrityViolationException("ck_app_user__something_else");
+            }
+            if (anotherFormIsSavedFirst) {
+                // The same data stand for the row of the other form: only its address matters here.
+                usersOfOthers.add(user);
+                throw new DataIntegrityViolationException("uq_app_user__email");
+            }
+            // The database gives the number of the row when it saves; here the stand-in does.
+            ReflectionTestUtils.setField(user, "id", ID_OF_THE_NEW_USER);
+            savedUsers.add(user);
+            return user;
+        }
+
+        @Override
+        public Optional<AppUser> findByEmail(String email) {
+            return Stream.concat(savedUsers.stream(), usersOfOthers.stream())
+                    .filter(user -> user.getEmail().equals(email))
+                    .findFirst();
+        }
     }
 
     public static final class Form {

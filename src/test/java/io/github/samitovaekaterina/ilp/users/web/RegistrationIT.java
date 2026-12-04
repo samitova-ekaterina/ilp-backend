@@ -2,8 +2,11 @@ package io.github.samitovaekaterina.ilp.users.web;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.hasItem;
+import static org.hamcrest.Matchers.matchesPattern;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.cookie;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -11,6 +14,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.github.samitovaekaterina.ilp.AntiForgery;
 import io.github.samitovaekaterina.ilp.IntegrationTestBase;
+import io.github.samitovaekaterina.ilp.mail.service.Mail;
+import io.github.samitovaekaterina.ilp.mail.service.RecordingMailService;
+import io.github.samitovaekaterina.ilp.users.TestMailTexts;
 import jakarta.servlet.http.Cookie;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
@@ -35,8 +41,13 @@ class RegistrationIT extends IntegrationTestBase {
     @Autowired
     private MockMvc mockMvc;
 
+    @Autowired
+    private RecordingMailService sentLetters;
+
     @AfterEach
     void removeWhatTheTestRegistered() {
+        sentLetters.forgetLetters();
+        asOwner().update("DELETE FROM core.failed_attempt");
         asOwner().update("DELETE FROM core.spring_session");
         asOwner().update("DELETE FROM core.app_user WHERE email LIKE '%@registration.test'");
     }
@@ -164,6 +175,60 @@ class RegistrationIT extends IntegrationTestBase {
                 .andExpect(jsonPath("$.errors[?(@.field == 'password')].code").value(hasItem("compromised")));
 
         assertThat(registeredUsers()).isZero();
+    }
+
+    @Test
+    void anAddressThatAlreadyHasAnAccountIsRefusedAndTheOwnerGetsALetterInTheLanguageOfTheirScreen() throws Exception {
+        register(validForm()).andExpect(status().isCreated());
+        Map<String, Object> sameAddressInAnotherCase = validForm();
+        sameAddressInAnotherCase.put("email", "ANNA.Learner@Registration.Test");
+
+        register(sameAddressInAnotherCase)
+                .andExpect(status().isConflict())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(jsonPath("$.code").value("user.email-taken"))
+                .andExpect(cookie().doesNotExist("SESSION"));
+
+        assertThat(registeredUsers()).isEqualTo(1);
+        // The owner chose the Russian screen at registration, so the letter is in Russian.
+        assertThat(sentLetters.letters())
+                .containsExactly(new Mail(
+                        EMAIL,
+                        TestMailTexts.RUSSIAN_SUBJECT_OF_TAKEN_EMAIL,
+                        TestMailTexts.RUSSIAN_TEXT_OF_TAKEN_EMAIL));
+    }
+
+    @Test
+    void theAttemptWithATakenAddressIsCountedInTheDatabaseUnderAHashOfTheAddress() throws Exception {
+        register(validForm()).andExpect(status().isCreated());
+
+        register(validForm()).andExpect(status().isConflict());
+
+        Map<String, Object> row = asOwner()
+                .queryForMap("SELECT attempt_kind, subject_hash, failures, paused_until FROM core.failed_attempt");
+        assertThat(row)
+                .containsEntry("attempt_kind", "registration")
+                .containsEntry("failures", 1)
+                .containsEntry("paused_until", null);
+        assertThat((String) row.get("subject_hash")).matches("[0-9a-f]{64}").doesNotContain("anna");
+    }
+
+    @Test
+    void theFourthAttemptWithATakenAddressIsToldToWaitAndBringsNoFourthLetter() throws Exception {
+        register(validForm()).andExpect(status().isCreated());
+        register(validForm()).andExpect(status().isConflict());
+        register(validForm()).andExpect(status().isConflict());
+        register(validForm()).andExpect(status().isConflict());
+
+        register(validForm())
+                .andExpect(status().isTooManyRequests())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(jsonPath("$.code").value("auth.too-many-attempts"))
+                // A minute at most, in whole seconds: 60 or a little less when the request took a moment.
+                .andExpect(header().string("Retry-After", matchesPattern("60|[1-5]?[0-9]")));
+
+        assertThat(sentLetters.letters()).hasSize(3);
+        assertThat(registeredUsers()).isEqualTo(1);
     }
 
     @Test

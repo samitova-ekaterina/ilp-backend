@@ -4,9 +4,6 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
-import java.util.HexFormat;
 import java.util.Set;
 import java.util.stream.Collectors;
 import org.springframework.core.io.ClassPathResource;
@@ -21,16 +18,7 @@ public class LeakedPasswordFile {
     private final Set<String> hashes = read();
 
     public boolean contains(String password) {
-        return hashes.contains(hashOf(password));
-    }
-
-    static String hashOf(String password) {
-        try {
-            byte[] hash = MessageDigest.getInstance("SHA-256").digest(password.getBytes(StandardCharsets.UTF_8));
-            return HexFormat.of().formatHex(hash);
-        } catch (NoSuchAlgorithmException e) {
-            throw new IllegalStateException("Every Java has SHA-256", e);
-        }
+        return hashes.contains(Sha256.hex(password));
     }
 
     // Read once, when the application starts: the file is small and never changes while the application runs.

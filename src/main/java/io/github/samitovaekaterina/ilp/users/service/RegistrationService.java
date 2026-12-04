@@ -1,7 +1,9 @@
 package io.github.samitovaekaterina.ilp.users.service;
 
+import io.github.samitovaekaterina.ilp.common.error.ErrorCode;
 import io.github.samitovaekaterina.ilp.common.error.InvalidInputException;
 import io.github.samitovaekaterina.ilp.common.error.InvalidInputException.Violation;
+import io.github.samitovaekaterina.ilp.common.error.RefusalException;
 import io.github.samitovaekaterina.ilp.common.security.Role;
 import io.github.samitovaekaterina.ilp.common.security.SignedInUser;
 import io.github.samitovaekaterina.ilp.reference.service.CountryInfo;
@@ -11,9 +13,11 @@ import io.github.samitovaekaterina.ilp.reference.service.PolicyInfo;
 import io.github.samitovaekaterina.ilp.reference.service.PolicyVersionService;
 import io.github.samitovaekaterina.ilp.users.model.AgeGroup;
 import io.github.samitovaekaterina.ilp.users.model.AppUser;
+import io.github.samitovaekaterina.ilp.users.model.AttemptKind;
 import io.github.samitovaekaterina.ilp.users.model.ConsentKind;
 import io.github.samitovaekaterina.ilp.users.model.RegistrationRole;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.YearMonth;
@@ -22,6 +26,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 
@@ -54,6 +59,10 @@ public class RegistrationService {
 
     private final AccountCreation accountCreation;
 
+    private final AttemptCounter attemptCounter;
+
+    private final TakenEmailNotice takenEmailNotice;
+
     private final Clock clock;
 
     public RegistrationService(
@@ -63,6 +72,8 @@ public class RegistrationService {
             PasswordRules passwordRules,
             PasswordEncoder passwordEncoder,
             AccountCreation accountCreation,
+            AttemptCounter attemptCounter,
+            TakenEmailNotice takenEmailNotice,
             Clock clock) {
         this.countryService = countryService;
         this.languageService = languageService;
@@ -70,10 +81,15 @@ public class RegistrationService {
         this.passwordRules = passwordRules;
         this.passwordEncoder = passwordEncoder;
         this.accountCreation = accountCreation;
+        this.attemptCounter = attemptCounter;
+        this.takenEmailNotice = takenEmailNotice;
         this.clock = clock;
     }
 
-    /** Creates the account or names every broken rule with its field; returns who is now signed in. */
+    /**
+     * Creates the account and returns who is now signed in; names every broken rule with its field; refuses an address
+     * that is taken.
+     */
     public SignedInUser register(RegistrationCommand command) {
         List<Violation> violations = new ArrayList<>();
         Instant now = clock.instant();
@@ -131,6 +147,11 @@ public class RegistrationService {
         }
 
         String email = EmailAddress.normalize(command.email());
+        // Before the password is hashed: hashing is slow on purpose, and a refused form needs no hash.
+        Optional<AppUser> owner = accountCreation.findByEmail(email);
+        if (owner.isPresent()) {
+            throw takenBy(owner.get());
+        }
         AppUser user = new AppUser(
                 email,
                 passwordEncoder.encode(command.password()),
@@ -144,8 +165,29 @@ public class RegistrationService {
         List<ConsentKind> consents = command.statisticsConsent()
                 ? List.of(ConsentKind.MAIN, ConsentKind.STATISTICS)
                 : List.of(ConsentKind.MAIN);
-        AppUser saved = accountCreation.create(user, consents, policy.id(), now);
+        AppUser saved;
+        try {
+            saved = accountCreation.create(user, consents, policy.id(), now);
+        } catch (DataIntegrityViolationException refusedByTheDatabase) {
+            // Two forms with one address at once: both pass the check above, and the database lets one in.
+            Optional<AppUser> savedFirst = accountCreation.findByEmail(email);
+            if (savedFirst.isEmpty()) {
+                throw refusedByTheDatabase;
+            }
+            throw takenBy(savedFirst.get());
+        }
         return new SignedInUser(saved.getId(), email, Set.of(saved.isTeaches() ? Role.TEACHER : Role.LEARNER));
+    }
+
+    // The owner learns about the attempt from a letter. Repeated attempts are paused: otherwise anyone could fill
+    // the mailbox of the owner with such letters.
+    private RefusalException takenBy(AppUser owner) {
+        Optional<Duration> pause = attemptCounter.tryAttempt(AttemptKind.REGISTRATION, owner.getEmail());
+        if (pause.isPresent()) {
+            return new RefusalException(ErrorCode.TOO_MANY_ATTEMPTS, pause.get());
+        }
+        takenEmailNotice.sendTo(owner);
+        return new RefusalException(ErrorCode.EMAIL_TAKEN);
     }
 
     private static boolean isAMonthOfBirth(int year, int month, LocalDate today) {

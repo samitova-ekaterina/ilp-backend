@@ -38,6 +38,13 @@ public final class TestLanguages {
                         .filter(language -> language.getCode().equals(code))
                         .findFirst();
             }
+
+            @Override
+            public Optional<Language> findById(Long id) {
+                return List.of(languages).stream()
+                        .filter(language -> id.equals(language.getId()))
+                        .findFirst();
+            }
         };
     }
 }

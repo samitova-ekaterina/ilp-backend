@@ -1,6 +1,9 @@
 package io.github.samitovaekaterina.ilp.common.web;
 
+import io.github.samitovaekaterina.ilp.common.error.ErrorCode;
 import io.github.samitovaekaterina.ilp.common.error.InvalidInputException;
+import io.github.samitovaekaterina.ilp.common.error.RefusalException;
+import java.time.Duration;
 import java.util.List;
 import org.slf4j.MDC;
 import org.springframework.context.MessageSourceResolvable;
@@ -47,6 +50,16 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
         return respond(ex, ErrorCode.BAD_REQUEST, request);
     }
 
+    // A refusal by a rule of the application; one that passes with time tells the client how long to wait.
+    @ExceptionHandler(RefusalException.class)
+    public ResponseEntity<Object> handleRefusal(RefusalException ex, WebRequest request) {
+        HttpHeaders headers = new HttpHeaders();
+        if (ex.getRetryAfter() != null) {
+            headers.set(HttpHeaders.RETRY_AFTER, String.valueOf(wholeSecondsRoundedUp(ex.getRetryAfter())));
+        }
+        return respond(ex, ex.getErrorCode(), headers, ex.getErrorCode().getStatus(), request);
+    }
+
     // The refusals of Spring Security arrive here through RefusalHandler: they are raised before any controller.
     @ExceptionHandler(AuthenticationException.class)
     public ResponseEntity<Object> handleNotSignedIn(AuthenticationException ex, WebRequest request) {
@@ -78,6 +91,11 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
             problem.setProperty("errors", violations);
         }
         return super.handleExceptionInternal(ex, problem, headers, statusCode, request);
+    }
+
+    // Rounded up: a client that waits exactly this long must not come back before the pause ends.
+    private static long wholeSecondsRoundedUp(Duration duration) {
+        return duration.plusSeconds(1).minusNanos(1).toSeconds();
     }
 
     private static List<FieldViolation> violations(Exception ex) {

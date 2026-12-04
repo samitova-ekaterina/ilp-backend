@@ -1,4 +1,4 @@
-package io.github.samitovaekaterina.ilp.common.web;
+package io.github.samitovaekaterina.ilp.common.error;
 
 import static org.assertj.core.api.Assertions.assertThat;
 

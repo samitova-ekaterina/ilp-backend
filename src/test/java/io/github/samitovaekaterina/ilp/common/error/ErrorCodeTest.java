@@ -1,4 +1,4 @@
-package io.github.samitovaekaterina.ilp.common.web;
+package io.github.samitovaekaterina.ilp.common.error;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -16,9 +16,8 @@ class ErrorCodeTest {
 
     @Test
     void aStatusWithSeveralNamesGivesItsGeneralName() {
-        ErrorCode code = ErrorCode.forStatus(HttpStatus.FORBIDDEN);
-
-        assertThat(code).isEqualTo(ErrorCode.FORBIDDEN);
+        assertThat(ErrorCode.forStatus(HttpStatus.FORBIDDEN)).isEqualTo(ErrorCode.FORBIDDEN);
+        assertThat(ErrorCode.forStatus(HttpStatus.CONFLICT)).isEqualTo(ErrorCode.CONFLICT);
     }
 
     @Test
@@ -28,6 +27,14 @@ class ErrorCodeTest {
         assertThat(ErrorCode.FORBIDDEN.getCode()).isEqualTo("auth.forbidden");
         assertThat(ErrorCode.CSRF.getCode()).isEqualTo("auth.csrf");
         assertThat(ErrorCode.CSRF.getStatus()).isEqualTo(HttpStatus.FORBIDDEN);
+    }
+
+    @Test
+    void aTakenAddressAndTooManyAttemptsHaveTheirOwnNames() {
+        assertThat(ErrorCode.EMAIL_TAKEN.getCode()).isEqualTo("user.email-taken");
+        assertThat(ErrorCode.EMAIL_TAKEN.getStatus()).isEqualTo(HttpStatus.CONFLICT);
+        assertThat(ErrorCode.TOO_MANY_ATTEMPTS.getCode()).isEqualTo("auth.too-many-attempts");
+        assertThat(ErrorCode.TOO_MANY_ATTEMPTS.getStatus()).isEqualTo(HttpStatus.TOO_MANY_REQUESTS);
     }
 
     @Test

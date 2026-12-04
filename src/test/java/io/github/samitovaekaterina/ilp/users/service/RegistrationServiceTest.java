@@ -4,10 +4,14 @@ import static io.github.samitovaekaterina.ilp.users.TestRegistration.validForm;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import io.github.samitovaekaterina.ilp.common.error.ErrorCode;
 import io.github.samitovaekaterina.ilp.common.error.InvalidInputException;
 import io.github.samitovaekaterina.ilp.common.error.InvalidInputException.Violation;
+import io.github.samitovaekaterina.ilp.common.error.RefusalException;
 import io.github.samitovaekaterina.ilp.common.security.Role;
 import io.github.samitovaekaterina.ilp.common.security.SignedInUser;
+import io.github.samitovaekaterina.ilp.mail.service.Mail;
+import io.github.samitovaekaterina.ilp.users.TestMailTexts;
 import io.github.samitovaekaterina.ilp.users.TestRegistration;
 import io.github.samitovaekaterina.ilp.users.TestRegistration.Form;
 import io.github.samitovaekaterina.ilp.users.model.AgeGroup;
@@ -15,13 +19,18 @@ import io.github.samitovaekaterina.ilp.users.model.AppUser;
 import io.github.samitovaekaterina.ilp.users.model.Consent;
 import io.github.samitovaekaterina.ilp.users.model.ConsentKind;
 import io.github.samitovaekaterina.ilp.users.model.RegistrationRole;
+import java.time.Duration;
 import java.time.LocalDate;
 import java.util.Set;
 import org.junit.jupiter.api.Test;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.test.util.ReflectionTestUtils;
 
 // The clock of these tests stands at 4 December 2026; the country is Lithuania with the age of consent 14.
 class RegistrationServiceTest {
+
+    // The address of the valid form, in the form it is stored in.
+    private static final String OWNER = "anna.learner@example.com";
 
     private final TestRegistration registration = new TestRegistration();
 
@@ -204,6 +213,83 @@ class RegistrationServiceTest {
                 new Violation("password", "size"),
                 new Violation("acceptedPolicyVersion", "outdated"),
                 new Violation("role", "teacher-under-18"));
+    }
+
+    @Test
+    void anAddressThatAlreadyHasAnAccountIsRefusedByItsNameWhateverTheCaseOfItsLetters() {
+        registration.alreadyRegistered(OWNER, TestRegistration.ID_OF_RUSSIAN);
+        Form form = validForm();
+        form.email = " Anna.Learner@EXAMPLE.com ";
+
+        assertRefusedAs(form, ErrorCode.EMAIL_TAKEN, null);
+
+        assertThat(registration.savedUsers).isEmpty();
+        assertThat(registration.savedConsents).isEmpty();
+    }
+
+    @Test
+    void theOwnerOfTheTakenAddressGetsALetterInTheLanguageOfTheirScreen() {
+        registration.alreadyRegistered(OWNER, TestRegistration.ID_OF_RUSSIAN);
+
+        assertRefusedAs(validForm(), ErrorCode.EMAIL_TAKEN, null);
+
+        assertThat(registration.letters.letters())
+                .containsExactly(new Mail(
+                        OWNER,
+                        TestMailTexts.RUSSIAN_SUBJECT_OF_TAKEN_EMAIL,
+                        TestMailTexts.RUSSIAN_TEXT_OF_TAKEN_EMAIL));
+    }
+
+    @Test
+    void theFourthAttemptWithATakenAddressIsToldToWaitAndBringsNoFourthLetter() {
+        registration.alreadyRegistered(OWNER, TestRegistration.ID_OF_RUSSIAN);
+        assertRefusedAs(validForm(), ErrorCode.EMAIL_TAKEN, null);
+        assertRefusedAs(validForm(), ErrorCode.EMAIL_TAKEN, null);
+        assertRefusedAs(validForm(), ErrorCode.EMAIL_TAKEN, null);
+
+        assertRefusedAs(validForm(), ErrorCode.TOO_MANY_ATTEMPTS, Duration.ofSeconds(60));
+
+        assertThat(registration.letters.letters()).hasSize(3);
+    }
+
+    @Test
+    void aFormThatBreaksARuleIsAnsweredWithTheRuleAndTheOwnerOfTheAddressGetsNoLetter() {
+        registration.alreadyRegistered(OWNER, TestRegistration.ID_OF_RUSSIAN);
+        Form form = validForm();
+        form.password = "short";
+
+        assertRefused(form, new Violation("password", "size"));
+
+        assertThat(registration.letters.letters()).isEmpty();
+        assertThat(registration.attempts.rows).isEmpty();
+    }
+
+    @Test
+    void ofTwoFormsWithOneAddressSentAtOnceTheSecondIsAnsweredAsATakenAddress() {
+        registration.anotherFormIsSavedFirst = true;
+
+        assertRefusedAs(validForm(), ErrorCode.EMAIL_TAKEN, null);
+
+        assertThat(registration.savedUsers).isEmpty();
+        assertThat(registration.letters.letters()).extracting(Mail::to).containsExactly(OWNER);
+    }
+
+    @Test
+    void aRefusalOfTheDatabaseThatIsNotAboutTheAddressStaysAnError() {
+        registration.theDatabaseRefusesTheAccount = true;
+
+        assertThatThrownBy(() -> service.register(validForm().toCommand()))
+                .isInstanceOf(DataIntegrityViolationException.class);
+
+        assertThat(registration.letters.letters()).isEmpty();
+    }
+
+    private void assertRefusedAs(Form form, ErrorCode reason, Duration timeToWait) {
+        assertThatThrownBy(() -> service.register(form.toCommand()))
+                .isInstanceOfSatisfying(RefusalException.class, refusal -> {
+                    assertThat(refusal.getErrorCode()).isEqualTo(reason);
+                    assertThat(refusal.getRetryAfter()).isEqualTo(timeToWait);
+                });
     }
 
     private void assertRefused(Form form, Violation... expected) {

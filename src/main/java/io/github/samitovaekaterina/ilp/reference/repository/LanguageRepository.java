@@ -10,4 +10,6 @@ public interface LanguageRepository extends Repository<Language, Long> {
     List<Language> findAllByOrderByNameAsc();
 
     Optional<Language> findByCode(String code);
+
+    Optional<Language> findById(Long id);
 }

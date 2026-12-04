@@ -1,4 +1,4 @@
-package io.github.samitovaekaterina.ilp.common.web;
+package io.github.samitovaekaterina.ilp.common.error;
 
 import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpStatusCode;
@@ -13,10 +13,14 @@ public enum ErrorCode {
             HttpStatus.METHOD_NOT_ALLOWED,
             "common.method-not-allowed",
             "The method is not supported for this address."),
+    CONFLICT(HttpStatus.CONFLICT, "common.conflict", "The request contradicts the current state."),
+    EMAIL_TAKEN(HttpStatus.CONFLICT, "user.email-taken", "An account with this e-mail address already exists."),
     UNSUPPORTED_MEDIA_TYPE(
             HttpStatus.UNSUPPORTED_MEDIA_TYPE,
             "common.unsupported-media-type",
             "The type of the sent data is not supported."),
+    TOO_MANY_ATTEMPTS(
+            HttpStatus.TOO_MANY_REQUESTS, "auth.too-many-attempts", "Too many attempts. Try again after a pause."),
     INTERNAL_ERROR(
             HttpStatus.INTERNAL_SERVER_ERROR, "common.internal-error", "An unexpected error occurred on the server.");
 

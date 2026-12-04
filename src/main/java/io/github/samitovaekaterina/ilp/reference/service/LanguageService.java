@@ -25,4 +25,9 @@ public class LanguageService {
     public Optional<Long> findIdByCode(String code) {
         return languageRepository.findByCode(code).map(Language::getId);
     }
+
+    /** For another module: the code of the language in the row with this number. */
+    public Optional<String> findCodeById(Long id) {
+        return languageRepository.findById(id).map(Language::getCode);
+    }
 }

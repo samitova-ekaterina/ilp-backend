@@ -84,6 +84,10 @@ public class AppUser extends BaseEntity {
         return registrationRole;
     }
 
+    public Long getInterfaceLanguageId() {
+        return interfaceLanguageId;
+    }
+
     public boolean isTeaches() {
         return teaches;
     }
