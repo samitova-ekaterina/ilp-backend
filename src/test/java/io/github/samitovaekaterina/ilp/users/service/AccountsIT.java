@@ -2,6 +2,7 @@ package io.github.samitovaekaterina.ilp.users.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.catchThrowable;
 
 import io.github.samitovaekaterina.ilp.IntegrationTestBase;
 import io.github.samitovaekaterina.ilp.users.model.AgeGroup;
@@ -10,6 +11,8 @@ import io.github.samitovaekaterina.ilp.users.model.ConsentKind;
 import io.github.samitovaekaterina.ilp.users.model.RegistrationRole;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
+import java.io.PrintWriter;
+import java.io.StringWriter;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
@@ -86,6 +89,20 @@ class AccountsIT extends IntegrationTestBase {
         Integer users =
                 asOwner().queryForObject("SELECT count(*) FROM core.app_user WHERE email = ?", Integer.class, EMAIL);
         assertThat(users).isZero();
+    }
+
+    @Test
+    void theErrorOfTheDatabaseAboutASecondAccountNamesTheRuleAndNotTheAddress() {
+        accounts.create(aLearnerUnder18(), List.of(ConsentKind.MAIN), idOfThePolicy(), MOMENT);
+
+        Throwable refusal = catchThrowable(
+                () -> accounts.create(aLearnerUnder18(), List.of(ConsentKind.MAIN), idOfThePolicy(), MOMENT));
+
+        assertThat(refusal).isInstanceOf(DataIntegrityViolationException.class);
+        // All that a log would get of the error: the error itself and every cause of it, each with its text.
+        StringWriter everything = new StringWriter();
+        refusal.printStackTrace(new PrintWriter(everything));
+        assertThat(everything.toString()).contains("uq_app_user__email").doesNotContain(EMAIL);
     }
 
     @Test

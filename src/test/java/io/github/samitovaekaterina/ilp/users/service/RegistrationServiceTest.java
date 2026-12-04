@@ -133,14 +133,17 @@ class RegistrationServiceTest {
     }
 
     @Test
-    void aLearnerUnder18MustNameTheMonthAndTheYearOfBirth() {
+    void aLearnerUnder18MustNameTheMonthAndTheYearOfBirthAndEachMissingOneIsNamedByItsOwnField() {
         Form withoutMonth = validForm().bornIn(2010, 5);
         withoutMonth.birthMonth = null;
         Form withoutYear = validForm().bornIn(2010, 5);
         withoutYear.birthYear = null;
+        Form withoutBoth = validForm();
+        withoutBoth.ageGroup = "14-17";
 
-        assertRefused(withoutMonth, new Violation("birthMonth", "required"));
-        assertRefused(withoutYear, new Violation("birthMonth", "required"));
+        assertRefused(withoutMonth, new Violation("birthMonth", "not-null"));
+        assertRefused(withoutYear, new Violation("birthYear", "not-null"));
+        assertRefused(withoutBoth, new Violation("birthYear", "not-null"), new Violation("birthMonth", "not-null"));
     }
 
     @Test

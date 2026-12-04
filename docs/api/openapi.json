@@ -32,7 +32,8 @@
       "MeResponse" : {
         "properties" : {
           "displayName" : {
-            "type" : "string"
+            "description" : "Null until the person has entered a name.",
+            "type" : [ "string", "null" ]
           },
           "email" : {
             "type" : "string"

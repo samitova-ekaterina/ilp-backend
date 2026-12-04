@@ -43,6 +43,14 @@ public class FailedAttempt extends BaseEntity {
         pausedUntil = pause.isZero() ? null : moment.plus(pause);
     }
 
+    /** A count whose last failure is before the given moment starts anew, as if the row had been removed. */
+    public void startAnewIfLastFailureBefore(Instant moment) {
+        if (lastFailureAt.isBefore(moment)) {
+            failures = 0;
+            pausedUntil = null;
+        }
+    }
+
     public boolean isPausedAt(Instant moment) {
         return pausedUntil != null && pausedUntil.isAfter(moment);
     }

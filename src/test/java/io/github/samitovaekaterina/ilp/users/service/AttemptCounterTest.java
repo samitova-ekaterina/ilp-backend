@@ -128,6 +128,31 @@ class AttemptCounterTest {
         assertThat(attempts.rows.get(0).getFailures()).isEqualTo(4);
     }
 
+    @Test
+    void aCountOlderThanADayStartsAnewAlsoBeforeTheCleanUpHasRun() {
+        attempt(3);
+        clock.advance(TestAttempts.FORGET_AFTER.plusMillis(1));
+
+        assertThat(counter.tryAttempt(AttemptKind.SIGN_IN, ADDRESS)).isEmpty();
+
+        assertThat(attempts.rows).hasSize(1);
+        assertThat(attempts.rows.get(0).getFailures()).isEqualTo(1);
+        assertThat(attempts.rows.get(0).getPausedUntil()).isNull();
+    }
+
+    @Test
+    void aCountExactlyADayOldIsKeptAsTheCleanUpWouldKeepIt() {
+        attempt(3);
+        clock.advance(TestAttempts.FORGET_AFTER);
+
+        counter.forgetOld();
+        assertThat(counter.tryAttempt(AttemptKind.SIGN_IN, ADDRESS)).isEmpty();
+
+        assertThat(attempts.rows.get(0).getFailures()).isEqualTo(4);
+        assertThat(attempts.rows.get(0).getPausedUntil())
+                .isEqualTo(clock.instant().plusSeconds(120));
+    }
+
     private void attempt(int times) {
         for (int time = 0; time < times; time++) {
             counter.tryAttempt(AttemptKind.SIGN_IN, ADDRESS);

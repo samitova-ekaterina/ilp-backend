@@ -17,6 +17,7 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import io.github.samitovaekaterina.ilp.AntiForgery;
 import io.github.samitovaekaterina.ilp.IntegrationTestBase;
 import jakarta.servlet.http.Cookie;
+import java.time.Duration;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import org.junit.jupiter.api.AfterEach;
@@ -110,6 +111,27 @@ class SignInIT extends IntegrationTestBase {
         assertThat(session.getValue()).isNotEqualTo(sessionOfTheRegistration.getValue());
         mockMvc.perform(get(CLOSED_ADDRESS).cookie(session)).andExpect(status().isNotFound());
         mockMvc.perform(get(CLOSED_ADDRESS).cookie(sessionOfTheRegistration)).andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void aSignInOverAnOlderSessionBeginsANewOneSoTheLifetimeIsCountedFromThisSignIn() throws Exception {
+        asOwner()
+                .update(
+                        "UPDATE core.spring_session SET creation_time = creation_time - ?",
+                        Duration.ofDays(10).toMillis());
+        long beforeTheSignIn = System.currentTimeMillis();
+
+        mockMvc.perform(post("/api/v1/sessions")
+                        .cookie(sessionOfTheRegistration)
+                        .with(AntiForgery.token())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(json(EMAIL, PASSWORD)))
+                .andExpect(status().isCreated());
+
+        // One row: the session of ten days ago is gone, and the one that stays was created at this sign-in.
+        assertThat(asOwner().queryForList("SELECT creation_time FROM core.spring_session", Long.class))
+                .hasSize(1)
+                .allSatisfy(created -> assertThat(created).isGreaterThanOrEqualTo(beforeTheSignIn));
     }
 
     @Test

@@ -37,7 +37,8 @@ public class RegistrationService {
 
     static final String UNKNOWN = "unknown";
 
-    static final String REQUIRED = "required";
+    // The name the check of the form itself gives to a field that is not sent.
+    static final String NOT_NULL = "not-null";
 
     static final String OUT_OF_RANGE = "out-of-range";
 
@@ -131,11 +132,16 @@ public class RegistrationService {
             if (role.isPresent() && role.get() == RegistrationRole.TEACHER) {
                 violations.add(new Violation("role", TEACHER_UNDER_18));
             }
-            if (command.birthYear() == null || command.birthMonth() == null) {
-                violations.add(new Violation("birthMonth", REQUIRED));
-            } else if (!isAMonthOfBirth(command.birthYear(), command.birthMonth(), today)) {
+            boolean dateOfBirthIsNamed = command.birthYear() != null && command.birthMonth() != null;
+            if (command.birthYear() == null) {
+                violations.add(new Violation("birthYear", NOT_NULL));
+            }
+            if (command.birthMonth() == null) {
+                violations.add(new Violation("birthMonth", NOT_NULL));
+            }
+            if (dateOfBirthIsNamed && !isAMonthOfBirth(command.birthYear(), command.birthMonth(), today)) {
                 violations.add(new Violation("birthMonth", OUT_OF_RANGE));
-            } else {
+            } else if (dateOfBirthIsNamed) {
                 ComingOfAge comingOfAge = new ComingOfAge(YearMonth.of(command.birthYear(), command.birthMonth()));
                 boolean tooYoung = country.isPresent()
                         && comingOfAge.isYoungerThan(country.get().consentAge(), today);

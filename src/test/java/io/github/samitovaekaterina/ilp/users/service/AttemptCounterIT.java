@@ -126,6 +126,22 @@ class AttemptCounterIT extends IntegrationTestBase {
     }
 
     @Test
+    void aRowTheCleanUpHasNotRemovedYetStartsItsCountAnewAndAFresherRowCountsOn() {
+        asOwner().update(ADD_ROW, Sha256.hex("old@attempt-counter.test"), "25 hours");
+        asOwner().update(ADD_ROW, Sha256.hex("fresh@attempt-counter.test"), "23 hours");
+
+        counter.tryAttempt(AttemptKind.SIGN_IN, "old@attempt-counter.test");
+        counter.tryAttempt(AttemptKind.SIGN_IN, "fresh@attempt-counter.test");
+
+        assertThat(asOwner()
+                        .queryForList(
+                                "SELECT subject_hash || ' ' || failures FROM core.failed_attempt ORDER BY failures",
+                                String.class))
+                .containsExactly(
+                        Sha256.hex("old@attempt-counter.test") + " 1", Sha256.hex("fresh@attempt-counter.test") + " 2");
+    }
+
+    @Test
     void rowsWithoutAFailureForADayAreRemovedAndFresherRowsStay() {
         asOwner().update(ADD_ROW, Sha256.hex("old@attempt-counter.test"), "25 hours");
         asOwner().update(ADD_ROW, Sha256.hex("fresh@attempt-counter.test"), "23 hours");

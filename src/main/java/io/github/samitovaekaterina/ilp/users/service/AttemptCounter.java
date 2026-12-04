@@ -53,6 +53,8 @@ public class AttemptCounter {
     private Optional<Duration> attempt(AttemptKind kind, String hash) {
         Instant now = clock.instant();
         Optional<FailedAttempt> found = failedAttemptRepository.findByKindAndSubjectHash(kind, hash);
+        // The border of the clean-up: a count does not depend on whether the clean-up has run since it grew old.
+        found.ifPresent(row -> row.startAnewIfLastFailureBefore(now.minus(settings.forgetAfter())));
         if (found.isPresent() && found.get().isPausedAt(now)) {
             return Optional.of(Duration.between(now, found.get().getPausedUntil()));
         }

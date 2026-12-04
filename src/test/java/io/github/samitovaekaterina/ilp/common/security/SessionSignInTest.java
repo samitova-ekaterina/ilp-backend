@@ -8,6 +8,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
+import org.springframework.mock.web.MockHttpSession;
 import org.springframework.security.core.context.SecurityContext;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.web.context.HttpSessionSecurityContextRepository;
@@ -52,12 +53,16 @@ class SessionSignInTest {
     }
 
     @Test
-    void aSessionBegunBeforeTheSignInGetsANewId() {
-        String idBefore = request.getSession(true).getId();
+    void aSessionBegunBeforeTheSignInIsClosedAndANewOneBeginsWithAnotherId() {
+        MockHttpSession earlier = (MockHttpSession) request.getSession(true);
+        earlier.setAttribute("kept-by-the-earlier-session", "anything");
 
         signIn.signIn(user, request, response);
 
-        assertThat(request.getSession(false).getId()).isNotEqualTo(idBefore);
+        assertThat(earlier.isInvalid()).isTrue();
+        assertThat(request.getSession(false).getId()).isNotEqualTo(earlier.getId());
+        assertThat(request.getSession(false).getAttribute("kept-by-the-earlier-session"))
+                .isNull();
     }
 
     @Test

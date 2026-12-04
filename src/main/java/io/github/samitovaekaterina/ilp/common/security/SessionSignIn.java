@@ -2,6 +2,7 @@ package io.github.samitovaekaterina.ilp.common.security;
 
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
+import jakarta.servlet.http.HttpSession;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContext;
@@ -26,9 +27,10 @@ public class SessionSignIn {
     }
 
     public void signIn(SignedInUser user, HttpServletRequest request, HttpServletResponse response) {
-        // A session begun before the sign-in gets a new id: an id planted by someone else becomes useless.
-        if (request.getSession(false) != null) {
-            request.changeSessionId();
+        // A session begun earlier is closed: a planted id becomes useless, the lifetime counts from this sign-in.
+        HttpSession earlier = request.getSession(false);
+        if (earlier != null) {
+            earlier.invalidate();
         }
         Authentication authentication =
                 UsernamePasswordAuthenticationToken.authenticated(user, null, user.authorities());
