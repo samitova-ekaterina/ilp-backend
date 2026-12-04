@@ -85,7 +85,7 @@ On the back end the command runs the check of the code format, the fast tests, t
 
 - The structure of the database is kept as one script: [`database/schema.sql`](database/schema.sql). The test `MigrationsIT` builds a database from the migrations, exports its structure with `pg_dump` and fails on any difference from this file, so the script cannot fall behind the migrations.
 - After a migration that changes the structure the test fails and writes the new script to `build/database/schema.sql`. Copy that file over `docs/database/schema.sql` and commit it together with the migration.
-- The same test rolls back every migration from `0048` on and compares the structure with a database that never had them, so a rollback that does not work or leaves something behind fails the checks.
+- The same test rolls back every migration from `0048` on and compares the structure with a database that never had them, so a rollback that does not work or leaves something behind fails the checks. It does this on a database with the test data and on one built without them, as the working database is.
 
 ## Checks on every push
 
