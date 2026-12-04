@@ -1,0 +1,80 @@
+package io.github.samitovaekaterina.ilp.common.security;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import jakarta.servlet.http.Cookie;
+import java.util.Set;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.mock.web.MockHttpServletRequest;
+import org.springframework.mock.web.MockHttpServletResponse;
+import org.springframework.security.core.context.SecurityContext;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.security.web.context.HttpSessionSecurityContextRepository;
+import org.springframework.security.web.csrf.CookieCsrfTokenRepository;
+
+class SessionSignInTest {
+
+    private final SignedInUser user = new SignedInUser(42L, "anna@example.com", Set.of(Role.LEARNER));
+
+    private final SessionSignIn signIn = new SessionSignIn(CookieCsrfTokenRepository.withHttpOnlyFalse());
+
+    private final MockHttpServletRequest request = new MockHttpServletRequest();
+
+    private final MockHttpServletResponse response = new MockHttpServletResponse();
+
+    @AfterEach
+    void forgetTheSignedInUser() {
+        // The sign-in also tells the current thread who is signed in; the next test must start without it.
+        SecurityContextHolder.clearContext();
+    }
+
+    @Test
+    void theSessionRemembersWhoIsSignedInUnderTheNumberOfTheUser() {
+        signIn.signIn(user, request, response);
+
+        SecurityContext remembered = (SecurityContext) request.getSession(false)
+                .getAttribute(HttpSessionSecurityContextRepository.SPRING_SECURITY_CONTEXT_KEY);
+        assertThat(remembered.getAuthentication().getPrincipal()).isEqualTo(user);
+        assertThat(remembered.getAuthentication().getName()).isEqualTo("42");
+        assertThat(remembered.getAuthentication().isAuthenticated()).isTrue();
+        assertThat(remembered.getAuthentication().getAuthorities())
+                .extracting(Object::toString)
+                .containsExactly("ROLE_LEARNER");
+    }
+
+    @Test
+    void theRestOfTheSameRequestAlreadyKnowsTheUser() {
+        signIn.signIn(user, request, response);
+
+        assertThat(SecurityContextHolder.getContext().getAuthentication().getPrincipal())
+                .isEqualTo(user);
+    }
+
+    @Test
+    void aSessionBegunBeforeTheSignInGetsANewId() {
+        String idBefore = request.getSession(true).getId();
+
+        signIn.signIn(user, request, response);
+
+        assertThat(request.getSession(false).getId()).isNotEqualTo(idBefore);
+    }
+
+    @Test
+    void theAntiForgeryTokenOfTheVisitorIsDropped() {
+        request.setCookies(new Cookie("XSRF-TOKEN", "the-token-of-the-visitor"));
+
+        signIn.signIn(user, request, response);
+
+        assertThat(response.getHeaders("Set-Cookie"))
+                .anySatisfy(
+                        cookie -> assertThat(cookie).startsWith("XSRF-TOKEN=;").contains("Max-Age=0"));
+    }
+
+    @Test
+    void aVisitorWithoutATokenGetsNoTokenCookieFromTheSignIn() {
+        signIn.signIn(user, request, response);
+
+        assertThat(response.getHeaders("Set-Cookie")).noneMatch(cookie -> cookie.startsWith("XSRF-TOKEN"));
+    }
+}

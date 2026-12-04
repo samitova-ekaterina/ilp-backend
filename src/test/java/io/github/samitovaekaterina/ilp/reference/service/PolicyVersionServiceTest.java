@@ -37,6 +37,14 @@ class PolicyVersionServiceTest {
     }
 
     @Test
+    void anotherModuleGetsTheRowNumberAndTheVersionNumberOfTheCurrentPolicy() {
+        PolicyVersionService service =
+                new PolicyVersionService(day -> Optional.of(policyVersion(5, "1.0")), LAST_EVENING_OF_2026);
+
+        assertThat(service.findCurrentInfo()).isEqualTo(new PolicyInfo(5L, "1.0"));
+    }
+
+    @Test
     void aDatabaseWithoutAVersionInForceIsAFaultOfTheServer() {
         PolicyVersionService service = new PolicyVersionService(day -> Optional.empty(), LAST_EVENING_OF_2026);
 

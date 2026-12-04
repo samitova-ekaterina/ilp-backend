@@ -1,0 +1,221 @@
+package io.github.samitovaekaterina.ilp.users.service;
+
+import static io.github.samitovaekaterina.ilp.users.TestRegistration.validForm;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import io.github.samitovaekaterina.ilp.common.error.InvalidInputException;
+import io.github.samitovaekaterina.ilp.common.error.InvalidInputException.Violation;
+import io.github.samitovaekaterina.ilp.common.security.Role;
+import io.github.samitovaekaterina.ilp.common.security.SignedInUser;
+import io.github.samitovaekaterina.ilp.users.TestRegistration;
+import io.github.samitovaekaterina.ilp.users.TestRegistration.Form;
+import io.github.samitovaekaterina.ilp.users.model.AgeGroup;
+import io.github.samitovaekaterina.ilp.users.model.AppUser;
+import io.github.samitovaekaterina.ilp.users.model.Consent;
+import io.github.samitovaekaterina.ilp.users.model.ConsentKind;
+import io.github.samitovaekaterina.ilp.users.model.RegistrationRole;
+import java.time.LocalDate;
+import java.util.Set;
+import org.junit.jupiter.api.Test;
+import org.springframework.test.util.ReflectionTestUtils;
+
+// The clock of these tests stands at 4 December 2026; the country is Lithuania with the age of consent 14.
+class RegistrationServiceTest {
+
+    private final TestRegistration registration = new TestRegistration();
+
+    private final RegistrationService service = registration.service();
+
+    @Test
+    void anAdultLearnerGetsAnAccountWithTheDataOfTheFormAndTheMomentOfTheClock() {
+        SignedInUser signedIn = service.register(validForm().toCommand());
+
+        assertThat(registration.savedUsers).hasSize(1);
+        AppUser user = registration.savedUsers.get(0);
+        assertThat(user.getEmail()).isEqualTo("anna.learner@example.com");
+        assertThat(user.getAgeGroup()).isEqualTo(AgeGroup.ADULT);
+        assertThat(user.getRegistrationRole()).isEqualTo(RegistrationRole.LEARNER);
+        assertThat(user.isTeaches()).isFalse();
+        assertThat(user.getAdultFrom()).isNull();
+        assertThat(field(user, "passwordHash")).isEqualTo("hashed:" + TestRegistration.GOOD_PASSWORD);
+        assertThat(field(user, "countryId")).isEqualTo(TestRegistration.ID_OF_LITHUANIA);
+        assertThat(field(user, "interfaceLanguageId")).isEqualTo(TestRegistration.ID_OF_RUSSIAN);
+        assertThat(field(user, "timeZone")).isEqualTo("Europe/Vilnius");
+        assertThat(field(user, "registeredAt")).isEqualTo(TestRegistration.NOW);
+        assertThat(signedIn)
+                .isEqualTo(new SignedInUser(
+                        TestRegistration.ID_OF_THE_NEW_USER, "anna.learner@example.com", Set.of(Role.LEARNER)));
+    }
+
+    @Test
+    void theMainConsentIsSavedWithThePolicyVersionAndTheMomentAndTheStatisticsConsentIsNotWhenNotGiven() {
+        service.register(validForm().toCommand());
+
+        assertThat(registration.savedConsents).hasSize(1);
+        Consent consent = registration.savedConsents.get(0);
+        assertThat(consent.getConsentKind()).isEqualTo(ConsentKind.MAIN);
+        assertThat(field(consent, "appUser")).isSameAs(registration.savedUsers.get(0));
+        assertThat(field(consent, "policyVersionId")).isEqualTo(TestRegistration.ID_OF_THE_POLICY);
+        assertThat(field(consent, "givenAt")).isEqualTo(TestRegistration.NOW);
+    }
+
+    @Test
+    void theStatisticsConsentIsSavedWhenItIsGiven() {
+        Form form = validForm();
+        form.statisticsConsent = true;
+
+        service.register(form.toCommand());
+
+        assertThat(registration.savedConsents)
+                .extracting(Consent::getConsentKind)
+                .containsExactly(ConsentKind.MAIN, ConsentKind.STATISTICS);
+    }
+
+    @Test
+    void whoRegistersAsATeacherTeachesAtOnce() {
+        Form form = validForm();
+        form.role = "teacher";
+
+        SignedInUser signedIn = service.register(form.toCommand());
+
+        assertThat(registration.savedUsers.get(0).isTeaches()).isTrue();
+        assertThat(registration.savedUsers.get(0).getRegistrationRole()).isEqualTo(RegistrationRole.TEACHER);
+        assertThat(signedIn.roles()).containsExactly(Role.TEACHER);
+    }
+
+    @Test
+    void aLearnerOf16IsStoredWithTheMonthOfComingOfAgeAndNotWithTheMonthOfBirth() {
+        service.register(validForm().bornIn(2010, 5).toCommand());
+
+        AppUser user = registration.savedUsers.get(0);
+        assertThat(user.getAgeGroup()).isEqualTo(AgeGroup.FROM_14_TO_17);
+        assertThat(user.getAdultFrom()).isEqualTo(LocalDate.of(2028, 6, 1));
+    }
+
+    @Test
+    void aLearnerWhoTurns14ThisMonthIsAccepted() {
+        service.register(validForm().bornIn(2012, 12).toCommand());
+
+        assertThat(registration.savedUsers).hasSize(1);
+    }
+
+    @Test
+    void aLearnerBornInJanuaryIsAccepted() {
+        service.register(validForm().bornIn(2011, 1).toCommand());
+
+        assertThat(registration.savedUsers.get(0).getAdultFrom()).isEqualTo(LocalDate.of(2029, 2, 1));
+    }
+
+    @Test
+    void aPersonBelowTheAgeOfConsentIsRefused() {
+        Form form = validForm();
+        form.ageGroup = "below-consent-age";
+
+        assertRefused(form, new Violation("ageGroup", "below-consent-age"));
+    }
+
+    @Test
+    void aTeacherUnder18IsRefused() {
+        Form form = validForm().bornIn(2010, 5);
+        form.role = "teacher";
+
+        assertRefused(form, new Violation("role", "teacher-under-18"));
+    }
+
+    @Test
+    void aLearnerUnder18MustNameTheMonthAndTheYearOfBirth() {
+        Form withoutMonth = validForm().bornIn(2010, 5);
+        withoutMonth.birthMonth = null;
+        Form withoutYear = validForm().bornIn(2010, 5);
+        withoutYear.birthYear = null;
+
+        assertRefused(withoutMonth, new Violation("birthMonth", "required"));
+        assertRefused(withoutYear, new Violation("birthMonth", "required"));
+    }
+
+    @Test
+    void aMonthOfBirthThatDoesNotFitTheAgeGroupIsRefused() {
+        // 18 since November 2026, an adult from 1 December 2026: not a person under 18 any more.
+        assertRefused(validForm().bornIn(2008, 11), new Violation("birthMonth", "out-of-range"));
+        // 14 only in January 2027: below the age of consent of the country.
+        assertRefused(validForm().bornIn(2013, 1), new Violation("birthMonth", "out-of-range"));
+    }
+
+    @Test
+    void aMonthOrAYearThatCannotBeADateOfBirthIsRefusedAndNotAnError() {
+        assertRefused(validForm().bornIn(2010, 13), new Violation("birthMonth", "out-of-range"));
+        assertRefused(validForm().bornIn(2010, 0), new Violation("birthMonth", "out-of-range"));
+        assertRefused(validForm().bornIn(1899, 5), new Violation("birthMonth", "out-of-range"));
+        assertRefused(validForm().bornIn(2027, 5), new Violation("birthMonth", "out-of-range"));
+    }
+
+    @Test
+    void anUnknownCountryLanguageOrTimeZoneIsRefused() {
+        Form form = validForm();
+        form.countryCode = "XX";
+        form.interfaceLanguage = "xx";
+        form.timeZone = "+02:00";
+
+        assertRefused(
+                form,
+                new Violation("countryCode", "unknown"),
+                new Violation("interfaceLanguage", "unknown"),
+                new Violation("timeZone", "unknown"));
+    }
+
+    @Test
+    void aRoleOrAnAgeGroupOutsideTheListsIsRefused() {
+        Form form = validForm();
+        form.role = "admin";
+        form.ageGroup = "child";
+
+        assertRefused(form, new Violation("role", "unknown"), new Violation("ageGroup", "unknown"));
+    }
+
+    @Test
+    void aPolicyVersionThatIsNotTheCurrentOneIsRefused() {
+        Form form = validForm();
+        form.acceptedPolicyVersion = "0.9";
+
+        assertRefused(form, new Violation("acceptedPolicyVersion", "outdated"));
+    }
+
+    @Test
+    void aShortPasswordAndALeakedPasswordAreRefusedWithTheirReasons() {
+        Form shortPassword = validForm();
+        shortPassword.password = "quiet walk 123";
+        Form leaked = validForm();
+        leaked.password = "123456789987654321";
+
+        assertRefused(shortPassword, new Violation("password", "size"));
+        assertRefused(leaked, new Violation("password", "compromised"));
+    }
+
+    @Test
+    void everyBrokenRuleIsNamedInOneAnswer() {
+        Form form = validForm().bornIn(2010, 5);
+        form.password = "short";
+        form.role = "teacher";
+        form.acceptedPolicyVersion = "0.9";
+
+        assertRefused(
+                form,
+                new Violation("password", "size"),
+                new Violation("acceptedPolicyVersion", "outdated"),
+                new Violation("role", "teacher-under-18"));
+    }
+
+    private void assertRefused(Form form, Violation... expected) {
+        assertThatThrownBy(() -> service.register(form.toCommand()))
+                .isInstanceOfSatisfying(
+                        InvalidInputException.class,
+                        refusal -> assertThat(refusal.getViolations()).containsExactly(expected));
+        assertThat(registration.savedUsers).isEmpty();
+        assertThat(registration.savedConsents).isEmpty();
+    }
+
+    private static Object field(Object owner, String name) {
+        return ReflectionTestUtils.getField(owner, name);
+    }
+}

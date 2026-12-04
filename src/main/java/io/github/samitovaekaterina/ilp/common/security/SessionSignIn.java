@@ -1,0 +1,42 @@
+package io.github.samitovaekaterina.ilp.common.security;
+
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.context.SecurityContext;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.security.web.authentication.session.SessionAuthenticationStrategy;
+import org.springframework.security.web.context.HttpSessionSecurityContextRepository;
+import org.springframework.security.web.context.SecurityContextRepository;
+import org.springframework.security.web.csrf.CsrfAuthenticationStrategy;
+import org.springframework.security.web.csrf.CsrfTokenRepository;
+import org.springframework.stereotype.Component;
+
+/** Makes the current request the first request of a signed-in user: what the ready sign-in of Spring Security does. */
+@Component
+public class SessionSignIn {
+
+    private final SecurityContextRepository contexts = new HttpSessionSecurityContextRepository();
+
+    private final SessionAuthenticationStrategy antiForgery;
+
+    public SessionSignIn(CsrfTokenRepository antiForgeryTokens) {
+        this.antiForgery = new CsrfAuthenticationStrategy(antiForgeryTokens);
+    }
+
+    public void signIn(SignedInUser user, HttpServletRequest request, HttpServletResponse response) {
+        // A session begun before the sign-in gets a new id: an id planted by someone else becomes useless.
+        if (request.getSession(false) != null) {
+            request.changeSessionId();
+        }
+        Authentication authentication =
+                UsernamePasswordAuthenticationToken.authenticated(user, null, user.authorities());
+        SecurityContext context = SecurityContextHolder.createEmptyContext();
+        context.setAuthentication(authentication);
+        SecurityContextHolder.setContext(context);
+        contexts.saveContext(context, request, response);
+        // The token the visitor had before the sign-in is dropped; the next answer of the server brings a new one.
+        antiForgery.onAuthentication(authentication, request, response);
+    }
+}

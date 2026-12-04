@@ -55,6 +55,13 @@ class OpenAddressesTest {
     }
 
     @Test
+    void registrationIsOpenOnlyForCreating() {
+        assertThat(OpenAddresses.isOpen(HttpMethod.POST, "/api/v1/users")).isTrue();
+        assertThat(OpenAddresses.isOpen(HttpMethod.GET, "/api/v1/users")).isFalse();
+        assertThat(OpenAddresses.isOpen(HttpMethod.POST, "/api/v1/users/me")).isFalse();
+    }
+
+    @Test
     void metricsAreOpenOnlyOnADeveloperComputer() {
         assertThat(OpenAddresses.on(false))
                 .extracting(OpenAddresses.Address::pattern)

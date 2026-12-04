@@ -1,0 +1,126 @@
+package io.github.samitovaekaterina.ilp.users;
+
+import static io.github.samitovaekaterina.ilp.reference.TestCountries.country;
+import static io.github.samitovaekaterina.ilp.reference.TestLanguages.language;
+import static io.github.samitovaekaterina.ilp.reference.TestPolicyVersions.policyVersion;
+
+import io.github.samitovaekaterina.ilp.reference.TestCountries;
+import io.github.samitovaekaterina.ilp.reference.TestLanguages;
+import io.github.samitovaekaterina.ilp.reference.service.CountryService;
+import io.github.samitovaekaterina.ilp.reference.service.LanguageService;
+import io.github.samitovaekaterina.ilp.reference.service.PolicyVersionService;
+import io.github.samitovaekaterina.ilp.users.model.AppUser;
+import io.github.samitovaekaterina.ilp.users.model.Consent;
+import io.github.samitovaekaterina.ilp.users.service.AccountCreation;
+import io.github.samitovaekaterina.ilp.users.service.LeakedPasswordFile;
+import io.github.samitovaekaterina.ilp.users.service.PasswordRules;
+import io.github.samitovaekaterina.ilp.users.service.RegistrationCommand;
+import io.github.samitovaekaterina.ilp.users.service.RegistrationService;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneOffset;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Optional;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.test.util.ReflectionTestUtils;
+
+/** The registration service on stand-ins held in memory: for fast tests of the rules, without a database. */
+public final class TestRegistration {
+
+    public static final Instant NOW = Instant.parse("2026-12-04T10:00:00Z");
+
+    public static final long ID_OF_THE_NEW_USER = 100;
+
+    public static final long ID_OF_LITHUANIA = 3;
+
+    public static final long ID_OF_RUSSIAN = 2;
+
+    public static final long ID_OF_THE_POLICY = 5;
+
+    public static final String GOOD_PASSWORD = "a quiet walk before breakfast";
+
+    public final List<AppUser> savedUsers = new ArrayList<>();
+
+    public final List<Consent> savedConsents = new ArrayList<>();
+
+    public RegistrationService service() {
+        Clock clock = Clock.fixed(NOW, ZoneOffset.UTC);
+        CountryService countries =
+                new CountryService(TestCountries.repositoryOf(country(ID_OF_LITHUANIA, "LT", "Lithuania", 14)));
+        LanguageService languages = new LanguageService(
+                TestLanguages.repositoryOf(language(1, "en", "English"), language(ID_OF_RUSSIAN, "ru", "Russian")));
+        PolicyVersionService policies =
+                new PolicyVersionService(day -> Optional.of(policyVersion(ID_OF_THE_POLICY, "1.0")), clock);
+        PasswordRules passwords = new PasswordRules(new LeakedPasswordFile(), password -> false);
+        AccountCreation accounts = new AccountCreation(
+                user -> {
+                    // The database gives the number of the row when it saves; here the stand-in does.
+                    ReflectionTestUtils.setField(user, "id", ID_OF_THE_NEW_USER);
+                    savedUsers.add(user);
+                    return user;
+                },
+                consent -> {
+                    savedConsents.add(consent);
+                    return consent;
+                });
+        return new RegistrationService(countries, languages, policies, passwords, markingEncoder(), accounts, clock);
+    }
+
+    /** A form of an adult learner from Lithuania with everything in order; a test changes what it checks. */
+    public static Form validForm() {
+        return new Form();
+    }
+
+    // Not a real hash: the test only has to see that the password went through the encoder.
+    private static PasswordEncoder markingEncoder() {
+        return new PasswordEncoder() {
+            @Override
+            public String encode(CharSequence rawPassword) {
+                return "hashed:" + rawPassword;
+            }
+
+            @Override
+            public boolean matches(CharSequence rawPassword, String encodedPassword) {
+                return encode(rawPassword).equals(encodedPassword);
+            }
+        };
+    }
+
+    public static final class Form {
+
+        public String email = "Anna.Learner@Example.com";
+        public String password = GOOD_PASSWORD;
+        public String countryCode = "LT";
+        public String ageGroup = "adult";
+        public Integer birthYear;
+        public Integer birthMonth;
+        public String role = "learner";
+        public String acceptedPolicyVersion = "1.0";
+        public boolean statisticsConsent;
+        public String interfaceLanguage = "ru";
+        public String timeZone = "Europe/Vilnius";
+
+        public Form bornIn(int year, int month) {
+            ageGroup = "14-17";
+            birthYear = year;
+            birthMonth = month;
+            return this;
+        }
+
+        public RegistrationCommand toCommand() {
+            return new RegistrationCommand(
+                    email,
+                    password,
+                    countryCode,
+                    ageGroup,
+                    birthYear,
+                    birthMonth,
+                    role,
+                    acceptedPolicyVersion,
+                    statisticsConsent,
+                    interfaceLanguage,
+                    timeZone);
+        }
+    }
+}

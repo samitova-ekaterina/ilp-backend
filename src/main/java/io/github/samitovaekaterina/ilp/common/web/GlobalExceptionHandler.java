@@ -1,5 +1,6 @@
 package io.github.samitovaekaterina.ilp.common.web;
 
+import io.github.samitovaekaterina.ilp.common.error.InvalidInputException;
 import java.util.List;
 import org.slf4j.MDC;
 import org.springframework.context.MessageSourceResolvable;
@@ -40,6 +41,12 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
         return respond(ex, ErrorCode.INTERNAL_ERROR, request);
     }
 
+    // A rule of the application that the input breaks: the same answer as for a field that failed validation.
+    @ExceptionHandler(InvalidInputException.class)
+    public ResponseEntity<Object> handleInvalidInput(InvalidInputException ex, WebRequest request) {
+        return respond(ex, ErrorCode.BAD_REQUEST, request);
+    }
+
     // The refusals of Spring Security arrive here through RefusalHandler: they are raised before any controller.
     @ExceptionHandler(AuthenticationException.class)
     public ResponseEntity<Object> handleNotSignedIn(AuthenticationException ex, WebRequest request) {
@@ -74,6 +81,11 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
     }
 
     private static List<FieldViolation> violations(Exception ex) {
+        if (ex instanceof InvalidInputException invalid) {
+            return invalid.getViolations().stream()
+                    .map(violation -> new FieldViolation(violation.field(), violation.code()))
+                    .toList();
+        }
         if (ex instanceof MethodArgumentNotValidException invalid) {
             return invalid.getBindingResult().getFieldErrors().stream()
                     .map(error -> FieldViolation.of(error.getField(), error))

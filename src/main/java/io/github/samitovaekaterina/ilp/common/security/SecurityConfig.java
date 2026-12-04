@@ -14,6 +14,7 @@ import org.springframework.security.config.annotation.web.configurers.AbstractHt
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.context.SecurityContextHolderFilter;
 import org.springframework.security.web.csrf.CookieCsrfTokenRepository;
+import org.springframework.security.web.csrf.CsrfTokenRepository;
 import org.springframework.security.web.savedrequest.NullRequestCache;
 
 @Configuration
@@ -28,7 +29,7 @@ public class SecurityConfig {
             SessionSettings session,
             Clock clock,
             Environment environment,
-            @Value("${server.servlet.session.cookie.secure}") boolean secureCookies)
+            CsrfTokenRepository antiForgeryTokens)
             throws Exception {
         boolean developerComputer = environment.acceptsProfiles(Profiles.of(OpenAddresses.DEVELOPER_PROFILE));
         http.authorizeHttpRequests(requests -> {
@@ -40,7 +41,7 @@ public class SecurityConfig {
                     }
                     requests.anyRequest().authenticated();
                 })
-                .csrf(csrf -> csrf.spa().csrfTokenRepository(csrfTokenRepository(secureCookies)))
+                .csrf(csrf -> csrf.spa().csrfTokenRepository(antiForgeryTokens))
                 .addFilterBefore(
                         new SessionLifetimeFilter(session.sessionLifetime(), clock), SecurityContextHolderFilter.class)
                 .exceptionHandling(
@@ -52,7 +53,10 @@ public class SecurityConfig {
         return http.build();
     }
 
-    private static CookieCsrfTokenRepository csrfTokenRepository(boolean secureCookies) {
+    // A bean, not a private object of the filters: the sign-in of the application drops the old token through it.
+    @Bean
+    CookieCsrfTokenRepository csrfTokenRepository(
+            @Value("${server.servlet.session.cookie.secure}") boolean secureCookies) {
         // The front end has to read this cookie, so scripts of the page may see it, unlike the session cookie.
         CookieCsrfTokenRepository repository = CookieCsrfTokenRepository.withHttpOnlyFalse();
         repository.setCookieCustomizer(cookie -> cookie.secure(secureCookies).sameSite("Strict"));

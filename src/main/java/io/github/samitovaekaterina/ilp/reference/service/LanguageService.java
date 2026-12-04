@@ -3,6 +3,7 @@ package io.github.samitovaekaterina.ilp.reference.service;
 import io.github.samitovaekaterina.ilp.reference.model.Language;
 import io.github.samitovaekaterina.ilp.reference.repository.LanguageRepository;
 import java.util.List;
+import java.util.Optional;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -18,5 +19,10 @@ public class LanguageService {
 
     public List<Language> findAll() {
         return languageRepository.findAllByOrderByNameAsc();
+    }
+
+    /** For another module: the number of the row of the language with this code. */
+    public Optional<Long> findIdByCode(String code) {
+        return languageRepository.findByCode(code).map(Language::getId);
     }
 }

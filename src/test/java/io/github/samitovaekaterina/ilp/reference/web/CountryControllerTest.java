@@ -1,12 +1,12 @@
 package io.github.samitovaekaterina.ilp.reference.web;
 
 import static io.github.samitovaekaterina.ilp.reference.TestCountries.country;
+import static io.github.samitovaekaterina.ilp.reference.TestCountries.repositoryOf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import io.github.samitovaekaterina.ilp.reference.service.CountryService;
-import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
@@ -16,7 +16,7 @@ class CountryControllerTest {
     @Test
     void everyCountryIsReturnedWithItsCodeNameAndAgeOfConsentOnly() throws Exception {
         CountryService service =
-                new CountryService(() -> List.of(country("DE", "Germany", 16), country("LT", "Lithuania", 14)));
+                new CountryService(repositoryOf(country("DE", "Germany", 16), country("LT", "Lithuania", 14)));
         MockMvc mockMvc =
                 MockMvcBuilders.standaloneSetup(new CountryController(service)).build();
 

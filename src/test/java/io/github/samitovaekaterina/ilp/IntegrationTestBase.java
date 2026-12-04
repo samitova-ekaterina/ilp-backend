@@ -1,6 +1,7 @@
 package io.github.samitovaekaterina.ilp;
 
 import io.github.samitovaekaterina.ilp.mail.TestMailConfiguration;
+import io.github.samitovaekaterina.ilp.users.TestLeakedPasswordConfiguration;
 import org.junit.jupiter.api.Tag;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
@@ -13,7 +14,7 @@ import org.springframework.test.context.DynamicPropertySource;
 @Tag("integration")
 @SpringBootTest
 @AutoConfigureMockMvc
-@Import(TestMailConfiguration.class)
+@Import({TestMailConfiguration.class, TestLeakedPasswordConfiguration.class})
 public abstract class IntegrationTestBase {
 
     private static TestDatabase database;

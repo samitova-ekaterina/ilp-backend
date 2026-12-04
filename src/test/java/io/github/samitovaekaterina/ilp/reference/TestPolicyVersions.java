@@ -16,4 +16,10 @@ public final class TestPolicyVersions {
         ReflectionTestUtils.setField(version, "policyText", policyText);
         return version;
     }
+
+    public static PolicyVersion policyVersion(long id, String versionNumber) {
+        PolicyVersion version = policyVersion(versionNumber, LocalDate.of(2026, 11, 16), "The text of the policy.");
+        ReflectionTestUtils.setField(version, "id", id);
+        return version;
+    }
 }

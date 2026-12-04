@@ -89,6 +89,57 @@
         },
         "required" : [ "code", "detail", "requestId", "status", "title" ],
         "type" : "object"
+      },
+      "RegistrationRequest" : {
+        "properties" : {
+          "acceptedPolicyVersion" : {
+            "minLength" : 1,
+            "type" : "string"
+          },
+          "ageGroup" : {
+            "minLength" : 1,
+            "type" : "string"
+          },
+          "birthMonth" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "birthYear" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "countryCode" : {
+            "minLength" : 1,
+            "type" : "string"
+          },
+          "email" : {
+            "format" : "email",
+            "maxLength" : 254,
+            "minLength" : 0,
+            "type" : "string"
+          },
+          "interfaceLanguage" : {
+            "minLength" : 1,
+            "type" : "string"
+          },
+          "password" : {
+            "minLength" : 1,
+            "type" : "string"
+          },
+          "role" : {
+            "minLength" : 1,
+            "type" : "string"
+          },
+          "statisticsConsent" : {
+            "type" : "boolean"
+          },
+          "timeZone" : {
+            "minLength" : 1,
+            "type" : "string"
+          }
+        },
+        "required" : [ "acceptedPolicyVersion", "ageGroup", "countryCode", "email", "interfaceLanguage", "password", "role", "statisticsConsent", "timeZone" ],
+        "type" : "object"
       }
     }
   },
@@ -241,6 +292,83 @@
           }
         },
         "tags" : [ "policy-version-controller" ]
+      }
+    },
+    "/api/v1/users" : {
+      "post" : {
+        "operationId" : "register",
+        "parameters" : [ {
+          "description" : "The anti-forgery token: the value of the XSRF-TOKEN cookie that the server has given.",
+          "in" : "header",
+          "name" : "X-XSRF-TOKEN",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/RegistrationRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "201" : {
+            "description" : "Created",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request. The log lines of the request carry it too.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "403" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "auth.csrf: The request has no valid anti-forgery token.",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request. The log lines of the request carry it too.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any error. The body is the same for every status.",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request. The log lines of the request carry it too.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          }
+        },
+        "tags" : [ "user-controller" ]
       }
     }
   }

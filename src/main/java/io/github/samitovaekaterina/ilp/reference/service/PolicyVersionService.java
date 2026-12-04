@@ -26,4 +26,10 @@ public class PolicyVersionService {
                 // A migration always adds a version, so none in force is a fault of the installation.
                 .orElseThrow(() -> new IllegalStateException("No policy version is in force"));
     }
+
+    /** For another module: the row number and the version number of the current policy. */
+    public PolicyInfo findCurrentInfo() {
+        PolicyVersion current = findCurrent();
+        return new PolicyInfo(current.getId(), current.getVersionNumber());
+    }
 }
