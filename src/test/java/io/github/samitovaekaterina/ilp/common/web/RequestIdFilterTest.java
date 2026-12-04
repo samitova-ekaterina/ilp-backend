@@ -8,6 +8,8 @@ import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
 import com.jayway.jsonpath.JsonPath;
+import io.github.samitovaekaterina.ilp.common.security.SignedInUser;
+import jakarta.servlet.http.HttpServletRequest;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.slf4j.LoggerFactory;
@@ -87,6 +89,38 @@ class RequestIdFilterTest {
         assertThat(requestLine.getFormattedMessage()).endsWith(" in " + nanoseconds / 1_000_000 + " ms");
     }
 
+    @Test
+    void theLineOfARequestOfASignedInUserEndsWithTheNumberOfTheUser() throws Exception {
+        ILoggingEvent requestLine = lineOf("/probe/as-user-42");
+
+        assertThat(requestLine.getFormattedMessage())
+                .startsWith("GET /probe/as-user-42 -> 200 in ")
+                .endsWith(" ms, user 42");
+        assertThat(requestLine.getKeyValuePairs())
+                .anySatisfy(pair -> assertThat(pair.key + "=" + pair.value).isEqualTo("user.id=42"));
+    }
+
+    @Test
+    void theLineOfARequestOfAVisitorHasNoUser() throws Exception {
+        ILoggingEvent requestLine = lineOf("/probe/request-id");
+
+        assertThat(requestLine.getFormattedMessage()).endsWith(" ms").doesNotContain("user");
+        assertThat(requestLine.getKeyValuePairs()).noneMatch(pair -> pair.key.equals("user.id"));
+    }
+
+    private ILoggingEvent lineOf(String address) throws Exception {
+        Logger filterLog = (Logger) LoggerFactory.getLogger(RequestIdFilter.class);
+        ListAppender<ILoggingEvent> logRecords = new ListAppender<>();
+        logRecords.start();
+        filterLog.addAppender(logRecords);
+        try {
+            mockMvc.perform(get(address)).andExpect(status().isOk());
+        } finally {
+            filterLog.detachAppender(logRecords);
+        }
+        return logRecords.list.getLast();
+    }
+
     // Exists only in this test: it returns what a handler sees while the request is being processed.
     @RestController
     static class ProbeController {
@@ -94,6 +128,13 @@ class RequestIdFilterTest {
         @GetMapping("/probe/request-id")
         String requestId() {
             return MDC.get(RequestIdFilter.MDC_KEY);
+        }
+
+        // Stands in for the filter of the security settings that notes who the request has come from.
+        @GetMapping("/probe/as-user-42")
+        String asUser(HttpServletRequest request) {
+            request.setAttribute(SignedInUser.REQUEST_ATTRIBUTE, 42L);
+            return "done";
         }
 
         @GetMapping("/probe/items/{id}")

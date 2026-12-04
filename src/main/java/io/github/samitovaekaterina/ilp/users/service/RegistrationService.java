@@ -4,6 +4,7 @@ import io.github.samitovaekaterina.ilp.common.error.ErrorCode;
 import io.github.samitovaekaterina.ilp.common.error.InvalidInputException;
 import io.github.samitovaekaterina.ilp.common.error.InvalidInputException.Violation;
 import io.github.samitovaekaterina.ilp.common.error.RefusalException;
+import io.github.samitovaekaterina.ilp.common.log.EventLog;
 import io.github.samitovaekaterina.ilp.common.security.SignedInUser;
 import io.github.samitovaekaterina.ilp.reference.service.CountryInfo;
 import io.github.samitovaekaterina.ilp.reference.service.CountryService;
@@ -32,6 +33,8 @@ import org.springframework.stereotype.Service;
 @Service
 public class RegistrationService {
 
+    static final String REGISTRATION = "registration";
+
     static final String UNKNOWN = "unknown";
 
     static final String REQUIRED = "required";
@@ -44,6 +47,8 @@ public class RegistrationService {
 
     // Only to tell a year from a slip of the hand: nobody born before it registers as a person under 18.
     private static final int EARLIEST_YEAR_OF_BIRTH = 1900;
+
+    private static final EventLog EVENTS = EventLog.of(RegistrationService.class);
 
     private final CountryService countryService;
 
@@ -174,6 +179,7 @@ public class RegistrationService {
             }
             throw takenBy(savedFirst.get());
         }
+        EVENTS.event(REGISTRATION, saved.getId());
         return SignedInUsers.of(saved);
     }
 
@@ -182,9 +188,11 @@ public class RegistrationService {
     private RefusalException takenBy(AppUser owner) {
         Optional<Duration> pause = attemptCounter.tryAttempt(AttemptKind.REGISTRATION, owner.getEmail());
         if (pause.isPresent()) {
+            EVENTS.refusal(REGISTRATION, ErrorCode.TOO_MANY_ATTEMPTS, owner.getId());
             return new RefusalException(ErrorCode.TOO_MANY_ATTEMPTS, pause.get());
         }
         takenEmailNotice.sendTo(owner);
+        EVENTS.refusal(REGISTRATION, ErrorCode.EMAIL_TAKEN, owner.getId());
         return new RefusalException(ErrorCode.EMAIL_TAKEN);
     }
 

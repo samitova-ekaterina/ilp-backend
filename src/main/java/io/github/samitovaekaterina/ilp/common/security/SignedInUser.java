@@ -11,6 +11,9 @@ import org.springframework.security.core.authority.SimpleGrantedAuthority;
 /** What the server remembers about a signed-in user between requests: not the table class of the user. */
 public record SignedInUser(Long id, String email, Set<Role> roles) implements AuthenticatedPrincipal, Serializable {
 
+    /** Under this name a request carries the number of its user for the request line of the log. */
+    public static final String REQUEST_ATTRIBUTE = "ilp.signed-in-user-id";
+
     public SignedInUser {
         roles = Set.copyOf(roles);
     }

@@ -1,0 +1,53 @@
+package io.github.samitovaekaterina.ilp.common.log;
+
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
+import java.util.List;
+import org.slf4j.LoggerFactory;
+
+/** What a class writes to the log while a test runs: the lines themselves, not the text of the console. */
+public final class CapturedLog implements AutoCloseable {
+
+    private final Logger logger;
+
+    private final ListAppender<ILoggingEvent> records = new ListAppender<>();
+
+    private CapturedLog(Logger logger) {
+        this.logger = logger;
+        records.start();
+        logger.addAppender(records);
+    }
+
+    public static CapturedLog of(Class<?> owner) {
+        return new CapturedLog((Logger) LoggerFactory.getLogger(owner));
+    }
+
+    /** Every line as "LEVEL text". */
+    public List<String> lines() {
+        return records.list.stream()
+                .map(record -> record.getLevel() + " " + record.getFormattedMessage())
+                .toList();
+    }
+
+    /** The named fields of a line, as "name=value": they go to the log as fields of their own on the hosting. */
+    public List<String> fieldsOf(int line) {
+        return records.list.get(line).getKeyValuePairs().stream()
+                .map(pair -> pair.key + "=" + pair.value)
+                .toList();
+    }
+
+    /** Everything written, lines and fields together: for a check that something is nowhere in the log. */
+    public String everything() {
+        StringBuilder text = new StringBuilder();
+        for (int line = 0; line < records.list.size(); line++) {
+            text.append(lines().get(line)).append(' ').append(fieldsOf(line)).append('\n');
+        }
+        return text.toString();
+    }
+
+    @Override
+    public void close() {
+        logger.detachAppender(records);
+    }
+}

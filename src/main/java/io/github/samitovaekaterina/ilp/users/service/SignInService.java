@@ -4,6 +4,7 @@ import io.github.samitovaekaterina.ilp.common.error.ErrorCode;
 import io.github.samitovaekaterina.ilp.common.error.InvalidInputException;
 import io.github.samitovaekaterina.ilp.common.error.InvalidInputException.Violation;
 import io.github.samitovaekaterina.ilp.common.error.RefusalException;
+import io.github.samitovaekaterina.ilp.common.log.EventLog;
 import io.github.samitovaekaterina.ilp.common.security.SignedInUser;
 import io.github.samitovaekaterina.ilp.users.model.AppUser;
 import io.github.samitovaekaterina.ilp.users.model.AttemptKind;
@@ -19,6 +20,10 @@ import org.springframework.stereotype.Service;
 /** The rules of sign-in: the pauses after failures and one answer to a wrong address and to a wrong password. */
 @Service
 public class SignInService {
+
+    static final String SIGN_IN = "sign-in";
+
+    private static final EventLog EVENTS = EventLog.of(SignInService.class);
 
     private final AttemptCounter attemptCounter;
 
@@ -50,6 +55,7 @@ public class SignInService {
         // Counted for an address without an account too: the answer must not tell whether the account exists.
         Optional<Duration> pause = attemptCounter.tryAttempt(AttemptKind.SIGN_IN, email);
         if (pause.isPresent()) {
+            EVENTS.refusal(SIGN_IN, ErrorCode.TOO_MANY_ATTEMPTS, null);
             throw new RefusalException(ErrorCode.TOO_MANY_ATTEMPTS, pause.get());
         }
         Optional<AppUser> user = accounts.findByEmail(email);
@@ -57,6 +63,11 @@ public class SignInService {
         String hash = user.map(AppUser::getPasswordHash).orElse(hashForAnUnknownAddress);
         boolean fits = passwordEncoder.matches(password, hash);
         if (user.isEmpty() || !fits) {
+            // With the number of the account when the address has one: the log shows which account is being tried.
+            EVENTS.refusal(
+                    SIGN_IN,
+                    ErrorCode.INVALID_CREDENTIALS,
+                    user.map(AppUser::getId).orElse(null));
             throw new RefusalException(ErrorCode.INVALID_CREDENTIALS);
         }
         attemptCounter.forget(AttemptKind.SIGN_IN, email);
@@ -69,6 +80,7 @@ public class SignInService {
         if (adultFrom != null && !LocalDate.now(clock).isBefore(adultFrom)) {
             accounts.moveToAdults(email, clock.instant());
         }
+        EVENTS.event(SIGN_IN, user.get().getId());
         return SignedInUsers.of(user.get());
     }
 }
