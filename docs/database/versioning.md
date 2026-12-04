@@ -27,6 +27,8 @@ Three rules hold for every migration.
 
 **A migration that has been applied is never edited.** Liquibase stores a checksum of every changeset and refuses to continue if an applied one has changed. A mistake is corrected by a new migration. The history shows this honestly: migration `0024` fills a table of level steps, and migration `0031` removes that table after it turned out to repeat the CEFR levels. Both stay in the repository, and a database built from scratch passes through both.
 
+The rule is about what a migration applies, which is what the checksum covers. The text of a rollback is not a part of the checksum, and a wrong rollback cannot be corrected by a new migration: it belongs to the changeset it undoes. So the rollbacks of the procedure of erasure in `0048` and `0049` were corrected in place when a test showed that Liquibase could not run them; what these migrations apply did not change, and a database that already has them accepts the corrected files.
+
 **Every changeset has a rollback.** The rollback restores the structure and, where the change moved data, the data. Migration `0031` converts six columns and drops a table; its rollback recreates the table and converts the columns back.
 
 **Rights are granted in the migration that creates the object.** A new table is not visible to the reading and writing roles until the migration says so.
@@ -54,14 +56,17 @@ Together with Git this gives two views of the same history: Git answers who wrot
 | `0041`-`0046` | Views, the function, the trigger, procedures, the materialized view |
 | `0047`-`0050` | Retention of materials after an erasure and access after the end of lessons |
 | `0051` | Tables for the sessions of signed-in users, kept by the library Spring Session |
+| `0052`-`0054` | Registration and sign-in: the moment of e-mail confirmation, the mark of a teacher and the month of coming of age of a user; one-time links from letters; the count of failed attempts; the mark of the repeated question about the statistics consent; the removal of sessions at an erasure |
 
-In total there are 51 migration files with 132 changesets, of which 7 are test data.
+In total there are 54 migration files with 140 changesets, of which 8 are test data.
 
 ## How to check it
 
 **From scratch.** The strongest check of a set of migrations is to apply all of them to an empty database. This was done repeatedly during the work, on a second database of the same server, each time ending with every changeset applied and no error. The commands are in [README.md](README.md).
 
-**Rollback.** Every migration from `0021` on was also rolled back and applied again on a test database, and the structure after the rollback was compared with the structure before the migration. From `0051` on this is done by a test instead of by hand: on every run of the checks `MigrationsIT` rolls back the last migration, compares the structure with that of a database to which this migration was never applied, and applies it again.
+**Rollback.** Every migration from `0021` on was also rolled back and applied again on a test database by hand, and the structure after the rollback was compared with the structure before the migration. Now a test does this: on every run of the checks `MigrationsIT` rolls back every migration from `0048` on through Liquibase, compares the structure with that of a database to which these migrations were never applied, and applies them again. The check by hand had not noticed two faults in the rollbacks of the procedure of erasure, which the test found; they are recorded in [the list of defects found by tests](../defects-found-by-tests.md).
+
+Two things follow from these faults for every changeset that creates or replaces a procedure or a function. Its header says `rollbackSplitStatements:false`, or Liquibase cuts the text of the rollback at every semicolon inside the body. And the body in its rollback has no comments: Liquibase removes comments from what it applies and keeps them in a rollback, so a rollback with comments would restore a procedure whose text differs from the one the earlier migration created.
 
 **Without test data.** The structural migrations were applied without the test data to make sure that none of them depends on a test row.
 
@@ -87,3 +92,5 @@ pg_dump -U ilp_owner --schema-only --no-owner --schema=core --schema=stats ilp >
 ```
 
 The script is derived and is regenerated after a migration; it is never edited by hand.
+
+A test keeps the script true. On every run of the checks `MigrationsIT` builds a database from the migrations with PostgreSQL 17.5 in a container, runs this command in it and compares the result with `schema.sql`. After a migration that changes the structure the test fails and leaves the new script in `build/database/schema.sql`; that file is copied over `docs/database/schema.sql` and committed together with the migration, so the pull request shows the whole change of the structure in one file.

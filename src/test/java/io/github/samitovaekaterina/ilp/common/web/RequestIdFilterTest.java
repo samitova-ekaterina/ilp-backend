@@ -79,11 +79,7 @@ class RequestIdFilterTest {
         long measuredAround = System.nanoTime() - startedAt;
 
         ILoggingEvent requestLine = logRecords.list.getLast();
-        long nanoseconds = requestLine.getKeyValuePairs().stream()
-                .filter(pair -> pair.key.equals("event.duration"))
-                .map(pair -> (Long) pair.value)
-                .findFirst()
-                .orElseThrow();
+        long nanoseconds = measuredNanoseconds(requestLine);
         // The filter measures inside the request, so its time cannot exceed the time measured around the request.
         assertThat(nanoseconds).isBetween(0L, measuredAround);
         assertThat(requestLine.getFormattedMessage()).endsWith(" in " + nanoseconds / 1_000_000 + " ms");
@@ -94,8 +90,8 @@ class RequestIdFilterTest {
         ILoggingEvent requestLine = lineOf("/probe/as-user-42");
 
         assertThat(requestLine.getFormattedMessage())
-                .startsWith("GET /probe/as-user-42 -> 200 in ")
-                .endsWith(" ms, user 42");
+                .isEqualTo("GET /probe/as-user-42 -> 200 in " + measuredNanoseconds(requestLine) / 1_000_000
+                        + " ms, user 42");
         assertThat(requestLine.getKeyValuePairs())
                 .anySatisfy(pair -> assertThat(pair.key + "=" + pair.value).isEqualTo("user.id=42"));
     }
@@ -106,6 +102,14 @@ class RequestIdFilterTest {
 
         assertThat(requestLine.getFormattedMessage()).endsWith(" ms").doesNotContain("user");
         assertThat(requestLine.getKeyValuePairs()).noneMatch(pair -> pair.key.equals("user.id"));
+    }
+
+    private static long measuredNanoseconds(ILoggingEvent requestLine) {
+        return requestLine.getKeyValuePairs().stream()
+                .filter(pair -> pair.key.equals("event.duration"))
+                .map(pair -> (Long) pair.value)
+                .findFirst()
+                .orElseThrow();
     }
 
     private ILoggingEvent lineOf(String address) throws Exception {

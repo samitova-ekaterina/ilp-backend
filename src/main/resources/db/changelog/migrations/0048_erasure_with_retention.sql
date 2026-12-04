@@ -1,6 +1,6 @@
 --liquibase formatted sql
 
---changeset samitava:0048-erase-personal-data-with-retention splitStatements:false
+--changeset samitava:0048-erase-personal-data-with-retention splitStatements:false rollbackSplitStatements:false
 CREATE OR REPLACE PROCEDURE core.erase_personal_data(p_erasure_request_id bigint)
 LANGUAGE plpgsql
 SECURITY DEFINER
@@ -102,7 +102,6 @@ $$;
 --rollback             RAISE EXCEPTION 'erase_personal_data: request % has no learning link', p_erasure_request_id;
 --rollback         END IF;
 --rollback         IF v_link.link_kind = 'self_directed' THEN
---rollback             -- The course exists only for this link; deleting it removes the link with it.
 --rollback             DELETE FROM core.course WHERE id = v_link.course_id;
 --rollback         ELSE
 --rollback             DELETE FROM core.learning_link WHERE id = v_link.id;
@@ -111,17 +110,13 @@ $$;
 --rollback         IF v_request.app_user_id IS NULL THEN
 --rollback             RAISE EXCEPTION 'erase_personal_data: request % has no user', p_erasure_request_id;
 --rollback         END IF;
---rollback         -- A link with a teacher may lose the teacher only when it is closed.
 --rollback         UPDATE core.learning_link SET ended_at = now()
 --rollback          WHERE teacher_user_id = v_request.app_user_id AND ended_at IS NULL;
---rollback         -- Materials first: their exercises are the main users of the topics of the user.
 --rollback         DELETE FROM core.material WHERE owner_user_id = v_request.app_user_id;
---rollback         -- What still points to a topic of the user keeps existing without the topic.
 --rollback         UPDATE core.exercise SET topic_id = NULL
 --rollback          WHERE topic_id IN (SELECT id FROM core.topic WHERE owner_user_id = v_request.app_user_id);
 --rollback         UPDATE stats.statistics_event SET topic_id = NULL
 --rollback          WHERE topic_id IN (SELECT id FROM core.topic WHERE owner_user_id = v_request.app_user_id);
---rollback         -- Folders from the leaves up: a folder with subfolders cannot be deleted.
 --rollback         LOOP
 --rollback             DELETE FROM core.folder f
 --rollback              WHERE f.owner_user_id = v_request.app_user_id

@@ -2,8 +2,8 @@
 -- PostgreSQL database dump
 --
 
--- Dumped from database version 17.5
--- Dumped by pg_dump version 17.5
+-- Dumped from database version 17.5 (Debian 17.5-1.pgdg130+1)
+-- Dumped by pg_dump version 17.5 (Debian 17.5-1.pgdg130+1)
 
 SET statement_timeout = 0;
 SET lock_timeout = 0;
@@ -121,6 +121,8 @@ BEGIN
                AND NOT EXISTS (SELECT 1 FROM core.folder c WHERE c.parent_folder_id = f.id);
             EXIT WHEN NOT FOUND;
         END LOOP;
+        
+        DELETE FROM core.spring_session WHERE principal_name = v_request.app_user_id::text;
         DELETE FROM core.app_user WHERE id = v_request.app_user_id;
     END IF;
 
@@ -641,10 +643,17 @@ CREATE TABLE core.app_user (
     last_reminder_sent_at timestamp with time zone,
     visual_style_id bigint,
     show_added_glossaries boolean DEFAULT true NOT NULL,
+    email_confirmed_at timestamp with time zone,
+    teaches boolean DEFAULT false NOT NULL,
+    adult_from date,
+    statistics_consent_question_pending boolean DEFAULT false NOT NULL,
+    CONSTRAINT ck_app_user__adult_from_first_day CHECK ((EXTRACT(day FROM adult_from) = (1)::numeric)),
+    CONSTRAINT ck_app_user__adult_from_only_minor CHECK (((adult_from IS NULL) OR (age_group = '14-17'::text))),
     CONSTRAINT ck_app_user__age_group CHECK ((age_group = ANY (ARRAY['14-17'::text, 'adult'::text]))),
     CONSTRAINT ck_app_user__daily_task_limit_positive CHECK ((daily_task_limit > 0)),
     CONSTRAINT ck_app_user__email_lowercase CHECK ((email = lower(email))),
-    CONSTRAINT ck_app_user__registration_role CHECK ((registration_role = ANY (ARRAY['teacher'::text, 'learner'::text])))
+    CONSTRAINT ck_app_user__registration_role CHECK ((registration_role = ANY (ARRAY['teacher'::text, 'learner'::text]))),
+    CONSTRAINT ck_app_user__teaches_only_adult CHECK (((NOT teaches) OR (age_group = 'adult'::text)))
 );
 
 
@@ -765,6 +774,34 @@ COMMENT ON COLUMN core.app_user.visual_style_id IS 'Visual style chosen by the u
 --
 
 COMMENT ON COLUMN core.app_user.show_added_glossaries IS 'Whether glossaries added to the material are shown to the user.';
+
+
+--
+-- Name: COLUMN app_user.email_confirmed_at; Type: COMMENT; Schema: core; Owner: -
+--
+
+COMMENT ON COLUMN core.app_user.email_confirmed_at IS 'Moment the user confirmed the e-mail address by the link from the letter. NULL until it is confirmed.';
+
+
+--
+-- Name: COLUMN app_user.teaches; Type: COMMENT; Schema: core; Owner: -
+--
+
+COMMENT ON COLUMN core.app_user.teaches IS 'Whether the user acts as a teacher: true from registration for the role teacher, or switched on later in the settings. Only an adult may teach.';
+
+
+--
+-- Name: COLUMN app_user.adult_from; Type: COMMENT; Schema: core; Owner: -
+--
+
+COMMENT ON COLUMN core.app_user.adult_from IS 'Personal data. First day of the month after the 18th birthday: from this day the user is moved to the age group adult and the value is erased. NULL for an adult. The date of birth is not stored.';
+
+
+--
+-- Name: COLUMN app_user.statistics_consent_question_pending; Type: COMMENT; Schema: core; Owner: -
+--
+
+COMMENT ON COLUMN core.app_user.statistics_consent_question_pending IS 'True from the moment the user is moved to the adult group until the user answers the question about the statistics consent anew.';
 
 
 --
@@ -1882,6 +1919,86 @@ COMMENT ON COLUMN core.export_request.available_until IS 'Moment until which the
 
 ALTER TABLE core.export_request ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
     SEQUENCE NAME core.export_request_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
+
+
+--
+-- Name: failed_attempt; Type: TABLE; Schema: core; Owner: -
+--
+
+CREATE TABLE core.failed_attempt (
+    id bigint NOT NULL,
+    attempt_kind text NOT NULL,
+    subject_hash text NOT NULL,
+    failures integer NOT NULL,
+    paused_until timestamp with time zone,
+    last_failure_at timestamp with time zone NOT NULL,
+    CONSTRAINT ck_failed_attempt__attempt_kind CHECK ((attempt_kind = ANY (ARRAY['sign_in'::text, 'registration'::text]))),
+    CONSTRAINT ck_failed_attempt__failures_positive CHECK ((failures > 0)),
+    CONSTRAINT ck_failed_attempt__subject_hash_format CHECK ((subject_hash ~ '^[0-9a-f]{64}$'::text))
+);
+
+
+--
+-- Name: TABLE failed_attempt; Type: COMMENT; Schema: core; Owner: -
+--
+
+COMMENT ON TABLE core.failed_attempt IS 'Count of failed attempts in a row for one address: wrong passwords at sign-in or registrations with an address that is taken. Kept also for an address nobody has registered.';
+
+
+--
+-- Name: COLUMN failed_attempt.id; Type: COMMENT; Schema: core; Owner: -
+--
+
+COMMENT ON COLUMN core.failed_attempt.id IS 'Surrogate key.';
+
+
+--
+-- Name: COLUMN failed_attempt.attempt_kind; Type: COMMENT; Schema: core; Owner: -
+--
+
+COMMENT ON COLUMN core.failed_attempt.attempt_kind IS 'What is counted: sign_in or registration.';
+
+
+--
+-- Name: COLUMN failed_attempt.subject_hash; Type: COMMENT; Schema: core; Owner: -
+--
+
+COMMENT ON COLUMN core.failed_attempt.subject_hash IS 'SHA-256 hash of the e-mail address in lower case, as hex. The address itself is not stored: the table also counts attempts for addresses of people who never registered.';
+
+
+--
+-- Name: COLUMN failed_attempt.failures; Type: COMMENT; Schema: core; Owner: -
+--
+
+COMMENT ON COLUMN core.failed_attempt.failures IS 'Number of failed attempts in a row.';
+
+
+--
+-- Name: COLUMN failed_attempt.paused_until; Type: COMMENT; Schema: core; Owner: -
+--
+
+COMMENT ON COLUMN core.failed_attempt.paused_until IS 'Moment until which further attempts are refused. NULL while no pause was set.';
+
+
+--
+-- Name: COLUMN failed_attempt.last_failure_at; Type: COMMENT; Schema: core; Owner: -
+--
+
+COMMENT ON COLUMN core.failed_attempt.last_failure_at IS 'Moment of the last failed attempt. A row without failures for a day is removed.';
+
+
+--
+-- Name: failed_attempt_id_seq; Type: SEQUENCE; Schema: core; Owner: -
+--
+
+ALTER TABLE core.failed_attempt ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME core.failed_attempt_id_seq
     START WITH 1
     INCREMENT BY 1
     NO MINVALUE
@@ -3469,6 +3586,94 @@ COMMENT ON COLUMN core.note.written_at IS 'Moment the note was written.';
 
 ALTER TABLE core.note ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
     SEQUENCE NAME core.note_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
+
+
+--
+-- Name: one_time_link; Type: TABLE; Schema: core; Owner: -
+--
+
+CREATE TABLE core.one_time_link (
+    id bigint NOT NULL,
+    app_user_id bigint NOT NULL,
+    purpose text NOT NULL,
+    token_hash text NOT NULL,
+    created_at timestamp with time zone NOT NULL,
+    expires_at timestamp with time zone NOT NULL,
+    used_at timestamp with time zone,
+    CONSTRAINT ck_one_time_link__expires_after_created CHECK ((expires_at > created_at)),
+    CONSTRAINT ck_one_time_link__purpose CHECK ((purpose = ANY (ARRAY['email_confirmation'::text, 'password_reset'::text]))),
+    CONSTRAINT ck_one_time_link__used_after_created CHECK ((used_at >= created_at))
+);
+
+
+--
+-- Name: TABLE one_time_link; Type: COMMENT; Schema: core; Owner: -
+--
+
+COMMENT ON TABLE core.one_time_link IS 'Link sent to a user in a letter that works once: to confirm the e-mail address or to set a new password.';
+
+
+--
+-- Name: COLUMN one_time_link.id; Type: COMMENT; Schema: core; Owner: -
+--
+
+COMMENT ON COLUMN core.one_time_link.id IS 'Surrogate key.';
+
+
+--
+-- Name: COLUMN one_time_link.app_user_id; Type: COMMENT; Schema: core; Owner: -
+--
+
+COMMENT ON COLUMN core.one_time_link.app_user_id IS 'User the letter was sent to.';
+
+
+--
+-- Name: COLUMN one_time_link.purpose; Type: COMMENT; Schema: core; Owner: -
+--
+
+COMMENT ON COLUMN core.one_time_link.purpose IS 'What the link is for: email_confirmation or password_reset.';
+
+
+--
+-- Name: COLUMN one_time_link.token_hash; Type: COMMENT; Schema: core; Owner: -
+--
+
+COMMENT ON COLUMN core.one_time_link.token_hash IS 'Hash of the random value that stands in the link. The value itself is not stored, so a copy of the database opens no link.';
+
+
+--
+-- Name: COLUMN one_time_link.created_at; Type: COMMENT; Schema: core; Owner: -
+--
+
+COMMENT ON COLUMN core.one_time_link.created_at IS 'Moment the link was created.';
+
+
+--
+-- Name: COLUMN one_time_link.expires_at; Type: COMMENT; Schema: core; Owner: -
+--
+
+COMMENT ON COLUMN core.one_time_link.expires_at IS 'Moment after which the link no longer works.';
+
+
+--
+-- Name: COLUMN one_time_link.used_at; Type: COMMENT; Schema: core; Owner: -
+--
+
+COMMENT ON COLUMN core.one_time_link.used_at IS 'Moment the link was used. NULL while it is not used.';
+
+
+--
+-- Name: one_time_link_id_seq; Type: SEQUENCE; Schema: core; Owner: -
+--
+
+ALTER TABLE core.one_time_link ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME core.one_time_link_id_seq
     START WITH 1
     INCREMENT BY 1
     NO MINVALUE
@@ -5352,6 +5557,14 @@ ALTER TABLE ONLY core.export_request
 
 
 --
+-- Name: failed_attempt pk_failed_attempt; Type: CONSTRAINT; Schema: core; Owner: -
+--
+
+ALTER TABLE ONLY core.failed_attempt
+    ADD CONSTRAINT pk_failed_attempt PRIMARY KEY (id);
+
+
+--
 -- Name: feature_toggle pk_feature_toggle; Type: CONSTRAINT; Schema: core; Owner: -
 --
 
@@ -5501,6 +5714,14 @@ ALTER TABLE ONLY core.material
 
 ALTER TABLE ONLY core.note
     ADD CONSTRAINT pk_note PRIMARY KEY (id);
+
+
+--
+-- Name: one_time_link pk_one_time_link; Type: CONSTRAINT; Schema: core; Owner: -
+--
+
+ALTER TABLE ONLY core.one_time_link
+    ADD CONSTRAINT pk_one_time_link PRIMARY KEY (id);
 
 
 --
@@ -5776,6 +5997,14 @@ ALTER TABLE ONLY core.exercise_type_compatibility
 
 
 --
+-- Name: failed_attempt uq_failed_attempt__kind_subject; Type: CONSTRAINT; Schema: core; Owner: -
+--
+
+ALTER TABLE ONLY core.failed_attempt
+    ADD CONSTRAINT uq_failed_attempt__kind_subject UNIQUE (attempt_kind, subject_hash);
+
+
+--
 -- Name: feature_toggle uq_feature_toggle__group_feature; Type: CONSTRAINT; Schema: core; Owner: -
 --
 
@@ -5877,6 +6106,14 @@ ALTER TABLE ONLY core.learning_link_pseudonym
 
 ALTER TABLE ONLY core.learning_link_pseudonym
     ADD CONSTRAINT uq_learning_link_pseudonym__link UNIQUE (learning_link_id);
+
+
+--
+-- Name: one_time_link uq_one_time_link__token_hash; Type: CONSTRAINT; Schema: core; Owner: -
+--
+
+ALTER TABLE ONLY core.one_time_link
+    ADD CONSTRAINT uq_one_time_link__token_hash UNIQUE (token_hash);
 
 
 --
@@ -6202,6 +6439,13 @@ CREATE INDEX ix_export_request__learning_link ON core.export_request USING btree
 
 
 --
+-- Name: ix_failed_attempt__last_failure_at; Type: INDEX; Schema: core; Owner: -
+--
+
+CREATE INDEX ix_failed_attempt__last_failure_at ON core.failed_attempt USING btree (last_failure_at);
+
+
+--
 -- Name: ix_flag__exercise; Type: INDEX; Schema: core; Owner: -
 --
 
@@ -6416,6 +6660,13 @@ CREATE INDEX ix_note__learning_link ON core.note USING btree (learning_link_id);
 --
 
 CREATE INDEX ix_note__lesson ON core.note USING btree (lesson_id);
+
+
+--
+-- Name: ix_one_time_link__app_user; Type: INDEX; Schema: core; Owner: -
+--
+
+CREATE INDEX ix_one_time_link__app_user ON core.one_time_link USING btree (app_user_id);
 
 
 --
@@ -7280,6 +7531,14 @@ ALTER TABLE ONLY core.note
 
 
 --
+-- Name: one_time_link fk_one_time_link__app_user; Type: FK CONSTRAINT; Schema: core; Owner: -
+--
+
+ALTER TABLE ONLY core.one_time_link
+    ADD CONSTRAINT fk_one_time_link__app_user FOREIGN KEY (app_user_id) REFERENCES core.app_user(id) ON DELETE CASCADE;
+
+
+--
 -- Name: oral_error fk_oral_error__error_type; Type: FK CONSTRAINT; Schema: core; Owner: -
 --
 
@@ -7739,6 +7998,20 @@ GRANT SELECT(show_added_glossaries) ON TABLE core.app_user TO ilp_read;
 
 
 --
+-- Name: COLUMN app_user.email_confirmed_at; Type: ACL; Schema: core; Owner: -
+--
+
+GRANT SELECT(email_confirmed_at) ON TABLE core.app_user TO ilp_read;
+
+
+--
+-- Name: COLUMN app_user.teaches; Type: ACL; Schema: core; Owner: -
+--
+
+GRANT SELECT(teaches) ON TABLE core.app_user TO ilp_read;
+
+
+--
 -- Name: TABLE cefr_level; Type: ACL; Schema: core; Owner: -
 --
 
@@ -7931,6 +8204,14 @@ GRANT ALL ON TABLE core.exercise_type_compatibility TO ilp_admin;
 GRANT SELECT ON TABLE core.export_request TO ilp_read;
 GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE core.export_request TO ilp_write;
 GRANT ALL ON TABLE core.export_request TO ilp_admin;
+
+
+--
+-- Name: TABLE failed_attempt; Type: ACL; Schema: core; Owner: -
+--
+
+GRANT ALL ON TABLE core.failed_attempt TO ilp_admin;
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE core.failed_attempt TO ilp_write;
 
 
 --
@@ -8155,6 +8436,14 @@ GRANT SELECT(lesson_id) ON TABLE core.note TO ilp_read;
 --
 
 GRANT SELECT(written_at) ON TABLE core.note TO ilp_read;
+
+
+--
+-- Name: TABLE one_time_link; Type: ACL; Schema: core; Owner: -
+--
+
+GRANT ALL ON TABLE core.one_time_link TO ilp_admin;
+GRANT SELECT,INSERT,UPDATE ON TABLE core.one_time_link TO ilp_write;
 
 
 --

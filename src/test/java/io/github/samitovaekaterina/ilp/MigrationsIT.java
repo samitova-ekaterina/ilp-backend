@@ -4,8 +4,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
-import java.util.Arrays;
-import java.util.Comparator;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 import javax.sql.DataSource;
@@ -25,6 +25,12 @@ class MigrationsIT {
 
     private static final String CHANGELOG = "classpath:db/changelog/db.changelog-master.yaml";
     private static final String MIGRATION_FILES = "classpath:db/changelog/migrations/*.sql";
+
+    // Rollbacks are checked from this migration on: the first one whose rollback restores a procedure.
+    private static final String FIRST_ROLLED_BACK = "0048";
+
+    private static final Path SAVED_STRUCTURE = Path.of("docs", "database", "schema.sql");
+    private static final Path CURRENT_STRUCTURE = Path.of("build", "database", "schema.sql");
 
     private static DataSource owner;
 
@@ -50,21 +56,37 @@ class MigrationsIT {
     }
 
     @Test
-    void theLastMigrationRollsBackAndAppliesAgain() throws IOException, LiquibaseException {
+    void theMigrationsFrom0048OnRollBackAndApplyAgain() throws IOException, LiquibaseException {
         int all = changeSetsInTheFiles();
-        int last = changeSetsIn(lastMigrationFile());
-        List<String> withoutTheLastMigration = DatabaseStructure.of(databaseWithTheFirstChangeSets(all - last));
+        int rolledBack = changeSetsFrom(FIRST_ROLLED_BACK);
+        List<String> withoutThem = DatabaseStructure.of(databaseWithTheFirstChangeSets(all - rolledBack));
         try {
-            rollBackTheLastChangeSets(last);
+            rollBackTheLastChangeSets(rolledBack);
 
-            assertThat(appliedChangeSets()).isEqualTo(all - last);
+            assertThat(appliedChangeSets()).isEqualTo(all - rolledBack);
             // Not the number of change sets alone: a rollback may remove too much or leave something behind.
-            assertThat(DatabaseStructure.of(owner)).isNotEmpty().containsExactlyElementsOf(withoutTheLastMigration);
+            assertThat(DatabaseStructure.of(owner)).isNotEmpty().containsExactlyElementsOf(withoutThem);
         } finally {
             // The other tests of this class expect the database with every migration applied.
             applyMigrations();
         }
         assertThat(appliedChangeSets()).isEqualTo(all);
+    }
+
+    @Test
+    void theStructureMatchesTheSavedScript() throws IOException, LiquibaseException {
+        // Its own database, built once from nothing: the saved script is the structure a new installation gets.
+        TestDatabase fresh = TestDatabase.start();
+        run(new SpringLiquibase(), fresh.ownerDataSource());
+        // Written on every run: after a migration that changes the structure this file is copied over the saved one.
+        Files.createDirectories(CURRENT_STRUCTURE.getParent());
+        Files.writeString(CURRENT_STRUCTURE, fresh.structureScript(), StandardCharsets.UTF_8);
+
+        assertThat(CURRENT_STRUCTURE)
+                .as(
+                        "The structure differs from %s. If the change is intended, copy %s over it",
+                        SAVED_STRUCTURE, CURRENT_STRUCTURE)
+                .hasSameTextualContentAs(SAVED_STRUCTURE);
     }
 
     private static void applyMigrations() throws LiquibaseException {
@@ -83,7 +105,7 @@ class MigrationsIT {
                 owner);
     }
 
-    // One more database: the structure before the last migration can be seen only where it was never applied.
+    // One more database: the structure before these migrations can be seen only where they were never applied.
     private static DataSource databaseWithTheFirstChangeSets(int count) throws LiquibaseException {
         DataSource database = TestDatabase.start().ownerDataSource();
         run(
@@ -131,11 +153,15 @@ class MigrationsIT {
                 .count();
     }
 
-    private static Resource lastMigrationFile() throws IOException {
-        // The file names start with the number of the migration, so the last by name is the last applied.
-        return Arrays.stream(migrationFiles())
-                .max(Comparator.comparing(Resource::getFilename))
-                .orElseThrow();
+    private static int changeSetsFrom(String firstMigration) throws IOException {
+        int count = 0;
+        for (Resource file : migrationFiles()) {
+            // The file names start with the number of the migration, so a later migration has a greater name.
+            if (file.getFilename().compareTo(firstMigration) >= 0) {
+                count += changeSetsIn(file);
+            }
+        }
+        return count;
     }
 
     private static Resource[] migrationFiles() throws IOException {

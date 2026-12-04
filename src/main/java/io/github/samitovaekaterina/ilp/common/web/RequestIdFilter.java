@@ -39,6 +39,7 @@ public class RequestIdFilter extends OncePerRequestFilter {
             chain.doFilter(request, response);
         } finally {
             long nanos = System.nanoTime() - startedAt;
+            long millis = nanos / 1_000_000;
             String route = route(request);
             LoggingEventBuilder line = log.atInfo()
                     .addKeyValue("http.request.method", request.getMethod())
@@ -48,7 +49,7 @@ public class RequestIdFilter extends OncePerRequestFilter {
             // The number of the user, never the e-mail; a request of a visitor has no user.
             Object userId = request.getAttribute(SignedInUser.REQUEST_ATTRIBUTE);
             if (userId == null) {
-                line.log("{} {} -> {} in {} ms", request.getMethod(), route, response.getStatus(), nanos / 1_000_000);
+                line.log("{} {} -> {} in {} ms", request.getMethod(), route, response.getStatus(), millis);
             } else {
                 line.addKeyValue("user.id", userId)
                         .log(
@@ -56,7 +57,7 @@ public class RequestIdFilter extends OncePerRequestFilter {
                                 request.getMethod(),
                                 route,
                                 response.getStatus(),
-                                nanos / 1_000_000,
+                                millis,
                                 userId);
             }
             // Tomcat reuses threads: without this the next request would start with the old number.

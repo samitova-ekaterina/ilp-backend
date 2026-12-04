@@ -4,7 +4,7 @@
 
 ILP is a web system that turns PDF study materials into interactive exercises and repeats them at growing intervals, adapting to each learner. It is made for private language teachers, their learners from the age of 14 and people who study on their own.
 
-This is the back-end repository of the project. At this stage it contains the database: the migrations that create it, its reference and test data, and its documentation. The application code will be added to the same repository at the next stages.
+This is the back-end repository of the project. It contains the server application, written in Java 25 with Spring Boot, and the database: the migrations that create it, its reference and test data, and its documentation.
 
 The project is a diploma project at the European Humanities University, academic year 2026/27. Author: Katsiaryna Samitava.
 
@@ -12,7 +12,7 @@ The project is a diploma project at the European Humanities University, academic
 
 | Path | What it is |
 |---|---|
-| [`src/main/resources/db/changelog/migrations/`](src/main/resources/db/changelog/migrations/) | 51 Liquibase migrations in plain SQL: structure, reference data, roles, test data, indexes, views, functions and procedures |
+| [`src/main/resources/db/changelog/migrations/`](src/main/resources/db/changelog/migrations/) | 54 Liquibase migrations in plain SQL: structure, reference data, roles, test data, indexes, views, functions and procedures |
 | [`src/main/resources/db/changelog/db.changelog-master.yaml`](src/main/resources/db/changelog/db.changelog-master.yaml) | The order in which the migrations are applied |
 | [`docs/database/`](docs/database/) | The documentation of the database; start with its [README](docs/database/README.md) |
 | [`docs/database/data-dictionary.md`](docs/database/data-dictionary.md) | The data dictionary: every table and column |
@@ -22,7 +22,7 @@ The project is a diploma project at the European Humanities University, academic
 
 ## The database at a glance
 
-PostgreSQL 17, two schemas: `core` for operational data and `stats` for anonymous statistics. 59 tables, 120 foreign keys, 96 check constraints, 4 views and a materialized view, a trigger, 2 functions and 3 procedures.
+PostgreSQL 17, two schemas: `core` for operational data and `stats` for anonymous statistics. 61 tables, 121 foreign keys, 105 check constraints, 4 views and a materialized view, a trigger, 2 functions and 3 procedures.
 
 ## Roles
 
@@ -51,7 +51,7 @@ The steps assume PostgreSQL 17 and Liquibase 5 are installed. Neither the addres
    liquibase update
    ```
 
-   On an empty database the expected summary is `Run: 132, Previously run: 0`.
+   On an empty database the expected summary is `Run: 140, Previously run: 0`.
 
 3. To deploy without the test data, exclude the changesets marked with the context `test`:
 
@@ -59,7 +59,7 @@ The steps assume PostgreSQL 17 and Liquibase 5 are installed. Neither the addres
    liquibase update --context-filter="!test"
    ```
 
-   The expected summary is `Run: 125` and `Filtered out: 7`.
+   The expected summary is `Run: 132` and `Filtered out: 8`.
 
 4. Create the account of the application outside the repository and give it the writing role only:
 
@@ -122,10 +122,16 @@ The repository contains no password, key or token: they are read from environmen
 
 Every address of the application is closed to a visitor who is not signed in, except a short list of open ones kept in one class. A session is kept in the database and ends 30 days after it was created, however recently it was used; the period is the setting `ilp.security.session-lifetime`. The cookie of the session is not readable by scripts and is sent only over HTTPS and only with requests from the site itself. Every changing request carries an anti-forgery token. The rules and the answers of a refusal are described in [`docs/api-conventions.md`](docs/api-conventions.md#sign-in-and-access).
 
+A person registers with an e-mail address and a password of 15 to 128 characters. A new password is refused when it is known from leaks: first by a list kept in the project as hashes, then by the service Have I Been Pwned, which receives only the first five characters of a hash of the password. The address of the service and its time limits are the settings `ilp.security.leaked-passwords.*`; when the service does not answer in time, the list in the project remains the check.
+
+Sign-in gives one answer to a wrong address and to a wrong password. After the third failed attempt in a row for one address further attempts are refused for a minute, and every next failure doubles the pause, up to 15 minutes. The count is kept in the database, so it holds after a restart, and starts anew 24 hours after the last failure; the period is the setting `ilp.security.failed-attempts.forget-after`. Registrations with an address that already has an account are counted the same way, and the owner of the address gets a letter about the attempt.
+
+Registration, sign-in and their refusals are written to the log with the number of the user and never with the address, the name or the password.
+
 ## Status and plan
 
 The project is in active development on the `develop` branch.
 
-- Implemented now: the server skeleton, unit and integration tests of the server, mutation tests, a coverage threshold of 80 % checked on every push, all checks run in GitHub Actions.
-- Planned: sign-in and access rights, PDF upload and parsing, exercises and the revision calculation, with tests for each part. UI and end-to-end tests live in [ilp-frontend](https://github.com/samitova-ekaterina/ilp-frontend/tree/develop).
+- Implemented now: the server skeleton; registration, sign-in, sign-out and the request "who am I", with sessions kept in the database, a pause after failed attempts and a check of new passwords against leaked ones; unit and integration tests of the server, mutation tests, a coverage threshold of 80 % checked on every push, all checks run in GitHub Actions.
+- Planned: the rest of sign-in and access, among it the confirmation of the e-mail address, a new password by a letter, settings, groups and invitations; PDF upload and parsing, exercises and the revision calculation, with tests for each part. UI and end-to-end tests live in [ilp-frontend](https://github.com/samitova-ekaterina/ilp-frontend/tree/develop).
 - Each planned piece of work is an issue with sub-issues: [milestones](https://github.com/samitova-ekaterina/ilp-backend/milestones), [issues](https://github.com/samitova-ekaterina/ilp-backend/issues).

@@ -47,7 +47,7 @@ COMMENT ON VIEW core.v_revision_queue IS 'Revision records that are not deferred
 --rollback COMMENT ON VIEW core.v_revision_queue IS 'Revision records of open learning links that are not deferred and whose exercise is neither excluded nor archived. is_due tells whether the record is due on the current day of the learner.';
 --rollback GRANT SELECT ON core.v_revision_queue TO ilp_read, ilp_write;
 
---changeset samitava:0049-erase-personal-data-with-access splitStatements:false
+--changeset samitava:0049-erase-personal-data-with-access splitStatements:false rollbackSplitStatements:false
 CREATE OR REPLACE PROCEDURE core.erase_personal_data(p_erasure_request_id bigint)
 LANGUAGE plpgsql
 SECURITY DEFINER
@@ -153,7 +153,6 @@ $$;
 --rollback             RAISE EXCEPTION 'erase_personal_data: request % has no learning link', p_erasure_request_id;
 --rollback         END IF;
 --rollback         IF v_link.link_kind = 'self_directed' THEN
---rollback             -- The course exists only for this link; deleting it removes the link with it.
 --rollback             DELETE FROM core.course WHERE id = v_link.course_id;
 --rollback         ELSE
 --rollback             DELETE FROM core.learning_link WHERE id = v_link.id;
@@ -163,11 +162,8 @@ $$;
 --rollback             RAISE EXCEPTION 'erase_personal_data: request % has no user', p_erasure_request_id;
 --rollback         END IF;
 --rollback         v_days := COALESCE(v_request.material_retention_days, 7);
---rollback         -- A link with a teacher may lose the teacher only when it is closed.
 --rollback         UPDATE core.learning_link SET ended_at = now()
 --rollback          WHERE teacher_user_id = v_request.app_user_id AND ended_at IS NULL;
---rollback         -- A material other people worked with stays without an owner for the chosen number of days.
---rollback         -- "Worked with" means an answer or a revision record of somebody else's learning link.
 --rollback         IF v_days > 0 THEN
 --rollback             UPDATE core.material m
 --rollback                SET owner_user_id = NULL, retained_until = current_date + v_days, folder_id = NULL
@@ -185,14 +181,11 @@ $$;
 --rollback                                         JOIN core.learning_link ll ON ll.id = rr.learning_link_id
 --rollback                                        WHERE rr.task_id = t.id AND ll.learner_user_id <> v_request.app_user_id)));
 --rollback         END IF;
---rollback         -- The other materials go first: their exercises are the main users of the topics of the user.
 --rollback         DELETE FROM core.material WHERE owner_user_id = v_request.app_user_id;
---rollback         -- What still points to a topic of the user keeps existing without the topic.
 --rollback         UPDATE core.exercise SET topic_id = NULL
 --rollback          WHERE topic_id IN (SELECT id FROM core.topic WHERE owner_user_id = v_request.app_user_id);
 --rollback         UPDATE stats.statistics_event SET topic_id = NULL
 --rollback          WHERE topic_id IN (SELECT id FROM core.topic WHERE owner_user_id = v_request.app_user_id);
---rollback         -- Folders from the leaves up: a folder with subfolders cannot be deleted.
 --rollback         LOOP
 --rollback             DELETE FROM core.folder f
 --rollback              WHERE f.owner_user_id = v_request.app_user_id
