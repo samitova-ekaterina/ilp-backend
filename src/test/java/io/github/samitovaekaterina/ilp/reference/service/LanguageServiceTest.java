@@ -7,13 +7,13 @@ import io.github.samitovaekaterina.ilp.reference.model.Language;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 
-class LanguageServiceImplTest {
+class LanguageServiceTest {
 
     @Test
     void languagesAreReturnedInTheOrderOfTheRepository() {
         Language english = language("en", "English");
         Language russian = language("ru", "Russian");
-        LanguageService service = new LanguageServiceImpl(() -> List.of(english, russian));
+        LanguageService service = new LanguageService(() -> List.of(english, russian));
 
         List<Language> languages = service.findAll();
 

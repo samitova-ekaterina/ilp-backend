@@ -19,7 +19,9 @@ class OpenAddressesTest {
                 "/v3/api-docs/swagger-config",
                 "/swagger-ui.html",
                 "/swagger-ui/index.html",
-                "/api/v1/languages"
+                "/api/v1/languages",
+                "/api/v1/countries",
+                "/api/v1/policy-versions/current"
             })
     void theListedAddressesAreOpenForReading(String path) {
         assertThat(OpenAddresses.isOpen(HttpMethod.GET, path)).isTrue();
@@ -34,6 +36,9 @@ class OpenAddressesTest {
                 "/actuator/metrics",
                 "/actuator/healthy",
                 "/api/v1/languages/1",
+                "/api/v1/countries/LT",
+                "/api/v1/policy-versions",
+                "/api/v1/policy-versions/1.0",
                 "/api/v1/users/me"
             })
     void anyOtherAddressIsClosed(String path) {
@@ -43,6 +48,9 @@ class OpenAddressesTest {
     @Test
     void anOpenAddressIsOpenOnlyForReading() {
         assertThat(OpenAddresses.isOpen(HttpMethod.POST, "/api/v1/languages")).isFalse();
+        assertThat(OpenAddresses.isOpen(HttpMethod.POST, "/api/v1/countries")).isFalse();
+        assertThat(OpenAddresses.isOpen(HttpMethod.PUT, "/api/v1/policy-versions/current"))
+                .isFalse();
         assertThat(OpenAddresses.isOpen(HttpMethod.DELETE, "/actuator/health")).isFalse();
     }
 

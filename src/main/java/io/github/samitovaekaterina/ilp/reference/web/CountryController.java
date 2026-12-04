@@ -1,0 +1,24 @@
+package io.github.samitovaekaterina.ilp.reference.web;
+
+import io.github.samitovaekaterina.ilp.reference.service.CountryService;
+import java.util.List;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
+
+@RestController
+@RequestMapping("/api/v1/countries")
+public class CountryController {
+
+    private final CountryService countryService;
+
+    public CountryController(CountryService countryService) {
+        this.countryService = countryService;
+    }
+
+    // Not "findAll": the API description names an operation by its method, and that name belongs to the languages.
+    @GetMapping
+    public List<CountryResponse> findAllCountries() {
+        return countryService.findAll().stream().map(CountryResponse::from).toList();
+    }
+}

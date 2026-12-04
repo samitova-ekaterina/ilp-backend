@@ -1,9 +1,22 @@
 package io.github.samitovaekaterina.ilp.reference.service;
 
 import io.github.samitovaekaterina.ilp.reference.model.Language;
+import io.github.samitovaekaterina.ilp.reference.repository.LanguageRepository;
 import java.util.List;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
-public interface LanguageService {
+@Service
+@Transactional(readOnly = true)
+public class LanguageService {
 
-    List<Language> findAll();
+    private final LanguageRepository languageRepository;
+
+    public LanguageService(LanguageRepository languageRepository) {
+        this.languageRepository = languageRepository;
+    }
+
+    public List<Language> findAll() {
+        return languageRepository.findAllByOrderByNameAsc();
+    }
 }

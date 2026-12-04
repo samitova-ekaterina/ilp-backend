@@ -15,7 +15,9 @@ class LanguageControllerTest {
 
     @Test
     void everyLanguageIsReturnedWithItsCodeAndNameOnly() throws Exception {
-        LanguageService service = () -> List.of(language("en", "English"), language("ru", "Russian"));
+        // The real service on a stand-in repository: the repository is the only thing behind it to replace.
+        LanguageService service =
+                new LanguageService(() -> List.of(language("en", "English"), language("ru", "Russian")));
         MockMvc mockMvc =
                 MockMvcBuilders.standaloneSetup(new LanguageController(service)).build();
 
