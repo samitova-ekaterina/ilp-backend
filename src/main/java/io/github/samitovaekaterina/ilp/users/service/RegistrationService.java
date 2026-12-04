@@ -132,16 +132,11 @@ public class RegistrationService {
             if (role.isPresent() && role.get() == RegistrationRole.TEACHER) {
                 violations.add(new Violation("role", TEACHER_UNDER_18));
             }
-            boolean dateOfBirthIsNamed = command.birthYear() != null && command.birthMonth() != null;
-            if (command.birthYear() == null) {
-                violations.add(new Violation("birthYear", NOT_NULL));
-            }
-            if (command.birthMonth() == null) {
-                violations.add(new Violation("birthMonth", NOT_NULL));
-            }
-            if (dateOfBirthIsNamed && !isAMonthOfBirth(command.birthYear(), command.birthMonth(), today)) {
-                violations.add(new Violation("birthMonth", OUT_OF_RANGE));
-            } else if (dateOfBirthIsNamed) {
+            Optional<String> faultOfTheYear = faultOfTheYearOfBirth(command.birthYear(), today);
+            Optional<String> faultOfTheMonth = faultOfTheMonthOfBirth(command.birthMonth());
+            faultOfTheYear.ifPresent(fault -> violations.add(new Violation("birthYear", fault)));
+            faultOfTheMonth.ifPresent(fault -> violations.add(new Violation("birthMonth", fault)));
+            if (faultOfTheYear.isEmpty() && faultOfTheMonth.isEmpty()) {
                 ComingOfAge comingOfAge = new ComingOfAge(YearMonth.of(command.birthYear(), command.birthMonth()));
                 boolean tooYoung = country.isPresent()
                         && comingOfAge.isYoungerThan(country.get().consentAge(), today);
@@ -202,8 +197,20 @@ public class RegistrationService {
         return new RefusalException(ErrorCode.EMAIL_TAKEN);
     }
 
-    private static boolean isAMonthOfBirth(int year, int month, LocalDate today) {
-        return month >= 1 && month <= 12 && year >= EARLIEST_YEAR_OF_BIRTH && year <= today.getYear();
+    private static Optional<String> faultOfTheYearOfBirth(Integer year, LocalDate today) {
+        if (year == null) {
+            return Optional.of(NOT_NULL);
+        }
+        boolean possible = year >= EARLIEST_YEAR_OF_BIRTH && year <= today.getYear();
+        return possible ? Optional.empty() : Optional.of(OUT_OF_RANGE);
+    }
+
+    private static Optional<String> faultOfTheMonthOfBirth(Integer month) {
+        if (month == null) {
+            return Optional.of(NOT_NULL);
+        }
+        boolean possible = month >= 1 && month <= 12;
+        return possible ? Optional.empty() : Optional.of(OUT_OF_RANGE);
     }
 
     private static Optional<RegistrationRole> roleOf(String word) {

@@ -155,11 +155,38 @@ class RegistrationServiceTest {
     }
 
     @Test
-    void aMonthOrAYearThatCannotBeADateOfBirthIsRefusedAndNotAnError() {
+    void aMonthThatCannotBeAMonthIsRefusedAtTheFieldOfTheMonthAndIsNotAnError() {
         assertRefused(validForm().bornIn(2010, 13), new Violation("birthMonth", "out-of-range"));
         assertRefused(validForm().bornIn(2010, 0), new Violation("birthMonth", "out-of-range"));
-        assertRefused(validForm().bornIn(1899, 5), new Violation("birthMonth", "out-of-range"));
-        assertRefused(validForm().bornIn(2027, 5), new Violation("birthMonth", "out-of-range"));
+    }
+
+    @Test
+    void aYearThatCannotBeAYearOfBirthIsRefusedAtTheFieldOfTheYear() {
+        assertRefused(validForm().bornIn(1899, 5), new Violation("birthYear", "out-of-range"));
+        assertRefused(validForm().bornIn(2027, 5), new Violation("birthYear", "out-of-range"));
+    }
+
+    @Test
+    void theYearAndTheMonthAreCheckedEachOnItsOwn() {
+        Form bothImpossible = validForm().bornIn(1899, 13);
+        Form withoutYearAndWithAnImpossibleMonth = validForm().bornIn(2010, 13);
+        withoutYearAndWithAnImpossibleMonth.birthYear = null;
+
+        assertRefused(
+                bothImpossible,
+                new Violation("birthYear", "out-of-range"),
+                new Violation("birthMonth", "out-of-range"));
+        assertRefused(
+                withoutYearAndWithAnImpossibleMonth,
+                new Violation("birthYear", "not-null"),
+                new Violation("birthMonth", "out-of-range"));
+    }
+
+    @Test
+    void theEarliestYearAndTheCurrentYearArePossibleAndOnlyDoNotFitTheAgeGroup() {
+        // Born in 1900: an adult long ago. Born in 2026: below the age of consent. The pair is named, at the month.
+        assertRefused(validForm().bornIn(1900, 5), new Violation("birthMonth", "out-of-range"));
+        assertRefused(validForm().bornIn(2026, 5), new Violation("birthMonth", "out-of-range"));
     }
 
     @Test
