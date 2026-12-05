@@ -31,6 +31,19 @@ The properties of the session cookie are checked by a test with a started server
 - A test checks behaviour, not implementation: it looks at the response, the stored data or the log line, not at how the code produces them.
 - Tests do not depend on each other or on the order in which they run. A test that fails and then passes without a change in the code is treated as a defect and is fixed, not rerun.
 
+## Outside services in tests
+
+No test of the back end sends a request to an outside service: a test gives the same result without a network, and a run of the tests sends no letter and no hash of a password anywhere.
+
+| Outside service | In an integration test | In the fast test of its client |
+|---|---|---|
+| The mail service Brevo | `IntegrationTestBase` puts `RecordingMailService` in the place of the mail service; it keeps the letters in memory. A test takes it with `@Autowired`, empties it before each test with `forgetLetters()` and reads what was "sent" with `letters()` | `BrevoMailServiceTest` binds `MockRestServiceServer` to the HTTP client: the test states the request it expects and the answer Brevo would give, and no request leaves the test |
+| The leaked-password service Have I Been Pwned | `IntegrationTestBase` puts in its place a stand-in to which no password is known (`TestLeakedPasswordConfiguration`). The list of leaked passwords kept in the project is not replaced, so a test of a refused password takes a password from that list | `HibpLeakedPasswordServiceTest` starts WireMock, a real HTTP server on a free port of the computer, and checks the request, the reading of the answer, an error status and an answer that comes too late |
+
+The prepared answers of both services are written in the test that uses them, next to the check: an answer is one or two lines, and a reader sees the request, the answer and the expectation together. There is no folder with files of answers.
+
+Fast tests of a service that needs tables use stand-ins held in memory instead of the database. `TestRegistration`, `TestSignIn` and `TestAttempts` assemble the real service on such stand-ins; `TestClock` is a clock that stands still until the test moves it; `CapturedLog` gives the lines a class writes to the log, as lines and not as the text of the console.
+
 ## Running
 
 Each project has one command that runs all its tests:
@@ -67,6 +80,12 @@ On the back end the command runs the check of the code format, the fast tests, t
 
 - The description of the API that is generated from the code is kept as a file: [`api/openapi.json`](api/openapi.json). The test `ApiDescriptionIT` compares the current description with this file and fails on any difference, so the API cannot change by accident.
 - When the API is changed on purpose, the test fails and writes the new description to `build/api/openapi.json`. Copy that file over `docs/api/openapi.json` and commit it together with the change: the pull request then shows the change of the API as a change of this file.
+
+## The saved structure of the database
+
+- The structure of the database is kept as one script: [`database/schema.sql`](database/schema.sql). The test `MigrationsIT` builds a database from the migrations, exports its structure with `pg_dump` and fails on any difference from this file, so the script cannot fall behind the migrations.
+- After a migration that changes the structure the test fails and writes the new script to `build/database/schema.sql`. Copy that file over `docs/database/schema.sql` and commit it together with the migration.
+- The same test rolls back every migration from `0048` on and compares the structure with a database that never had them, so a rollback that does not work or leaves something behind fails the checks. It does this on a database with the test data and on one built without them, as the working database is.
 
 ## Checks on every push
 

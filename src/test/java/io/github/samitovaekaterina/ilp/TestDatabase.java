@@ -1,5 +1,6 @@
 package io.github.samitovaekaterina.ilp;
 
+import java.io.IOException;
 import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.SQLException;
@@ -7,6 +8,7 @@ import java.sql.Statement;
 import java.util.UUID;
 import javax.sql.DataSource;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
+import org.testcontainers.containers.Container;
 import org.testcontainers.containers.JdbcDatabaseContainer;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 
@@ -56,6 +58,23 @@ final class TestDatabase {
 
     DataSource ownerDataSource() {
         return new DriverManagerDataSource(jdbcUrl(), OWNER, ownerPassword);
+    }
+
+    /** The structure of both schemas as one script: the command the database documentation names. */
+    String structureScript() {
+        try {
+            Container.ExecResult dump = container.execInContainer(
+                    "pg_dump", "-U", OWNER, "--schema-only", "--no-owner", "--schema=core", "--schema=stats", "ilp");
+            if (dump.getExitCode() != 0) {
+                throw new IllegalStateException("pg_dump failed: " + dump.getStderr());
+            }
+            return dump.getStdout();
+        } catch (IOException e) {
+            throw new IllegalStateException("pg_dump could not be run", e);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException("pg_dump was interrupted", e);
+        }
     }
 
     private void asAdministrator(String... statements) {

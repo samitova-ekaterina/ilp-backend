@@ -4,12 +4,13 @@ ILP is used by learners from the age of 14, so the handling of personal data is 
 
 ## What is stored and what is not
 
-The system deliberately stores little. There is no date of birth, only an age group of two values; there is no postal address, no phone number and no payment data. A user is identified by an e-mail address and may give a name that other users see.
+The system deliberately stores little. There is no date of birth: only an age group of two values and, for a user aged 14 to 17, the first day of the month after the 18th birthday, which is erased when that day comes. There is no postal address, no phone number and no payment data. A user is identified by an e-mail address and may give a name that other users see.
 
 | Column | What it is | Marked in the database |
 |---|---|---|
 | `core.app_user.email` | E-mail address, the login | Comment starts with "Personal data" |
 | `core.app_user.display_name` | Name shown to other users; may be empty | Comment starts with "Personal data" |
+| `core.app_user.adult_from` | First day of the month after the 18th birthday of a user aged 14 to 17; empty for an adult | Comment starts with "Personal data" |
 | `core.note.note_text` | Free text a teacher writes about a learner | Comment starts with "Personal data" |
 | `core.app_user.password_hash` | Argon2id hash of the password | Not personal data, but secret |
 
@@ -17,9 +18,11 @@ The mark in the comment is not decoration. The masking views and the rights of t
 
 Consent is stored as a history. Each row of `core.consent` records the kind of consent, the version of the policy it was given to, when it was given and when it was withdrawn. The consent age of the country of the user is taken from `core.country`, and consent to statistics is a separate kind that is not given by default for users aged 14 to 17.
 
+At the first sign-in on or after the day in `adult_from` the user is moved to the adult group: the day is erased, a statistics consent given before is withdrawn, and the mark `statistics_consent_question_pending` is set until the user, now an adult, answers the question about the statistics anew.
+
 ## Masking
 
-The reading role has no right to read the three personal columns. Instead it reads two views.
+The reading role has no right to read the four personal columns. Instead of the address, the name and the text of a note it reads two views; the month of coming of age is not shown to it in any form.
 
 | View | What it shows |
 |---|---|
@@ -34,7 +37,18 @@ Masking protects against a reader of the database. The application itself works 
 
 A session is the record that a browser is signed in. The library Spring Session keeps it in two tables, `core.spring_session` and `core.spring_session_attributes`: the id of the session, the moments of its creation, last request and expiry, and who is signed in. A session holds no password.
 
-The id of a session is all a browser needs to act as the signed-in user, so both tables are closed to the reading role as a whole, without a masked view: a report needs nothing from a session. A session ends 30 days after it was created at the latest, and expired sessions are deleted by a clean-up that runs once an hour.
+The id of a session is all a browser needs to act as the signed-in user, so both tables are closed to the reading role as a whole, without a masked view: a report needs nothing from a session. A session ends 30 days after it was created at the latest, and expired sessions are deleted by a clean-up that runs once an hour. When an account is erased, its sessions are deleted in the same transaction, so a browser that was signed in stops being signed in at once.
+
+## One-time links and failed attempts
+
+Two more tables serve sign-in and hold as little as their task allows.
+
+| Table | What it holds | What it does not hold |
+|---|---|---|
+| `core.one_time_link` | For a link sent in a letter: whose it is, what it is for, the moments of creation, expiry and use, and a hash of the random value in the link | The value itself: the link cannot be rebuilt from the database |
+| `core.failed_attempt` | The number of failed attempts in a row for an address, the moment of the last one and the moment until which further attempts are refused | The address: only its SHA-256 hash, because the count is kept also for addresses of people who never registered |
+
+Both tables are closed to the reading role as a whole. The count of wrong passwords for an address is removed at a successful sign-in. Every count is removed by a clean-up that runs once an hour, when 24 hours have passed since the last failed attempt. The one-time links of a user are deleted with the account.
 
 ## Erasure
 
@@ -45,6 +59,7 @@ A user may erase one learning link or the whole account. The request is stored i
 | What | When |
 |---|---|
 | The account, the e-mail address, the name and the password hash | Immediately |
+| The sessions of the account and its one-time links | Immediately |
 | Everything that belongs to a learner: answers, revision records, levels, notes about the learner, consents | Immediately |
 | The row that links a learning link to its statistics code | Immediately |
 | Materials of a teacher that nobody else worked with | Immediately |

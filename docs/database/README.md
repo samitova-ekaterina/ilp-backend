@@ -2,23 +2,23 @@
 
 ILP is a web system that turns PDF study materials into interactive exercises and repeats them at growing intervals, adapting to each learner. Its users are private language teachers, their learners from the age of 14 and people who study on their own. This folder documents the database of the system: what it stores, why it is built this way and how to check it.
 
-The database runs on PostgreSQL 17 and is created only by Liquibase migrations kept in Git. Everything below describes the state after the last migration, `0051`.
+The database runs on PostgreSQL 17 and is created only by Liquibase migrations kept in Git. Everything below describes the state after the last migration, `0054`.
 
 ## The database in numbers
 
 | What | How many |
 |---|---|
 | Schemas | 2: `core` for operational data and `stats` for anonymous statistics |
-| Tables | 59 |
-| Columns | 387, of which 269 do not accept an empty value |
-| Foreign keys | 120 |
-| Check constraints | 96 |
-| Unique constraints and unique indexes | 52 |
-| Indexes added for performance | 72 |
+| Tables | 61 |
+| Columns | 404, of which 282 do not accept an empty value |
+| Foreign keys | 121 |
+| Check constraints | 105 |
+| Unique constraints and unique indexes | 54 |
+| Indexes added for performance | 74 |
 | Views | 4 and 1 materialized view |
 | Functions, procedures, triggers | 2 functions, 3 procedures, 1 trigger |
 | Roles | 3 |
-| Migrations | 51 files, 132 changesets |
+| Migrations | 54 files, 140 changesets |
 
 ## Where to find what
 
@@ -36,7 +36,7 @@ The database runs on PostgreSQL 17 and is created only by Liquibase migrations k
 | [reference-and-test-data.md](reference-and-test-data.md) | What the reference tables contain and which edge cases the test data cover |
 | [versioning.md](versioning.md) | How the structure is versioned, rolled back and deployed from scratch |
 | [scenario-queries.sql](scenario-queries.sql) | Fourteen queries that answer real questions of the product on the test data |
-| `schema.sql` | The whole structure as one SQL script, exported from the database |
+| `schema.sql` | The whole structure as one SQL script, exported from the database; a test keeps it equal to what the migrations build |
 | [`src/main/resources/db/changelog/`](../../src/main/resources/db/changelog/) | The migrations themselves |
 
 ## How to deploy the database

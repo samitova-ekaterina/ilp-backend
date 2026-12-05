@@ -18,6 +18,13 @@ spring:
     url: ${ILP_DB_URL}
     username: ilp_app
     password: ${ILP_APP_PASSWORD}
+    hikari:
+      data-source-properties:
+        # A database error names the broken rule only: its detail would repeat stored values, such as an address.
+        logServerErrorDetail: false
+  messages:
+    # A language without texts of its own gets the English ones, not the language of the server.
+    fallback-to-system-locale: false
   liquibase:
     change-log: classpath:db/changelog/db.changelog-master.yaml
     user: ilp_owner
@@ -45,6 +52,17 @@ ilp:
       parallelism: 1
       salt-length-bytes: 16
       hash-length-bytes: 32
+    leaked-passwords:
+      # Have I Been Pwned: only the first five characters of a hash of the password are sent there.
+      base-url: https://api.pwnedpasswords.com/range/
+      # Short limits: a registration waits for this answer, and the list in the project has already been checked.
+      connect-timeout: 1s
+      read-timeout: 2s
+    failed-attempts:
+      # An address without a failed attempt for this long starts its count anew.
+      forget-after: 24h
+      # Once an hour, like the clean-up of sessions.
+      cleanup-cron: "0 0 * * * *"
   mail:
     sender-address: ${ILP_MAIL_SENDER_ADDRESS:}
     sender-name: ILP

@@ -4,12 +4,14 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.SerializationFeature;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.test.web.servlet.MockMvc;
@@ -38,6 +40,19 @@ class ApiDescriptionIT extends IntegrationTestBase {
         assertThat(current)
                 .as("The API differs from %s. If the change is intended, copy %s over it", SAVED, CURRENT)
                 .isEqualTo(saved);
+    }
+
+    @Test
+    void theSavedCopyShowsBothRefusalsOfAClosedAddressInTheCommonErrorFormat() throws Exception {
+        JsonNode answers = JSON.readTree(Files.readString(SAVED, StandardCharsets.UTF_8))
+                .at("/paths/~1api~1v1~1users~1me/get/responses");
+
+        for (String status : List.of("401", "403")) {
+            assertThat(answers.at("/" + status + "/content/application~1problem+json/schema/$ref")
+                            .asText())
+                    .as("the answer %s of a closed address", status)
+                    .isEqualTo("#/components/schemas/Problem");
+        }
     }
 
     private String currentDescription() throws Exception {

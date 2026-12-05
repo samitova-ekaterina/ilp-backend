@@ -1,0 +1,63 @@
+package io.github.samitovaekaterina.ilp.users.web;
+
+import io.github.samitovaekaterina.ilp.common.security.SessionSignIn;
+import io.github.samitovaekaterina.ilp.common.security.SignedInUser;
+import io.github.samitovaekaterina.ilp.common.web.FormFaults;
+import io.github.samitovaekaterina.ilp.users.service.ProfileService;
+import io.github.samitovaekaterina.ilp.users.service.RegistrationService;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
+import jakarta.validation.Valid;
+import java.net.URI;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.Authentication;
+import org.springframework.validation.BindingResult;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.ResponseStatus;
+import org.springframework.web.bind.annotation.RestController;
+
+@RestController
+@RequestMapping("/api/v1/users")
+public class UserController {
+
+    static final String ADDRESS_OF_ME = "/api/v1/users/me";
+
+    private final RegistrationService registrationService;
+
+    private final ProfileService profileService;
+
+    private final SessionSignIn sessionSignIn;
+
+    public UserController(
+            RegistrationService registrationService, ProfileService profileService, SessionSignIn sessionSignIn) {
+        this.registrationService = registrationService;
+        this.profileService = profileService;
+        this.sessionSignIn = sessionSignIn;
+    }
+
+    // The annotation tells the API description the code of the answer; the answer itself is built below.
+    @PostMapping
+    @ResponseStatus(HttpStatus.CREATED)
+    public ResponseEntity<Void> register(
+            @Valid @RequestBody RegistrationRequest body,
+            BindingResult checkOfTheForm,
+            HttpServletRequest request,
+            HttpServletResponse response) {
+        // The faults of the form are not answered at once: the service adds its rules, and one answer names all.
+        SignedInUser user = registrationService.register(body.toCommand(), FormFaults.of(checkOfTheForm));
+        // The person works at once after registration, without a separate sign-in.
+        sessionSignIn.signIn(user, request, response);
+        return ResponseEntity.created(URI.create(ADDRESS_OF_ME)).build();
+    }
+
+    // The roles are the ones collected at sign-in and kept in the session; the rest is read from the database.
+    @GetMapping("/me")
+    public MeResponse findMe(Authentication authentication) {
+        SignedInUser signedIn = SignedInUser.from(authentication);
+        return MeResponse.from(profileService.findProfile(signedIn.id()), signedIn.roles());
+    }
+}

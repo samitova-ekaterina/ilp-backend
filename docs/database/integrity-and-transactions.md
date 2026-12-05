@@ -6,12 +6,12 @@ The rule behind this database is that a wrong row should be impossible to store,
 
 | Kind of rule | How many | What it protects | Example |
 |---|---|---|---|
-| Primary key | 59, one per table | Every row can be addressed | `pk_answer` |
-| Foreign key | 120 | A row cannot point to something that does not exist | `fk_answer__task`: an answer always belongs to an existing task |
-| `NOT NULL` | 269 of 387 columns | A value that must be known is known | `answer.answered_at` |
-| Unique constraint | 46 | What is unique by meaning stays unique | `uq_app_user__email` |
+| Primary key | 61, one per table | Every row can be addressed | `pk_answer` |
+| Foreign key | 121 | A row cannot point to something that does not exist | `fk_answer__task`: an answer always belongs to an existing task |
+| `NOT NULL` | 282 of 404 columns | A value that must be known is known | `answer.answered_at` |
+| Unique constraint | 48 | What is unique by meaning stays unique | `uq_app_user__email` |
 | Partial unique index | 6 | Uniqueness that holds only for some rows | `uq_group_membership__active`: one open membership per learner and group |
-| Check constraint | 96 | Values and combinations of values make sense | `ck_homework__due_after_assigned` |
+| Check constraint | 105 | Values and combinations of values make sense | `ck_homework__due_after_assigned` |
 
 ### Empty values have a meaning
 
@@ -34,6 +34,8 @@ Many rules concern a combination of columns, and these are the ones an applicati
 | A competition is either held in a lesson or matched by level | `ck_competition__lesson_or_matched` | A competition in a lesson with a number of scored tasks that could contradict the exercise, or one outside a lesson without that number |
 | Access after the end belongs to a closed link with a teacher and lasts at most 365 days | `ck_learning_link__access_after_end` | Access left on an open or a self-directed link, or for an unlimited time |
 | A material without an owner has a day of deletion, and only such a material has one | `ck_material__ownerless_is_retained` | A material kept forever after its owner erased the account |
+| Only an adult acts as a teacher | `ck_app_user__teaches_only_adult` | A teacher aged 14 to 17 |
+| The month of coming of age is kept only for a user aged 14 to 17 and is the first day of a month | `ck_app_user__adult_from_only_minor`, `ck_app_user__adult_from_first_day` | A day left on an adult, or a day of the month, which would tell more of the date of birth than the month |
 | Active time is not longer than response time | `ck_answer__active_time_within_response` | An impossible measurement |
 | The ease factor does not fall below 1.30 and the interval below one day | `ck_revision_record__ease_min`, `ck_revision_record__interval_positive` | A broken state of spaced repetition |
 
@@ -58,7 +60,7 @@ Every foreign key states what happens when the row it points to is deleted. Ther
 
 | Action | How many | When it is used | Example |
 |---|---|---|---|
-| `CASCADE` | 67 | The child has no meaning without the parent | Tasks go with their exercise, answers with their learning link |
+| `CASCADE` | 68 | The child has no meaning without the parent | Tasks go with their exercise, answers with their learning link |
 | `RESTRICT` | 37 | The parent must not disappear while it is in use | A reference value, a word used by a task, a folder with subfolders |
 | `SET NULL` | 16 | The child keeps its meaning without the parent | An answer stays when its homework assignment is removed; a closed link stays when the teacher erases the account |
 

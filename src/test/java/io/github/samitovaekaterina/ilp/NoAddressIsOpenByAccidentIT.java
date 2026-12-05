@@ -11,8 +11,6 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.ApplicationContext;
 import org.springframework.http.HttpMethod;
 import org.springframework.test.web.servlet.MockMvc;
-import org.springframework.web.servlet.mvc.method.RequestMappingInfo;
-import org.springframework.web.servlet.mvc.method.RequestMappingInfoHandlerMapping;
 
 class NoAddressIsOpenByAccidentIT extends IntegrationTestBase {
 
@@ -42,6 +40,13 @@ class NoAddressIsOpenByAccidentIT extends IntegrationTestBase {
         assertThat(addresses)
                 .contains(
                         new Address(HttpMethod.GET, "/api/v1/languages"),
+                        new Address(HttpMethod.GET, "/api/v1/countries"),
+                        new Address(HttpMethod.GET, "/api/v1/policy-versions/current"),
+                        new Address(HttpMethod.POST, "/api/v1/users"),
+                        new Address(HttpMethod.POST, "/api/v1/sessions"),
+                        new Address(HttpMethod.DELETE, "/api/v1/sessions/current"),
+                        new Address(HttpMethod.GET, "/api/v1/users/me"),
+                        new Address(HttpMethod.GET, "/api/v1/users"),
                         new Address(HttpMethod.GET, "/actuator/info"),
                         // Spring MVC answers methods the code does not name, so every method must be in the list.
                         new Address(HttpMethod.HEAD, "/api/v1/languages"),
@@ -71,6 +76,10 @@ class NoAddressIsOpenByAccidentIT extends IntegrationTestBase {
     void theCheckAcceptsTheAddressesMeantToBeOpen() {
         List<Address> meantToBeOpen = List.of(
                 new Address(HttpMethod.GET, "/api/v1/languages"),
+                new Address(HttpMethod.GET, "/api/v1/countries"),
+                new Address(HttpMethod.GET, "/api/v1/policy-versions/current"),
+                new Address(HttpMethod.POST, "/api/v1/users"),
+                new Address(HttpMethod.POST, "/api/v1/sessions"),
                 new Address(HttpMethod.GET, "/actuator/health"),
                 new Address(HttpMethod.GET, "/actuator/health/x"),
                 new Address(HttpMethod.GET, "/actuator/info"),
@@ -85,8 +94,13 @@ class NoAddressIsOpenByAccidentIT extends IntegrationTestBase {
     // Written here a second time on purpose, apart from the security settings: opening an address takes two edits.
     private static boolean meantToBeOpen(Address address) {
         String path = address.path();
+        if (address.method().equals(HttpMethod.POST)) {
+            return path.equals("/api/v1/users") || path.equals("/api/v1/sessions");
+        }
         return address.method().equals(HttpMethod.GET)
                 && (path.equals("/api/v1/languages")
+                        || path.equals("/api/v1/countries")
+                        || path.equals("/api/v1/policy-versions/current")
                         || path.equals("/actuator/health")
                         || path.startsWith("/actuator/health/")
                         || path.equals("/actuator/info")
@@ -115,23 +129,14 @@ class NoAddressIsOpenByAccidentIT extends IntegrationTestBase {
         }
     }
 
-    // Controllers of the application, service addresses and the API description: everything Spring MVC has mapped.
     private List<Address> everyAddressOfTheApplication() {
         List<Address> addresses = new ArrayList<>();
-        for (RequestMappingInfoHandlerMapping mapping :
-                context.getBeansOfType(RequestMappingInfoHandlerMapping.class).values()) {
-            for (RequestMappingInfo info : mapping.getHandlerMethods().keySet()) {
-                for (String pattern : info.getPatternValues()) {
-                    String path = pattern.replaceAll("\\{[^}]*}", "x")
-                            .replace("**", "x")
-                            .replace("*", "x");
-                    for (HttpMethod method : EVERY_METHOD) {
-                        addresses.add(new Address(method, path));
-                    }
-                }
+        for (String path : MappedPaths.of(context)) {
+            for (HttpMethod method : EVERY_METHOD) {
+                addresses.add(new Address(method, path));
             }
         }
-        return addresses.stream().distinct().toList();
+        return addresses;
     }
 
     private record Address(HttpMethod method, String path) {}

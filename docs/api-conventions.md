@@ -32,6 +32,7 @@ These rules apply to every request the server accepts. They are checked in code 
 | 404 | There is no such address or item. Only a signed-in user gets this answer, see "Sign-in and access" |
 | 409 | The request contradicts the current state |
 | 415 | The type of the sent data is not supported |
+| 429 | Too many attempts in a row; the `Retry-After` header holds the number of seconds to wait |
 | 500 | An unexpected error on the server |
 
 An error is never returned with the code 200.
@@ -52,13 +53,14 @@ An error is never returned with the code 200.
 
 ## Sign-in and access
 
-- Every address requires sign-in, except the open ones. They are listed in one place, the class `OpenAddresses`: the health check, the build information, the description of the API with its page and the list of languages. The metrics are open only on a developer's computer.
+- Every address requires sign-in, except the open ones. They are listed in one place, the class `OpenAddresses`: the health check, the build information, the description of the API with its page, the reference lists the registration form needs (languages, countries and the current policy version), the registration, `POST /api/v1/users`, and the sign-in, `POST /api/v1/sessions`. The metrics are open only on a developer's computer.
 - A visitor who is not signed in gets the answer 401 at every other address, also at one that does not exist: the answer does not tell which addresses exist.
 - A changing request (`POST`, `PUT`, `PATCH`, `DELETE`) carries the anti-forgery token. The server gives the token in the cookie `XSRF-TOKEN` with its first answer; the front end returns the value of the cookie in the header `X-XSRF-TOKEN`. A reading request needs no token.
 
 | Code | Name of the error | When |
 |---|---|---|
 | 401 | `auth.unauthenticated` | The user is not signed in or the session has ended |
+| 401 | `auth.invalid-credentials` | A sign-in with a wrong e-mail address or a wrong password: one answer for both, so it does not tell whether the address has an account |
 | 403 | `auth.forbidden` | The role of the user does not allow the action |
 | 403 | `auth.csrf` | A changing request has no anti-forgery token, or the token is wrong |
 
@@ -85,6 +87,15 @@ Every error has the same body, in the format of RFC 9457 (Problem Details for HT
 | `code` | The permanent name of the error. The front end uses it to show a message in the language of the user; the server does not translate messages |
 | `requestId` | The number of the request, the same as in the `X-Request-Id` header. A user can quote it when reporting a problem |
 | `errors` | Only when the input is invalid: the list of form fields or request parameters to correct. Each item holds `field`, the name of the field or parameter, and `code`, the permanent name of the reason, such as `not-blank`, `email`, `min`, `type-mismatch` or `missing`. The entered value is never returned |
+
+A form is answered once: the faults of the form itself (a field that is not filled in, an address that does not look like an e-mail address) and the rules of the application it breaks come in one list. A field that is not filled in is named only as such. A body that cannot be read as the form at all, for example with letters where a number is expected, is answered without the list.
+
+A refusal by a rule of the application has a name of its own:
+
+| Code | Name of the error | When |
+|---|---|---|
+| 409 | `user.email-taken` | A registration with an e-mail address that already has an account. The owner of the address gets a letter about the attempt |
+| 429 | `auth.too-many-attempts` | Too many failed attempts in a row for one e-mail address. The `Retry-After` header holds the number of seconds until the next attempt is accepted |
 
 The names of errors are kept in one place, the enum `ErrorCode`. The response never contains a stack trace, a class name or the text of a database query: these go to the log only.
 

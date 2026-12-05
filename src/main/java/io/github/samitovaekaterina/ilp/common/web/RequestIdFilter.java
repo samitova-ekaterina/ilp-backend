@@ -1,5 +1,6 @@
 package io.github.samitovaekaterina.ilp.common.web;
 
+import io.github.samitovaekaterina.ilp.common.security.SignedInUser;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -9,6 +10,7 @@ import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.slf4j.MDC;
+import org.slf4j.spi.LoggingEventBuilder;
 import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
 import org.springframework.stereotype.Component;
@@ -37,13 +39,27 @@ public class RequestIdFilter extends OncePerRequestFilter {
             chain.doFilter(request, response);
         } finally {
             long nanos = System.nanoTime() - startedAt;
+            long millis = nanos / 1_000_000;
             String route = route(request);
-            log.atInfo()
+            LoggingEventBuilder line = log.atInfo()
                     .addKeyValue("http.request.method", request.getMethod())
                     .addKeyValue("http.route", route)
                     .addKeyValue("http.response.status_code", response.getStatus())
-                    .addKeyValue("event.duration", nanos)
-                    .log("{} {} -> {} in {} ms", request.getMethod(), route, response.getStatus(), nanos / 1_000_000);
+                    .addKeyValue("event.duration", nanos);
+            // The number of the user, never the e-mail; a request of a visitor has no user.
+            Object userId = request.getAttribute(SignedInUser.REQUEST_ATTRIBUTE);
+            if (userId == null) {
+                line.log("{} {} -> {} in {} ms", request.getMethod(), route, response.getStatus(), millis);
+            } else {
+                line.addKeyValue("user.id", userId)
+                        .log(
+                                "{} {} -> {} in {} ms, user {}",
+                                request.getMethod(),
+                                route,
+                                response.getStatus(),
+                                millis,
+                                userId);
+            }
             // Tomcat reuses threads: without this the next request would start with the old number.
             MDC.remove(MDC_KEY);
         }

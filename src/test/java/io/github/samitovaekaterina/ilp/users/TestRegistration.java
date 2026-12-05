@@ -1,0 +1,246 @@
+package io.github.samitovaekaterina.ilp.users;
+
+import static io.github.samitovaekaterina.ilp.reference.TestCountries.country;
+import static io.github.samitovaekaterina.ilp.reference.TestLanguages.language;
+import static io.github.samitovaekaterina.ilp.reference.TestPolicyVersions.policyVersion;
+
+import io.github.samitovaekaterina.ilp.common.error.InvalidInputException.Violation;
+import io.github.samitovaekaterina.ilp.mail.service.RecordingMailService;
+import io.github.samitovaekaterina.ilp.reference.TestCountries;
+import io.github.samitovaekaterina.ilp.reference.TestLanguages;
+import io.github.samitovaekaterina.ilp.reference.service.CountryService;
+import io.github.samitovaekaterina.ilp.reference.service.LanguageService;
+import io.github.samitovaekaterina.ilp.reference.service.PolicyVersionService;
+import io.github.samitovaekaterina.ilp.users.model.AgeGroup;
+import io.github.samitovaekaterina.ilp.users.model.AppUser;
+import io.github.samitovaekaterina.ilp.users.model.Consent;
+import io.github.samitovaekaterina.ilp.users.model.ConsentKind;
+import io.github.samitovaekaterina.ilp.users.model.RegistrationRole;
+import io.github.samitovaekaterina.ilp.users.repository.AppUserRepository;
+import io.github.samitovaekaterina.ilp.users.repository.ConsentRepository;
+import io.github.samitovaekaterina.ilp.users.service.Accounts;
+import io.github.samitovaekaterina.ilp.users.service.LeakedPasswordFile;
+import io.github.samitovaekaterina.ilp.users.service.PasswordRules;
+import io.github.samitovaekaterina.ilp.users.service.ProfileService;
+import io.github.samitovaekaterina.ilp.users.service.RegistrationCommand;
+import io.github.samitovaekaterina.ilp.users.service.RegistrationService;
+import io.github.samitovaekaterina.ilp.users.service.TakenEmailNotice;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneOffset;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Optional;
+import java.util.stream.Stream;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.test.util.ReflectionTestUtils;
+
+/** The registration service on stand-ins held in memory: for fast tests of the rules, without a database. */
+public final class TestRegistration {
+
+    public static final Instant NOW = Instant.parse("2026-12-04T10:00:00Z");
+
+    public static final long ID_OF_THE_NEW_USER = 100;
+
+    public static final long ID_OF_LITHUANIA = 3;
+
+    public static final long ID_OF_RUSSIAN = 2;
+
+    public static final long ID_OF_THE_POLICY = 5;
+
+    public static final String GOOD_PASSWORD = "a quiet walk before breakfast";
+
+    public static final long ID_OF_THE_OWNER = 7;
+
+    public static final String PASSWORD_OF_THE_OWNER = "the password of the owner";
+
+    /** For a form in which the check of the form has found nothing. */
+    public static final List<Violation> NO_FAULTS_OF_THE_FORM = List.of();
+
+    public final List<AppUser> savedUsers = new ArrayList<>();
+
+    public final List<Consent> savedConsents = new ArrayList<>();
+
+    /** What the stand-in was asked to withdraw: "the address, the kind of consent, the moment". */
+    public final List<String> withdrawnConsents = new ArrayList<>();
+
+    public final RecordingMailService letters = new RecordingMailService();
+
+    public final TestAttempts attempts = new TestAttempts();
+
+    public final MarkingEncoder encoder = new MarkingEncoder();
+
+    /** Set by a test: another form with the same address is saved at the moment this one is. */
+    public boolean anotherFormIsSavedFirst;
+
+    /** Set by a test: the database refuses the account for a reason that has nothing to do with the address. */
+    public boolean theDatabaseRefusesTheAccount;
+
+    private final List<AppUser> usersOfOthers = new ArrayList<>();
+
+    public RegistrationService service() {
+        Clock clock = Clock.fixed(NOW, ZoneOffset.UTC);
+        CountryService countries =
+                new CountryService(TestCountries.repositoryOf(country(ID_OF_LITHUANIA, "LT", "Lithuania", 14)));
+        LanguageService languages = languages();
+        PolicyVersionService policies =
+                new PolicyVersionService(day -> Optional.of(policyVersion(ID_OF_THE_POLICY, "1.0")), clock);
+        PasswordRules passwords = new PasswordRules(new LeakedPasswordFile(), password -> false);
+        TakenEmailNotice notice = new TakenEmailNotice(TestMailTexts.source(), languages, letters);
+        return new RegistrationService(
+                countries, languages, policies, passwords, encoder, accounts(), attempts.counter(clock), notice, clock);
+    }
+
+    public LanguageService languages() {
+        return new LanguageService(
+                TestLanguages.repositoryOf(language(1, "en", "English"), language(ID_OF_RUSSIAN, "ru", "Russian")));
+    }
+
+    /** The accounts on the same stand-ins: what the registration saves, the sign-in finds. */
+    public Accounts accounts() {
+        return new Accounts(new Users(), new Consents());
+    }
+
+    public ProfileService profiles() {
+        return new ProfileService(accounts(), languages());
+    }
+
+    /** An account that existed before the test: an adult learner with the screen in the given language. */
+    public AppUser alreadyRegistered(String email, long languageId) {
+        AppUser owner = new AppUser(
+                email,
+                MarkingEncoder.CURRENT + PASSWORD_OF_THE_OWNER,
+                ID_OF_LITHUANIA,
+                AgeGroup.ADULT,
+                RegistrationRole.LEARNER,
+                languageId,
+                NOW,
+                "Europe/Vilnius",
+                null);
+        ReflectionTestUtils.setField(owner, "id", ID_OF_THE_OWNER);
+        usersOfOthers.add(owner);
+        return owner;
+    }
+
+    /** A form of an adult learner from Lithuania with everything in order; a test changes what it checks. */
+    public static Form validForm() {
+        return new Form();
+    }
+
+    /** Not real hashes: a test only has to see what went through the encoder and with which settings. */
+    public static final class MarkingEncoder implements PasswordEncoder {
+
+        /** The mark of a hash made with the current settings. */
+        public static final String CURRENT = "hashed:";
+
+        /** The mark of a hash made with weaker settings than the current ones. */
+        public static final String OLD = "old:";
+
+        public final List<String> encoded = new ArrayList<>();
+
+        public final List<String> checkedAgainst = new ArrayList<>();
+
+        @Override
+        public String encode(CharSequence rawPassword) {
+            encoded.add(rawPassword.toString());
+            return CURRENT + rawPassword;
+        }
+
+        @Override
+        public boolean matches(CharSequence rawPassword, String encodedPassword) {
+            checkedAgainst.add(encodedPassword);
+            return (CURRENT + rawPassword).equals(encodedPassword) || (OLD + rawPassword).equals(encodedPassword);
+        }
+
+        @Override
+        public boolean upgradeEncoding(String encodedPassword) {
+            return encodedPassword.startsWith(OLD);
+        }
+    }
+
+    private final class Users implements AppUserRepository {
+
+        @Override
+        public AppUser save(AppUser user) {
+            if (theDatabaseRefusesTheAccount) {
+                throw new DataIntegrityViolationException("ck_app_user__something_else");
+            }
+            if (anotherFormIsSavedFirst) {
+                // The same data stand for the row of the other form: only its address matters here.
+                usersOfOthers.add(user);
+                throw new DataIntegrityViolationException("uq_app_user__email");
+            }
+            // The database gives the number of the row when it saves; here the stand-in does.
+            ReflectionTestUtils.setField(user, "id", ID_OF_THE_NEW_USER);
+            savedUsers.add(user);
+            return user;
+        }
+
+        @Override
+        public Optional<AppUser> findByEmail(String email) {
+            return Stream.concat(savedUsers.stream(), usersOfOthers.stream())
+                    .filter(user -> user.getEmail().equals(email))
+                    .findFirst();
+        }
+
+        @Override
+        public Optional<AppUser> findById(Long id) {
+            return Stream.concat(savedUsers.stream(), usersOfOthers.stream())
+                    .filter(user -> id.equals(user.getId()))
+                    .findFirst();
+        }
+    }
+
+    private final class Consents implements ConsentRepository {
+
+        @Override
+        public Consent save(Consent consent) {
+            savedConsents.add(consent);
+            return consent;
+        }
+
+        @Override
+        public int withdraw(AppUser user, ConsentKind kind, Instant moment) {
+            withdrawnConsents.add(user.getEmail() + ", " + kind + ", " + moment);
+            return 1;
+        }
+    }
+
+    public static final class Form {
+
+        public String email = "Anna.Learner@Example.com";
+        public String password = GOOD_PASSWORD;
+        public String countryCode = "LT";
+        public String ageGroup = "adult";
+        public Integer birthYear;
+        public Integer birthMonth;
+        public String role = "learner";
+        public String acceptedPolicyVersion = "1.0";
+        public boolean statisticsConsent;
+        public String interfaceLanguage = "ru";
+        public String timeZone = "Europe/Vilnius";
+
+        public Form bornIn(int year, int month) {
+            ageGroup = "14-17";
+            birthYear = year;
+            birthMonth = month;
+            return this;
+        }
+
+        public RegistrationCommand toCommand() {
+            return new RegistrationCommand(
+                    email,
+                    password,
+                    countryCode,
+                    ageGroup,
+                    birthYear,
+                    birthMonth,
+                    role,
+                    acceptedPolicyVersion,
+                    statisticsConsent,
+                    interfaceLanguage,
+                    timeZone);
+        }
+    }
+}

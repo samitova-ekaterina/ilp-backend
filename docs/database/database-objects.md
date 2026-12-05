@@ -11,7 +11,7 @@ Most of the logic of ILP lives in the application. A small part was placed in th
 | `stats.mv_statistics_summary` | Materialized view | `0046` | Anonymous statistics by month, exercise type, scale and level |
 | `core.next_revision` | Function | `0043` | The next interval and ease factor of spaced repetition |
 | `core.log_level_change` with `trg_scale_level__log_level_change` | Trigger function and trigger | `0044` | Records every change of a level |
-| `core.erase_personal_data` | Procedure | `0045`, `0048`, `0049` | Executes a confirmed erasure request |
+| `core.erase_personal_data` | Procedure | `0045`, `0048`, `0049`, `0054` | Executes a confirmed erasure request |
 | `core.purge_retained_materials` | Procedure | `0048` | Deletes retained materials whose period is over |
 | `stats.refresh_statistics_summary` | Procedure | `0046` | Refreshes the summary without blocking readers |
 
@@ -65,6 +65,8 @@ The history also says who made the change, the system or a person, and a trigger
 `core.erase_personal_data(request)` executes one confirmed request from `core.erasure_request`: a single learning link or the whole account. What it erases, what it retains and for how long is described in [personal-data.md](personal-data.md). Three properties matter here.
 
 It refuses anything but a confirmed request, so data cannot be erased by calling it with an arbitrary number. It contains no commit and therefore runs inside the transaction of the caller: if any step fails, nothing is erased and the request stays confirmed. And it runs with the rights of its owner, because the writing role is not allowed to update statistics events, while an erasure has to detach them from the private topics of the user. The search path of the procedure is fixed and every name in it is written with its schema, which is the standard precaution for a procedure with the rights of its owner.
+
+When a whole account is erased, the procedure also deletes the sessions of the user from `core.spring_session`, where the user is named by the number of the account. The session tables have no foreign key to a user, so nothing else would remove them before they expire.
 
 ## The clean-up of retained materials
 
