@@ -116,6 +116,62 @@ At start-up the application applies the migrations as `ilp_owner` and then conne
    The migration that creates the roles skips a role that already exists.
 3. Start the application: it applies the migrations without the test data and begins to serve requests.
 
+## How to run the tests
+
+`./gradlew check` runs the check of the code format, the fast tests, the integration tests, the coverage check and the check of the licences of the libraries. The integration tests start PostgreSQL in a container, so Docker has to be running.
+
+- The coverage report is written to `build/reports/jacoco/test/html/index.html`. The build fails when less than 80 % of the lines are covered.
+- On GitHub the same checks run on every push, and the reports of a run are attached to it as files: [Checks](https://github.com/samitova-ekaterina/ilp-backend/actions/workflows/checks.yml?query=branch%3Adevelop).
+- The rules of the tests, the other commands and the mutation tests are described in [`docs/testing-conventions.md`](docs/testing-conventions.md).
+
+## Where the Back-end criterion is implemented
+
+The rows follow the requirements of the Back-end rubric of the course. "Planned" means that the work is in the plan of the project and is not written yet.
+
+### Minimum requirements
+
+| Requirement | Where to look | State |
+|---|---|---|
+| Modern framework | Spring Boot 4 on Java 25: [`build.gradle`](build.gradle) | Done |
+| Data state management | PostgreSQL 17. The structure is created only by the migrations in [`src/main/resources/db/changelog/migrations/`](src/main/resources/db/changelog/migrations/); the documentation is in [`docs/database/`](docs/database/) | Done |
+| ORM | Hibernate through Spring Data JPA: the table classes are in the `model` package of each module, the repositories in `repository`. At start-up Hibernate only compares the classes with the database (`ddl-auto: validate`) | Done |
+| Application architecture | The modules `reference`, `users` and `mail` and the shared `common` in [`src/main/java/io/github/samitovaekaterina/ilp/`](src/main/java/io/github/samitovaekaterina/ilp/); inside a module the layers `web`, `service`, `repository` and `model`. [`ArchitectureTest`](src/test/java/io/github/samitovaekaterina/ilp/ArchitectureTest.java) fails the build when a layer or a module breaks its rule | Done |
+| Design principles (SOLID) | A class has one task, for example [`PauseRule`](src/main/java/io/github/samitovaekaterina/ilp/users/service/PauseRule.java), [`ComingOfAge`](src/main/java/io/github/samitovaekaterina/ilp/users/service/ComingOfAge.java) and [`AttemptCounter`](src/main/java/io/github/samitovaekaterina/ilp/users/service/AttemptCounter.java). Where an outside service stands behind the code, the code depends on an interface: [`MailService`](src/main/java/io/github/samitovaekaterina/ilp/mail/service/MailService.java), [`LeakedPasswordService`](src/main/java/io/github/samitovaekaterina/ilp/users/service/LeakedPasswordService.java). Dependencies are passed through constructors | Done |
+| API description | Generated from the code as OpenAPI: [Swagger UI of the deployed application](https://ilp-backend-7jv7.onrender.com/swagger-ui.html). A saved copy, [`docs/api/openapi.json`](docs/api/openapi.json), is kept equal to the code by the test `ApiDescriptionIT`. The rules of the API are in [`docs/api-conventions.md`](docs/api-conventions.md) | Done |
+| Global error handling | [`GlobalExceptionHandler`](src/main/java/io/github/samitovaekaterina/ilp/common/web/GlobalExceptionHandler.java): every error is answered in one format (RFC 9457) with a permanent name from [`ErrorCode`](src/main/java/io/github/samitovaekaterina/ilp/common/error/ErrorCode.java). The refusals of Spring Security reach the same handler through [`RefusalHandler`](src/main/java/io/github/samitovaekaterina/ilp/common/security/RefusalHandler.java) | Done |
+| Logging | On the platform every line is JSON in the ECS layout: the profile `json-logs` in [`application.yaml`](src/main/resources/application.yaml), switched on in [`render.yaml`](render.yaml). Every request gets a number that stands in each log line, in the `X-Request-Id` header and in the error body: [`RequestIdFilter`](src/main/java/io/github/samitovaekaterina/ilp/common/web/RequestIdFilter.java). Events and refusals of registration and sign-in are written by [`EventLog`](src/main/java/io/github/samitovaekaterina/ilp/common/log/EventLog.java) | Done |
+| Production deployment | Render and Neon: [How the application is deployed](#how-the-application-is-deployed) | Done |
+| Test coverage | Unit, property-based, integration and architecture tests in [`src/test/`](src/test/); the threshold of 80 % of lines is checked on every push: [How to run the tests](#how-to-run-the-tests) | Done |
+
+### General constraints
+
+| Requirement | Where to look | State |
+|---|---|---|
+| No paid libraries | [`docs/library-checks.md`](docs/library-checks.md): the licences of all libraries are compared with an allowed list on every push | Done |
+| No vulnerable packages | The same document: Trivy scans the libraries packed into the application file, and a critical vulnerability fails the run | Done |
+| Version control | Git. Every piece of work is a branch and a pull request into `develop`: [pull requests](https://github.com/samitova-ekaterina/ilp-backend/pulls?q=is%3Apr), [issues](https://github.com/samitova-ekaterina/ilp-backend/issues), [milestones](https://github.com/samitova-ekaterina/ilp-backend/milestones) | Done |
+| JSON | Requests, responses and errors are JSON: [`docs/api-conventions.md`](docs/api-conventions.md#data) | Done |
+| Storing secrets | The repository holds no password, key or token. The application reads them from the environment variables listed in [How the application is deployed](#how-the-application-is-deployed) | Done |
+| Automatic deployment from the repository | Render builds the image from the [`Dockerfile`](Dockerfile) and starts a new version only when all checks of the commit have passed. The application applies the migrations at start-up | Done |
+| No own encryption protocols | Passwords: Argon2id of Spring Security, [`PasswordEncoderConfig`](src/main/java/io/github/samitovaekaterina/ilp/common/security/PasswordEncoderConfig.java). Sessions: Spring Session, kept in the database. Anti-forgery token: Spring Security. See [Security](#security) | Done |
+| No outdated or educational-only libraries | Current releases of Spring Boot, Hibernate, Liquibase and the PostgreSQL driver: [`build.gradle`](build.gradle) | Done |
+| No stubs instead of a real API | Every address of the API works with the database; the integration tests run against a real PostgreSQL in a container | Done |
+| Modularity | See "Application architecture" above | Done |
+
+### Maximum requirements
+
+| Requirement | Where to look | State |
+|---|---|---|
+| CI/CD practices | Now: the workflow [`checks.yml`](.github/workflows/checks.yml) runs on every push; Render builds the image and deploys it after green checks; secrets come from the closed settings of the platform. Planned: the pipeline builds the image itself, stores it in a registry and starts the deployment, see [`docs/pipeline.md`](docs/pipeline.md) | Partly |
+| Microservice architecture | The system is one application split into modules with checked borders | Not planned |
+| Asynchronous communication | No message queue: there is one application | Not planned |
+| Caching | A cache of the reference lists: [the task](https://github.com/samitova-ekaterina/ilp-backend/issues/420) | Planned |
+| System monitoring | Now: the state of the application at [`/actuator/health`](https://ilp-backend-7jv7.onrender.com/actuator/health). Planned: the application sends its metrics to Grafana Cloud, with a dashboard, see [the plan](docs/pipeline.md#the-maximum-requirements-the-state-and-the-plan) | Partly |
+| Log management system | Now: structured logs with the number of the request. Planned: a stand with Elasticsearch and Kibana where the log is searched by the number of a request, see [the plan](docs/pipeline.md#the-maximum-requirements-the-state-and-the-plan) | Partly |
+| Request tracing | The number of a request follows it through the whole application: every log line, the response header and the error body. There is one application, so a request does not pass between services | Done for one application |
+| Alerting | Messages in Teams about the result of a run and of a deployment, see [the plan](docs/pipeline.md#the-maximum-requirements-the-state-and-the-plan) | Planned |
+| Quality gates | Now: code format, tests, coverage of at least 80 %, mutation tests with a threshold of 80 %, licences and vulnerabilities; a new version is deployed only when all of them pass. Planned: static analysis with SonarQube Cloud, see [the plan](docs/pipeline.md#the-maximum-requirements-the-state-and-the-plan) | Partly |
+
 ## Security
 
 The repository contains no password, key or token: they are read from environment variables, and `.gitignore` excludes local settings files. Passwords of users are stored only as Argon2id hashes; the parameters of the hash are the named settings `ilp.security.password-hash.*` in [`application.yaml`](src/main/resources/application.yaml).
