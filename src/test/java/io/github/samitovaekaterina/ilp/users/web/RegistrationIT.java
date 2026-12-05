@@ -253,6 +253,34 @@ class RegistrationIT extends IntegrationTestBase {
     }
 
     @Test
+    void theFaultsOfTheFormAndTheBrokenRulesComeInOneAnswerAndNothingIsSaved() throws Exception {
+        Map<String, Object> form = validForm();
+        form.put("email", "not an address");
+        form.put("password", "short");
+
+        register(form)
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("common.bad-request"))
+                .andExpect(jsonPath("$.errors.length()").value(2))
+                .andExpect(jsonPath("$.errors[?(@.field == 'email')].code").value(hasItem("email")))
+                .andExpect(jsonPath("$.errors[?(@.field == 'password')].code").value(hasItem("size")));
+
+        assertThat(registeredUsers()).isZero();
+    }
+
+    @Test
+    void aBlankPasswordIsNamedOnlyAsNotFilledIn() throws Exception {
+        Map<String, Object> form = validForm();
+        form.put("password", "   ");
+
+        register(form)
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errors.length()").value(1))
+                .andExpect(jsonPath("$.errors[0].field").value("password"))
+                .andExpect(jsonPath("$.errors[0].code").value("not-blank"));
+    }
+
+    @Test
     void aFormSentWithoutTheAntiForgeryTokenIsRefusedBeforeAnyRuleIsChecked() throws Exception {
         mockMvc.perform(post("/api/v1/users")
                         .contentType(MediaType.APPLICATION_JSON)

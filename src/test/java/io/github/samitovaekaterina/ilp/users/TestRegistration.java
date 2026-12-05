@@ -4,6 +4,7 @@ import static io.github.samitovaekaterina.ilp.reference.TestCountries.country;
 import static io.github.samitovaekaterina.ilp.reference.TestLanguages.language;
 import static io.github.samitovaekaterina.ilp.reference.TestPolicyVersions.policyVersion;
 
+import io.github.samitovaekaterina.ilp.common.error.InvalidInputException.Violation;
 import io.github.samitovaekaterina.ilp.mail.service.RecordingMailService;
 import io.github.samitovaekaterina.ilp.reference.TestCountries;
 import io.github.samitovaekaterina.ilp.reference.TestLanguages;
@@ -53,6 +54,9 @@ public final class TestRegistration {
     public static final long ID_OF_THE_OWNER = 7;
 
     public static final String PASSWORD_OF_THE_OWNER = "the password of the owner";
+
+    /** For a form in which the check of the form has found nothing. */
+    public static final List<Violation> NO_FAULTS_OF_THE_FORM = List.of();
 
     public final List<AppUser> savedUsers = new ArrayList<>();
 

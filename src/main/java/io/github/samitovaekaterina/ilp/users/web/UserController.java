@@ -2,6 +2,7 @@ package io.github.samitovaekaterina.ilp.users.web;
 
 import io.github.samitovaekaterina.ilp.common.security.SessionSignIn;
 import io.github.samitovaekaterina.ilp.common.security.SignedInUser;
+import io.github.samitovaekaterina.ilp.common.web.FormFaults;
 import io.github.samitovaekaterina.ilp.users.service.ProfileService;
 import io.github.samitovaekaterina.ilp.users.service.RegistrationService;
 import jakarta.servlet.http.HttpServletRequest;
@@ -11,6 +12,7 @@ import java.net.URI;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
+import org.springframework.validation.BindingResult;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -41,8 +43,12 @@ public class UserController {
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
     public ResponseEntity<Void> register(
-            @Valid @RequestBody RegistrationRequest body, HttpServletRequest request, HttpServletResponse response) {
-        SignedInUser user = registrationService.register(body.toCommand());
+            @Valid @RequestBody RegistrationRequest body,
+            BindingResult checkOfTheForm,
+            HttpServletRequest request,
+            HttpServletResponse response) {
+        // The faults of the form are not answered at once: the service adds its rules, and one answer names all.
+        SignedInUser user = registrationService.register(body.toCommand(), FormFaults.of(checkOfTheForm));
         // The person works at once after registration, without a separate sign-in.
         sessionSignIn.signIn(user, request, response);
         return ResponseEntity.created(URI.create(ADDRESS_OF_ME)).build();

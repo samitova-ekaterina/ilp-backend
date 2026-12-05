@@ -29,7 +29,8 @@ public record RegistrationRequest(
                 birthMonth,
                 role,
                 acceptedPolicyVersion,
-                statisticsConsent,
+                // A missing answer is a fault of the form; here it only must not break the handing over.
+                Boolean.TRUE.equals(statisticsConsent),
                 interfaceLanguage,
                 timeZone);
     }

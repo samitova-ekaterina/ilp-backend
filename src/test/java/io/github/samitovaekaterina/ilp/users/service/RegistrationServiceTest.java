@@ -1,5 +1,6 @@
 package io.github.samitovaekaterina.ilp.users.service;
 
+import static io.github.samitovaekaterina.ilp.users.TestRegistration.NO_FAULTS_OF_THE_FORM;
 import static io.github.samitovaekaterina.ilp.users.TestRegistration.validForm;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -21,7 +22,9 @@ import io.github.samitovaekaterina.ilp.users.model.ConsentKind;
 import io.github.samitovaekaterina.ilp.users.model.RegistrationRole;
 import java.time.Duration;
 import java.time.LocalDate;
+import java.util.List;
 import java.util.Set;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.test.util.ReflectionTestUtils;
@@ -38,7 +41,7 @@ class RegistrationServiceTest {
 
     @Test
     void anAdultLearnerGetsAnAccountWithTheDataOfTheFormAndTheMomentOfTheClock() {
-        SignedInUser signedIn = service.register(validForm().toCommand());
+        SignedInUser signedIn = service.register(validForm().toCommand(), NO_FAULTS_OF_THE_FORM);
 
         assertThat(registration.savedUsers).hasSize(1);
         AppUser user = registration.savedUsers.get(0);
@@ -59,7 +62,7 @@ class RegistrationServiceTest {
 
     @Test
     void theMainConsentIsSavedWithThePolicyVersionAndTheMomentAndTheStatisticsConsentIsNotWhenNotGiven() {
-        service.register(validForm().toCommand());
+        service.register(validForm().toCommand(), NO_FAULTS_OF_THE_FORM);
 
         assertThat(registration.savedConsents).hasSize(1);
         Consent consent = registration.savedConsents.get(0);
@@ -74,7 +77,7 @@ class RegistrationServiceTest {
         Form form = validForm();
         form.statisticsConsent = true;
 
-        service.register(form.toCommand());
+        service.register(form.toCommand(), NO_FAULTS_OF_THE_FORM);
 
         assertThat(registration.savedConsents)
                 .extracting(Consent::getConsentKind)
@@ -86,7 +89,7 @@ class RegistrationServiceTest {
         Form form = validForm();
         form.role = "teacher";
 
-        SignedInUser signedIn = service.register(form.toCommand());
+        SignedInUser signedIn = service.register(form.toCommand(), NO_FAULTS_OF_THE_FORM);
 
         assertThat(registration.savedUsers.get(0).isTeaches()).isTrue();
         assertThat(registration.savedUsers.get(0).getRegistrationRole()).isEqualTo(RegistrationRole.TEACHER);
@@ -95,7 +98,7 @@ class RegistrationServiceTest {
 
     @Test
     void aLearnerOf16IsStoredWithTheMonthOfComingOfAgeAndNotWithTheMonthOfBirth() {
-        service.register(validForm().bornIn(2010, 5).toCommand());
+        service.register(validForm().bornIn(2010, 5).toCommand(), NO_FAULTS_OF_THE_FORM);
 
         AppUser user = registration.savedUsers.get(0);
         assertThat(user.getAgeGroup()).isEqualTo(AgeGroup.FROM_14_TO_17);
@@ -104,14 +107,14 @@ class RegistrationServiceTest {
 
     @Test
     void aLearnerWhoTurns14ThisMonthIsAccepted() {
-        service.register(validForm().bornIn(2012, 12).toCommand());
+        service.register(validForm().bornIn(2012, 12).toCommand(), NO_FAULTS_OF_THE_FORM);
 
         assertThat(registration.savedUsers).hasSize(1);
     }
 
     @Test
     void aLearnerBornInJanuaryIsAccepted() {
-        service.register(validForm().bornIn(2011, 1).toCommand());
+        service.register(validForm().bornIn(2011, 1).toCommand(), NO_FAULTS_OF_THE_FORM);
 
         assertThat(registration.savedUsers.get(0).getAdultFrom()).isEqualTo(LocalDate.of(2029, 2, 1));
     }
@@ -246,6 +249,61 @@ class RegistrationServiceTest {
     }
 
     @Test
+    void theFaultsOfTheFormAndTheBrokenRulesAreNamedInOneAnswerTheFaultsOfTheFormFirst() {
+        Form form = validForm();
+        form.email = "not an address";
+        form.password = "short";
+        form.countryCode = "XX";
+        Violation notAnAddress = new Violation("email", "email");
+
+        assertRefused(
+                form,
+                List.of(notAnAddress),
+                notAnAddress,
+                new Violation("password", "size"),
+                new Violation("countryCode", "unknown"));
+    }
+
+    @Test
+    void aFaultOfTheFormAloneRefusesAFormThatBreaksNoRule() {
+        Violation notAnAddress = new Violation("email", "email");
+
+        assertRefused(validForm(), List.of(notAnAddress), notAnAddress);
+    }
+
+    @Test
+    void aFieldNamedByTheCheckOfTheFormGetsNoSecondReasonWhetherItIsBlankOrMissing() {
+        List<Violation> notFilledIn = Stream.of(
+                        "password",
+                        "countryCode",
+                        "ageGroup",
+                        "role",
+                        "acceptedPolicyVersion",
+                        "interfaceLanguage",
+                        "timeZone")
+                .map(field -> new Violation(field, "not-blank"))
+                .toList();
+
+        assertRefused(formWithEveryCheckedFieldAs(" "), notFilledIn, notFilledIn.toArray(Violation[]::new));
+        assertRefused(formWithEveryCheckedFieldAs(null), notFilledIn, notFilledIn.toArray(Violation[]::new));
+    }
+
+    @Test
+    void aPersonUnder18WithoutARoleIsStillAskedForTheYearAndTheMonthOfBirth() {
+        Form form = validForm();
+        form.ageGroup = "14-17";
+        form.role = null;
+        Violation withoutRole = new Violation("role", "not-blank");
+
+        assertRefused(
+                form,
+                List.of(withoutRole),
+                withoutRole,
+                new Violation("birthYear", "not-null"),
+                new Violation("birthMonth", "not-null"));
+    }
+
+    @Test
     void anAddressThatAlreadyHasAnAccountIsRefusedByItsNameWhateverTheCaseOfItsLetters() {
         registration.alreadyRegistered(OWNER, TestRegistration.ID_OF_RUSSIAN);
         Form form = validForm();
@@ -308,14 +366,14 @@ class RegistrationServiceTest {
     void aRefusalOfTheDatabaseThatIsNotAboutTheAddressStaysAnError() {
         registration.theDatabaseRefusesTheAccount = true;
 
-        assertThatThrownBy(() -> service.register(validForm().toCommand()))
+        assertThatThrownBy(() -> service.register(validForm().toCommand(), NO_FAULTS_OF_THE_FORM))
                 .isInstanceOf(DataIntegrityViolationException.class);
 
         assertThat(registration.letters.letters()).isEmpty();
     }
 
     private void assertRefusedAs(Form form, ErrorCode reason, Duration timeToWait) {
-        assertThatThrownBy(() -> service.register(form.toCommand()))
+        assertThatThrownBy(() -> service.register(form.toCommand(), NO_FAULTS_OF_THE_FORM))
                 .isInstanceOfSatisfying(RefusalException.class, refusal -> {
                     assertThat(refusal.getErrorCode()).isEqualTo(reason);
                     assertThat(refusal.getRetryAfter()).isEqualTo(timeToWait);
@@ -323,12 +381,29 @@ class RegistrationServiceTest {
     }
 
     private void assertRefused(Form form, Violation... expected) {
-        assertThatThrownBy(() -> service.register(form.toCommand()))
+        assertRefused(form, NO_FAULTS_OF_THE_FORM, expected);
+    }
+
+    private void assertRefused(Form form, List<Violation> faultsOfTheForm, Violation... expected) {
+        assertThatThrownBy(() -> service.register(form.toCommand(), faultsOfTheForm))
                 .isInstanceOfSatisfying(
                         InvalidInputException.class,
                         refusal -> assertThat(refusal.getViolations()).containsExactly(expected));
         assertThat(registration.savedUsers).isEmpty();
         assertThat(registration.savedConsents).isEmpty();
+    }
+
+    // The fields the rules of registration look at; the e-mail address has no rule here.
+    private static Form formWithEveryCheckedFieldAs(String value) {
+        Form form = validForm();
+        form.password = value;
+        form.countryCode = value;
+        form.ageGroup = value;
+        form.role = value;
+        form.acceptedPolicyVersion = value;
+        form.interfaceLanguage = value;
+        form.timeZone = value;
+        return form;
     }
 
     private static Object field(Object owner, String name) {

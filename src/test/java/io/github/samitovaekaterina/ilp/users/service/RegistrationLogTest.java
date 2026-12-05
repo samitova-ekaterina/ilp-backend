@@ -1,5 +1,6 @@
 package io.github.samitovaekaterina.ilp.users.service;
 
+import static io.github.samitovaekaterina.ilp.users.TestRegistration.NO_FAULTS_OF_THE_FORM;
 import static io.github.samitovaekaterina.ilp.users.TestRegistration.validForm;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -28,7 +29,7 @@ class RegistrationLogTest {
 
     @Test
     void aRegistrationIsWrittenAsAnEventWithTheNumberOfTheNewUser() {
-        service.register(validForm().toCommand());
+        service.register(validForm().toCommand(), NO_FAULTS_OF_THE_FORM);
 
         assertThat(log.lines()).containsExactly("INFO registration: user 100");
     }
@@ -60,14 +61,15 @@ class RegistrationLogTest {
         TestRegistration.Form form = validForm();
         form.password = "short";
 
-        assertThatThrownBy(() -> service.register(form.toCommand())).isNotInstanceOf(RefusalException.class);
+        assertThatThrownBy(() -> service.register(form.toCommand(), NO_FAULTS_OF_THE_FORM))
+                .isNotInstanceOf(RefusalException.class);
 
         assertThat(log.lines()).isEmpty();
     }
 
     @Test
     void neitherAnAddressNorAPasswordGetsIntoTheLog() {
-        service.register(validForm().toCommand());
+        service.register(validForm().toCommand(), NO_FAULTS_OF_THE_FORM);
         refused();
 
         assertThat(log.lines()).hasSize(2);
@@ -78,6 +80,7 @@ class RegistrationLogTest {
     }
 
     private void refused() {
-        assertThatThrownBy(() -> service.register(validForm().toCommand())).isInstanceOf(RefusalException.class);
+        assertThatThrownBy(() -> service.register(validForm().toCommand(), NO_FAULTS_OF_THE_FORM))
+                .isInstanceOf(RefusalException.class);
     }
 }
