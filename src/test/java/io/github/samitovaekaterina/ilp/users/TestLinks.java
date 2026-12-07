@@ -66,6 +66,11 @@ public final class TestLinks {
         }
 
         @Override
+        public Optional<OneTimeLink> readByTokenHash(String tokenHash) {
+            return findByTokenHash(tokenHash);
+        }
+
+        @Override
         public int closeUnused(AppUser user, LinkPurpose purpose, Instant moment) {
             int closed = 0;
             for (OneTimeLink row : rows) {

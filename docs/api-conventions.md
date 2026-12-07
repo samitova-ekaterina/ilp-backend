@@ -53,7 +53,7 @@ An error is never returned with the code 200.
 
 ## Sign-in and access
 
-- Every address requires sign-in, except the open ones. They are listed in one place, the class `OpenAddresses`: the health check, the build information, the description of the API with its page, the reference lists the registration form needs (languages, countries and the current policy version), the registration, `POST /api/v1/users`, the sign-in, `POST /api/v1/sessions`, and the confirmation of an e-mail address by the value from a letter, `POST /api/v1/email-confirmations`. The metrics are open only on a developer's computer.
+- Every address requires sign-in, except the open ones. They are listed in one place, the class `OpenAddresses`: the health check, the build information, the description of the API with its page, the reference lists the registration form needs (languages, countries and the current policy version), the registration, `POST /api/v1/users`, the sign-in, `POST /api/v1/sessions`, the confirmation of an e-mail address by the value from a letter, `POST /api/v1/email-confirmations`, the request for a letter to change a forgotten password, `POST /api/v1/password-reset-letters`, and the new password by the value from that letter, `POST /api/v1/password-resets`. The metrics are open only on a developer's computer.
 - A visitor who is not signed in gets the answer 401 at every other address, also at one that does not exist: the answer does not tell which addresses exist.
 - A changing request (`POST`, `PUT`, `PATCH`, `DELETE`) carries the anti-forgery token. The server gives the token in the cookie `XSRF-TOKEN` with its first answer; the front end returns the value of the cookie in the header `X-XSRF-TOKEN`. A reading request needs no token.
 

@@ -20,6 +20,9 @@ public interface OneTimeLinkRepository extends Repository<OneTimeLink, Long> {
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     Optional<OneTimeLink> findByTokenHash(String tokenHash);
 
+    // Without the lock: only to look at the link, nothing is changed.
+    Optional<OneTimeLink> readByTokenHash(String tokenHash);
+
     // No row is deleted: an earlier link is closed by the same mark a used one gets.
     @Modifying
     @Query("update OneTimeLink l set l.usedAt = :moment"

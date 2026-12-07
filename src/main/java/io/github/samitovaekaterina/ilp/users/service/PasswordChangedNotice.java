@@ -1,0 +1,37 @@
+package io.github.samitovaekaterina.ilp.users.service;
+
+import io.github.samitovaekaterina.ilp.mail.service.Mail;
+import io.github.samitovaekaterina.ilp.mail.service.MailQueue;
+import io.github.samitovaekaterina.ilp.reference.service.LanguageService;
+import io.github.samitovaekaterina.ilp.users.model.AppUser;
+import java.util.Locale;
+import org.springframework.context.MessageSource;
+import org.springframework.stereotype.Service;
+
+/** Tells the owner of an account that its password was changed: if someone else did it, the owner learns of it. */
+@Service
+public class PasswordChangedNotice {
+
+    static final String SUBJECT = "mail.password-changed.subject";
+    static final String TEXT = "mail.password-changed.text";
+
+    private final MessageSource messages;
+
+    private final LanguageService languageService;
+
+    private final MailQueue mailQueue;
+
+    public PasswordChangedNotice(MessageSource messages, LanguageService languageService, MailQueue mailQueue) {
+        this.messages = messages;
+        this.languageService = languageService;
+        this.mailQueue = mailQueue;
+    }
+
+    public void sendTo(AppUser owner) {
+        Locale language = LetterLanguage.of(owner, languageService);
+        String subject = messages.getMessage(SUBJECT, null, language);
+        String text = messages.getMessage(TEXT, null, language);
+        // Sent after the answer and apart from it: a letter that could not be sent does not undo the change.
+        mailQueue.sendLater(new Mail(owner.getEmail(), subject, text));
+    }
+}

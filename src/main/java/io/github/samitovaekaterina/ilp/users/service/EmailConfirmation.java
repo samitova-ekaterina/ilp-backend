@@ -2,19 +2,12 @@ package io.github.samitovaekaterina.ilp.users.service;
 
 import io.github.samitovaekaterina.ilp.common.error.ErrorCode;
 import io.github.samitovaekaterina.ilp.common.error.RefusalException;
-import io.github.samitovaekaterina.ilp.mail.service.Mail;
-import io.github.samitovaekaterina.ilp.mail.service.MailQueue;
-import io.github.samitovaekaterina.ilp.reference.service.LanguageService;
 import io.github.samitovaekaterina.ilp.users.model.AppUser;
 import io.github.samitovaekaterina.ilp.users.model.AttemptKind;
 import io.github.samitovaekaterina.ilp.users.model.LinkPurpose;
 import java.time.Clock;
 import java.time.Duration;
-import java.util.Locale;
 import java.util.Optional;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
-import org.springframework.context.MessageSource;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -28,17 +21,11 @@ public class EmailConfirmation {
     /** The address of the screen the link opens, after the address of the front end. */
     static final String SCREEN_PATH = "/email-confirmation";
 
-    private static final Logger log = LoggerFactory.getLogger(EmailConfirmation.class);
+    static final LinkLetter LETTER = new LinkLetter(LinkPurpose.EMAIL_CONFIRMATION, SCREEN_PATH, SUBJECT, TEXT);
+
+    private final LinkLetters linkLetters;
 
     private final OneTimeLinks oneTimeLinks;
-
-    private final LinkSettings settings;
-
-    private final MessageSource messages;
-
-    private final LanguageService languageService;
-
-    private final MailQueue mailQueue;
 
     private final Accounts accounts;
 
@@ -47,19 +34,13 @@ public class EmailConfirmation {
     private final Clock clock;
 
     public EmailConfirmation(
+            LinkLetters linkLetters,
             OneTimeLinks oneTimeLinks,
-            LinkSettings settings,
-            MessageSource messages,
-            LanguageService languageService,
-            MailQueue mailQueue,
             Accounts accounts,
             AttemptCounter attemptCounter,
             Clock clock) {
+        this.linkLetters = linkLetters;
         this.oneTimeLinks = oneTimeLinks;
-        this.settings = settings;
-        this.messages = messages;
-        this.languageService = languageService;
-        this.mailQueue = mailQueue;
         this.accounts = accounts;
         this.attemptCounter = attemptCounter;
         this.clock = clock;
@@ -67,15 +48,7 @@ public class EmailConfirmation {
 
     /** Hands over a letter with a new link; the links sent to the user before stop working. */
     public void sendLetterTo(AppUser user) {
-        if (!settings.hasScreenAddress()) {
-            log.warn("A letter with a link was not sent: the address of the front end is not set");
-            return;
-        }
-        String value = oneTimeLinks.issue(user, LinkPurpose.EMAIL_CONFIRMATION, settings.emailConfirmationLifetime());
-        Locale language = LetterLanguage.of(user, languageService);
-        String subject = messages.getMessage(SUBJECT, null, language);
-        String text = messages.getMessage(TEXT, new Object[] {settings.linkTo(SCREEN_PATH, value)}, language);
-        mailQueue.sendLater(new Mail(user.getEmail(), subject, text));
+        linkLetters.send(user, LETTER);
     }
 
     /** The value from the letter confirms the address; the link is used up in the same operation. */

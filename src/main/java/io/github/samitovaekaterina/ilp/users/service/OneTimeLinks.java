@@ -14,6 +14,8 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.Base64;
 import java.util.List;
+import java.util.Optional;
+import java.util.function.Consumer;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -58,18 +60,35 @@ public class OneTimeLinks {
      */
     @Transactional
     public AppUser use(String value, LinkPurpose purpose) {
-        OneTimeLink link = oneTimeLinkRepository
-                .findByTokenHash(Sha256.hex(value))
-                .filter(found -> found.getPurpose() == purpose)
-                .orElseThrow(() -> new InvalidInputException(List.of(new Violation(VALUE, UNKNOWN))));
         Instant now = clock.instant();
+        OneTimeLink link = working(oneTimeLinkRepository.findByTokenHash(Sha256.hex(value)), purpose, now);
+        link.use(now);
+        return link.getAppUser();
+    }
+
+    /** Uses the link and changes its user in the same operation: both are done or neither. */
+    @Transactional
+    public AppUser use(String value, LinkPurpose purpose, Consumer<AppUser> change) {
+        AppUser user = use(value, purpose);
+        change.accept(user);
+        return user;
+    }
+
+    /** Refuses a link that would not work now, for the same reasons as the use of it, and changes nothing. */
+    @Transactional(readOnly = true)
+    public void check(String value, LinkPurpose purpose) {
+        working(oneTimeLinkRepository.readByTokenHash(Sha256.hex(value)), purpose, clock.instant());
+    }
+
+    private static OneTimeLink working(Optional<OneTimeLink> found, LinkPurpose purpose, Instant now) {
+        OneTimeLink link = found.filter(row -> row.getPurpose() == purpose)
+                .orElseThrow(() -> new InvalidInputException(List.of(new Violation(VALUE, UNKNOWN))));
         if (link.isUsed()) {
             throw new RefusalException(ErrorCode.LINK_USED);
         }
         if (link.isExpiredAt(now)) {
             throw new RefusalException(ErrorCode.LINK_EXPIRED);
         }
-        link.use(now);
-        return link.getAppUser();
+        return link;
     }
 }

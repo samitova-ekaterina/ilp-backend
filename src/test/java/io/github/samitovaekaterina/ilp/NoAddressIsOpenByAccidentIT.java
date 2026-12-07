@@ -49,6 +49,8 @@ class NoAddressIsOpenByAccidentIT extends IntegrationTestBase {
                         new Address(HttpMethod.GET, "/api/v1/users"),
                         new Address(HttpMethod.POST, "/api/v1/email-confirmations"),
                         new Address(HttpMethod.POST, "/api/v1/email-confirmation-letters"),
+                        new Address(HttpMethod.POST, "/api/v1/password-reset-letters"),
+                        new Address(HttpMethod.POST, "/api/v1/password-resets"),
                         new Address(HttpMethod.GET, "/actuator/info"),
                         // Spring MVC answers methods the code does not name, so every method must be in the list.
                         new Address(HttpMethod.HEAD, "/api/v1/languages"),
@@ -83,6 +85,8 @@ class NoAddressIsOpenByAccidentIT extends IntegrationTestBase {
                 new Address(HttpMethod.POST, "/api/v1/users"),
                 new Address(HttpMethod.POST, "/api/v1/sessions"),
                 new Address(HttpMethod.POST, "/api/v1/email-confirmations"),
+                new Address(HttpMethod.POST, "/api/v1/password-reset-letters"),
+                new Address(HttpMethod.POST, "/api/v1/password-resets"),
                 new Address(HttpMethod.GET, "/actuator/health"),
                 new Address(HttpMethod.GET, "/actuator/health/x"),
                 new Address(HttpMethod.GET, "/actuator/info"),
@@ -100,7 +104,9 @@ class NoAddressIsOpenByAccidentIT extends IntegrationTestBase {
         if (address.method().equals(HttpMethod.POST)) {
             return path.equals("/api/v1/users")
                     || path.equals("/api/v1/sessions")
-                    || path.equals("/api/v1/email-confirmations");
+                    || path.equals("/api/v1/email-confirmations")
+                    || path.equals("/api/v1/password-reset-letters")
+                    || path.equals("/api/v1/password-resets");
         }
         return address.method().equals(HttpMethod.GET)
                 && (path.equals("/api/v1/languages")

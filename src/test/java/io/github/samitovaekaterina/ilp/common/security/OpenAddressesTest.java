@@ -72,6 +72,18 @@ class OpenAddressesTest {
     }
 
     @Test
+    void askingForALetterAboutAForgottenPasswordAndSettingANewOneAreOpenOnlyForCreating() {
+        assertThat(OpenAddresses.isOpen(HttpMethod.POST, "/api/v1/password-reset-letters"))
+                .isTrue();
+        assertThat(OpenAddresses.isOpen(HttpMethod.GET, "/api/v1/password-reset-letters"))
+                .isFalse();
+        assertThat(OpenAddresses.isOpen(HttpMethod.POST, "/api/v1/password-resets"))
+                .isTrue();
+        assertThat(OpenAddresses.isOpen(HttpMethod.GET, "/api/v1/password-resets"))
+                .isFalse();
+    }
+
+    @Test
     void signInIsOpenOnlyForCreatingASession() {
         assertThat(OpenAddresses.isOpen(HttpMethod.POST, "/api/v1/sessions")).isTrue();
         assertThat(OpenAddresses.isOpen(HttpMethod.GET, "/api/v1/sessions")).isFalse();

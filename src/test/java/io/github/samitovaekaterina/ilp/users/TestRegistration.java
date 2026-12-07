@@ -5,6 +5,8 @@ import static io.github.samitovaekaterina.ilp.reference.TestLanguages.language;
 import static io.github.samitovaekaterina.ilp.reference.TestPolicyVersions.policyVersion;
 
 import io.github.samitovaekaterina.ilp.common.error.InvalidInputException.Violation;
+import io.github.samitovaekaterina.ilp.common.security.TestSessions;
+import io.github.samitovaekaterina.ilp.common.security.UserSessions;
 import io.github.samitovaekaterina.ilp.mail.service.RecordingMailService;
 import io.github.samitovaekaterina.ilp.reference.TestCountries;
 import io.github.samitovaekaterina.ilp.reference.TestLanguages;
@@ -21,7 +23,10 @@ import io.github.samitovaekaterina.ilp.users.repository.ConsentRepository;
 import io.github.samitovaekaterina.ilp.users.service.Accounts;
 import io.github.samitovaekaterina.ilp.users.service.EmailConfirmation;
 import io.github.samitovaekaterina.ilp.users.service.LeakedPasswordFile;
+import io.github.samitovaekaterina.ilp.users.service.LinkLetters;
 import io.github.samitovaekaterina.ilp.users.service.LinkSettings;
+import io.github.samitovaekaterina.ilp.users.service.PasswordChangedNotice;
+import io.github.samitovaekaterina.ilp.users.service.PasswordReset;
 import io.github.samitovaekaterina.ilp.users.service.PasswordRules;
 import io.github.samitovaekaterina.ilp.users.service.ProfileService;
 import io.github.samitovaekaterina.ilp.users.service.RegistrationCommand;
@@ -57,6 +62,9 @@ public final class TestRegistration {
 
     public static final String PASSWORD_OF_THE_OWNER = "the password of the owner";
 
+    /** Long enough, but the stand-in of the service of leaked passwords knows it. */
+    public static final String LEAKED_PASSWORD = "a password everyone knows";
+
     /** For a form in which the check of the form has found nothing. */
     public static final List<Violation> NO_FAULTS_OF_THE_FORM = List.of();
 
@@ -73,6 +81,8 @@ public final class TestRegistration {
     public final RecordingMailService queuedLetters = new RecordingMailService();
 
     public final TestLinks links = new TestLinks();
+
+    public final TestSessions sessions = new TestSessions();
 
     public final TestAttempts attempts = new TestAttempts();
 
@@ -115,14 +125,26 @@ public final class TestRegistration {
 
     public EmailConfirmation emailConfirmation(Clock clock, LinkSettings settings) {
         return new EmailConfirmation(
-                links.links(clock),
-                settings,
-                TestMailTexts.source(),
-                languages(),
-                queuedLetters::send,
+                linkLetters(clock, settings), links.links(clock), accounts(), attempts.counter(clock), clock);
+    }
+
+    /** The letters with a link on the same stand-ins: what is handed over lies in the queued letters. */
+    public LinkLetters linkLetters(Clock clock, LinkSettings settings) {
+        return new LinkLetters(links.links(clock), settings, TestMailTexts.source(), languages(), queuedLetters::send);
+    }
+
+    /** The change of a forgotten password on the same stand-ins, with the address of the front end set. */
+    public PasswordReset passwordReset(Clock clock) {
+        PasswordRules passwords = new PasswordRules(new LeakedPasswordFile(), LEAKED_PASSWORD::equals);
+        return new PasswordReset(
                 accounts(),
                 attempts.counter(clock),
-                clock);
+                linkLetters(clock, TestLinks.settings()),
+                links.links(clock),
+                passwords,
+                encoder,
+                new UserSessions(sessions),
+                new PasswordChangedNotice(TestMailTexts.source(), languages(), queuedLetters::send));
     }
 
     public LanguageService languages() {

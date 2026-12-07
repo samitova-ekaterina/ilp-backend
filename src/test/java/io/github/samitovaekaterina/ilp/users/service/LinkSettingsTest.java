@@ -2,6 +2,7 @@ package io.github.samitovaekaterina.ilp.users.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import io.github.samitovaekaterina.ilp.users.model.LinkPurpose;
 import java.time.Duration;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -32,6 +33,14 @@ class LinkSettingsTest {
         assertThat(settings(null).hasScreenAddress()).isFalse();
         assertThat(settings("").hasScreenAddress()).isFalse();
         assertThat(settings("   ").hasScreenAddress()).isFalse();
+    }
+
+    @Test
+    void everyKindOfLinkWorksForItsOwnTime() {
+        LinkSettings settings = settings("https://ilp.test");
+
+        assertThat(settings.lifetimeOf(LinkPurpose.EMAIL_CONFIRMATION)).isEqualTo(Duration.ofHours(24));
+        assertThat(settings.lifetimeOf(LinkPurpose.PASSWORD_RESET)).isEqualTo(Duration.ofHours(1));
     }
 
     private static LinkSettings settings(String screenAddress) {

@@ -23,9 +23,13 @@ public record SignedInUser(Long id, String email, Set<Role> roles) implements Au
         return (SignedInUser) authentication.getPrincipal();
     }
 
-    // The session store files the sessions of a user under this name: the number of the user, not the e-mail.
     @Override
     public String getName() {
+        return nameOf(id);
+    }
+
+    /** The name the session store files the sessions of a user under: the number of the user, not the e-mail. */
+    public static String nameOf(Long id) {
         return String.valueOf(id);
     }
 

@@ -2,6 +2,10 @@ package io.github.samitovaekaterina.ilp.mail.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import io.github.samitovaekaterina.ilp.common.log.CapturedLog;
+import java.util.List;
+import java.util.concurrent.AbstractExecutorService;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Test;
@@ -44,5 +48,96 @@ class BackgroundMailQueueTest {
         theMailServiceMayAnswer.countDown();
         queue.destroy();
         assertThat(sent.letters()).containsExactly(FIRST);
+    }
+
+    @Test
+    void theThreadThatSendsDoesNotKeepTheApplicationRunning() {
+        List<String> threads = new CopyOnWriteArrayList<>();
+        BackgroundMailQueue queue = new BackgroundMailQueue(letter -> {
+            Thread thread = Thread.currentThread();
+            threads.add(thread.getName() + " daemon=" + thread.isDaemon());
+            return true;
+        });
+
+        queue.sendLater(FIRST);
+        queue.destroy();
+
+        assertThat(threads).containsExactly("mail-queue daemon=true");
+    }
+
+    @Test
+    void aStopAfterEveryLetterIsSentWritesNothingToTheLog() {
+        try (CapturedLog log = CapturedLog.of(BackgroundMailQueue.class)) {
+            BackgroundMailQueue queue = new BackgroundMailQueue(sent);
+            queue.sendLater(FIRST);
+
+            queue.destroy();
+
+            assertThat(log.lines()).isEmpty();
+        }
+    }
+
+    @Test
+    void aStopWithLettersThatWereNotSentInTimeIsWrittenToTheLog() {
+        StuckSender sender = new StuckSender(false);
+        try (CapturedLog log = CapturedLog.of(BackgroundMailQueue.class)) {
+            new BackgroundMailQueue(sent, sender).destroy();
+
+            assertThat(log.lines()).containsExactly("WARN The application stops with letters that were not sent");
+        }
+        assertThat(sender.waits).containsExactly(BackgroundMailQueue.WAIT_AT_SHUTDOWN.toSeconds() + " SECONDS");
+    }
+
+    @Test
+    void aStopThatIsInterruptedLeavesTheMarkOfTheInterruptionOnTheThread() {
+        try (CapturedLog log = CapturedLog.of(BackgroundMailQueue.class)) {
+            new BackgroundMailQueue(sent, new StuckSender(true)).destroy();
+
+            // Reading the mark also clears it, so it does not reach the next test.
+            assertThat(Thread.interrupted()).isTrue();
+            assertThat(log.lines()).isEmpty();
+        }
+    }
+
+    /** A sender that does not finish in the time it is given, or whose wait is interrupted. */
+    private static final class StuckSender extends AbstractExecutorService {
+
+        private final boolean interrupted;
+
+        private final List<String> waits = new CopyOnWriteArrayList<>();
+
+        private StuckSender(boolean interrupted) {
+            this.interrupted = interrupted;
+        }
+
+        @Override
+        public void shutdown() {}
+
+        @Override
+        public List<Runnable> shutdownNow() {
+            return List.of();
+        }
+
+        @Override
+        public boolean isShutdown() {
+            return true;
+        }
+
+        @Override
+        public boolean isTerminated() {
+            return false;
+        }
+
+        @Override
+        public boolean awaitTermination(long timeout, TimeUnit unit) throws InterruptedException {
+            waits.add(timeout + " " + unit);
+            if (interrupted) {
+                throw new InterruptedException();
+            }
+            return false;
+        }
+
+        @Override
+        public void execute(Runnable command) {}
     }
 }

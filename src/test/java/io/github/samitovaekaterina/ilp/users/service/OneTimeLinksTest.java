@@ -134,6 +134,59 @@ class OneTimeLinksTest {
         assertThat(links.use(ofBoris, LinkPurpose.EMAIL_CONFIRMATION)).isSameAs(boris);
     }
 
+    @Test
+    void aLinkIsUsedAndItsUserIsChangedTogether() {
+        String value = links.issue(anna, LinkPurpose.PASSWORD_RESET, LIFETIME);
+
+        AppUser changed = links.use(value, LinkPurpose.PASSWORD_RESET, user -> user.changePasswordHash("a-new-hash"));
+
+        assertThat(changed).isSameAs(anna);
+        assertThat(anna.getPasswordHash()).isEqualTo("a-new-hash");
+        assertThat(stored.rows.get(0).isUsed()).isTrue();
+    }
+
+    @Test
+    void aLinkThatIsRefusedChangesNothingInItsUser() {
+        String value = links.issue(anna, LinkPurpose.PASSWORD_RESET, LIFETIME);
+        clock.advance(LIFETIME);
+
+        assertRefused(
+                () -> links.use(value, LinkPurpose.PASSWORD_RESET, user -> user.changePasswordHash("a-new-hash")),
+                ErrorCode.LINK_EXPIRED);
+
+        assertThat(anna.getPasswordHash()).isEqualTo("not-a-hash");
+    }
+
+    @Test
+    void aLinkThatWouldWorkPassesTheCheckAndIsNotUsedUpByIt() {
+        String value = links.issue(anna, LinkPurpose.PASSWORD_RESET, LIFETIME);
+
+        links.check(value, LinkPurpose.PASSWORD_RESET);
+        links.check(value, LinkPurpose.PASSWORD_RESET);
+
+        assertThat(stored.rows.get(0).isUsed()).isFalse();
+        assertThat(links.use(value, LinkPurpose.PASSWORD_RESET)).isSameAs(anna);
+    }
+
+    @Test
+    void theCheckRefusesALinkForTheSameReasonsAsTheUseOfIt() {
+        String used = links.issue(anna, LinkPurpose.PASSWORD_RESET, LIFETIME);
+        links.use(used, LinkPurpose.PASSWORD_RESET);
+        String forAnotherPurpose = links.issue(anna, LinkPurpose.EMAIL_CONFIRMATION, LIFETIME);
+        String outOfTime = links.issue(boris, LinkPurpose.PASSWORD_RESET, LIFETIME);
+        clock.advance(LIFETIME);
+
+        assertRefused(() -> links.check(used, LinkPurpose.PASSWORD_RESET), ErrorCode.LINK_USED);
+        assertRefused(() -> links.check(outOfTime, LinkPurpose.PASSWORD_RESET), ErrorCode.LINK_EXPIRED);
+        assertThatThrownBy(() -> links.check(forAnotherPurpose, LinkPurpose.PASSWORD_RESET))
+                .isInstanceOfSatisfying(
+                        InvalidInputException.class,
+                        refusal ->
+                                assertThat(refusal.getViolations()).containsExactly(new Violation("value", "unknown")));
+        assertThatThrownBy(() -> links.check("not-a-value-from-a-letter", LinkPurpose.PASSWORD_RESET))
+                .isInstanceOf(InvalidInputException.class);
+    }
+
     private static void assertRefused(Runnable action, ErrorCode reason) {
         assertThatThrownBy(action::run)
                 .isInstanceOfSatisfying(
