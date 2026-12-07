@@ -19,7 +19,9 @@ import io.github.samitovaekaterina.ilp.users.model.RegistrationRole;
 import io.github.samitovaekaterina.ilp.users.repository.AppUserRepository;
 import io.github.samitovaekaterina.ilp.users.repository.ConsentRepository;
 import io.github.samitovaekaterina.ilp.users.service.Accounts;
+import io.github.samitovaekaterina.ilp.users.service.EmailConfirmation;
 import io.github.samitovaekaterina.ilp.users.service.LeakedPasswordFile;
+import io.github.samitovaekaterina.ilp.users.service.LinkSettings;
 import io.github.samitovaekaterina.ilp.users.service.PasswordRules;
 import io.github.samitovaekaterina.ilp.users.service.ProfileService;
 import io.github.samitovaekaterina.ilp.users.service.RegistrationCommand;
@@ -67,6 +69,11 @@ public final class TestRegistration {
 
     public final RecordingMailService letters = new RecordingMailService();
 
+    /** The letters handed over to be sent after the answer: the ones with a link. */
+    public final RecordingMailService queuedLetters = new RecordingMailService();
+
+    public final TestLinks links = new TestLinks();
+
     public final TestAttempts attempts = new TestAttempts();
 
     public final MarkingEncoder encoder = new MarkingEncoder();
@@ -89,7 +96,33 @@ public final class TestRegistration {
         PasswordRules passwords = new PasswordRules(new LeakedPasswordFile(), password -> false);
         TakenEmailNotice notice = new TakenEmailNotice(TestMailTexts.source(), languages, letters);
         return new RegistrationService(
-                countries, languages, policies, passwords, encoder, accounts(), attempts.counter(clock), notice, clock);
+                countries,
+                languages,
+                policies,
+                passwords,
+                encoder,
+                accounts(),
+                attempts.counter(clock),
+                notice,
+                emailConfirmation(clock),
+                clock);
+    }
+
+    /** The confirmation of the e-mail address on the same stand-ins, with the address of the front end set. */
+    public EmailConfirmation emailConfirmation(Clock clock) {
+        return emailConfirmation(clock, TestLinks.settings());
+    }
+
+    public EmailConfirmation emailConfirmation(Clock clock, LinkSettings settings) {
+        return new EmailConfirmation(
+                links.links(clock),
+                settings,
+                TestMailTexts.source(),
+                languages(),
+                queuedLetters::send,
+                accounts(),
+                attempts.counter(clock),
+                clock);
     }
 
     public LanguageService languages() {

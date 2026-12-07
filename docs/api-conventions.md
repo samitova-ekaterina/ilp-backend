@@ -53,7 +53,7 @@ An error is never returned with the code 200.
 
 ## Sign-in and access
 
-- Every address requires sign-in, except the open ones. They are listed in one place, the class `OpenAddresses`: the health check, the build information, the description of the API with its page, the reference lists the registration form needs (languages, countries and the current policy version), the registration, `POST /api/v1/users`, and the sign-in, `POST /api/v1/sessions`. The metrics are open only on a developer's computer.
+- Every address requires sign-in, except the open ones. They are listed in one place, the class `OpenAddresses`: the health check, the build information, the description of the API with its page, the reference lists the registration form needs (languages, countries and the current policy version), the registration, `POST /api/v1/users`, the sign-in, `POST /api/v1/sessions`, and the confirmation of an e-mail address by the value from a letter, `POST /api/v1/email-confirmations`. The metrics are open only on a developer's computer.
 - A visitor who is not signed in gets the answer 401 at every other address, also at one that does not exist: the answer does not tell which addresses exist.
 - A changing request (`POST`, `PUT`, `PATCH`, `DELETE`) carries the anti-forgery token. The server gives the token in the cookie `XSRF-TOKEN` with its first answer; the front end returns the value of the cookie in the header `X-XSRF-TOKEN`. A reading request needs no token.
 
@@ -95,7 +95,12 @@ A refusal by a rule of the application has a name of its own:
 | Code | Name of the error | When |
 |---|---|---|
 | 409 | `user.email-taken` | A registration with an e-mail address that already has an account. The owner of the address gets a letter about the attempt |
-| 429 | `auth.too-many-attempts` | Too many failed attempts in a row for one e-mail address. The `Retry-After` header holds the number of seconds until the next attempt is accepted |
+| 409 | `user.email-already-confirmed` | A request for one more confirmation letter when the e-mail address is already confirmed |
+| 409 | `auth.link-expired` | The value from a letter belongs to a link whose time has passed. A new letter gives a new link |
+| 409 | `auth.link-used` | The value from a letter belongs to a link that was already used or that a newer letter has replaced |
+| 429 | `auth.too-many-attempts` | Too many attempts in a row for one e-mail address: failed sign-ins, registrations with a taken address or requests for a letter. The `Retry-After` header holds the number of seconds until the next attempt is accepted |
+
+A value that stands in no link is answered as invalid input: the field `value` with the reason `unknown`.
 
 The names of errors are kept in one place, the enum `ErrorCode`. The response never contains a stack trace, a class name or the text of a database query: these go to the log only.
 

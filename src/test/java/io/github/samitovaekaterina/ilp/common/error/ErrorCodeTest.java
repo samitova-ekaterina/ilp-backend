@@ -45,6 +45,17 @@ class ErrorCodeTest {
     }
 
     @Test
+    void theRefusalsOfALinkFromALetterHaveTheirOwnNamesAndConflictStaysTheGeneralNameOfItsStatus() {
+        assertThat(ErrorCode.LINK_EXPIRED.getCode()).isEqualTo("auth.link-expired");
+        assertThat(ErrorCode.LINK_EXPIRED.getStatus()).isEqualTo(HttpStatus.CONFLICT);
+        assertThat(ErrorCode.LINK_USED.getCode()).isEqualTo("auth.link-used");
+        assertThat(ErrorCode.LINK_USED.getStatus()).isEqualTo(HttpStatus.CONFLICT);
+        assertThat(ErrorCode.EMAIL_ALREADY_CONFIRMED.getCode()).isEqualTo("user.email-already-confirmed");
+        assertThat(ErrorCode.EMAIL_ALREADY_CONFIRMED.getStatus()).isEqualTo(HttpStatus.CONFLICT);
+        assertThat(ErrorCode.forStatus(HttpStatus.CONFLICT)).isEqualTo(ErrorCode.CONFLICT);
+    }
+
+    @Test
     void otherClientErrorCountsAsBadRequest() {
         ErrorCode code = ErrorCode.forStatus(HttpStatus.NOT_ACCEPTABLE);
 

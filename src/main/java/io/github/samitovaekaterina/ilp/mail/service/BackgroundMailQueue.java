@@ -1,0 +1,64 @@
+package io.github.samitovaekaterina.ilp.mail.service;
+
+import java.time.Duration;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.DisposableBean;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.stereotype.Service;
+
+/**
+ * Sends the letters one after another in a thread of its own: the time of an answer does not depend on the mail
+ * service and so tells nothing about the account. A letter waits in the memory of the application: a restart at
+ * that moment loses it, and the person asks for the letter again.
+ */
+@Service
+public class BackgroundMailQueue implements MailQueue, DisposableBean {
+
+    static final Duration WAIT_AT_SHUTDOWN = Duration.ofSeconds(10);
+
+    private static final Logger log = LoggerFactory.getLogger(BackgroundMailQueue.class);
+
+    private final MailService mailService;
+
+    private final ExecutorService sender;
+
+    @Autowired
+    public BackgroundMailQueue(MailService mailService) {
+        this(mailService, Executors.newSingleThreadExecutor(BackgroundMailQueue::senderThread));
+    }
+
+    BackgroundMailQueue(MailService mailService, ExecutorService sender) {
+        this.mailService = mailService;
+        this.sender = sender;
+    }
+
+    @Override
+    public void sendLater(Mail mail) {
+        // A letter that could not be sent changes nothing here: the mail service has written it to the log.
+        sender.execute(() -> mailService.send(mail));
+    }
+
+    /** The letters already taken are sent before the application stops. */
+    @Override
+    public void destroy() {
+        sender.shutdown();
+        try {
+            if (!sender.awaitTermination(WAIT_AT_SHUTDOWN.toSeconds(), TimeUnit.SECONDS)) {
+                log.warn("The application stops with letters that were not sent");
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+    }
+
+    private static Thread senderThread(Runnable work) {
+        Thread thread = new Thread(work, "mail-queue");
+        // Does not keep the application running by itself.
+        thread.setDaemon(true);
+        return thread;
+    }
+}

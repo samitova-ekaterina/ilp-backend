@@ -125,6 +125,10 @@ public class AppUser extends BaseEntity {
         return emailConfirmedAt != null;
     }
 
+    public void confirmEmail(Instant moment) {
+        emailConfirmedAt = moment;
+    }
+
     public boolean isStatisticsConsentQuestionPending() {
         return statisticsConsentQuestionPending;
     }

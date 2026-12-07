@@ -69,6 +69,8 @@ public class RegistrationService {
 
     private final TakenEmailNotice takenEmailNotice;
 
+    private final EmailConfirmation emailConfirmation;
+
     private final Clock clock;
 
     public RegistrationService(
@@ -80,6 +82,7 @@ public class RegistrationService {
             Accounts accounts,
             AttemptCounter attemptCounter,
             TakenEmailNotice takenEmailNotice,
+            EmailConfirmation emailConfirmation,
             Clock clock) {
         this.countryService = countryService;
         this.languageService = languageService;
@@ -89,6 +92,7 @@ public class RegistrationService {
         this.accounts = accounts;
         this.attemptCounter = attemptCounter;
         this.takenEmailNotice = takenEmailNotice;
+        this.emailConfirmation = emailConfirmation;
         this.clock = clock;
     }
 
@@ -201,6 +205,8 @@ public class RegistrationService {
             throw takenBy(savedFirst.get());
         }
         EVENTS.event(REGISTRATION, saved.getId());
+        // After the account is saved: the person works at once, the letter with the link follows.
+        emailConfirmation.sendLetterTo(saved);
         return SignedInUsers.of(saved);
     }
 

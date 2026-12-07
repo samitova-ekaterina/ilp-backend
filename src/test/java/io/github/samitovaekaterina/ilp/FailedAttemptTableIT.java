@@ -29,6 +29,15 @@ class FailedAttemptTableIT extends IntegrationTestBase {
     }
 
     @Test
+    void requestsForALetterAndWrongCurrentPasswordsAreCountedToo() {
+        addRow("letter_request", HASH, 1);
+        addRow("password_check", HASH, 1);
+
+        Integer rows = asOwner().queryForObject("SELECT count(*) FROM core.failed_attempt", Integer.class);
+        assertThat(rows).isEqualTo(2);
+    }
+
+    @Test
     void anAddressItselfCannotBeStoredInPlaceOfItsHash() {
         assertThatThrownBy(() -> addRow("sign_in", "anna@example.com", 1))
                 .isInstanceOf(DataIntegrityViolationException.class)

@@ -62,6 +62,16 @@ class OpenAddressesTest {
     }
 
     @Test
+    void confirmingAnEmailAddressIsOpenAndAskingForTheLetterAgainIsNot() {
+        assertThat(OpenAddresses.isOpen(HttpMethod.POST, "/api/v1/email-confirmations"))
+                .isTrue();
+        assertThat(OpenAddresses.isOpen(HttpMethod.GET, "/api/v1/email-confirmations"))
+                .isFalse();
+        assertThat(OpenAddresses.isOpen(HttpMethod.POST, "/api/v1/email-confirmation-letters"))
+                .isFalse();
+    }
+
+    @Test
     void signInIsOpenOnlyForCreatingASession() {
         assertThat(OpenAddresses.isOpen(HttpMethod.POST, "/api/v1/sessions")).isTrue();
         assertThat(OpenAddresses.isOpen(HttpMethod.GET, "/api/v1/sessions")).isFalse();
