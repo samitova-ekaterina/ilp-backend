@@ -159,22 +159,22 @@ A separate staging environment and a production environment fed from `main` are 
 
 ## What is being added
 
-Each step is an issue with sub-issues; the links will be added here when the issues are created.
+Each step is an issue with sub-issues. All of them are in the milestone CI/CD: [ilp-backend](https://github.com/samitova-ekaterina/ilp-backend/milestone/13) (15 issues, 67 sub-issues) and [ilp-frontend](https://github.com/samitova-ekaterina/ilp-frontend/milestone/13) (9 issues, 25 sub-issues).
 
-| Step | What will appear |
-|---|---|
-| 1. Order in the repositories | `develop` as the default branch; the Render Blueprints linked to `develop` |
-| 2. Run summary and the final check | The number of tests and the linter results on the page of a run; the build saved as an artifact; one final job |
-| 3. Rule for the branches | Merging into `develop` and `main` only with a green pipeline |
-| 4. Static analysis of the code | SonarQube Cloud for both repositories |
-| 5. Local environment | The whole application started with one command (Docker Compose) |
-| 6. The image is built by the pipeline | The image of the server in a registry, tagged with the commit and the version |
-| 7. Migrations as a step of the pipeline | The migrations applied before the deployment; the application no longer knows the password of the owner of the database |
-| 8. Deployment started by the pipeline | Render takes the image that passed the checks |
-| 9. No downtime and the ways back | The number of failed requests during a deployment; three tried ways back |
-| 10. Staging environment | A second pair of services and its own database branch; `main` as the branch of releases |
-| 11. Metrics and logs | A dashboard in Grafana Cloud; the logs of the pipeline in a separate storage |
-| 12. Notifications | Messages about the pipeline in Teams |
-| 13. Temporary Kubernetes cluster | The Kubernetes descriptions checked in every run |
-| 14. Elastic stand | A local stand for searching the log of the application |
-| 15. Documentation | This document kept up to date; the list of settings made by hand |
+| Step | What will appear | Issues |
+|---|---|---|
+| 1. Order in the repositories | `develop` as the default branch; the Render Blueprints linked to `develop` | [back end #428](https://github.com/samitova-ekaterina/ilp-backend/issues/428), [front end #252](https://github.com/samitova-ekaterina/ilp-frontend/issues/252) |
+| 2. Run summary and the final check | The number of tests and the linter results on the page of a run; the build saved as an artifact; one final job | [back end #424](https://github.com/samitova-ekaterina/ilp-backend/issues/424), [front end #256](https://github.com/samitova-ekaterina/ilp-frontend/issues/256) |
+| 3. Rule for the branches | Merging into `develop` and `main` only with a green pipeline | [back end #432](https://github.com/samitova-ekaterina/ilp-backend/issues/432), [front end #260](https://github.com/samitova-ekaterina/ilp-frontend/issues/260) |
+| 4. Static analysis of the code | SonarQube Cloud for both repositories | [back end #437](https://github.com/samitova-ekaterina/ilp-backend/issues/437), [front end #265](https://github.com/samitova-ekaterina/ilp-frontend/issues/265) |
+| 5. Local environment | The whole application started with one command (Docker Compose) | [back end #443](https://github.com/samitova-ekaterina/ilp-backend/issues/443), [front end #271](https://github.com/samitova-ekaterina/ilp-frontend/issues/271) |
+| 6. The image is built by the pipeline | The image of the server in a registry, tagged with the commit and the version | [back end #449](https://github.com/samitova-ekaterina/ilp-backend/issues/449) |
+| 7. Migrations as a step of the pipeline | The migrations applied before the deployment; the application no longer knows the password of the owner of the database | [back end #455](https://github.com/samitova-ekaterina/ilp-backend/issues/455) |
+| 8. Deployment started by the pipeline | Render takes the image that passed the checks | [back end #461](https://github.com/samitova-ekaterina/ilp-backend/issues/461) |
+| 9. No downtime and the ways back | The number of failed requests during a deployment; three tried ways back | [back end #467](https://github.com/samitova-ekaterina/ilp-backend/issues/467) |
+| 10. Staging environment | A second pair of services and its own database branch; `main` as the branch of releases | [back end #475](https://github.com/samitova-ekaterina/ilp-backend/issues/475), [front end #274](https://github.com/samitova-ekaterina/ilp-frontend/issues/274) |
+| 11. Metrics and logs | A dashboard in Grafana Cloud; the logs of the pipeline in a separate storage | [back end #481](https://github.com/samitova-ekaterina/ilp-backend/issues/481), [front end #277](https://github.com/samitova-ekaterina/ilp-frontend/issues/277) |
+| 12. Notifications | Messages about the pipeline in Teams | [back end #487](https://github.com/samitova-ekaterina/ilp-backend/issues/487), [front end #280](https://github.com/samitova-ekaterina/ilp-frontend/issues/280) |
+| 13. Temporary Kubernetes cluster | The Kubernetes descriptions checked in every run | [back end #490](https://github.com/samitova-ekaterina/ilp-backend/issues/490) |
+| 14. Elastic stand | A local stand for searching the log of the application | [back end #496](https://github.com/samitova-ekaterina/ilp-backend/issues/496) |
+| 15. Documentation | This document kept up to date; the list of settings made by hand | [back end #501](https://github.com/samitova-ekaterina/ilp-backend/issues/501), [front end #283](https://github.com/samitova-ekaterina/ilp-frontend/issues/283) |
