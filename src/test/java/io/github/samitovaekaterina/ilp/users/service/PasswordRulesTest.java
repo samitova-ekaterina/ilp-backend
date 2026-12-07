@@ -2,6 +2,7 @@ package io.github.samitovaekaterina.ilp.users.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import io.github.samitovaekaterina.ilp.common.error.InvalidInputException.Violation;
 import java.util.ArrayList;
 import java.util.List;
 import org.junit.jupiter.api.Test;
@@ -22,6 +23,12 @@ class PasswordRulesTest {
     @Test
     void aPasswordOfFourteenCharactersIsTooShort() {
         assertThat(rules.faultOf("quiet walk 123")).contains(PasswordFault.SIZE);
+    }
+
+    @Test
+    void aFormIsToldTheFaultWithTheFieldOfTheNewPassword() {
+        assertThat(rules.violationOf("quiet walk 123")).contains(new Violation("password", "size"));
+        assertThat(rules.violationOf(NOT_LEAKED)).isEmpty();
     }
 
     @Test

@@ -35,6 +35,27 @@ class UserSessionsTest {
     }
 
     @Test
+    void theSessionsOnOtherDevicesAreClosedAndTheOneOfTheRequestGoesOn() {
+        store.sessionOf(ANNA);
+        String ofTheRequest = store.sessionOf(ANNA);
+        String ofBoris = store.sessionOf(BORIS);
+        store.sessionOf(ANNA);
+
+        userSessions.closeOthers(ANNA, ofTheRequest);
+
+        assertThat(store.open()).containsExactly(ofTheRequest, ofBoris);
+    }
+
+    @Test
+    void aPersonWithOneSessionKeepsItWhenTheOthersAreClosed() {
+        String ofTheRequest = store.sessionOf(ANNA);
+
+        userSessions.closeOthers(ANNA, ofTheRequest);
+
+        assertThat(store.open()).containsExactly(ofTheRequest);
+    }
+
+    @Test
     void theSessionsAreFiledUnderTheNumberOfTheUserAndNotUnderTheEmail() {
         SignedInUser anna = new SignedInUser(ANNA, "anna@example.com", Set.of(Role.LEARNER));
 

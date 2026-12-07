@@ -26,9 +26,6 @@ public class PasswordReset {
 
     static final LinkLetter LETTER = new LinkLetter(LinkPurpose.PASSWORD_RESET, SCREEN_PATH, SUBJECT, TEXT);
 
-    /** The field of the request that carries the new password: the same name as in the registration form. */
-    static final String PASSWORD = "password";
-
     private final Accounts accounts;
 
     private final AttemptCounter attemptCounter;
@@ -83,10 +80,9 @@ public class PasswordReset {
     public void setNewPassword(String value, String password) {
         // First and only by reading: a value from no letter costs neither the check of the password nor a hash.
         oneTimeLinks.check(value, LinkPurpose.PASSWORD_RESET);
-        Optional<PasswordFault> fault = passwordRules.faultOf(password);
+        Optional<Violation> fault = passwordRules.violationOf(password);
         if (fault.isPresent()) {
-            throw new InvalidInputException(
-                    List.of(new Violation(PASSWORD, fault.get().getCode())));
+            throw new InvalidInputException(List.of(fault.get()));
         }
         // Before the operation with the database: hashing is slow on purpose.
         String hash = passwordEncoder.encode(password);

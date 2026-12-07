@@ -66,6 +66,35 @@ class SessionSignInTest {
     }
 
     @Test
+    void changedDataOfTheUserAreRememberedByTheSameSession() {
+        signIn.signIn(user, request, response);
+        String idOfTheSession = request.getSession(false).getId();
+        SignedInUser withANewAddress = new SignedInUser(42L, "anna.new@example.com", Set.of(Role.LEARNER));
+
+        signIn.refresh(withANewAddress, request, response);
+
+        assertThat(request.getSession(false).getId()).isEqualTo(idOfTheSession);
+        SecurityContext remembered = (SecurityContext) request.getSession(false)
+                .getAttribute(HttpSessionSecurityContextRepository.SPRING_SECURITY_CONTEXT_KEY);
+        SignedInUser rememberedUser =
+                (SignedInUser) remembered.getAuthentication().getPrincipal();
+        assertThat(rememberedUser.email()).isEqualTo("anna.new@example.com");
+        assertThat(remembered.getAuthentication().getName()).isEqualTo("42");
+        assertThat(SecurityContextHolder.getContext().getAuthentication().getPrincipal())
+                .isSameAs(withANewAddress);
+    }
+
+    @Test
+    void refreshingTheDataDoesNotTouchTheAntiForgeryToken() {
+        signIn.signIn(user, request, response);
+        MockHttpServletResponse answerOfTheNextRequest = new MockHttpServletResponse();
+
+        signIn.refresh(user, request, answerOfTheNextRequest);
+
+        assertThat(answerOfTheNextRequest.getHeaders("Set-Cookie")).isEmpty();
+    }
+
+    @Test
     void theAntiForgeryTokenOfTheVisitorIsDropped() {
         request.setCookies(new Cookie("XSRF-TOKEN", "the-token-of-the-visitor"));
 

@@ -21,4 +21,14 @@ public class UserSessions {
             sessions.deleteById(sessionId);
         }
     }
+
+    /** Closes the sessions of the user on the other devices; the session with this id goes on. */
+    public void closeOthers(Long userId, String sessionToKeep) {
+        for (String sessionId :
+                sessions.findByPrincipalName(SignedInUser.nameOf(userId)).keySet()) {
+            if (!sessionId.equals(sessionToKeep)) {
+                sessions.deleteById(sessionId);
+            }
+        }
+    }
 }

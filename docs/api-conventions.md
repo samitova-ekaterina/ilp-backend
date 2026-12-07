@@ -94,13 +94,13 @@ A refusal by a rule of the application has a name of its own:
 
 | Code | Name of the error | When |
 |---|---|---|
-| 409 | `user.email-taken` | A registration with an e-mail address that already has an account. The owner of the address gets a letter about the attempt |
-| 409 | `user.email-already-confirmed` | A request for one more confirmation letter when the e-mail address is already confirmed |
+| 409 | `user.email-taken` | A registration, or a correction of the own address in the settings, with an e-mail address that already has an account. After a registration the owner of the address gets a letter about the attempt |
+| 409 | `user.email-already-confirmed` | A request for one more confirmation letter, or a correction of the address in the settings, when the e-mail address is already confirmed |
 | 409 | `auth.link-expired` | The value from a letter belongs to a link whose time has passed. A new letter gives a new link |
 | 409 | `auth.link-used` | The value from a letter belongs to a link that was already used or that a newer letter has replaced |
-| 429 | `auth.too-many-attempts` | Too many attempts in a row for one e-mail address: failed sign-ins, registrations with a taken address or requests for a letter. The `Retry-After` header holds the number of seconds until the next attempt is accepted |
+| 429 | `auth.too-many-attempts` | Too many attempts in a row for one e-mail address: failed sign-ins, registrations with a taken address, requests for a letter or wrong current passwords in the settings. The `Retry-After` header holds the number of seconds until the next attempt is accepted |
 
-A value that stands in no link is answered as invalid input: the field `value` with the reason `unknown`.
+A value that stands in no link is answered as invalid input: the field `value` with the reason `unknown`. A wrong current password in the settings is answered the same way, not as 401: the field `currentPassword` with the reason `incorrect`.
 
 The names of errors are kept in one place, the enum `ErrorCode`. The response never contains a stack trace, a class name or the text of a database query: these go to the log only.
 

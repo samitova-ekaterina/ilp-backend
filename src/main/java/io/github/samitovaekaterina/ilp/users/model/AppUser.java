@@ -85,6 +85,11 @@ public class AppUser extends BaseEntity {
         return email;
     }
 
+    /** For an address that is not confirmed yet: a mistyped one is replaced by the right one. */
+    public void correctEmail(String email) {
+        this.email = email;
+    }
+
     public String getPasswordHash() {
         return passwordHash;
     }

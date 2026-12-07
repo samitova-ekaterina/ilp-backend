@@ -1,7 +1,10 @@
 package io.github.samitovaekaterina.ilp.users.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import io.github.samitovaekaterina.ilp.common.error.ErrorCode;
+import io.github.samitovaekaterina.ilp.common.error.RefusalException;
 import io.github.samitovaekaterina.ilp.users.TestRegistration;
 import io.github.samitovaekaterina.ilp.users.model.AgeGroup;
 import io.github.samitovaekaterina.ilp.users.model.AppUser;
@@ -61,5 +64,47 @@ class AccountsTest {
         accounts.replacePasswordHash("nobody@example.com", "a-hash-for-nobody");
 
         assertThat(owner.getPasswordHash()).isEqualTo("another-hash");
+    }
+
+    @Test
+    void anAddressThatIsNotConfirmedIsReplacedByTheCorrectedOne() {
+        AppUser corrected = accounts.correctEmail(TestRegistration.ID_OF_THE_OWNER, "anna.right@example.com");
+
+        assertThat(corrected).isSameAs(owner);
+        assertThat(owner.getEmail()).isEqualTo("anna.right@example.com");
+    }
+
+    @Test
+    void anAddressConfirmedInTheMeantimeIsNotReplaced() {
+        owner.confirmEmail(TestRegistration.NOW);
+
+        assertRefused(
+                () -> accounts.correctEmail(TestRegistration.ID_OF_THE_OWNER, "anna.right@example.com"),
+                ErrorCode.EMAIL_ALREADY_CONFIRMED);
+        assertThat(owner.getEmail()).isEqualTo(EMAIL);
+    }
+
+    @Test
+    void theAddressOfAnotherAccountIsNotTakenAndTheOwnOneMayBeNamedAgain() {
+        registration.anotherAccount("boris@example.com");
+
+        assertRefused(
+                () -> accounts.correctEmail(TestRegistration.ID_OF_THE_OWNER, "boris@example.com"),
+                ErrorCode.EMAIL_TAKEN);
+        assertThat(owner.getEmail()).isEqualTo(EMAIL);
+        assertThat(accounts.correctEmail(TestRegistration.ID_OF_THE_OWNER, EMAIL))
+                .isSameAs(owner);
+    }
+
+    @Test
+    void anAccountThatIsGoneHasNoAddressToCorrect() {
+        assertRefused(() -> accounts.correctEmail(999L, "anna.right@example.com"), ErrorCode.UNAUTHENTICATED);
+    }
+
+    private static void assertRefused(Runnable action, ErrorCode reason) {
+        assertThatThrownBy(action::run)
+                .isInstanceOfSatisfying(
+                        RefusalException.class,
+                        refusal -> assertThat(refusal.getErrorCode()).isEqualTo(reason));
     }
 }

@@ -21,10 +21,13 @@ import io.github.samitovaekaterina.ilp.users.model.RegistrationRole;
 import io.github.samitovaekaterina.ilp.users.repository.AppUserRepository;
 import io.github.samitovaekaterina.ilp.users.repository.ConsentRepository;
 import io.github.samitovaekaterina.ilp.users.service.Accounts;
+import io.github.samitovaekaterina.ilp.users.service.CurrentPassword;
 import io.github.samitovaekaterina.ilp.users.service.EmailConfirmation;
+import io.github.samitovaekaterina.ilp.users.service.EmailCorrection;
 import io.github.samitovaekaterina.ilp.users.service.LeakedPasswordFile;
 import io.github.samitovaekaterina.ilp.users.service.LinkLetters;
 import io.github.samitovaekaterina.ilp.users.service.LinkSettings;
+import io.github.samitovaekaterina.ilp.users.service.PasswordChange;
 import io.github.samitovaekaterina.ilp.users.service.PasswordChangedNotice;
 import io.github.samitovaekaterina.ilp.users.service.PasswordReset;
 import io.github.samitovaekaterina.ilp.users.service.PasswordRules;
@@ -62,6 +65,8 @@ public final class TestRegistration {
 
     public static final String PASSWORD_OF_THE_OWNER = "the password of the owner";
 
+    public static final long ID_OF_ANOTHER_ACCOUNT = 8;
+
     /** Long enough, but the stand-in of the service of leaked passwords knows it. */
     public static final String LEAKED_PASSWORD = "a password everyone knows";
 
@@ -74,6 +79,12 @@ public final class TestRegistration {
 
     /** What the stand-in was asked to withdraw: "the address, the kind of consent, the moment". */
     public final List<String> withdrawnConsents = new ArrayList<>();
+
+    /** Set by a test: another account saves the same address at the moment this one corrects its own. */
+    public boolean anotherAccountTakesTheAddressFirst;
+
+    /** Set by a test: the database refuses the corrected address for a reason other than a taken address. */
+    public boolean theDatabaseRefusesTheCorrection;
 
     public final RecordingMailService letters = new RecordingMailService();
 
@@ -135,16 +146,49 @@ public final class TestRegistration {
 
     /** The change of a forgotten password on the same stand-ins, with the address of the front end set. */
     public PasswordReset passwordReset(Clock clock) {
-        PasswordRules passwords = new PasswordRules(new LeakedPasswordFile(), LEAKED_PASSWORD::equals);
         return new PasswordReset(
                 accounts(),
                 attempts.counter(clock),
                 linkLetters(clock, TestLinks.settings()),
                 links.links(clock),
-                passwords,
+                passwordsWithALeakedOne(),
                 encoder,
                 new UserSessions(sessions),
-                new PasswordChangedNotice(TestMailTexts.source(), languages(), queuedLetters::send));
+                passwordChangedNotice());
+    }
+
+    /** The check of the current password on the same stand-ins. */
+    public CurrentPassword currentPassword(Clock clock) {
+        return new CurrentPassword(attempts.counter(clock), encoder);
+    }
+
+    /** The change of the password in the settings on the same stand-ins. */
+    public PasswordChange passwordChange(Clock clock) {
+        return new PasswordChange(
+                accounts(),
+                currentPassword(clock),
+                passwordsWithALeakedOne(),
+                encoder,
+                new UserSessions(sessions),
+                passwordChangedNotice());
+    }
+
+    /** The correction of an address that is not confirmed, on the same stand-ins. */
+    public EmailCorrection emailCorrection(Clock clock) {
+        return new EmailCorrection(
+                accounts(),
+                currentPassword(clock),
+                attempts.counter(clock),
+                new UserSessions(sessions),
+                emailConfirmation(clock));
+    }
+
+    private static PasswordRules passwordsWithALeakedOne() {
+        return new PasswordRules(new LeakedPasswordFile(), LEAKED_PASSWORD::equals);
+    }
+
+    private PasswordChangedNotice passwordChangedNotice() {
+        return new PasswordChangedNotice(TestMailTexts.source(), languages(), queuedLetters::send);
     }
 
     public LanguageService languages() {
@@ -154,7 +198,20 @@ public final class TestRegistration {
 
     /** The accounts on the same stand-ins: what the registration saves, the sign-in finds. */
     public Accounts accounts() {
-        return new Accounts(new Users(), new Consents());
+        return new Accounts(new Users(), new Consents()) {
+            @Override
+            public AppUser correctEmail(Long userId, String email) {
+                // What the database does at the end of the operation, when it refuses the changed row.
+                if (anotherAccountTakesTheAddressFirst) {
+                    anotherAccount(email);
+                    throw new DataIntegrityViolationException("uq_app_user__email");
+                }
+                if (theDatabaseRefusesTheCorrection) {
+                    throw new DataIntegrityViolationException("ck_app_user__something_else");
+                }
+                return super.correctEmail(userId, email);
+            }
+        };
     }
 
     public ProfileService profiles() {
@@ -176,6 +233,13 @@ public final class TestRegistration {
         ReflectionTestUtils.setField(owner, "id", ID_OF_THE_OWNER);
         usersOfOthers.add(owner);
         return owner;
+    }
+
+    /** One more account that existed before the test, with a number of its own. */
+    public AppUser anotherAccount(String email) {
+        AppUser other = alreadyRegistered(email, ID_OF_RUSSIAN);
+        ReflectionTestUtils.setField(other, "id", ID_OF_ANOTHER_ACCOUNT);
+        return other;
     }
 
     /** A form of an adult learner from Lithuania with everything in order; a test changes what it checks. */

@@ -1,0 +1,191 @@
+package io.github.samitovaekaterina.ilp.users.service;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import io.github.samitovaekaterina.ilp.common.error.ErrorCode;
+import io.github.samitovaekaterina.ilp.common.error.InvalidInputException;
+import io.github.samitovaekaterina.ilp.common.error.InvalidInputException.Violation;
+import io.github.samitovaekaterina.ilp.common.error.RefusalException;
+import io.github.samitovaekaterina.ilp.common.security.Role;
+import io.github.samitovaekaterina.ilp.common.security.SignedInUser;
+import io.github.samitovaekaterina.ilp.common.time.TestClock;
+import io.github.samitovaekaterina.ilp.mail.service.Mail;
+import io.github.samitovaekaterina.ilp.users.TestLinks;
+import io.github.samitovaekaterina.ilp.users.TestMailTexts;
+import io.github.samitovaekaterina.ilp.users.TestRegistration;
+import io.github.samitovaekaterina.ilp.users.model.AppUser;
+import java.time.Duration;
+import java.util.List;
+import java.util.Set;
+import org.junit.jupiter.api.Test;
+import org.springframework.dao.DataIntegrityViolationException;
+
+class EmailCorrectionTest {
+
+    private static final String MISTYPED = "anna@exampel.com";
+    private static final String RIGHT = "anna@example.com";
+    private static final long ANNA = TestRegistration.ID_OF_THE_OWNER;
+    private static final String CURRENT = TestRegistration.PASSWORD_OF_THE_OWNER;
+    private static final String WRONG = "not the password of the owner";
+
+    private final TestClock clock = new TestClock(TestRegistration.NOW);
+
+    private final TestRegistration registration = new TestRegistration();
+
+    private final EmailCorrection correction = registration.emailCorrection(clock);
+
+    private final EmailConfirmation confirmation = registration.emailConfirmation(clock);
+
+    private final AppUser anna = registration.alreadyRegistered(MISTYPED, TestRegistration.ID_OF_RUSSIAN);
+
+    private final String sessionOfTheRequest = registration.sessions.sessionOf(ANNA);
+
+    @Test
+    void theNewAddressIsSavedInTheFormAnAddressIsStoredInAndTheSessionIsToldAboutIt() {
+        SignedInUser corrected = correction.correct(ANNA, CURRENT, "  Anna@Example.COM ", sessionOfTheRequest);
+
+        assertThat(anna.getEmail()).isEqualTo(RIGHT);
+        assertThat(anna.isEmailConfirmed()).isFalse();
+        assertThat(corrected).isEqualTo(new SignedInUser(ANNA, RIGHT, Set.of(Role.LEARNER)));
+    }
+
+    @Test
+    void aConfirmationLetterGoesToTheNewAddressAndItsLinkConfirmsIt() {
+        correction.correct(ANNA, CURRENT, RIGHT, sessionOfTheRequest);
+
+        List<Mail> letters = registration.queuedLetters.letters();
+        assertThat(letters).hasSize(1);
+        assertThat(letters.get(0).to()).isEqualTo(RIGHT);
+        assertThat(letters.get(0).subject()).isEqualTo(TestMailTexts.RUSSIAN_SUBJECT_OF_EMAIL_CONFIRMATION);
+        confirmation.confirm(TestLinks.valueFrom(letters.get(0)));
+        assertThat(anna.isEmailConfirmed()).isTrue();
+    }
+
+    @Test
+    void theLinkSentToTheEarlierAddressStopsWorking() {
+        confirmation.sendLetterTo(anna);
+        String sentToTheMistypedAddress =
+                TestLinks.valueFrom(registration.queuedLetters.letters().get(0));
+
+        correction.correct(ANNA, CURRENT, RIGHT, sessionOfTheRequest);
+
+        assertRefused(() -> confirmation.confirm(sentToTheMistypedAddress), ErrorCode.LINK_USED);
+        assertThat(anna.isEmailConfirmed()).isFalse();
+    }
+
+    @Test
+    void theOtherSessionsOfThePersonAreClosedAndTheOneOfTheRequestGoesOn() {
+        registration.sessions.sessionOf(ANNA);
+        String ofSomeoneElse = registration.sessions.sessionOf(TestRegistration.ID_OF_ANOTHER_ACCOUNT);
+
+        correction.correct(ANNA, CURRENT, RIGHT, sessionOfTheRequest);
+
+        assertThat(registration.sessions.open()).containsExactly(sessionOfTheRequest, ofSomeoneElse);
+    }
+
+    @Test
+    void withoutTheCurrentPasswordNothingChanges() {
+        registration.sessions.sessionOf(ANNA);
+
+        assertThatThrownBy(() -> correction.correct(ANNA, WRONG, RIGHT, sessionOfTheRequest))
+                .isInstanceOfSatisfying(
+                        InvalidInputException.class,
+                        refusal -> assertThat(refusal.getViolations())
+                                .containsExactly(new Violation("currentPassword", "incorrect")));
+
+        assertNothingHasChanged();
+        assertThat(registration.sessions.open()).hasSize(2);
+    }
+
+    @Test
+    void aConfirmedAddressIsNotCorrectedWhateverThePassword() {
+        anna.confirmEmail(TestRegistration.NOW);
+
+        assertRefused(
+                () -> correction.correct(ANNA, CURRENT, RIGHT, sessionOfTheRequest), ErrorCode.EMAIL_ALREADY_CONFIRMED);
+        assertRefused(
+                () -> correction.correct(ANNA, WRONG, RIGHT, sessionOfTheRequest), ErrorCode.EMAIL_ALREADY_CONFIRMED);
+
+        assertNothingHasChanged();
+        // The password was not asked about, so nothing was counted either.
+        assertThat(registration.attempts.rows).isEmpty();
+    }
+
+    @Test
+    void theAddressOfAnotherAccountIsRefusedAndNothingChanges() {
+        registration.anotherAccount("boris@example.com");
+        registration.sessions.sessionOf(ANNA);
+
+        assertRefused(
+                () -> correction.correct(ANNA, CURRENT, "Boris@Example.com", sessionOfTheRequest),
+                ErrorCode.EMAIL_TAKEN);
+
+        assertNothingHasChanged();
+        assertThat(registration.sessions.open()).hasSize(2);
+    }
+
+    @Test
+    void anAddressTakenByAnotherAccountAtTheSameMomentIsRefusedAsTaken() {
+        registration.anotherAccountTakesTheAddressFirst = true;
+
+        assertRefused(() -> correction.correct(ANNA, CURRENT, RIGHT, sessionOfTheRequest), ErrorCode.EMAIL_TAKEN);
+
+        assertNothingHasChanged();
+    }
+
+    @Test
+    void anotherRefusalOfTheDatabaseIsNotNamedATakenAddress() {
+        registration.theDatabaseRefusesTheCorrection = true;
+
+        assertThatThrownBy(() -> correction.correct(ANNA, CURRENT, RIGHT, sessionOfTheRequest))
+                .isInstanceOf(DataIntegrityViolationException.class);
+
+        assertNothingHasChanged();
+    }
+
+    @Test
+    void theFourthCorrectionToOneAddressInARowIsPausedAsARequestForALetter() {
+        correction.correct(ANNA, CURRENT, RIGHT, sessionOfTheRequest);
+        correction.correct(ANNA, CURRENT, RIGHT, sessionOfTheRequest);
+        correction.correct(ANNA, CURRENT, RIGHT, sessionOfTheRequest);
+
+        assertThatThrownBy(() -> correction.correct(ANNA, CURRENT, RIGHT, sessionOfTheRequest))
+                .isInstanceOfSatisfying(RefusalException.class, refusal -> {
+                    assertThat(refusal.getErrorCode()).isEqualTo(ErrorCode.TOO_MANY_ATTEMPTS);
+                    assertThat(refusal.getRetryAfter()).isEqualTo(Duration.ofSeconds(60));
+                });
+        assertThat(registration.queuedLetters.letters()).hasSize(3);
+    }
+
+    @Test
+    void theFourthWrongCurrentPasswordInARowIsPaused() {
+        for (int attempt = 1; attempt <= 3; attempt++) {
+            assertThatThrownBy(() -> correction.correct(ANNA, WRONG, RIGHT, sessionOfTheRequest))
+                    .isInstanceOf(InvalidInputException.class);
+        }
+
+        assertRefused(() -> correction.correct(ANNA, CURRENT, RIGHT, sessionOfTheRequest), ErrorCode.TOO_MANY_ATTEMPTS);
+        assertNothingHasChanged();
+    }
+
+    @Test
+    void aSessionWhoseAccountIsGoneIsNotSignedInAnyMore() {
+        long noSuchUser = 999;
+
+        assertRefused(
+                () -> correction.correct(noSuchUser, CURRENT, RIGHT, sessionOfTheRequest), ErrorCode.UNAUTHENTICATED);
+    }
+
+    private void assertNothingHasChanged() {
+        assertThat(anna.getEmail()).isEqualTo(MISTYPED);
+        assertThat(registration.queuedLetters.letters()).isEmpty();
+    }
+
+    private static void assertRefused(Runnable action, ErrorCode reason) {
+        assertThatThrownBy(action::run)
+                .isInstanceOfSatisfying(
+                        RefusalException.class,
+                        refusal -> assertThat(refusal.getErrorCode()).isEqualTo(reason));
+    }
+}

@@ -32,13 +32,23 @@ public class SessionSignIn {
         if (earlier != null) {
             earlier.invalidate();
         }
+        Authentication authentication = remember(user, request, response);
+        // The token the visitor had before the sign-in is dropped; the next answer of the server brings a new one.
+        antiForgery.onAuthentication(authentication, request, response);
+    }
+
+    /** Puts changed data of the signed-in user into the session of this request; the session itself goes on. */
+    public void refresh(SignedInUser user, HttpServletRequest request, HttpServletResponse response) {
+        remember(user, request, response);
+    }
+
+    private Authentication remember(SignedInUser user, HttpServletRequest request, HttpServletResponse response) {
         Authentication authentication =
                 UsernamePasswordAuthenticationToken.authenticated(user, null, user.authorities());
         SecurityContext context = SecurityContextHolder.createEmptyContext();
         context.setAuthentication(authentication);
         SecurityContextHolder.setContext(context);
         contexts.saveContext(context, request, response);
-        // The token the visitor had before the sign-in is dropped; the next answer of the server brings a new one.
-        antiForgery.onAuthentication(authentication, request, response);
+        return authentication;
     }
 }

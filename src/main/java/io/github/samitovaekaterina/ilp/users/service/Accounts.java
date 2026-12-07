@@ -1,5 +1,7 @@
 package io.github.samitovaekaterina.ilp.users.service;
 
+import io.github.samitovaekaterina.ilp.common.error.ErrorCode;
+import io.github.samitovaekaterina.ilp.common.error.RefusalException;
 import io.github.samitovaekaterina.ilp.users.model.AppUser;
 import io.github.samitovaekaterina.ilp.users.model.Consent;
 import io.github.samitovaekaterina.ilp.users.model.ConsentKind;
@@ -56,6 +58,26 @@ public class Accounts {
             user.get().becomeAdult();
             consentRepository.withdraw(user.get(), ConsentKind.STATISTICS, moment);
         }
+    }
+
+    /**
+     * Replaces the address of an account while it is not confirmed; the address is expected in the form it is
+     * stored in. The row is read again inside the operation: an address confirmed in the meantime is not replaced.
+     */
+    @Transactional
+    public AppUser correctEmail(Long userId, String email) {
+        // A session may outlive its account by a moment; such a person is not signed in any more.
+        AppUser user =
+                appUserRepository.findById(userId).orElseThrow(() -> new RefusalException(ErrorCode.UNAUTHENTICATED));
+        if (user.isEmailConfirmed()) {
+            throw new RefusalException(ErrorCode.EMAIL_ALREADY_CONFIRMED);
+        }
+        Optional<AppUser> owner = appUserRepository.findByEmail(email);
+        if (owner.isPresent() && !owner.get().getId().equals(userId)) {
+            throw new RefusalException(ErrorCode.EMAIL_TAKEN);
+        }
+        user.correctEmail(email);
+        return user;
     }
 
     /** The row is read again inside the operation: nothing changed by another request in the meantime is lost. */

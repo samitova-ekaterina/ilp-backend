@@ -1,0 +1,109 @@
+package io.github.samitovaekaterina.ilp.users.web;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import io.github.samitovaekaterina.ilp.common.error.InvalidInputException;
+import io.github.samitovaekaterina.ilp.common.security.Role;
+import io.github.samitovaekaterina.ilp.common.security.SessionSignIn;
+import io.github.samitovaekaterina.ilp.common.security.SignedInUser;
+import io.github.samitovaekaterina.ilp.common.time.TestClock;
+import io.github.samitovaekaterina.ilp.users.TestRegistration;
+import io.github.samitovaekaterina.ilp.users.TestRegistration.MarkingEncoder;
+import io.github.samitovaekaterina.ilp.users.model.AppUser;
+import java.util.Set;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.mock.web.MockHttpServletRequest;
+import org.springframework.mock.web.MockHttpServletResponse;
+import org.springframework.mock.web.MockHttpSession;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.context.SecurityContext;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.security.web.context.HttpSessionSecurityContextRepository;
+import org.springframework.security.web.csrf.CookieCsrfTokenRepository;
+
+class AccountSettingsControllerTest {
+
+    private static final String EMAIL = "anna@exampel.com";
+    private static final String CORRECTED = "anna@example.com";
+    private static final String CURRENT = TestRegistration.PASSWORD_OF_THE_OWNER;
+    private static final String NEW_PASSWORD = "a new phrase for the account";
+
+    private final TestClock clock = new TestClock(TestRegistration.NOW);
+
+    private final TestRegistration registration = new TestRegistration();
+
+    private final AccountSettingsController controller = new AccountSettingsController(
+            registration.passwordChange(clock),
+            registration.emailCorrection(clock),
+            new SessionSignIn(CookieCsrfTokenRepository.withHttpOnlyFalse()));
+
+    private final AppUser anna = registration.alreadyRegistered(EMAIL, TestRegistration.ID_OF_RUSSIAN);
+
+    private final MockHttpServletRequest request = new MockHttpServletRequest();
+
+    private final MockHttpServletResponse response = new MockHttpServletResponse();
+
+    private String sessionOfTheRequest;
+
+    @BeforeEach
+    void theRequestComesWithOneOfTwoSessionsOfThePerson() {
+        registration.sessions.sessionOf(TestRegistration.ID_OF_THE_OWNER);
+        sessionOfTheRequest = registration.sessions.sessionOf(TestRegistration.ID_OF_THE_OWNER);
+        request.setSession(new MockHttpSession(null, sessionOfTheRequest));
+    }
+
+    @AfterEach
+    void forgetTheSignedInUser() {
+        // The refresh also tells the current thread who is signed in; the next test must start without it.
+        SecurityContextHolder.clearContext();
+    }
+
+    @Test
+    void thePasswordOfThePersonOfTheSessionIsChangedAndOnlyTheSessionOfTheRequestGoesOn() {
+        controller.changePassword(new PasswordChangeRequest(CURRENT, NEW_PASSWORD), signedIn(), request);
+
+        assertThat(anna.getPasswordHash()).isEqualTo(MarkingEncoder.CURRENT + NEW_PASSWORD);
+        assertThat(registration.sessions.open()).containsExactly(sessionOfTheRequest);
+    }
+
+    @Test
+    void theAddressIsCorrectedAndTheSessionOfTheRequestRemembersTheNewOne() {
+        controller.correctEmail(new EmailCorrectionRequest(CURRENT, CORRECTED), signedIn(), request, response);
+
+        assertThat(anna.getEmail()).isEqualTo(CORRECTED);
+        assertThat(registration.sessions.open()).containsExactly(sessionOfTheRequest);
+        assertThat(request.getSession(false).getId()).isEqualTo(sessionOfTheRequest);
+        SecurityContext remembered = (SecurityContext) request.getSession(false)
+                .getAttribute(HttpSessionSecurityContextRepository.SPRING_SECURITY_CONTEXT_KEY);
+        assertThat(remembered.getAuthentication().getPrincipal())
+                .isEqualTo(new SignedInUser(TestRegistration.ID_OF_THE_OWNER, CORRECTED, Set.of(Role.LEARNER)));
+    }
+
+    @Test
+    void aRefusedCorrectionLeavesTheAddressAndTheSessionAsTheyWere() {
+        EmailCorrectionRequest form = new EmailCorrectionRequest("not the password of the owner", CORRECTED);
+
+        assertThatThrownBy(() -> controller.correctEmail(form, signedIn(), request, response))
+                .isInstanceOf(InvalidInputException.class);
+
+        assertThat(anna.getEmail()).isEqualTo(EMAIL);
+        assertThat(request.getSession(false)
+                        .getAttribute(HttpSessionSecurityContextRepository.SPRING_SECURITY_CONTEXT_KEY))
+                .isNull();
+    }
+
+    @Test
+    void theFormsDoNotShowTheirValuesWhenTheyArePrinted() {
+        assertThat(new PasswordChangeRequest(CURRENT, NEW_PASSWORD).toString()).isEqualTo("PasswordChangeRequest[...]");
+        assertThat(new EmailCorrectionRequest(CURRENT, CORRECTED).toString()).isEqualTo("EmailCorrectionRequest[...]");
+    }
+
+    private static Authentication signedIn() {
+        SignedInUser user = new SignedInUser(TestRegistration.ID_OF_THE_OWNER, EMAIL, Set.of(Role.LEARNER));
+        return UsernamePasswordAuthenticationToken.authenticated(user, null, user.authorities());
+    }
+}
