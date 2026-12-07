@@ -26,6 +26,14 @@ class FormFaultsTest {
     }
 
     @Test
+    void aFieldThatIsNotFilledInIsNamedOnlyAsSuch() {
+        checkOfTheForm.addError(fault("email", "Email", "   "));
+        checkOfTheForm.addError(fault("email", "NotBlank", "   "));
+
+        assertThat(FormFaults.of(checkOfTheForm)).containsExactly(new Violation("email", "not-blank"));
+    }
+
+    @Test
     void theValueTypedByThePersonIsNotCarriedOn() {
         checkOfTheForm.addError(fault("password", "Size", "a typed secret"));
 

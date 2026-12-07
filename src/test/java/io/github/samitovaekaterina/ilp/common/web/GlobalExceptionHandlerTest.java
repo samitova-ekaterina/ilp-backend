@@ -14,6 +14,7 @@ import jakarta.validation.Valid;
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Size;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.boot.test.system.CapturedOutput;
@@ -137,6 +138,36 @@ class GlobalExceptionHandlerTest {
     }
 
     @Test
+    void aFieldOfAFormThatIsNotFilledInGetsOnlyThisReasonThoughItIsAlsoTooShort() throws Exception {
+        mockMvc.perform(post("/probe/forms")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"name\":\" \",\"email\":\"reader@example.com\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errors.length()").value(1))
+                .andExpect(jsonPath("$.errors[0].field").value("name"))
+                .andExpect(jsonPath("$.errors[0].code").value("not-blank"));
+    }
+
+    @Test
+    void aFilledInFieldOfAFormThatIsTooShortIsNamedAsTooShort() throws Exception {
+        mockMvc.perform(post("/probe/forms")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"name\":\"a\",\"email\":\"reader@example.com\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errors.length()").value(1))
+                .andExpect(jsonPath("$.errors[0].code").value("size"));
+    }
+
+    @Test
+    void aParameterThatIsNotFilledInGetsOnlyThisReasonThoughItIsAlsoTooShort() throws Exception {
+        mockMvc.perform(get("/probe/words").param("word", " "))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errors.length()").value(1))
+                .andExpect(jsonPath("$.errors[0].field").value("word"))
+                .andExpect(jsonPath("$.errors[0].code").value("not-blank"));
+    }
+
+    @Test
     void invalidResultOfTheServerReturns500WithoutFieldsToCorrect() throws Exception {
         mockMvc.perform(get("/probe/broken-result"))
                 .andExpect(status().isInternalServerError())
@@ -210,6 +241,11 @@ class GlobalExceptionHandlerTest {
             return "size " + size;
         }
 
+        @GetMapping("/probe/words")
+        String word(@RequestParam("word") @NotBlank @Size(min = 2) String word) {
+            return "word " + word;
+        }
+
         @PostMapping("/probe/forms-on-a-page")
         String formOnAPage(@RequestParam("page") @Min(0) int pageIndex, @Valid @RequestBody ProbeForm form) {
             return "accepted";
@@ -237,5 +273,6 @@ class GlobalExceptionHandlerTest {
         }
     }
 
-    record ProbeForm(@NotBlank String name, @Email String email) {}
+    record ProbeForm(
+            @NotBlank @Size(min = 2) String name, @Email String email) {}
 }

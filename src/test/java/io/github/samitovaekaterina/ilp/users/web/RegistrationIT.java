@@ -281,6 +281,18 @@ class RegistrationIT extends IntegrationTestBase {
     }
 
     @Test
+    void anAddressOfSpacesIsNamedOnlyAsNotFilledIn() throws Exception {
+        Map<String, Object> form = validForm();
+        form.put("email", "   ");
+
+        register(form)
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errors.length()").value(1))
+                .andExpect(jsonPath("$.errors[0].field").value("email"))
+                .andExpect(jsonPath("$.errors[0].code").value("not-blank"));
+    }
+
+    @Test
     void aFormSentWithoutTheAntiForgeryTokenIsRefusedBeforeAnyRuleIsChecked() throws Exception {
         mockMvc.perform(post("/api/v1/users")
                         .contentType(MediaType.APPLICATION_JSON)

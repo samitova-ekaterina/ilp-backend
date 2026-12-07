@@ -105,15 +105,15 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
                     .toList();
         }
         if (ex instanceof MethodArgumentNotValidException invalid) {
-            return invalid.getBindingResult().getFieldErrors().stream()
+            return FieldViolation.withOneReasonForAnEmptyField(invalid.getBindingResult().getFieldErrors().stream()
                     .map(error -> FieldViolation.of(error.getField(), error))
-                    .toList();
+                    .toList());
         }
         if (ex instanceof HandlerMethodValidationException invalid && !invalid.isForReturnValue()) {
-            return invalid.getParameterValidationResults().stream()
+            return FieldViolation.withOneReasonForAnEmptyField(invalid.getParameterValidationResults().stream()
                     .flatMap(result -> result.getResolvableErrors().stream()
                             .map(error -> FieldViolation.of(fieldName(result, error), error)))
-                    .toList();
+                    .toList());
         }
         if (ex instanceof MethodArgumentTypeMismatchException mismatch) {
             return List.of(new FieldViolation(mismatch.getName(), "type-mismatch"));

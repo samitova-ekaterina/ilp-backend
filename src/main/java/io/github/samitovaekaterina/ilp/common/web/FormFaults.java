@@ -14,8 +14,10 @@ public final class FormFaults {
     public static List<Violation> of(Errors checkOfTheForm) {
         // Dropped silently, such a fault would let the form through.
         Assert.state(!checkOfTheForm.hasGlobalErrors(), "A fault of the whole form has no field to be named with");
-        return checkOfTheForm.getFieldErrors().stream()
+        List<FieldViolation> found = checkOfTheForm.getFieldErrors().stream()
                 .map(error -> FieldViolation.of(error.getField(), error))
+                .toList();
+        return FieldViolation.withOneReasonForAnEmptyField(found).stream()
                 .map(fault -> new Violation(fault.field(), fault.code()))
                 .toList();
     }
