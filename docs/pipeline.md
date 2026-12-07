@@ -54,8 +54,9 @@ The pipeline starts:
 | Tests and coverage | Runs the unit tests and the integration tests with a real PostgreSQL in a container, then checks that the tests cover at least 80 % of the lines (JaCoCo) | The tests show that the code works; the threshold does not let the coverage fall |
 | Mutation tests | Changes the code in small ways and checks that the tests notice each change (PIT, threshold 80) | Shows that the tests check the behaviour and do not only run the lines |
 | Libraries: licences and vulnerabilities | Checks the licences of the libraries, builds the application file and scans the libraries inside it with Trivy; a critical vulnerability fails the run | A library with a wrong licence or a known critical vulnerability must not reach the deployed application |
+| All checks | Is green only when every other job is green | One job tells whether the whole run is green |
 
-The last three jobs run at the same time, after the build.
+The three jobs before the last one run at the same time, after the build; the job All checks waits for every other job.
 
 ### Front end
 
@@ -67,24 +68,29 @@ The last three jobs run at the same time, after the build.
 | End-to-end tests and accessibility | Opens the built application in three browser engines and two window sizes and runs the end-to-end tests with an accessibility check (Playwright) | Shows that the pages work for a user, not only as separate components |
 | Mutation tests | Changes the code of the request layer in small ways and checks that the tests notice (Stryker, threshold 80) | The same reason as in the back end |
 | Libraries: licences and vulnerabilities | Checks the licences of the libraries that go into the application and runs `npm audit`; a critical vulnerability fails the run | The same reason as in the back end |
+| All checks | Is green only when every other job is green | The same reason as in the back end |
 
 Both pipelines keep the downloaded libraries between runs: the Gradle cache for the back end, the npm cache and the browsers of the tests for the front end.
 
+Every job writes its results to the first page of the run, also when it fails: the numbers of the tests, the coverage of lines, the results of the code style checks, the detected mutants, the licences and the vulnerabilities. The tables are written by a short script of each repository: [`RunSummary.java`](https://github.com/samitova-ekaterina/ilp-backend/blob/develop/.github/scripts/RunSummary.java) in the back end and [`write-summary.mjs`](https://github.com/samitova-ekaterina/ilp-frontend/blob/develop/scripts/write-summary.mjs) in the front end.
+
 ## The artifacts
 
-Every run saves its reports; they are in the block "Artifacts" at the bottom of the page of a run.
+Every run saves what it has built and its reports; they are in the block "Artifacts" at the bottom of the page of a run.
 
 | Repository | Artifact | What is inside |
 |---|---|---|
+| ilp-backend | `application` | The application file built by the run |
 | ilp-backend | `test-and-coverage-reports` | The reports of the unit and integration tests and the coverage report |
 | ilp-backend | `mutation-report` | The report of the mutation tests |
 | ilp-backend | `library-reports` | The licence report and the Trivy report |
+| ilp-frontend | `site` | The built site, the folder `dist` |
 | ilp-frontend | `test-and-coverage-reports` | The reports of the component tests and the coverage report |
 | ilp-frontend | `end-to-end-report` | The report of the end-to-end tests |
 | ilp-frontend | `mutation-report` | The report of the mutation tests |
 | ilp-frontend | `library-reports` | The licence report and the full list of `npm audit` |
 
-The Docker image of the server is built from a two-stage [`Dockerfile`](https://github.com/samitova-ekaterina/ilp-backend/blob/develop/Dockerfile): the first stage builds the application file with Gradle, the second holds only Java 25 and that file and runs as an ordinary user. Now Render builds this image. Building the image in the pipeline and keeping it in a registry is being added, and so is saving the built front end.
+The Docker image of the server is built from a two-stage [`Dockerfile`](https://github.com/samitova-ekaterina/ilp-backend/blob/develop/Dockerfile): the first stage builds the application file with Gradle, the second holds only Java 25 and that file and runs as an ordinary user. Now Render builds this image. Building the image in the pipeline and keeping it in a registry is being added.
 
 ## The environments
 
@@ -121,10 +127,10 @@ The project keeps one deployed environment. The branch `main` receives the code 
 | CD, at least one type | Render: the server as a Docker web service, the front end as a static site | `render.yaml` in each repository; the public addresses above | Done |
 | Starts on push, on pull request and by hand | `on: push`, `pull_request`, `workflow_dispatch` | The first lines of `checks.yml`; the button "Run workflow" | Done |
 | Caching of dependencies | The Gradle cache for every job; the npm cache; the cache of the test browsers | The steps "Restore the libraries downloaded by earlier runs" and "Set up Node.js" | Done |
-| Produce artifacts | The reports of tests, coverage, mutation tests, licences and vulnerabilities | The block "Artifacts" on the page of a run | Reports: done. The Docker image and the built front end as artifacts are being added |
+| Produce artifacts | The application file of the back end, the built site of the front end and the reports of tests, coverage, mutation tests, licences and vulnerabilities | The block "Artifacts" on the page of a run | Done. The Docker image as an artifact is being added |
 | The pipeline fails on build or test errors | Every job stops the run on an error | [A failed run of the front end](https://github.com/samitova-ekaterina/ilp-frontend/actions/runs/47309142705) | Done |
 | Clear and readable stage logs | Every job and every step has a name in plain words | The log of any job | Done |
-| CI reports show the number of tests and the linter results | In the logs of the jobs and in the saved reports | The saved reports | A summary on the page of a run is being added |
+| CI reports show the number of tests and the linter results | Every job writes a table with its results to the first page of the run | The first page of any run, below the graph of the jobs | Done |
 | Cancel the deployment on a failed build | `autoDeployTrigger: checksPass` | `render.yaml` in each repository | Done |
 | Check that the server started | `healthCheckPath: /actuator/health/liveness` | `render.yaml` of the back end; [the address itself](https://ilp-backend-7jv7.onrender.com/actuator/health/liveness) | Done |
 | Secrets in a protected store | The values are in the closed settings of Render; the file holds only the names | The lines with `sync: false` in `render.yaml` of the back end | Done |
@@ -166,7 +172,7 @@ Each step is an issue with sub-issues. All of them are in the milestone CI/CD: [
 | Step | What will appear | Issues |
 |---|---|---|
 | 1. Order in the repositories | Done on 07.12.2026: `develop` is the default branch; the Render Blueprints are linked to `develop`; both settings are in the list of settings made by hand | [back end #428](https://github.com/samitova-ekaterina/ilp-backend/issues/428), [front end #252](https://github.com/samitova-ekaterina/ilp-frontend/issues/252) |
-| 2. Run summary and the final check | The number of tests and the linter results on the page of a run; the build saved as an artifact; one final job | [back end #424](https://github.com/samitova-ekaterina/ilp-backend/issues/424), [front end #256](https://github.com/samitova-ekaterina/ilp-frontend/issues/256) |
+| 2. Run summary and the final check | Done on 08.12.2026: every job writes its results to the first page of the run; the build is saved as an artifact; the job All checks is green only when every other job is green | [back end #424](https://github.com/samitova-ekaterina/ilp-backend/issues/424), [front end #256](https://github.com/samitova-ekaterina/ilp-frontend/issues/256) |
 | 3. Rule for the branches | Merging into `develop` and `main` only with a green pipeline | [back end #432](https://github.com/samitova-ekaterina/ilp-backend/issues/432), [front end #260](https://github.com/samitova-ekaterina/ilp-frontend/issues/260) |
 | 4. Static analysis of the code | SonarQube Cloud for the back end | [back end #437](https://github.com/samitova-ekaterina/ilp-backend/issues/437) |
 | 5. The image is built by the pipeline | The image of the server in a registry, tagged with the commit and the version | [back end #449](https://github.com/samitova-ekaterina/ilp-backend/issues/449) |
