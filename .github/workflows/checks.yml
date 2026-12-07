@@ -31,7 +31,13 @@ jobs:
           key: gradle-${{ github.job }}-${{ hashFiles('build.gradle', 'settings.gradle', 'gradle/wrapper/gradle-wrapper.properties') }}
           restore-keys: gradle-${{ github.job }}-
       - name: Check the code format
+        id: format
         run: ./gradlew spotlessCheck
+      - name: Write the results to the summary of the run
+        if: always()
+        env:
+          FORMAT: ${{ steps.format.outcome }}
+        run: java .github/scripts/RunSummary.java style >> "$GITHUB_STEP_SUMMARY"
 
   build:
     name: Build
@@ -56,6 +62,15 @@ jobs:
           restore-keys: gradle-${{ github.job }}-
       - name: Build
         run: ./gradlew assemble
+      - name: Save the application file
+        uses: actions/upload-artifact@v7
+        with:
+          name: application
+          # Next to the application file the build leaves a second one without the libraries; it cannot be started.
+          path: |
+            build/libs/*.jar
+            !build/libs/*-plain.jar
+          if-no-files-found: error
 
   tests:
     name: Tests and coverage
@@ -97,6 +112,9 @@ jobs:
             build/reports/tests
             build/reports/jacoco
             build/test-results
+      - name: Write the results to the summary of the run
+        if: always()
+        run: java .github/scripts/RunSummary.java tests >> "$GITHUB_STEP_SUMMARY"
 
   mutation:
     name: Mutation tests
@@ -127,6 +145,9 @@ jobs:
         with:
           name: mutation-report
           path: build/reports/pitest
+      - name: Write the results to the summary of the run
+        if: always()
+        run: java .github/scripts/RunSummary.java mutation >> "$GITHUB_STEP_SUMMARY"
 
   libraries:
     name: 'Libraries: licences and vulnerabilities'
@@ -150,10 +171,12 @@ jobs:
           key: gradle-${{ github.job }}-${{ hashFiles('build.gradle', 'settings.gradle', 'gradle/wrapper/gradle-wrapper.properties') }}
           restore-keys: gradle-${{ github.job }}-
       - name: Check the licences of the libraries
+        id: licences
         run: ./gradlew checkLicense
       - name: Build the application file
         run: ./gradlew bootJar
       - name: Check the libraries for known vulnerabilities
+        id: trivy
         # Trivy reads the libraries packed inside the application file; a critical vulnerability fails the run.
         run: |
           mkdir -p build/trivy
@@ -162,6 +185,8 @@ jobs:
           libraries=$(jq '[.Results[]?.Packages[]?] | length' build/trivy/report.json)
           critical=$(jq '[.Results[]?.Vulnerabilities[]?] | length' build/trivy/report.json)
           echo "Libraries read by Trivy: $libraries. Critical vulnerabilities: $critical."
+          echo "libraries=$libraries" >> "$GITHUB_OUTPUT"
+          echo "critical=$critical" >> "$GITHUB_OUTPUT"
           # Fewer than this means that Trivy did not read the libraries inside the application file.
           test "$libraries" -ge 50
           test "$critical" -eq 0
@@ -173,3 +198,24 @@ jobs:
           path: |
             build/reports/dependency-license
             build/trivy
+      - name: Write the results to the summary of the run
+        if: always()
+        env:
+          LICENCES: ${{ steps.licences.outcome }}
+          LIBRARIES: ${{ steps.trivy.outputs.libraries }}
+          CRITICAL: ${{ steps.trivy.outputs.critical }}
+        run: java .github/scripts/RunSummary.java libraries >> "$GITHUB_STEP_SUMMARY"
+
+  all-checks:
+    name: All checks
+    # The one job a branch rule looks at: it runs also when another job has failed or was skipped.
+    if: always()
+    needs: [style, build, tests, mutation, libraries]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Fail when any other job is not green
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+        run: |
+          echo "$RESULTS" | jq -r 'to_entries[] | "\(.key): \(.value.result)"'
+          echo "$RESULTS" | jq -e 'all(.[]; .result == "success")' > /dev/null
