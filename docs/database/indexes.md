@@ -16,12 +16,12 @@ No index was added "just in case" on text, dates or flags.
 
 | What | How many |
 |---|---|
-| Foreign keys in the database | 120 |
+| Foreign keys in the database | 121 |
 | Already served by the index of a primary key or a unique constraint whose first column is the foreign key | 23 |
-| Indexed by an `ix_` index | 66 |
+| Indexed by an `ix_` index | 67 |
 | Left without an index on purpose: references to reference tables | 31 |
-| Indexes for queries | 7 |
-| All `ix_` indexes | 72 |
+| Indexes for queries | 8 |
+| All `ix_` indexes | 74 |
 
 A check against the catalogue confirms that no foreign key to a working table is left without an index and that no `ix_` index repeats an index that already exists.
 
@@ -30,6 +30,7 @@ A check against the catalogue confirms that no foreign key to a working table is
 | Index | Table and columns | The query it serves |
 |---|---|---|
 | `ix_answer__learning_link_answered_at` | `core.answer (learning_link_id, answered_at)` | The history of answers of a learning link in time order; the latest answers for the level and for adaptation. Also serves the foreign key to the learning link, so no separate index on that column exists |
+| `ix_failed_attempt__last_failure_at` | `core.failed_attempt (last_failure_at)` | The removal of the counts without a recent failed attempt, which runs once an hour |
 | `ix_material__retained_until` | `core.material (retained_until) WHERE (retained_until IS NOT NULL)` | The daily clean-up of retained materials. A partial index: it contains only the few materials that wait for deletion |
 | `ix_revision_record__link_next_date` | `core.revision_record (learning_link_id, next_revision_date)` | The revision queue of a learner for a day |
 | `ix_spring_session__expiry_time` | `core.spring_session (expiry_time)` | The removal of expired sessions, which runs once an hour |
@@ -102,6 +103,7 @@ Indexes are the part of a database most worth revisiting with real data. When th
 | `core.material` | `ix_material__owner_user` | `owner_user_id` | `core.app_user` |
 | `core.note` | `ix_note__learning_link` | `learning_link_id` | `core.learning_link` |
 | `core.note` | `ix_note__lesson` | `lesson_id` | `core.lesson` |
+| `core.one_time_link` | `ix_one_time_link__app_user` | `app_user_id` | `core.app_user` |
 | `core.oral_error` | `ix_oral_error__learning_link` | `learning_link_id` | `core.learning_link` |
 | `core.oral_error` | `ix_oral_error__lesson` | `lesson_id` | `core.lesson` |
 | `core.oral_error` | `ix_oral_error__task` | `task_id` | `core.task` |

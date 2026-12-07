@@ -13,6 +13,12 @@ class RoleTest {
     }
 
     @Test
+    void theApiNamesARoleByTheWordOfTheRegistrationForm() {
+        assertThat(Role.TEACHER.word()).isEqualTo("teacher");
+        assertThat(Role.LEARNER.word()).isEqualTo("learner");
+    }
+
+    @Test
     void everyRoleHasItsOwnName() {
         assertThat(Role.values()).extracting(Role::authority).doesNotHaveDuplicates();
     }

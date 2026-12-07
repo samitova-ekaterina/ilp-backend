@@ -4,14 +4,14 @@ The diagrams are generated from the database catalogue after all migrations, so 
 
 ## Overview
 
-The database has 59 tables. The 57 tables of the product are grouped into nine blocks; the two service tables of the library that keeps sessions stand apart and are described [at the end](#service-tables-of-the-session-library). A block is a group of tables that serve one part of the product, and its colour is the same in every diagram below. Each box lists the tables of the block. An arrow from one block to another means that tables of the first refer to tables of the second, and the number on the arrow says how many foreign keys do so. Arrows to the reference data are drawn in light grey so that the main structure stays visible. The relationships between individual tables are shown in the diagrams of the blocks further down.
+The database has 61 tables. The 59 tables of the product are grouped into nine blocks; the two service tables of the library that keeps sessions stand apart and are described [at the end](#service-tables-of-the-session-library). A block is a group of tables that serve one part of the product, and its colour is the same in every diagram below. Each box lists the tables of the block. An arrow from one block to another means that tables of the first refer to tables of the second, and the number on the arrow says how many foreign keys do so. Arrows to the reference data are drawn in light grey so that the main structure stays visible. The relationships between individual tables are shown in the diagrams of the blocks further down.
 
 ![Overview](img/schema-overview.svg)
 
 | Colour | Block | Tables | What it holds |
 |---|---|---|---|
 | `#FFF2CC` | Reference data | 11 | Fixed lists filled by migrations. The application only reads them. |
-| `#DAE8FC` | Users and access | 14 | Accounts, consents, groups and the learning link: the pair of a learner and a teacher, or a learner and their own course. Almost everything a learner does hangs on a learning link. |
+| `#DAE8FC` | Users and access | 16 | Accounts, consents, groups and the learning link: the pair of a learner and a teacher, or a learner and their own course. Almost everything a learner does hangs on a learning link. |
 | `#D5E8D4` | Materials and parsing | 14 | Uploaded PDF materials and what parsing produced from them: exercises, their tasks, flags on doubtful places, images and words. |
 | `#E1D5E7` | Lessons and homework | 6 | What a teacher shows in a lesson and assigns as homework. |
 | `#F8CECC` | Practice and revision | 3 | Answers of learners and the state of spaced repetition. |
@@ -39,6 +39,7 @@ The database has 59 tables. The 57 tables of the product are grouped into nine b
 | Self-reference | `folder.parent_folder_id`; `exercise.source_exercise_id` | A foreign key to the same table |
 | Reference value | `exercise.exercise_type_id`, `scale_level.current_cefr_level_id` | A foreign key to a reference table, `ON DELETE RESTRICT` |
 | No relationship on purpose | `stats.statistics_event.link_code` | A plain `uuid`, not a foreign key: this is what makes the statistics anonymous |
+| No relationship on purpose | `core.failed_attempt.subject_hash` | A hash of an e-mail address, not a foreign key to a user: failed attempts are counted also for an address nobody has registered |
 
 ## Reference data
 

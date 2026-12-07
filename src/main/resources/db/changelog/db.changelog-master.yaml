@@ -152,3 +152,12 @@ databaseChangeLog:
   - include:
       file: migrations/0051_session_tables.sql
       relativeToChangelogFile: true
+  - include:
+      file: migrations/0052_registration_data.sql
+      relativeToChangelogFile: true
+  - include:
+      file: migrations/0053_failed_attempt.sql
+      relativeToChangelogFile: true
+  - include:
+      file: migrations/0054_adult_transition_and_session_erasure.sql
+      relativeToChangelogFile: true

@@ -4,7 +4,7 @@
 
 ILP is a web system that turns PDF study materials into interactive exercises and repeats them at growing intervals, adapting to each learner. It is made for private language teachers, their learners from the age of 14 and people who study on their own.
 
-This is the back-end repository of the project. At this stage it contains the database: the migrations that create it, its reference and test data, and its documentation. The application code will be added to the same repository at the next stages.
+This is the back-end repository of the project. It contains the server application, written in Java 25 with Spring Boot, and the database: the migrations that create it, its reference and test data, and its documentation.
 
 The project is a diploma project at the European Humanities University, academic year 2026/27. Author: Katsiaryna Samitava.
 
@@ -12,7 +12,7 @@ The project is a diploma project at the European Humanities University, academic
 
 | Path | What it is |
 |---|---|
-| [`src/main/resources/db/changelog/migrations/`](src/main/resources/db/changelog/migrations/) | 51 Liquibase migrations in plain SQL: structure, reference data, roles, test data, indexes, views, functions and procedures |
+| [`src/main/resources/db/changelog/migrations/`](src/main/resources/db/changelog/migrations/) | 54 Liquibase migrations in plain SQL: structure, reference data, roles, test data, indexes, views, functions and procedures |
 | [`src/main/resources/db/changelog/db.changelog-master.yaml`](src/main/resources/db/changelog/db.changelog-master.yaml) | The order in which the migrations are applied |
 | [`docs/database/`](docs/database/) | The documentation of the database; start with its [README](docs/database/README.md) |
 | [`docs/database/data-dictionary.md`](docs/database/data-dictionary.md) | The data dictionary: every table and column |
@@ -22,7 +22,7 @@ The project is a diploma project at the European Humanities University, academic
 
 ## The database at a glance
 
-PostgreSQL 17, two schemas: `core` for operational data and `stats` for anonymous statistics. 59 tables, 120 foreign keys, 96 check constraints, 4 views and a materialized view, a trigger, 2 functions and 3 procedures.
+PostgreSQL 17, two schemas: `core` for operational data and `stats` for anonymous statistics. 61 tables, 121 foreign keys, 105 check constraints, 4 views and a materialized view, a trigger, 2 functions and 3 procedures.
 
 ## Roles
 
@@ -51,7 +51,7 @@ The steps assume PostgreSQL 17 and Liquibase 5 are installed. Neither the addres
    liquibase update
    ```
 
-   On an empty database the expected summary is `Run: 132, Previously run: 0`.
+   On an empty database the expected summary is `Run: 140, Previously run: 0`.
 
 3. To deploy without the test data, exclude the changesets marked with the context `test`:
 
@@ -59,7 +59,7 @@ The steps assume PostgreSQL 17 and Liquibase 5 are installed. Neither the addres
    liquibase update --context-filter="!test"
    ```
 
-   The expected summary is `Run: 125` and `Filtered out: 7`.
+   The expected summary is `Run: 132` and `Filtered out: 8`.
 
 4. Create the account of the application outside the repository and give it the writing role only:
 
@@ -116,16 +116,78 @@ At start-up the application applies the migrations as `ilp_owner` and then conne
    The migration that creates the roles skips a role that already exists.
 3. Start the application: it applies the migrations without the test data and begins to serve requests.
 
+## How to run the tests
+
+`./gradlew check` runs the check of the code format, the fast tests, the integration tests, the coverage check and the check of the licences of the libraries. The integration tests start PostgreSQL in a container, so Docker has to be running.
+
+- The coverage report is written to `build/reports/jacoco/test/html/index.html`. The build fails when less than 80 % of the lines are covered.
+- On GitHub the same checks run on every push, and the reports of a run are attached to it as files: [Checks](https://github.com/samitova-ekaterina/ilp-backend/actions/workflows/checks.yml?query=branch%3Adevelop).
+- The rules of the tests, the other commands and the mutation tests are described in [`docs/testing-conventions.md`](docs/testing-conventions.md).
+
+## Where the Back-end criterion is implemented
+
+The rows follow the requirements of the Back-end rubric of the course. "Planned" means that the work is in the plan of the project and is not written yet.
+
+### Minimum requirements
+
+| Requirement | Where to look | State |
+|---|---|---|
+| Modern framework | Spring Boot 4 on Java 25: [`build.gradle`](build.gradle) | Done |
+| Data state management | PostgreSQL 17. The structure is created only by the migrations in [`src/main/resources/db/changelog/migrations/`](src/main/resources/db/changelog/migrations/); the documentation is in [`docs/database/`](docs/database/) | Done |
+| ORM | Hibernate through Spring Data JPA: the table classes are in the `model` package of each module, the repositories in `repository`. At start-up Hibernate only compares the classes with the database (`ddl-auto: validate`) | Done |
+| Application architecture | The modules `reference`, `users` and `mail` and the shared `common` in [`src/main/java/io/github/samitovaekaterina/ilp/`](src/main/java/io/github/samitovaekaterina/ilp/); inside a module the layers `web`, `service`, `repository` and `model`. [`ArchitectureTest`](src/test/java/io/github/samitovaekaterina/ilp/ArchitectureTest.java) fails the build when a layer or a module breaks its rule | Done |
+| Design principles (SOLID) | A class has one task, for example [`PauseRule`](src/main/java/io/github/samitovaekaterina/ilp/users/service/PauseRule.java), [`ComingOfAge`](src/main/java/io/github/samitovaekaterina/ilp/users/service/ComingOfAge.java) and [`AttemptCounter`](src/main/java/io/github/samitovaekaterina/ilp/users/service/AttemptCounter.java). Where an outside service stands behind the code, the code depends on an interface: [`MailService`](src/main/java/io/github/samitovaekaterina/ilp/mail/service/MailService.java), [`LeakedPasswordService`](src/main/java/io/github/samitovaekaterina/ilp/users/service/LeakedPasswordService.java). Dependencies are passed through constructors | Done |
+| API description | Generated from the code as OpenAPI: [Swagger UI of the deployed application](https://ilp-backend-7jv7.onrender.com/swagger-ui.html). A saved copy, [`docs/api/openapi.json`](docs/api/openapi.json), is kept equal to the code by the test `ApiDescriptionIT`. The rules of the API are in [`docs/api-conventions.md`](docs/api-conventions.md) | Done |
+| Global error handling | [`GlobalExceptionHandler`](src/main/java/io/github/samitovaekaterina/ilp/common/web/GlobalExceptionHandler.java): every error is answered in one format (RFC 9457) with a permanent name from [`ErrorCode`](src/main/java/io/github/samitovaekaterina/ilp/common/error/ErrorCode.java). The refusals of Spring Security reach the same handler through [`RefusalHandler`](src/main/java/io/github/samitovaekaterina/ilp/common/security/RefusalHandler.java) | Done |
+| Logging | On the platform every line is JSON in the ECS layout: the profile `json-logs` in [`application.yaml`](src/main/resources/application.yaml), switched on in [`render.yaml`](render.yaml). Every request gets a number that stands in each log line, in the `X-Request-Id` header and in the error body: [`RequestIdFilter`](src/main/java/io/github/samitovaekaterina/ilp/common/web/RequestIdFilter.java). Events and refusals of registration and sign-in are written by [`EventLog`](src/main/java/io/github/samitovaekaterina/ilp/common/log/EventLog.java) | Done |
+| Production deployment | Render and Neon: [How the application is deployed](#how-the-application-is-deployed) | Done |
+| Test coverage | Unit, property-based, integration and architecture tests in [`src/test/`](src/test/); the threshold of 80 % of lines is checked on every push: [How to run the tests](#how-to-run-the-tests) | Done |
+
+### General constraints
+
+| Requirement | Where to look | State |
+|---|---|---|
+| No paid libraries | [`docs/library-checks.md`](docs/library-checks.md): the licences of all libraries are compared with an allowed list on every push | Done |
+| No vulnerable packages | The same document: Trivy scans the libraries packed into the application file, and a critical vulnerability fails the run | Done |
+| Version control | Git. Every piece of work is a branch and a pull request into `develop`: [pull requests](https://github.com/samitova-ekaterina/ilp-backend/pulls?q=is%3Apr), [issues](https://github.com/samitova-ekaterina/ilp-backend/issues), [milestones](https://github.com/samitova-ekaterina/ilp-backend/milestones) | Done |
+| JSON | Requests, responses and errors are JSON: [`docs/api-conventions.md`](docs/api-conventions.md#data) | Done |
+| Storing secrets | The repository holds no password, key or token. The application reads them from the environment variables listed in [How the application is deployed](#how-the-application-is-deployed) | Done |
+| Automatic deployment from the repository | Render builds the image from the [`Dockerfile`](Dockerfile) and starts a new version only when all checks of the commit have passed. The application applies the migrations at start-up | Done |
+| No own encryption protocols | Passwords: Argon2id of Spring Security, [`PasswordEncoderConfig`](src/main/java/io/github/samitovaekaterina/ilp/common/security/PasswordEncoderConfig.java). Sessions: Spring Session, kept in the database. Anti-forgery token: Spring Security. See [Security](#security) | Done |
+| No outdated or educational-only libraries | Current releases of Spring Boot, Hibernate, Liquibase and the PostgreSQL driver: [`build.gradle`](build.gradle) | Done |
+| No stubs instead of a real API | Every address of the API works with the database; the integration tests run against a real PostgreSQL in a container | Done |
+| Modularity | See "Application architecture" above | Done |
+
+### Maximum requirements
+
+| Requirement | Where to look | State |
+|---|---|---|
+| CI/CD practices | Now: the workflow [`checks.yml`](.github/workflows/checks.yml) runs on every push; Render builds the image and deploys it after green checks; secrets come from the closed settings of the platform. Planned: the pipeline builds the image itself, stores it in a registry and starts the deployment, see [`docs/pipeline.md`](docs/pipeline.md) | Partly |
+| Microservice architecture | The system is one application split into modules with checked borders | Not planned |
+| Asynchronous communication | No message queue: there is one application | Not planned |
+| Caching | A cache of the reference lists: [the task](https://github.com/samitova-ekaterina/ilp-backend/issues/420) | Planned |
+| System monitoring | Now: the state of the application at [`/actuator/health`](https://ilp-backend-7jv7.onrender.com/actuator/health). Planned: the application sends its metrics to Grafana Cloud, with a dashboard, see [the plan](docs/pipeline.md#the-maximum-requirements-the-state-and-the-plan) | Partly |
+| Log management system | Now: structured logs with the number of the request. Planned: a stand with Elasticsearch and Kibana where the log is searched by the number of a request, see [the plan](docs/pipeline.md#the-maximum-requirements-the-state-and-the-plan) | Partly |
+| Request tracing | The number of a request follows it through the whole application: every log line, the response header and the error body. There is one application, so a request does not pass between services | Done for one application |
+| Alerting | Messages in Teams about the result of a run and of a deployment, see [the plan](docs/pipeline.md#the-maximum-requirements-the-state-and-the-plan) | Planned |
+| Quality gates | Now: code format, tests, coverage of at least 80 %, mutation tests with a threshold of 80 %, licences and vulnerabilities; a new version is deployed only when all of them pass. Planned: static analysis with SonarQube Cloud, see [the plan](docs/pipeline.md#the-maximum-requirements-the-state-and-the-plan) | Partly |
+
 ## Security
 
 The repository contains no password, key or token: they are read from environment variables, and `.gitignore` excludes local settings files. Passwords of users are stored only as Argon2id hashes; the parameters of the hash are the named settings `ilp.security.password-hash.*` in [`application.yaml`](src/main/resources/application.yaml).
 
-Every address of the application is closed to a visitor who is not signed in, except a short list of open ones kept in one class. A session is kept in the database and ends 30 days after it was created, however recently it was used; the period is the setting `ilp.security.session-lifetime`. The cookie of the session is not readable by scripts and is sent only over HTTPS and only with requests from the site itself. Every changing request carries an anti-forgery token. The rules and the answers of a refusal are described in [`docs/api-conventions.md`](docs/api-conventions.md#sign-in-and-access).
+Every address of the application is closed to a visitor who is not signed in, except a short list of open ones kept in one class. A session is kept in the database and ends 30 days after it was created, however recently it was used; the period is the setting `ilp.security.session-lifetime`. Every sign-in begins a new session, also when the request came with an earlier one: the earlier session is closed, and the 30 days are counted from the sign-in. The cookie of the session is not readable by scripts and is sent only over HTTPS and only with requests from the site itself. Every changing request carries an anti-forgery token. The rules and the answers of a refusal are described in [`docs/api-conventions.md`](docs/api-conventions.md#sign-in-and-access).
+
+A person registers with an e-mail address and a password of 15 to 128 characters. A new password is refused when it is known from leaks: first by a list kept in the project as hashes, then by the service Have I Been Pwned, which receives only the first five characters of a hash of the password. The address of the service and its time limits are the settings `ilp.security.leaked-passwords.*`; when the service does not answer in time, the list in the project remains the check.
+
+Sign-in gives one answer to a wrong address and to a wrong password. After the third failed attempt in a row for one address further attempts are refused for a minute, and every next failure doubles the pause, up to 15 minutes. The count is kept in the database, so it holds after a restart, and starts anew 24 hours after the last failure; the period is the setting `ilp.security.failed-attempts.forget-after`. Registrations with an address that already has an account are counted the same way, and the owner of the address gets a letter about the attempt.
+
+Registration, sign-in and their refusals are written to the log with the number of the user and never with the address, the name or the password. The text of a database error names the broken rule only: the database driver is set not to add the stored values to it, so an address cannot reach the log this way either.
 
 ## Status and plan
 
 The project is in active development on the `develop` branch.
 
-- Implemented now: the server skeleton, unit and integration tests of the server, mutation tests, a coverage threshold of 80 % checked on every push, all checks run in GitHub Actions.
-- Planned: sign-in and access rights, PDF upload and parsing, exercises and the revision calculation, with tests for each part. UI and end-to-end tests live in [ilp-frontend](https://github.com/samitova-ekaterina/ilp-frontend/tree/develop).
+- Implemented now: the server skeleton; registration, sign-in, sign-out and the request "who am I", with sessions kept in the database, a pause after failed attempts and a check of new passwords against leaked ones; unit and integration tests of the server, mutation tests, a coverage threshold of 80 % checked on every push, all checks run in GitHub Actions.
+- Planned: the rest of sign-in and access, among it the confirmation of the e-mail address, a new password by a letter, settings, groups and invitations; PDF upload and parsing, exercises and the revision calculation, with tests for each part. UI and end-to-end tests live in [ilp-frontend](https://github.com/samitova-ekaterina/ilp-frontend/tree/develop).
 - Each planned piece of work is an issue with sub-issues: [milestones](https://github.com/samitova-ekaterina/ilp-backend/milestones), [issues](https://github.com/samitova-ekaterina/ilp-backend/issues).

@@ -1,8 +1,8 @@
 # Data dictionary
 
-This file is generated from the database catalogue after all migrations (`0001`-`0051`). Table and column descriptions are the comments stored in the database itself (`COMMENT ON`), so the dictionary and the database cannot drift apart: when a migration changes a comment, the dictionary is regenerated.
+This file is generated from the database catalogue after all migrations (`0001`-`0054`). Table and column descriptions are the comments stored in the database itself (`COMMENT ON`), so the dictionary and the database cannot drift apart: when a migration changes a comment, the dictionary is regenerated.
 
-The database has 59 tables in two schemas: `core` (58 tables: operational data and the two service tables of the session library) and `stats` (1 table, anonymous statistics). Views, functions and procedures are described in [database-objects.md](database-objects.md).
+The database has 61 tables in two schemas: `core` (60 tables: operational data and the two service tables of the session library) and `stats` (1 table, anonymous statistics). Views, functions and procedures are described in [database-objects.md](database-objects.md).
 
 ## How to read it
 
@@ -18,7 +18,7 @@ The database has 59 tables in two schemas: `core` (58 tables: operational data a
 | Block | Tables |
 |---|---|
 | [Reference data](#reference-data) | `country`, `language`, `cefr_level`, `scale`, `exercise_type`, `exercise_type_compatibility`, `flag_reason`, `error_type`, `policy_version`, `visual_style`, `pronunciation_variant` |
-| [Users and access](#users-and-access) | `app_user`, `consent`, `course`, `study_group`, `learning_link`, `group_membership`, `invitation`, `erasure_request`, `export_request`, `summary_link`, `feature_toggle`, `shown_tooltip`, `pronunciation_choice`, `learning_link_pseudonym` |
+| [Users and access](#users-and-access) | `app_user`, `consent`, `course`, `study_group`, `learning_link`, `group_membership`, `invitation`, `erasure_request`, `export_request`, `summary_link`, `feature_toggle`, `shown_tooltip`, `pronunciation_choice`, `learning_link_pseudonym`, `one_time_link`, `failed_attempt` |
 | [Materials and parsing](#materials-and-parsing) | `folder`, `material`, `parsing_run`, `topic`, `exercise`, `task`, `exercise_dependency`, `flag`, `image`, `presentation_item`, `word`, `word_pronunciation`, `task_target_word`, `exercise_target_word` |
 | [Lessons and homework](#lessons-and-homework) | `lesson`, `lesson_exercise`, `homework`, `homework_assignment`, `homework_exercise`, `homework_task` |
 | [Practice and revision](#practice-and-revision) | `answer`, `revision_record`, `topic_priority` |
@@ -258,6 +258,10 @@ User account. One account can combine the roles of teacher, learner and self-dir
 | `last_reminder_sent_at` | timestamp with time zone | yes |  | Moment the last reminder e-mail was sent. NULL until the first one. Used to send at most one e-mail a day. |
 | `visual_style_id` | bigint | yes | FK → `core.visual_style`, on delete SET NULL | Visual style chosen by the user. NULL when the default style is used. |
 | `show_added_glossaries` | boolean, default `true` | no |  | Whether glossaries added to the material are shown to the user. |
+| `email_confirmed_at` | timestamp with time zone | yes |  | Moment the user confirmed the e-mail address by the link from the letter. NULL until it is confirmed. |
+| `teaches` | boolean, default `false` | no |  | Whether the user acts as a teacher: true from registration for the role teacher, or switched on later in the settings. Only an adult may teach. |
+| `adult_from` | date | yes |  | Personal data. First day of the month after the 18th birthday: from this day the user is moved to the age group adult and the value is erased. NULL for an adult. The date of birth is not stored. |
+| `statistics_consent_question_pending` | boolean, default `false` | no |  | True from the moment the user is moved to the adult group until the user answers the question about the statistics consent anew. |
 
 Constraints:
 
@@ -266,10 +270,13 @@ Constraints:
 - `fk_app_user__country`: `FOREIGN KEY (country_id) REFERENCES core.country(id) ON DELETE RESTRICT`
 - `fk_app_user__interface_language`: `FOREIGN KEY (interface_language_id) REFERENCES core.language(id) ON DELETE RESTRICT`
 - `fk_app_user__visual_style`: `FOREIGN KEY (visual_style_id) REFERENCES core.visual_style(id) ON DELETE SET NULL`
+- `ck_app_user__adult_from_first_day`: `CHECK ((EXTRACT(day FROM adult_from) = (1)::numeric))`
+- `ck_app_user__adult_from_only_minor`: `CHECK (((adult_from IS NULL) OR (age_group = '14-17'::text)))`
 - `ck_app_user__age_group`: `CHECK ((age_group = ANY (ARRAY['14-17'::text, 'adult'::text])))`
 - `ck_app_user__daily_task_limit_positive`: `CHECK ((daily_task_limit > 0))`
 - `ck_app_user__email_lowercase`: `CHECK ((email = lower(email)))`
 - `ck_app_user__registration_role`: `CHECK ((registration_role = ANY (ARRAY['teacher'::text, 'learner'::text])))`
+- `ck_app_user__teaches_only_adult`: `CHECK (((NOT teaches) OR (age_group = 'adult'::text)))`
 
 ### core.consent
 
@@ -593,6 +600,58 @@ Constraints:
 - `uq_learning_link_pseudonym__code`: `UNIQUE (random_code)`
 - `uq_learning_link_pseudonym__link`: `UNIQUE (learning_link_id)`
 - `fk_learning_link_pseudonym__learning_link`: `FOREIGN KEY (learning_link_id) REFERENCES core.learning_link(id) ON DELETE CASCADE`
+
+### core.one_time_link
+
+Link sent to a user in a letter that works once: to confirm the e-mail address or to set a new password.
+
+| Column | Type | Null | Key | Description |
+|---|---|---|---|---|
+| `id` | bigint, identity | no | PK | Surrogate key. |
+| `app_user_id` | bigint | no | FK → `core.app_user`, on delete CASCADE | User the letter was sent to. |
+| `purpose` | text | no |  | What the link is for: email_confirmation or password_reset. |
+| `token_hash` | text | no | UQ | Hash of the random value that stands in the link. The value itself is not stored, so a copy of the database opens no link. |
+| `created_at` | timestamp with time zone | no |  | Moment the link was created. |
+| `expires_at` | timestamp with time zone | no |  | Moment after which the link no longer works. |
+| `used_at` | timestamp with time zone | yes |  | Moment the link was used. NULL while it is not used. |
+
+Constraints:
+
+- `pk_one_time_link`: `PRIMARY KEY (id)`
+- `uq_one_time_link__token_hash`: `UNIQUE (token_hash)`
+- `fk_one_time_link__app_user`: `FOREIGN KEY (app_user_id) REFERENCES core.app_user(id) ON DELETE CASCADE`
+- `ck_one_time_link__expires_after_created`: `CHECK ((expires_at > created_at))`
+- `ck_one_time_link__purpose`: `CHECK ((purpose = ANY (ARRAY['email_confirmation'::text, 'password_reset'::text])))`
+- `ck_one_time_link__used_after_created`: `CHECK ((used_at >= created_at))`
+
+Indexes besides those behind the constraints:
+
+- `ix_one_time_link__app_user`: `(app_user_id)`
+
+### core.failed_attempt
+
+Count of failed attempts in a row for one address: wrong passwords at sign-in or registrations with an address that is taken. Kept also for an address nobody has registered.
+
+| Column | Type | Null | Key | Description |
+|---|---|---|---|---|
+| `id` | bigint, identity | no | PK | Surrogate key. |
+| `attempt_kind` | text | no |  | What is counted: sign_in or registration. |
+| `subject_hash` | text | no |  | SHA-256 hash of the e-mail address in lower case, as hex. The address itself is not stored: the table also counts attempts for addresses of people who never registered. |
+| `failures` | integer | no |  | Number of failed attempts in a row. |
+| `paused_until` | timestamp with time zone | yes |  | Moment until which further attempts are refused. NULL while no pause was set. |
+| `last_failure_at` | timestamp with time zone | no |  | Moment of the last failed attempt. A row without failures for a day is removed. |
+
+Constraints:
+
+- `pk_failed_attempt`: `PRIMARY KEY (id)`
+- `uq_failed_attempt__kind_subject`: `UNIQUE (attempt_kind, subject_hash)`
+- `ck_failed_attempt__attempt_kind`: `CHECK ((attempt_kind = ANY (ARRAY['sign_in'::text, 'registration'::text])))`
+- `ck_failed_attempt__failures_positive`: `CHECK ((failures > 0))`
+- `ck_failed_attempt__subject_hash_format`: `CHECK ((subject_hash ~ '^[0-9a-f]{64}$'::text))`
+
+Indexes besides those behind the constraints:
+
+- `ix_failed_attempt__last_failure_at`: `(last_failure_at)`
 
 ## Materials and parsing
 

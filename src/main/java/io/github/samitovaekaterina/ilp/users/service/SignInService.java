@@ -1,0 +1,86 @@
+package io.github.samitovaekaterina.ilp.users.service;
+
+import io.github.samitovaekaterina.ilp.common.error.ErrorCode;
+import io.github.samitovaekaterina.ilp.common.error.InvalidInputException;
+import io.github.samitovaekaterina.ilp.common.error.InvalidInputException.Violation;
+import io.github.samitovaekaterina.ilp.common.error.RefusalException;
+import io.github.samitovaekaterina.ilp.common.log.EventLog;
+import io.github.samitovaekaterina.ilp.common.security.SignedInUser;
+import io.github.samitovaekaterina.ilp.users.model.AppUser;
+import io.github.samitovaekaterina.ilp.users.model.AttemptKind;
+import java.time.Clock;
+import java.time.Duration;
+import java.time.LocalDate;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.stereotype.Service;
+
+/** The rules of sign-in: the pauses after failures and one answer to a wrong address and to a wrong password. */
+@Service
+public class SignInService {
+
+    static final String SIGN_IN = "sign-in";
+
+    private static final EventLog EVENTS = EventLog.of(SignInService.class);
+
+    private final AttemptCounter attemptCounter;
+
+    private final Accounts accounts;
+
+    private final PasswordEncoder passwordEncoder;
+
+    private final Clock clock;
+
+    // A hash of a password nobody knows: an address without an account is checked against it.
+    private final String hashForAnUnknownAddress;
+
+    public SignInService(
+            AttemptCounter attemptCounter, Accounts accounts, PasswordEncoder passwordEncoder, Clock clock) {
+        this.attemptCounter = attemptCounter;
+        this.accounts = accounts;
+        this.passwordEncoder = passwordEncoder;
+        this.clock = clock;
+        this.hashForAnUnknownAddress = passwordEncoder.encode(UUID.randomUUID().toString());
+    }
+
+    /** Returns who is now signed in, or refuses: a pause is on, or the address and the password do not fit. */
+    public SignedInUser signIn(String typedEmail, String password) {
+        // Longer than any password the application accepts: it cannot fit, and it is not worth a slow check.
+        if (password.codePointCount(0, password.length()) > PasswordRules.MAX_LENGTH) {
+            throw new InvalidInputException(List.of(new Violation("password", PasswordFault.SIZE.getCode())));
+        }
+        String email = EmailAddress.normalize(typedEmail);
+        // Counted for an address without an account too: the answer must not tell whether the account exists.
+        Optional<Duration> pause = attemptCounter.tryAttempt(AttemptKind.SIGN_IN, email);
+        if (pause.isPresent()) {
+            EVENTS.refusal(SIGN_IN, ErrorCode.TOO_MANY_ATTEMPTS, null);
+            throw new RefusalException(ErrorCode.TOO_MANY_ATTEMPTS, pause.get());
+        }
+        Optional<AppUser> user = accounts.findByEmail(email);
+        // The check takes as long for an unknown address as for a wrong password: the time tells nothing either.
+        String hash = user.map(AppUser::getPasswordHash).orElse(hashForAnUnknownAddress);
+        boolean fits = passwordEncoder.matches(password, hash);
+        if (user.isEmpty() || !fits) {
+            // With the number of the account when the address has one: the log shows which account is being tried.
+            EVENTS.refusal(
+                    SIGN_IN,
+                    ErrorCode.INVALID_CREDENTIALS,
+                    user.map(AppUser::getId).orElse(null));
+            throw new RefusalException(ErrorCode.INVALID_CREDENTIALS);
+        }
+        attemptCounter.forget(AttemptKind.SIGN_IN, email);
+        // A hash made with weaker settings than the current ones is replaced while the password is at hand.
+        if (passwordEncoder.upgradeEncoding(hash)) {
+            accounts.replacePasswordHash(email, passwordEncoder.encode(password));
+        }
+        // The day is the first day of the month after the 18th birthday; the person does not have to ask for it.
+        LocalDate adultFrom = user.get().getAdultFrom();
+        if (adultFrom != null && !LocalDate.now(clock).isBefore(adultFrom)) {
+            accounts.moveToAdults(email, clock.instant());
+        }
+        EVENTS.event(SIGN_IN, user.get().getId());
+        return SignedInUsers.of(user.get());
+    }
+}
