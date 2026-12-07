@@ -126,6 +126,24 @@ public class AppUser extends BaseEntity {
         return timeZone;
     }
 
+    /** The name other users see. */
+    public void rename(String displayName) {
+        this.displayName = displayName;
+    }
+
+    public void changeInterfaceLanguage(Long interfaceLanguageId) {
+        this.interfaceLanguageId = interfaceLanguageId;
+    }
+
+    public void changeTimeZone(String timeZone) {
+        this.timeZone = timeZone;
+    }
+
+    /** The person begins to teach. Only an adult may: the service checks it, and so does the database. */
+    public void startTeaching() {
+        teaches = true;
+    }
+
     public boolean isEmailConfirmed() {
         return emailConfirmedAt != null;
     }

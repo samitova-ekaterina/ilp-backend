@@ -101,6 +101,38 @@ class AccountsTest {
         assertRefused(() -> accounts.correctEmail(999L, "anna.right@example.com"), ErrorCode.UNAUTHENTICATED);
     }
 
+    @Test
+    void onlyWhatIsNamedChangesInTheProfile() {
+        accounts.changeProfile(TestRegistration.ID_OF_THE_OWNER, "Anna", null, null);
+
+        assertThat(owner.getDisplayName()).isEqualTo("Anna");
+        assertThat(owner.getInterfaceLanguageId()).isEqualTo(TestRegistration.ID_OF_RUSSIAN);
+        assertThat(owner.getTimeZone()).isEqualTo("Europe/Vilnius");
+
+        accounts.changeProfile(TestRegistration.ID_OF_THE_OWNER, null, 1L, "Europe/Warsaw");
+
+        assertThat(owner.getDisplayName()).isEqualTo("Anna");
+        assertThat(owner.getInterfaceLanguageId()).isEqualTo(1L);
+        assertThat(owner.getTimeZone()).isEqualTo("Europe/Warsaw");
+    }
+
+    @Test
+    void anAdultBeginsToTeachAndAPersonUnder18MayNot() {
+        assertThat(accounts.startTeaching(TestRegistration.ID_OF_THE_OWNER)).isSameAs(owner);
+        assertThat(owner.isTeaches()).isTrue();
+
+        AppUser minor = registration.anotherAccount("mia@example.com");
+        ReflectionTestUtils.setField(minor, "ageGroup", AgeGroup.FROM_14_TO_17);
+        assertRefused(() -> accounts.startTeaching(TestRegistration.ID_OF_ANOTHER_ACCOUNT), ErrorCode.FORBIDDEN);
+        assertThat(minor.isTeaches()).isFalse();
+    }
+
+    @Test
+    void anAccountThatIsGoneHasNothingToChange() {
+        assertRefused(() -> accounts.changeProfile(999L, "Anna", null, null), ErrorCode.UNAUTHENTICATED);
+        assertRefused(() -> accounts.startTeaching(999L), ErrorCode.UNAUTHENTICATED);
+    }
+
     private static void assertRefused(Runnable action, ErrorCode reason) {
         assertThatThrownBy(action::run)
                 .isInstanceOfSatisfying(

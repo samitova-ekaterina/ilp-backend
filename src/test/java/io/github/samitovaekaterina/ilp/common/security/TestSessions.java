@@ -7,7 +7,10 @@ import java.util.Set;
 import org.springframework.session.FindByIndexNameSessionRepository;
 import org.springframework.session.MapSession;
 
-/** The session store on a stand-in held in memory: for fast tests, without a database. */
+/**
+ * The session store on a stand-in held in memory: for fast tests, without a database. Like the real store it hands
+ * out copies: a change of a session is kept only when the session is saved.
+ */
 public final class TestSessions implements FindByIndexNameSessionRepository<MapSession> {
 
     private final Map<String, MapSession> sessions = new LinkedHashMap<>();
@@ -33,12 +36,13 @@ public final class TestSessions implements FindByIndexNameSessionRepository<MapS
 
     @Override
     public void save(MapSession session) {
-        sessions.put(session.getId(), session);
+        sessions.put(session.getId(), new MapSession(session));
     }
 
     @Override
     public MapSession findById(String id) {
-        return sessions.get(id);
+        MapSession kept = sessions.get(id);
+        return kept == null ? null : new MapSession(kept);
     }
 
     @Override
@@ -51,7 +55,7 @@ public final class TestSessions implements FindByIndexNameSessionRepository<MapS
         Map<String, MapSession> found = new LinkedHashMap<>();
         sessions.forEach((id, session) -> {
             if (indexValue.equals(session.getAttribute(indexName))) {
-                found.put(id, session);
+                found.put(id, new MapSession(session));
             }
         });
         return found;

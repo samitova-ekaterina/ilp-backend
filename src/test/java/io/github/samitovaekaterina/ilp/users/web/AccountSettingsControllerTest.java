@@ -37,8 +37,10 @@ class AccountSettingsControllerTest {
     private final TestRegistration registration = new TestRegistration();
 
     private final AccountSettingsController controller = new AccountSettingsController(
+            registration.profiles(),
             registration.passwordChange(clock),
             registration.emailCorrection(clock),
+            registration.teaching(),
             new SessionSignIn(CookieCsrfTokenRepository.withHttpOnlyFalse()));
 
     private final AppUser anna = registration.alreadyRegistered(EMAIL, TestRegistration.ID_OF_RUSSIAN);
@@ -94,6 +96,37 @@ class AccountSettingsControllerTest {
         assertThat(request.getSession(false)
                         .getAttribute(HttpSessionSecurityContextRepository.SPRING_SECURITY_CONTEXT_KEY))
                 .isNull();
+    }
+
+    @Test
+    void theNameTheLanguageAndTheTimeZoneOfThePersonOfTheSessionAreChanged() {
+        controller.changeProfile(new ProfileChangeRequest("Anna", "en", "Europe/Warsaw"), signedIn());
+
+        assertThat(anna.getDisplayName()).isEqualTo("Anna");
+        assertThat(anna.getInterfaceLanguageId()).isEqualTo(1L);
+        assertThat(anna.getTimeZone()).isEqualTo("Europe/Warsaw");
+    }
+
+    @Test
+    void aFieldTheFormLeavesOutStaysAsItIs() {
+        controller.changeProfile(new ProfileChangeRequest("Anna", null, null), signedIn());
+
+        assertThat(anna.getDisplayName()).isEqualTo("Anna");
+        assertThat(anna.getInterfaceLanguageId()).isEqualTo(TestRegistration.ID_OF_RUSSIAN);
+        assertThat(anna.getTimeZone()).isEqualTo("Europe/Vilnius");
+    }
+
+    @Test
+    void thePersonOfTheSessionBeginsToTeachAndTheSessionOfTheRequestGetsTheRoleAtOnce() {
+        controller.startTeaching(signedIn(), request, response);
+
+        assertThat(anna.isTeaches()).isTrue();
+        assertThat(request.getSession(false).getId()).isEqualTo(sessionOfTheRequest);
+        SecurityContext remembered = (SecurityContext) request.getSession(false)
+                .getAttribute(HttpSessionSecurityContextRepository.SPRING_SECURITY_CONTEXT_KEY);
+        assertThat(remembered.getAuthentication().getAuthorities())
+                .extracting(Object::toString)
+                .containsExactly("ROLE_TEACHER", "ROLE_LEARNER");
     }
 
     @Test

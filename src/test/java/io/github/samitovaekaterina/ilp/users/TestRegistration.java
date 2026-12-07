@@ -35,6 +35,7 @@ import io.github.samitovaekaterina.ilp.users.service.ProfileService;
 import io.github.samitovaekaterina.ilp.users.service.RegistrationCommand;
 import io.github.samitovaekaterina.ilp.users.service.RegistrationService;
 import io.github.samitovaekaterina.ilp.users.service.TakenEmailNotice;
+import io.github.samitovaekaterina.ilp.users.service.Teaching;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
@@ -216,6 +217,11 @@ public final class TestRegistration {
 
     public ProfileService profiles() {
         return new ProfileService(accounts(), languages());
+    }
+
+    /** The switch "I teach" on the same stand-ins. */
+    public Teaching teaching() {
+        return new Teaching(accounts(), new UserSessions(sessions));
     }
 
     /** An account that existed before the test: an adult learner with the screen in the given language. */

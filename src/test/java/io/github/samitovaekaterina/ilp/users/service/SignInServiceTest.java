@@ -14,6 +14,7 @@ import io.github.samitovaekaterina.ilp.users.TestRegistration.MarkingEncoder;
 import io.github.samitovaekaterina.ilp.users.TestSignIn;
 import io.github.samitovaekaterina.ilp.users.model.AgeGroup;
 import io.github.samitovaekaterina.ilp.users.model.AppUser;
+import io.github.samitovaekaterina.ilp.users.model.RegistrationRole;
 import java.time.Duration;
 import java.time.LocalDate;
 import java.util.Set;
@@ -53,7 +54,15 @@ class SignInServiceTest {
     }
 
     @Test
-    void whoTeachesIsSignedInAsATeacher() {
+    void aLearnerWhoHasBegunToTeachIsSignedInWithBothRoles() {
+        ReflectionTestUtils.setField(owner, "teaches", true);
+
+        assertThat(service.signIn(EMAIL, PASSWORD).roles()).containsExactlyInAnyOrder(Role.TEACHER, Role.LEARNER);
+    }
+
+    @Test
+    void whoRegisteredAsATeacherIsSignedInAsATeacherOnly() {
+        ReflectionTestUtils.setField(owner, "registrationRole", RegistrationRole.TEACHER);
         ReflectionTestUtils.setField(owner, "teaches", true);
 
         assertThat(service.signIn(EMAIL, PASSWORD).roles()).containsExactly(Role.TEACHER);

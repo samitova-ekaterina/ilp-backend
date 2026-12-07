@@ -2,6 +2,7 @@ package io.github.samitovaekaterina.ilp.users.service;
 
 import io.github.samitovaekaterina.ilp.common.error.ErrorCode;
 import io.github.samitovaekaterina.ilp.common.error.RefusalException;
+import io.github.samitovaekaterina.ilp.users.model.AgeGroup;
 import io.github.samitovaekaterina.ilp.users.model.AppUser;
 import io.github.samitovaekaterina.ilp.users.model.Consent;
 import io.github.samitovaekaterina.ilp.users.model.ConsentKind;
@@ -66,9 +67,7 @@ public class Accounts {
      */
     @Transactional
     public AppUser correctEmail(Long userId, String email) {
-        // A session may outlive its account by a moment; such a person is not signed in any more.
-        AppUser user =
-                appUserRepository.findById(userId).orElseThrow(() -> new RefusalException(ErrorCode.UNAUTHENTICATED));
+        AppUser user = signedIn(userId);
         if (user.isEmailConfirmed()) {
             throw new RefusalException(ErrorCode.EMAIL_ALREADY_CONFIRMED);
         }
@@ -78,6 +77,37 @@ public class Accounts {
         }
         user.correctEmail(email);
         return user;
+    }
+
+    /** Changes the name, the language of the screen and the time zone; what is null stays as it is. */
+    @Transactional
+    public void changeProfile(Long userId, String displayName, Long interfaceLanguageId, String timeZone) {
+        AppUser user = signedIn(userId);
+        if (displayName != null) {
+            user.rename(displayName);
+        }
+        if (interfaceLanguageId != null) {
+            user.changeInterfaceLanguage(interfaceLanguageId);
+        }
+        if (timeZone != null) {
+            user.changeTimeZone(timeZone);
+        }
+    }
+
+    /** Marks an adult as teaching; a person from the 14-17 group may not teach. */
+    @Transactional
+    public AppUser startTeaching(Long userId) {
+        AppUser user = signedIn(userId);
+        if (user.getAgeGroup() != AgeGroup.ADULT) {
+            throw new RefusalException(ErrorCode.FORBIDDEN);
+        }
+        user.startTeaching();
+        return user;
+    }
+
+    // A session may outlive its account by a moment; such a person is not signed in any more.
+    private AppUser signedIn(Long userId) {
+        return appUserRepository.findById(userId).orElseThrow(() -> new RefusalException(ErrorCode.UNAUTHENTICATED));
     }
 
     /** The row is read again inside the operation: nothing changed by another request in the meantime is lost. */

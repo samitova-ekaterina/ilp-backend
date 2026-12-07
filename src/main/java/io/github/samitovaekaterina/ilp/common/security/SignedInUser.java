@@ -3,6 +3,7 @@ package io.github.samitovaekaterina.ilp.common.security;
 import java.io.Serializable;
 import java.util.List;
 import java.util.Set;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.AuthenticatedPrincipal;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.GrantedAuthority;
@@ -31,6 +32,11 @@ public record SignedInUser(Long id, String email, Set<Role> roles) implements Au
     /** The name the session store files the sessions of a user under: the number of the user, not the e-mail. */
     public static String nameOf(Long id) {
         return String.valueOf(id);
+    }
+
+    /** The form in which Spring Security keeps a signed-in user: without a password, the roles as rights. */
+    public Authentication toAuthentication() {
+        return UsernamePasswordAuthenticationToken.authenticated(this, null, authorities());
     }
 
     public List<GrantedAuthority> authorities() {

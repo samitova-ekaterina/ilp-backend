@@ -61,7 +61,7 @@ An error is never returned with the code 200.
 |---|---|---|
 | 401 | `auth.unauthenticated` | The user is not signed in or the session has ended |
 | 401 | `auth.invalid-credentials` | A sign-in with a wrong e-mail address or a wrong password: one answer for both, so it does not tell whether the address has an account |
-| 403 | `auth.forbidden` | The role of the user does not allow the action |
+| 403 | `auth.forbidden` | The role of the user does not allow the action. Also the answer to a person from the 14-17 age group who switches on "I teach" |
 | 403 | `auth.csrf` | A changing request has no anti-forgery token, or the token is wrong |
 
 The generated description of the API shows these rules as well: the answers 401 and 403 at every address outside the open list and the token header at every changing request. They are added in the class `ApiDescriptionCustomizer`.

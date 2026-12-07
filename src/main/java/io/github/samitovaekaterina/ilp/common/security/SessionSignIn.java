@@ -3,7 +3,6 @@ package io.github.samitovaekaterina.ilp.common.security;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.servlet.http.HttpSession;
-import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContext;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -32,23 +31,21 @@ public class SessionSignIn {
         if (earlier != null) {
             earlier.invalidate();
         }
-        Authentication authentication = remember(user, request, response);
+        Authentication authentication = user.toAuthentication();
+        remember(authentication, request, response);
         // The token the visitor had before the sign-in is dropped; the next answer of the server brings a new one.
         antiForgery.onAuthentication(authentication, request, response);
     }
 
     /** Puts changed data of the signed-in user into the session of this request; the session itself goes on. */
     public void refresh(SignedInUser user, HttpServletRequest request, HttpServletResponse response) {
-        remember(user, request, response);
+        remember(user.toAuthentication(), request, response);
     }
 
-    private Authentication remember(SignedInUser user, HttpServletRequest request, HttpServletResponse response) {
-        Authentication authentication =
-                UsernamePasswordAuthenticationToken.authenticated(user, null, user.authorities());
+    private void remember(Authentication authentication, HttpServletRequest request, HttpServletResponse response) {
         SecurityContext context = SecurityContextHolder.createEmptyContext();
         context.setAuthentication(authentication);
         SecurityContextHolder.setContext(context);
         contexts.saveContext(context, request, response);
-        return authentication;
     }
 }

@@ -4,11 +4,14 @@ import io.github.samitovaekaterina.ilp.common.security.SessionSignIn;
 import io.github.samitovaekaterina.ilp.common.security.SignedInUser;
 import io.github.samitovaekaterina.ilp.users.service.EmailCorrection;
 import io.github.samitovaekaterina.ilp.users.service.PasswordChange;
+import io.github.samitovaekaterina.ilp.users.service.ProfileService;
+import io.github.samitovaekaterina.ilp.users.service.Teaching;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.Authentication;
+import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -20,17 +23,35 @@ import org.springframework.web.bind.annotation.RestController;
 @RequestMapping("/api/v1/users/me")
 public class AccountSettingsController {
 
+    private final ProfileService profileService;
+
     private final PasswordChange passwordChange;
 
     private final EmailCorrection emailCorrection;
 
+    private final Teaching teaching;
+
     private final SessionSignIn sessionSignIn;
 
     public AccountSettingsController(
-            PasswordChange passwordChange, EmailCorrection emailCorrection, SessionSignIn sessionSignIn) {
+            ProfileService profileService,
+            PasswordChange passwordChange,
+            EmailCorrection emailCorrection,
+            Teaching teaching,
+            SessionSignIn sessionSignIn) {
+        this.profileService = profileService;
         this.passwordChange = passwordChange;
         this.emailCorrection = emailCorrection;
+        this.teaching = teaching;
         this.sessionSignIn = sessionSignIn;
+    }
+
+    // Only what is sent changes, so the method is PATCH; the changed data are read at the address of "me".
+    @PatchMapping
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void changeProfile(@RequestBody ProfileChangeRequest body, Authentication authentication) {
+        profileService.change(
+                SignedInUser.from(authentication).id(), body.displayName(), body.interfaceLanguage(), body.timeZone());
     }
 
     @PutMapping("/password")
@@ -58,5 +79,15 @@ public class AccountSettingsController {
                 request.getSession().getId());
         // The session remembers the address of the person, so it gets the new one.
         sessionSignIn.refresh(corrected, request, response);
+    }
+
+    // Without a body: the mark is only switched on. A second request changes nothing.
+    @PutMapping("/teaching")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void startTeaching(Authentication authentication, HttpServletRequest request, HttpServletResponse response) {
+        SignedInUser teacher = teaching.start(
+                SignedInUser.from(authentication).id(), request.getSession().getId());
+        // The session of this request gets the new role at once, the other sessions of the person got it above.
+        sessionSignIn.refresh(teacher, request, response);
     }
 }
