@@ -4,6 +4,7 @@ import io.github.samitovaekaterina.ilp.common.error.ErrorCode;
 import io.github.samitovaekaterina.ilp.common.error.InvalidInputException;
 import io.github.samitovaekaterina.ilp.common.error.InvalidInputException.Violation;
 import io.github.samitovaekaterina.ilp.common.error.RefusalException;
+import io.github.samitovaekaterina.ilp.common.log.EventLog;
 import io.github.samitovaekaterina.ilp.common.security.UserSessions;
 import io.github.samitovaekaterina.ilp.users.model.AppUser;
 import io.github.samitovaekaterina.ilp.users.model.AttemptKind;
@@ -25,6 +26,10 @@ public class PasswordReset {
     static final String SCREEN_PATH = "/password-reset";
 
     static final LinkLetter LETTER = new LinkLetter(LinkPurpose.PASSWORD_RESET, SCREEN_PATH, SUBJECT, TEXT);
+
+    static final String PASSWORD_RESET = "password-reset";
+
+    private static final EventLog EVENTS = EventLog.of(PasswordReset.class);
 
     private final Accounts accounts;
 
@@ -87,6 +92,7 @@ public class PasswordReset {
         // Before the operation with the database: hashing is slow on purpose.
         String hash = passwordEncoder.encode(password);
         AppUser user = oneTimeLinks.use(value, LinkPurpose.PASSWORD_RESET, owner -> owner.changePasswordHash(hash));
+        EVENTS.event(PASSWORD_RESET, user.getId());
         // Whoever was signed in with the old password, on any device, is not signed in any more.
         userSessions.closeAll(user.getId());
         // A pause earned by wrong passwords would keep the owner out even with the new one.

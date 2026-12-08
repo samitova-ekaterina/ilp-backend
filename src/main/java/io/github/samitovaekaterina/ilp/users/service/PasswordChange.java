@@ -4,6 +4,7 @@ import io.github.samitovaekaterina.ilp.common.error.ErrorCode;
 import io.github.samitovaekaterina.ilp.common.error.InvalidInputException;
 import io.github.samitovaekaterina.ilp.common.error.InvalidInputException.Violation;
 import io.github.samitovaekaterina.ilp.common.error.RefusalException;
+import io.github.samitovaekaterina.ilp.common.log.EventLog;
 import io.github.samitovaekaterina.ilp.common.security.UserSessions;
 import io.github.samitovaekaterina.ilp.users.model.AppUser;
 import java.util.ArrayList;
@@ -14,6 +15,10 @@ import org.springframework.stereotype.Service;
 /** The change of the own password in the settings: it asks for the current one. */
 @Service
 public class PasswordChange {
+
+    static final String PASSWORD_CHANGE = "password-change";
+
+    private static final EventLog EVENTS = EventLog.of(PasswordChange.class);
 
     private final Accounts accounts;
 
@@ -56,6 +61,7 @@ public class PasswordChange {
             throw new InvalidInputException(faults);
         }
         accounts.replacePasswordHash(user.getEmail(), passwordEncoder.encode(newPassword));
+        EVENTS.event(PASSWORD_CHANGE, userId);
         // Whoever else is signed in with the old password, on another device, is not signed in any more.
         userSessions.closeOthers(userId, sessionToKeep);
         passwordChangedNotice.sendTo(user);

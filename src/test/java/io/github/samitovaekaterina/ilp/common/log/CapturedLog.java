@@ -23,6 +23,11 @@ public final class CapturedLog implements AutoCloseable {
         return new CapturedLog((Logger) LoggerFactory.getLogger(owner));
     }
 
+    /** What every class of one package writes: for a check of several classes at once. */
+    public static CapturedLog ofThePackageOf(Class<?> owner) {
+        return new CapturedLog((Logger) LoggerFactory.getLogger(owner.getPackageName()));
+    }
+
     /** Every line as "LEVEL text". */
     public List<String> lines() {
         return records.list.stream()

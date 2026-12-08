@@ -1,5 +1,6 @@
 package io.github.samitovaekaterina.ilp.users.service;
 
+import io.github.samitovaekaterina.ilp.common.log.EventLog;
 import io.github.samitovaekaterina.ilp.common.security.SignedInUser;
 import io.github.samitovaekaterina.ilp.common.security.UserSessions;
 import org.springframework.stereotype.Service;
@@ -7,6 +8,10 @@ import org.springframework.stereotype.Service;
 /** The switch "I teach" in the settings: an adult becomes a teacher without signing in again. */
 @Service
 public class Teaching {
+
+    static final String TEACHING_START = "teaching-start";
+
+    private static final EventLog EVENTS = EventLog.of(Teaching.class);
 
     private final Accounts accounts;
 
@@ -20,6 +25,7 @@ public class Teaching {
     /** Returns what the session of the request has to remember now: the person with the role of a teacher. */
     public SignedInUser start(Long userId, String sessionOfTheRequest) {
         SignedInUser teacher = SignedInUsers.of(accounts.startTeaching(userId));
+        EVENTS.event(TEACHING_START, userId);
         // The other devices of the person see the role at their next request, without a new sign-in.
         userSessions.refreshOthers(teacher, sessionOfTheRequest);
         return teacher;

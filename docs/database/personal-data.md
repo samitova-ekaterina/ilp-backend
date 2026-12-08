@@ -46,9 +46,9 @@ Two more tables serve sign-in and hold as little as their task allows.
 | Table | What it holds | What it does not hold |
 |---|---|---|
 | `core.one_time_link` | For a link sent in a letter: whose it is, what it is for, the moments of creation, expiry and use, and a hash of the random value in the link | The value itself: the link cannot be rebuilt from the database |
-| `core.failed_attempt` | The number of failed attempts in a row for an address, the moment of the last one and the moment until which further attempts are refused | The address: only its SHA-256 hash, because the count is kept also for addresses of people who never registered |
+| `core.failed_attempt` | The number of attempts in a row for an address (wrong passwords at sign-in and in the settings, registrations with a taken address, requests for a letter), the moment of the last one and the moment until which further attempts are refused | The address: only its SHA-256 hash, because the count is kept also for addresses of people who never registered |
 
-Both tables are closed to the reading role as a whole. The count of wrong passwords for an address is removed at a successful sign-in. Every count is removed by a clean-up that runs once an hour, when 24 hours have passed since the last failed attempt. The one-time links of a user are deleted with the account.
+Both tables are closed to the reading role as a whole. The count of wrong passwords for an address is removed at a successful sign-in and when a new password is set by a letter; the count of wrong current passwords is removed when the right one is named. Every count is removed by a clean-up that runs once an hour, when 24 hours have passed since the last failed attempt. The one-time links of a user are deleted with the account.
 
 ## Erasure
 

@@ -3,6 +3,7 @@ package io.github.samitovaekaterina.ilp.users.service;
 import io.github.samitovaekaterina.ilp.common.error.ErrorCode;
 import io.github.samitovaekaterina.ilp.common.error.InvalidInputException;
 import io.github.samitovaekaterina.ilp.common.error.RefusalException;
+import io.github.samitovaekaterina.ilp.common.log.EventLog;
 import io.github.samitovaekaterina.ilp.common.security.SignedInUser;
 import io.github.samitovaekaterina.ilp.common.security.UserSessions;
 import io.github.samitovaekaterina.ilp.users.model.AppUser;
@@ -16,6 +17,10 @@ import org.springframework.stereotype.Service;
 /** The correction of a mistyped e-mail address while it is not confirmed: it asks for the current password. */
 @Service
 public class EmailCorrection {
+
+    static final String EMAIL_CORRECTION = "email-correction";
+
+    private static final EventLog EVENTS = EventLog.of(EmailCorrection.class);
 
     private final Accounts accounts;
 
@@ -61,6 +66,7 @@ public class EmailCorrection {
             throw new RefusalException(ErrorCode.TOO_MANY_ATTEMPTS, pause.get());
         }
         AppUser corrected = saveTheAddress(userId, email);
+        EVENTS.event(EMAIL_CORRECTION, userId);
         // A device signed in under the earlier address has to sign in anew.
         userSessions.closeOthers(userId, sessionToKeep);
         emailConfirmation.sendLetterTo(corrected);

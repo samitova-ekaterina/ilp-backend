@@ -2,6 +2,7 @@ package io.github.samitovaekaterina.ilp.users.service;
 
 import io.github.samitovaekaterina.ilp.common.error.ErrorCode;
 import io.github.samitovaekaterina.ilp.common.error.RefusalException;
+import io.github.samitovaekaterina.ilp.common.log.EventLog;
 import io.github.samitovaekaterina.ilp.users.model.AppUser;
 import io.github.samitovaekaterina.ilp.users.model.AttemptKind;
 import io.github.samitovaekaterina.ilp.users.model.LinkPurpose;
@@ -22,6 +23,10 @@ public class EmailConfirmation {
     static final String SCREEN_PATH = "/email-confirmation";
 
     static final LinkLetter LETTER = new LinkLetter(LinkPurpose.EMAIL_CONFIRMATION, SCREEN_PATH, SUBJECT, TEXT);
+
+    static final String EMAIL_CONFIRMATION = "email-confirmation";
+
+    private static final EventLog EVENTS = EventLog.of(EmailConfirmation.class);
 
     private final LinkLetters linkLetters;
 
@@ -56,6 +61,7 @@ public class EmailConfirmation {
     public void confirm(String value) {
         AppUser user = oneTimeLinks.use(value, LinkPurpose.EMAIL_CONFIRMATION);
         user.confirmEmail(clock.instant());
+        EVENTS.event(EMAIL_CONFIRMATION, user.getId());
     }
 
     /** One more letter for a signed-in person whose address is not confirmed yet; repeated requests are paused. */

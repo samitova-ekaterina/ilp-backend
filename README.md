@@ -12,7 +12,7 @@ The project is a diploma project at the European Humanities University, academic
 
 | Path | What it is |
 |---|---|
-| [`src/main/resources/db/changelog/migrations/`](src/main/resources/db/changelog/migrations/) | 54 Liquibase migrations in plain SQL: structure, reference data, roles, test data, indexes, views, functions and procedures |
+| [`src/main/resources/db/changelog/migrations/`](src/main/resources/db/changelog/migrations/) | 55 Liquibase migrations in plain SQL: structure, reference data, roles, test data, indexes, views, functions and procedures |
 | [`src/main/resources/db/changelog/db.changelog-master.yaml`](src/main/resources/db/changelog/db.changelog-master.yaml) | The order in which the migrations are applied |
 | [`docs/database/`](docs/database/) | The documentation of the database; start with its [README](docs/database/README.md) |
 | [`docs/database/data-dictionary.md`](docs/database/data-dictionary.md) | The data dictionary: every table and column |
@@ -51,7 +51,7 @@ The steps assume PostgreSQL 17 and Liquibase 5 are installed. Neither the addres
    liquibase update
    ```
 
-   On an empty database the expected summary is `Run: 140, Previously run: 0`.
+   On an empty database the expected summary is `Run: 141, Previously run: 0`.
 
 3. To deploy without the test data, exclude the changesets marked with the context `test`:
 
@@ -59,7 +59,7 @@ The steps assume PostgreSQL 17 and Liquibase 5 are installed. Neither the addres
    liquibase update --context-filter="!test"
    ```
 
-   The expected summary is `Run: 132` and `Filtered out: 8`.
+   The expected summary is `Run: 133` and `Filtered out: 8`.
 
 4. Create the account of the application outside the repository and give it the writing role only:
 
@@ -86,7 +86,7 @@ The public address is `https://ilp-backend-7jv7.onrender.com`. It has no start p
 - [`render.yaml`](render.yaml) describes the service for Render: the plan, the region, the health check and the names of the settings.
 - Render builds and starts a new version only when all checks of the commit have passed.
 
-The service reads five values from the closed settings of the platform; none of them is in the repository:
+The service reads six values from the closed settings of the platform; none of them is in the repository:
 
 | Setting | What it holds |
 |---|---|
@@ -95,6 +95,7 @@ The service reads five values from the closed settings of the platform; none of 
 | `LIQUIBASE_COMMAND_PASSWORD` | The password of `ilp_owner`, the account that applies the migrations at start-up |
 | `ILP_MAIL_API_KEY` | The key of Brevo, the mail service the application sends letters through. While it is not set, letters are not sent and a warning is written to the log |
 | `ILP_MAIL_SENDER_ADDRESS` | The address letters are sent from |
+| `ILP_SCREEN_ADDRESS` | The address the front end is opened at: the links in the letters lead there. It is not a secret, but it differs from one environment to another. While it is not set, letters with a link are not sent and a warning is written to the log |
 
 The free service on Render stops after 15 minutes without requests, so the first request after a pause is slow. In two runs on 23.11.2026 the first answer came after about two and about three minutes.
 
@@ -136,10 +137,10 @@ The rows follow the requirements of the Back-end rubric of the course. "Planned"
 | Data state management | PostgreSQL 17. The structure is created only by the migrations in [`src/main/resources/db/changelog/migrations/`](src/main/resources/db/changelog/migrations/); the documentation is in [`docs/database/`](docs/database/) | Done |
 | ORM | Hibernate through Spring Data JPA: the table classes are in the `model` package of each module, the repositories in `repository`. At start-up Hibernate only compares the classes with the database (`ddl-auto: validate`) | Done |
 | Application architecture | The modules `reference`, `users` and `mail` and the shared `common` in [`src/main/java/io/github/samitovaekaterina/ilp/`](src/main/java/io/github/samitovaekaterina/ilp/); inside a module the layers `web`, `service`, `repository` and `model`. [`ArchitectureTest`](src/test/java/io/github/samitovaekaterina/ilp/ArchitectureTest.java) fails the build when a layer or a module breaks its rule | Done |
-| Design principles (SOLID) | A class has one task, for example [`PauseRule`](src/main/java/io/github/samitovaekaterina/ilp/users/service/PauseRule.java), [`ComingOfAge`](src/main/java/io/github/samitovaekaterina/ilp/users/service/ComingOfAge.java) and [`AttemptCounter`](src/main/java/io/github/samitovaekaterina/ilp/users/service/AttemptCounter.java). Where an outside service stands behind the code, the code depends on an interface: [`MailService`](src/main/java/io/github/samitovaekaterina/ilp/mail/service/MailService.java), [`LeakedPasswordService`](src/main/java/io/github/samitovaekaterina/ilp/users/service/LeakedPasswordService.java). Dependencies are passed through constructors | Done |
+| Design principles (SOLID) | A class has one task, for example [`PauseRule`](src/main/java/io/github/samitovaekaterina/ilp/users/service/PauseRule.java), [`ComingOfAge`](src/main/java/io/github/samitovaekaterina/ilp/users/service/ComingOfAge.java), [`AttemptCounter`](src/main/java/io/github/samitovaekaterina/ilp/users/service/AttemptCounter.java), [`OneTimeLinks`](src/main/java/io/github/samitovaekaterina/ilp/users/service/OneTimeLinks.java) and [`CurrentPassword`](src/main/java/io/github/samitovaekaterina/ilp/users/service/CurrentPassword.java). Where an outside service stands behind the code, the code depends on an interface: [`MailService`](src/main/java/io/github/samitovaekaterina/ilp/mail/service/MailService.java), [`MailQueue`](src/main/java/io/github/samitovaekaterina/ilp/mail/service/MailQueue.java), [`LeakedPasswordService`](src/main/java/io/github/samitovaekaterina/ilp/users/service/LeakedPasswordService.java). Dependencies are passed through constructors | Done |
 | API description | Generated from the code as OpenAPI: [Swagger UI of the deployed application](https://ilp-backend-7jv7.onrender.com/swagger-ui.html). A saved copy, [`docs/api/openapi.json`](docs/api/openapi.json), is kept equal to the code by the test `ApiDescriptionIT`. The rules of the API are in [`docs/api-conventions.md`](docs/api-conventions.md) | Done |
 | Global error handling | [`GlobalExceptionHandler`](src/main/java/io/github/samitovaekaterina/ilp/common/web/GlobalExceptionHandler.java): every error is answered in one format (RFC 9457) with a permanent name from [`ErrorCode`](src/main/java/io/github/samitovaekaterina/ilp/common/error/ErrorCode.java). The refusals of Spring Security reach the same handler through [`RefusalHandler`](src/main/java/io/github/samitovaekaterina/ilp/common/security/RefusalHandler.java) | Done |
-| Logging | On the platform every line is JSON in the ECS layout: the profile `json-logs` in [`application.yaml`](src/main/resources/application.yaml), switched on in [`render.yaml`](render.yaml). Every request gets a number that stands in each log line, in the `X-Request-Id` header and in the error body: [`RequestIdFilter`](src/main/java/io/github/samitovaekaterina/ilp/common/web/RequestIdFilter.java). Events and refusals of registration and sign-in are written by [`EventLog`](src/main/java/io/github/samitovaekaterina/ilp/common/log/EventLog.java) | Done |
+| Logging | On the platform every line is JSON in the ECS layout: the profile `json-logs` in [`application.yaml`](src/main/resources/application.yaml), switched on in [`render.yaml`](render.yaml). Every request gets a number that stands in each log line, in the `X-Request-Id` header and in the error body: [`RequestIdFilter`](src/main/java/io/github/samitovaekaterina/ilp/common/web/RequestIdFilter.java). Events and refusals of registration, sign-in and the changes of an account (the address, the password, the switch "I teach") are written by [`EventLog`](src/main/java/io/github/samitovaekaterina/ilp/common/log/EventLog.java) | Done |
 | Production deployment | Render and Neon: [How the application is deployed](#how-the-application-is-deployed) | Done |
 | Test coverage | Unit, property-based, integration and architecture tests in [`src/test/`](src/test/); the threshold of 80 % of lines is checked on every push: [How to run the tests](#how-to-run-the-tests) | Done |
 
@@ -182,12 +183,18 @@ A person registers with an e-mail address and a password of 15 to 128 characters
 
 Sign-in gives one answer to a wrong address and to a wrong password. After the third failed attempt in a row for one address further attempts are refused for a minute, and every next failure doubles the pause, up to 15 minutes. The count is kept in the database, so it holds after a restart, and starts anew 24 hours after the last failure; the period is the setting `ilp.security.failed-attempts.forget-after`. Registrations with an address that already has an account are counted the same way, and the owner of the address gets a letter about the attempt.
 
-Registration, sign-in and their refusals are written to the log with the number of the user and never with the address, the name or the password. The text of a database error names the broken rule only: the database driver is set not to add the stored values to it, so an address cannot reach the log this way either.
+After a registration the person gets a letter with a link that confirms the e-mail address and works with the application at once, without waiting for the letter. The link works once and for 24 hours; a newer letter replaces the earlier links, and the database keeps only a hash of the value in a link. While the address is not confirmed, the person can correct a mistyped one in the settings; a confirmed address is not changed there.
+
+A forgotten password is replaced through a letter with a link that works once and for an hour. The request for the letter is answered the same way for any address, and the letter goes only to a confirmed address of an account: until an address is confirmed, the password is not changed by mail. A new password passes the same rules as at registration. After it is set, every session of the person ends, and the owner gets a letter that the password was changed. The times of both links are the settings `ilp.links.*`; the letters name these times in words.
+
+In the settings a change of the password and a correction of the address ask for the current password. After such a change the other sessions of the person end and the session of the request goes on. An adult learner can switch on "I teach" and gets the role of a teacher on every device without signing in again. The consent to statistics is given and withdrawn in the settings. Requests for letters and wrong current passwords are counted for an address with the same pauses as failed sign-ins.
+
+Registration, sign-in and their refusals, the confirmation and the correction of the address, a change of the password, the switch "I teach" and a wrong current password in the settings are written to the log with the number of the user and never with the address, the name, the password or the value from a letter. The text of a database error names the broken rule only: the database driver is set not to add the stored values to it, so an address cannot reach the log this way either.
 
 ## Status and plan
 
 The project is in active development on the `develop` branch.
 
-- Implemented now: the server skeleton; registration, sign-in, sign-out and the request "who am I", with sessions kept in the database, a pause after failed attempts and a check of new passwords against leaked ones; unit and integration tests of the server, mutation tests, a coverage threshold of 80 % checked on every push, all checks run in GitHub Actions.
-- Planned: the rest of sign-in and access, among it the confirmation of the e-mail address, a new password by a letter, settings, groups and invitations; PDF upload and parsing, exercises and the revision calculation, with tests for each part. UI and end-to-end tests live in [ilp-frontend](https://github.com/samitova-ekaterina/ilp-frontend/tree/develop).
+- Implemented now: the server skeleton; registration, sign-in, sign-out and the request "who am I", with sessions kept in the database, a pause after failed attempts and a check of new passwords against leaked ones; the confirmation of the e-mail address and a new password by a letter; the settings of an account: the name, the language and the time zone, the password, the correction of the address, the switch "I teach" and the consent to statistics; unit and integration tests of the server, mutation tests, a coverage threshold of 80 % checked on every push, all checks run in GitHub Actions.
+- Planned: the rest of sign-in and access, among it groups and invitations; PDF upload and parsing, exercises and the revision calculation, with tests for each part. UI and end-to-end tests live in [ilp-frontend](https://github.com/samitova-ekaterina/ilp-frontend/tree/develop).
 - Each planned piece of work is an issue with sub-issues: [milestones](https://github.com/samitova-ekaterina/ilp-backend/milestones), [issues](https://github.com/samitova-ekaterina/ilp-backend/issues).
