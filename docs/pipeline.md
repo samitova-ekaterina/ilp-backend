@@ -11,6 +11,7 @@ The work goes on in the `develop` branch. The document shows the state of that b
 | GitHub Actions | Runs the checks | The code, the issues and the pull requests are already on GitHub; the result of the checks is shown in the pull request; Render reads this result to decide whether to deploy |
 | Render | Hosts the application | Its servers are in the European Union, in Frankfurt. This is the first requirement. The project works with personal data, and Chapter V of the GDPR (Regulation (EU) 2016/679, Article 44) allows a transfer of personal data outside the EU only under additional conditions; the business analysis of the project therefore decided to store the data in the EU. Render also builds from the repository, can deploy only after the checks have passed, and has a free service without a bank card |
 | Neon | Hosts the PostgreSQL database | The same first requirement: the database is in Frankfurt, so the personal data is stored in the European Union. Neon also has a free plan without a time limit and without a bank card |
+| SonarQube Cloud | Analyses the code of the back end: bugs, vulnerabilities, code smells | It is free for public repositories, reads Java and shows its verdict in the pull request. Only the source code is sent to it, and the repository is public; the default region of the service is the European Union |
 
 How the project handles personal data is described in [`personal-data.md`](database/personal-data.md). The text of the Regulation is on [EUR-Lex](https://eur-lex.europa.eu/eli/reg/2016/679/oj).
 
@@ -51,7 +52,7 @@ The pipeline starts:
 |---|---|---|
 | Code style | Checks the code format with Spotless (`./gradlew spotlessCheck`) | The cheapest check goes first; the other jobs do not start when it fails |
 | Build | Compiles and assembles the application (`./gradlew assemble`) | Nothing is tested until the code builds |
-| Tests and coverage | Runs the unit tests and the integration tests with a real PostgreSQL in a container, then checks that the tests cover at least 80 % of the lines (JaCoCo) | The tests show that the code works; the threshold does not let the coverage fall |
+| Tests and coverage | Runs the unit tests and the integration tests with a real PostgreSQL in a container, checks that the tests cover at least 80 % of the lines (JaCoCo), then sends the code and the coverage report to SonarQube Cloud. In a pull request the step waits for the verdict of the analysis, and a negative verdict fails the run. In `develop` the report is only sent: the summary of the run gives a link to the page with the verdict | The tests show that the code works; the threshold does not let the coverage fall; the analysis reads the code itself and finds what the tests cannot see |
 | Mutation tests | Changes the code in small ways and checks that the tests notice each change (PIT, threshold 80) | Shows that the tests check the behaviour and do not only run the lines |
 | Libraries: licences and vulnerabilities | Checks the licences of the libraries, builds the application file and scans the libraries inside it with Trivy; a critical vulnerability fails the run | A library with a wrong licence or a known critical vulnerability must not reach the deployed application |
 | All checks | Is green only when every other job is green | One job tells whether the whole run is green |
@@ -112,7 +113,7 @@ The project keeps one deployed environment. The branch `main` receives the code 
 ## Secrets and security
 
 - The repositories contain no password, key or token. The file `render.yaml` holds only the names of the secret settings; their values are typed in the closed settings of Render. The README of the back end lists them.
-- The pipelines use no secrets now and have only the right to read the code.
+- The pipeline of the back end uses one secret, the key of SonarQube Cloud. It is kept in GitHub Secrets under the name `SONAR_TOKEN` and is given only to the step that runs the analysis. GitHub gives no secrets to a pull request from a fork, so the analysis is skipped for it and the summary of the run says why. The pipeline of the front end uses no secrets. Both pipelines have only the right to read the code.
 - Secret scanning and push protection of GitHub are on in both repositories.
 - The libraries are checked in every run: Trivy in the back end, `npm audit` in the front end, the licences in both. See [`library-checks.md`](library-checks.md).
 
@@ -121,7 +122,7 @@ The project keeps one deployed environment. The branch `main` receives the code 
 | Declared in the criterion | Where it is implemented | How to check | State |
 |---|---|---|---|
 | CI with at least 3 stages | `checks.yml`: Code style, Build, Tests and coverage, Mutation tests, Libraries; the front end also has End-to-end tests | Open any run in [back end](https://github.com/samitova-ekaterina/ilp-backend/actions) or [front end](https://github.com/samitova-ekaterina/ilp-frontend/actions): the jobs are shown as a graph | Done |
-| Code checks: lint and format | Front end: ESLint, Stylelint, Prettier. Back end: the format check with Spotless | The job "Code style" | Front end: done. Back end: the static analysis of the code is being added |
+| Code checks: lint and format | Front end: ESLint, Stylelint, Prettier. Back end: the format check with Spotless and the static analysis with SonarQube Cloud | The job "Code style"; the step "Analyse the code with SonarQube Cloud" of the job "Tests and coverage"; [the project in SonarQube Cloud](https://sonarcloud.io/project/overview?id=samitova-ekaterina_ilp-backend) | Done |
 | Build | `./gradlew assemble`; `npm run build` | The job "Build" | Done |
 | Testing | Back end: unit tests, integration tests with a real PostgreSQL, coverage threshold 80 %, mutation tests. Front end: component tests with coverage threshold 80 %, end-to-end and accessibility tests in three browser engines, mutation tests | The jobs "Tests and coverage", "End-to-end tests and accessibility", "Mutation tests"; the reports are saved with the run | Done |
 | CD, at least one type | Render: the server as a Docker web service, the front end as a static site | `render.yaml` in each repository; the public addresses above | Done |
@@ -133,7 +134,7 @@ The project keeps one deployed environment. The branch `main` receives the code 
 | CI reports show the number of tests and the linter results | The jobs that check the code style, run the tests and check the libraries write a table with their results to the first page of the run | The first page of any run, below the graph of the jobs | Done |
 | Cancel the deployment on a failed build | `autoDeployTrigger: checksPass` | `render.yaml` in each repository | Done |
 | Check that the server started | `healthCheckPath: /actuator/health/liveness` | `render.yaml` of the back end; [the address itself](https://ilp-backend-7jv7.onrender.com/actuator/health/liveness) | Done |
-| Secrets in a protected store | The values are in the closed settings of Render; the file holds only the names | The lines with `sync: false` in `render.yaml` of the back end | Done |
+| Secrets in a protected store | The values of the application are in the closed settings of Render, the file holds only the names; the key of the code analysis is in GitHub Secrets | The lines with `sync: false` in `render.yaml` of the back end; the line with `secrets.SONAR_TOKEN` in `checks.yml` of the back end | Done |
 | No secrets in code or YAML | The repositories hold no values; secret scanning and push protection are on | A search in the repositories | Done |
 | Static security analysis | Back end: Trivy. Front end: `npm audit`. Licence checks in both | The job "Libraries: licences and vulnerabilities" | Done |
 | Pipeline documentation | This document | | The first version |
@@ -157,7 +158,7 @@ The work goes for two complete directions: Quality Gates and Observability. For 
 | Observability | CI/CD logs in a separate storage | Planned |
 | Observability | Auto-tagging containers with versions | Planned: the commit and the version number as tags of the image |
 | Observability | Slack/Teams/Discord notifications | Planned: Teams |
-| Quality Gates | SonarQube or SonarCloud analysis; code smells, bugs, vulnerabilities | Planned: SonarQube Cloud for the back end. The front end is checked by ESLint, Stylelint and Prettier in every run |
+| Quality Gates | SonarQube or SonarCloud analysis; code smells, bugs, vulnerabilities | Done for the back end: SonarQube Cloud analyses every pull request into `develop` from this repository and the branch `develop` itself; in a pull request a negative verdict fails the run. The front end is checked by ESLint, Stylelint and Prettier in every run |
 | Quality Gates | Test coverage > 70 % | Done: the threshold is 80 % in both repositories |
 | Quality Gates | Successful pipeline required | Planned: a ruleset for `develop` and `main` |
 | Quality Gates | Code review required | The project has one author, so GitHub cannot ask another person for an approval. Every change goes through a pull request and is reviewed before merging; the fixes made after a review are visible in the commit messages |
@@ -174,7 +175,7 @@ Each step is an issue with sub-issues. All of them are in the milestone CI/CD: [
 | 1. Order in the repositories | Done on 07.12.2026: `develop` is the default branch; the Render Blueprints are linked to `develop`; both settings are in the list of settings made by hand | [back end #428](https://github.com/samitova-ekaterina/ilp-backend/issues/428), [front end #252](https://github.com/samitova-ekaterina/ilp-frontend/issues/252) |
 | 2. Run summary and the final check | Done on 08.12.2026: the jobs that check the code style, run the tests and check the libraries write their results to the first page of the run; the build is saved as an artifact; the job All checks is green only when every other job is green | [back end #424](https://github.com/samitova-ekaterina/ilp-backend/issues/424), [front end #256](https://github.com/samitova-ekaterina/ilp-frontend/issues/256) |
 | 3. Rule for the branches | Merging into `develop` and `main` only with a green pipeline | [back end #432](https://github.com/samitova-ekaterina/ilp-backend/issues/432), [front end #260](https://github.com/samitova-ekaterina/ilp-frontend/issues/260) |
-| 4. Static analysis of the code | SonarQube Cloud for the back end | [back end #437](https://github.com/samitova-ekaterina/ilp-backend/issues/437) |
+| 4. Static analysis of the code | SonarQube Cloud for the back end: the analysis runs since 08.12.2026; the findings of the first analysis are being reviewed | [back end #437](https://github.com/samitova-ekaterina/ilp-backend/issues/437) |
 | 5. The image is built by the pipeline | The image of the server in a registry, tagged with the commit and the version | [back end #449](https://github.com/samitova-ekaterina/ilp-backend/issues/449) |
 | 6. Deployment started by the pipeline | Render takes the image that passed the checks | [back end #461](https://github.com/samitova-ekaterina/ilp-backend/issues/461) |
 | 7. Metrics and logs | A dashboard in Grafana Cloud; the logs of the pipeline in a separate storage | [back end #481](https://github.com/samitova-ekaterina/ilp-backend/issues/481), [front end #277](https://github.com/samitova-ekaterina/ilp-frontend/issues/277) |

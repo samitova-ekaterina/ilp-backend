@@ -9,6 +9,7 @@ plugins {
 	id 'io.spring.dependency-management' version '1.1.7'
 	id 'com.diffplug.spotless' version '8.11.0'
 	id 'com.github.jk1.dependency-license-report' version '3.1.5'
+	id 'org.sonarqube' version '7.6.0.18749'
 }
 
 group = 'io.github.samitovaekaterina'
@@ -22,6 +23,18 @@ java {
 
 springBoot {
 	buildInfo()
+}
+
+sonar {
+	properties {
+		property 'sonar.projectKey', 'samitova-ekaterina_ilp-backend'
+		property 'sonar.organization', 'samitova-ekaterina'
+		// The migrations are written for PostgreSQL; by default the service reads .sql files as Oracle PL/SQL.
+		property 'sonar.plsql.file.suffixes', 'pks,pkb'
+		property 'sonar.postgres.file.suffixes', 'sql,pgsql,psql'
+		// Left out of the coverage count like in the JaCoCo report below, plus the script of the run summary.
+		property 'sonar.coverage.exclusions', '**/IlpApplication.java,**/*Config.java,**/*Configuration.java,.github/**'
+	}
 }
 
 configurations {
