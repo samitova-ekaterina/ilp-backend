@@ -60,6 +60,7 @@ public class SecurityConfig {
 
     // A bean, not a private object of the filters: the sign-in of the application drops the old token through it.
     @Bean
+    @SuppressWarnings("java:S3330")
     CookieCsrfTokenRepository csrfTokenRepository(
             @Value("${server.servlet.session.cookie.secure}") boolean secureCookies) {
         // The front end has to read this cookie, so scripts of the page may see it, unlike the session cookie.
