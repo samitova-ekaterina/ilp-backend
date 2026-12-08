@@ -156,6 +156,11 @@ public class AppUser extends BaseEntity {
         return statisticsConsentQuestionPending;
     }
 
+    /** The repeated question about the statistics consent has got its answer, whatever the answer is. */
+    public void answerTheStatisticsQuestion() {
+        statisticsConsentQuestionPending = false;
+    }
+
     /** The person has come of age: the day is erased, and the statistics consent is to be asked anew. */
     public void becomeAdult() {
         ageGroup = AgeGroup.ADULT;

@@ -79,6 +79,27 @@ public class Accounts {
         return user;
     }
 
+    /** Tells whether the statistics consent of the user is in force now. */
+    @Transactional(readOnly = true)
+    public boolean hasStatisticsConsent(AppUser user) {
+        return consentRepository.existsByAppUserAndConsentKindAndWithdrawnAtIsNull(user, ConsentKind.STATISTICS);
+    }
+
+    /**
+     * Records the answer about the statistics consent: "yes" gives it unless it is in force already, "no" withdraws
+     * the one in force and keeps its row as history. Either answer closes the repeated question.
+     */
+    @Transactional
+    public void answerAboutStatistics(Long userId, boolean given, Long policyVersionId, Instant moment) {
+        AppUser user = signedIn(userId);
+        if (!given) {
+            consentRepository.withdraw(user, ConsentKind.STATISTICS, moment);
+        } else if (!consentRepository.existsByAppUserAndConsentKindAndWithdrawnAtIsNull(user, ConsentKind.STATISTICS)) {
+            consentRepository.save(new Consent(user, ConsentKind.STATISTICS, moment, policyVersionId));
+        }
+        user.answerTheStatisticsQuestion();
+    }
+
     /** Changes the name, the language of the screen and the time zone; what is null stays as it is. */
     @Transactional
     public void changeProfile(Long userId, String displayName, Long interfaceLanguageId, String timeZone) {

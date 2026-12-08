@@ -156,6 +156,7 @@ class UserControllerTest {
                         "ru",
                         "Europe/Vilnius",
                         false,
+                        false,
                         false));
     }
 

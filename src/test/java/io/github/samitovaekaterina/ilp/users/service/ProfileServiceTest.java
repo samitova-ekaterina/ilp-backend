@@ -7,6 +7,7 @@ import io.github.samitovaekaterina.ilp.common.error.ErrorCode;
 import io.github.samitovaekaterina.ilp.common.error.InvalidInputException;
 import io.github.samitovaekaterina.ilp.common.error.InvalidInputException.Violation;
 import io.github.samitovaekaterina.ilp.common.error.RefusalException;
+import io.github.samitovaekaterina.ilp.common.time.TestClock;
 import io.github.samitovaekaterina.ilp.users.TestRegistration;
 import io.github.samitovaekaterina.ilp.users.model.AppUser;
 import java.time.Instant;
@@ -27,7 +28,7 @@ class ProfileServiceTest {
     void aNewAccountHasNoNameAnUnconfirmedAddressAndNoQuestionWaiting() {
         Profile profile = service.findProfile(TestRegistration.ID_OF_THE_OWNER);
 
-        assertThat(profile).isEqualTo(new Profile(EMAIL, null, "ru", "Europe/Vilnius", false, false));
+        assertThat(profile).isEqualTo(new Profile(EMAIL, null, "ru", "Europe/Vilnius", false, false, false));
     }
 
     @Test
@@ -38,7 +39,22 @@ class ProfileServiceTest {
 
         Profile profile = service.findProfile(TestRegistration.ID_OF_THE_OWNER);
 
-        assertThat(profile).isEqualTo(new Profile(EMAIL, "Anna", "ru", "Europe/Vilnius", true, true));
+        assertThat(profile).isEqualTo(new Profile(EMAIL, "Anna", "ru", "Europe/Vilnius", true, true, false));
+    }
+
+    @Test
+    void theProfileTellsWhetherTheStatisticsConsentIsInForceNow() {
+        registration
+                .statisticsConsent(new TestClock(TestRegistration.NOW))
+                .answer(TestRegistration.ID_OF_THE_OWNER, true);
+        assertThat(service.findProfile(TestRegistration.ID_OF_THE_OWNER).statisticsConsent())
+                .isTrue();
+
+        registration
+                .statisticsConsent(new TestClock(TestRegistration.NOW))
+                .answer(TestRegistration.ID_OF_THE_OWNER, false);
+        assertThat(service.findProfile(TestRegistration.ID_OF_THE_OWNER).statisticsConsent())
+                .isFalse();
     }
 
     @Test
@@ -46,7 +62,7 @@ class ProfileServiceTest {
         service.change(TestRegistration.ID_OF_THE_OWNER, "  Anna  ", "en", "Europe/Warsaw");
 
         assertThat(service.findProfile(TestRegistration.ID_OF_THE_OWNER))
-                .isEqualTo(new Profile(EMAIL, "Anna", "en", "Europe/Warsaw", false, false));
+                .isEqualTo(new Profile(EMAIL, "Anna", "en", "Europe/Warsaw", false, false, false));
     }
 
     @Test
@@ -57,7 +73,7 @@ class ProfileServiceTest {
         service.change(TestRegistration.ID_OF_THE_OWNER, null, null, null);
 
         assertThat(service.findProfile(TestRegistration.ID_OF_THE_OWNER))
-                .isEqualTo(new Profile(EMAIL, "Anna", "en", "Europe/Warsaw", false, false));
+                .isEqualTo(new Profile(EMAIL, "Anna", "en", "Europe/Warsaw", false, false, false));
     }
 
     @Test
@@ -107,7 +123,7 @@ class ProfileServiceTest {
                 new Violation("timeZone", "unknown"));
 
         assertThat(service.findProfile(TestRegistration.ID_OF_THE_OWNER))
-                .isEqualTo(new Profile(EMAIL, null, "ru", "Europe/Vilnius", false, false));
+                .isEqualTo(new Profile(EMAIL, null, "ru", "Europe/Vilnius", false, false, false));
     }
 
     @Test

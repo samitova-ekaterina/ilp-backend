@@ -41,6 +41,7 @@ class AccountSettingsControllerTest {
             registration.passwordChange(clock),
             registration.emailCorrection(clock),
             registration.teaching(),
+            registration.statisticsConsent(clock),
             new SessionSignIn(CookieCsrfTokenRepository.withHttpOnlyFalse()));
 
     private final AppUser anna = registration.alreadyRegistered(EMAIL, TestRegistration.ID_OF_RUSSIAN);
@@ -127,6 +128,15 @@ class AccountSettingsControllerTest {
         assertThat(remembered.getAuthentication().getAuthorities())
                 .extracting(Object::toString)
                 .containsExactly("ROLE_TEACHER", "ROLE_LEARNER");
+    }
+
+    @Test
+    void theAnswerAboutStatisticsIsRecordedForThePersonOfTheSession() {
+        controller.answerAboutStatistics(new StatisticsConsentRequest(true), signedIn());
+        assertThat(registration.accounts().hasStatisticsConsent(anna)).isTrue();
+
+        controller.answerAboutStatistics(new StatisticsConsentRequest(false), signedIn());
+        assertThat(registration.accounts().hasStatisticsConsent(anna)).isFalse();
     }
 
     @Test

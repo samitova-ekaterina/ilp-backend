@@ -77,8 +77,9 @@ class WhoAmIAndSignOutIT extends IntegrationTestBase {
                 .andExpect(jsonPath("$.timeZone").value("Europe/Vilnius"))
                 .andExpect(jsonPath("$.emailConfirmed").value(false))
                 .andExpect(jsonPath("$.statisticsConsentQuestionPending").value(false))
-                // Seven fields and no more: neither the number of the row nor the hash of the password.
-                .andExpect(jsonPath("$.length()").value(7))
+                .andExpect(jsonPath("$.statisticsConsent").value(false))
+                // Eight fields and no more: neither the number of the row nor the hash of the password.
+                .andExpect(jsonPath("$.length()").value(8))
                 .andExpect(jsonPath("$.id").doesNotExist())
                 .andExpect(jsonPath("$.passwordHash").doesNotExist());
     }

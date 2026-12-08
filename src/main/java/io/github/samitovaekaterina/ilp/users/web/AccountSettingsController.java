@@ -5,6 +5,7 @@ import io.github.samitovaekaterina.ilp.common.security.SignedInUser;
 import io.github.samitovaekaterina.ilp.users.service.EmailCorrection;
 import io.github.samitovaekaterina.ilp.users.service.PasswordChange;
 import io.github.samitovaekaterina.ilp.users.service.ProfileService;
+import io.github.samitovaekaterina.ilp.users.service.StatisticsConsent;
 import io.github.samitovaekaterina.ilp.users.service.Teaching;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
@@ -31,6 +32,8 @@ public class AccountSettingsController {
 
     private final Teaching teaching;
 
+    private final StatisticsConsent statisticsConsent;
+
     private final SessionSignIn sessionSignIn;
 
     public AccountSettingsController(
@@ -38,11 +41,13 @@ public class AccountSettingsController {
             PasswordChange passwordChange,
             EmailCorrection emailCorrection,
             Teaching teaching,
+            StatisticsConsent statisticsConsent,
             SessionSignIn sessionSignIn) {
         this.profileService = profileService;
         this.passwordChange = passwordChange;
         this.emailCorrection = emailCorrection;
         this.teaching = teaching;
+        this.statisticsConsent = statisticsConsent;
         this.sessionSignIn = sessionSignIn;
     }
 
@@ -89,5 +94,13 @@ public class AccountSettingsController {
                 SignedInUser.from(authentication).id(), request.getSession().getId());
         // The session of this request gets the new role at once, the other sessions of the person got it above.
         sessionSignIn.refresh(teacher, request, response);
+    }
+
+    // One address for the switch in the settings and for the question asked anew when a person comes of age.
+    @PutMapping("/statistics-consent")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void answerAboutStatistics(
+            @Valid @RequestBody StatisticsConsentRequest body, Authentication authentication) {
+        statisticsConsent.answer(SignedInUser.from(authentication).id(), body.given());
     }
 }

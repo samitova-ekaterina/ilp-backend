@@ -34,6 +34,7 @@ import io.github.samitovaekaterina.ilp.users.service.PasswordRules;
 import io.github.samitovaekaterina.ilp.users.service.ProfileService;
 import io.github.samitovaekaterina.ilp.users.service.RegistrationCommand;
 import io.github.samitovaekaterina.ilp.users.service.RegistrationService;
+import io.github.samitovaekaterina.ilp.users.service.StatisticsConsent;
 import io.github.samitovaekaterina.ilp.users.service.TakenEmailNotice;
 import io.github.samitovaekaterina.ilp.users.service.Teaching;
 import java.time.Clock;
@@ -81,6 +82,12 @@ public final class TestRegistration {
     /** What the stand-in was asked to withdraw: "the address, the kind of consent, the moment". */
     public final List<String> withdrawnConsents = new ArrayList<>();
 
+    /** Set by a test: another request saves the same consent at the moment this one does. */
+    public boolean anotherRequestGivesTheConsentFirst;
+
+    /** Set by a test: the database refuses the consent for a reason other than a second consent in force. */
+    public boolean theDatabaseRefusesTheConsent;
+
     /** Set by a test: another account saves the same address at the moment this one corrects its own. */
     public boolean anotherAccountTakesTheAddressFirst;
 
@@ -113,8 +120,7 @@ public final class TestRegistration {
         CountryService countries =
                 new CountryService(TestCountries.repositoryOf(country(ID_OF_LITHUANIA, "LT", "Lithuania", 14)));
         LanguageService languages = languages();
-        PolicyVersionService policies =
-                new PolicyVersionService(day -> Optional.of(policyVersion(ID_OF_THE_POLICY, "1.0")), clock);
+        PolicyVersionService policies = policies(clock);
         PasswordRules passwords = new PasswordRules(new LeakedPasswordFile(), password -> false);
         TakenEmailNotice notice = new TakenEmailNotice(TestMailTexts.source(), languages, letters);
         return new RegistrationService(
@@ -219,6 +225,15 @@ public final class TestRegistration {
         return new ProfileService(accounts(), languages());
     }
 
+    /** The answer about the statistics consent on the same stand-ins. */
+    public StatisticsConsent statisticsConsent(Clock clock) {
+        return new StatisticsConsent(accounts(), policies(clock), clock);
+    }
+
+    private static PolicyVersionService policies(Clock clock) {
+        return new PolicyVersionService(day -> Optional.of(policyVersion(ID_OF_THE_POLICY, "1.0")), clock);
+    }
+
     /** The switch "I teach" on the same stand-ins. */
     public Teaching teaching() {
         return new Teaching(accounts(), new UserSessions(sessions));
@@ -321,14 +336,39 @@ public final class TestRegistration {
 
         @Override
         public Consent save(Consent consent) {
+            if (theDatabaseRefusesTheConsent) {
+                throw new DataIntegrityViolationException("ck_consent__something_else");
+            }
+            if (anotherRequestGivesTheConsentFirst) {
+                // The same data stand for the row of the other request, and the database refuses the second one.
+                savedConsents.add(consent);
+                throw new DataIntegrityViolationException("uq_consent__active");
+            }
             savedConsents.add(consent);
             return consent;
         }
 
         @Override
+        public boolean existsByAppUserAndConsentKindAndWithdrawnAtIsNull(AppUser appUser, ConsentKind consentKind) {
+            return savedConsents.stream().anyMatch(consent -> isInForce(consent, appUser, consentKind));
+        }
+
+        @Override
         public int withdraw(AppUser user, ConsentKind kind, Instant moment) {
             withdrawnConsents.add(user.getEmail() + ", " + kind + ", " + moment);
+            for (Consent consent : savedConsents) {
+                if (isInForce(consent, user, kind)) {
+                    ReflectionTestUtils.setField(consent, "withdrawnAt", moment);
+                }
+            }
             return 1;
+        }
+
+        // The class of the table has no getters for these fields: the code of the application does not read them.
+        private boolean isInForce(Consent consent, AppUser user, ConsentKind kind) {
+            return ReflectionTestUtils.getField(consent, "appUser") == user
+                    && consent.getConsentKind() == kind
+                    && ReflectionTestUtils.getField(consent, "withdrawnAt") == null;
         }
     }
 

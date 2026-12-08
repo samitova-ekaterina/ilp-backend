@@ -43,7 +43,8 @@ public class ProfileService {
                 language,
                 user.getTimeZone(),
                 user.isEmailConfirmed(),
-                user.isStatisticsConsentQuestionPending());
+                user.isStatisticsConsentQuestionPending(),
+                accounts.hasStatisticsConsent(user));
     }
 
     /**

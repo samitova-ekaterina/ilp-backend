@@ -7,4 +7,5 @@ public record Profile(
         String interfaceLanguage,
         String timeZone,
         boolean emailConfirmed,
-        boolean statisticsConsentQuestionPending) {}
+        boolean statisticsConsentQuestionPending,
+        boolean statisticsConsent) {}
