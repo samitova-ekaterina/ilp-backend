@@ -29,6 +29,9 @@ class EmailCorrectionTest {
     private static final String CURRENT = TestRegistration.PASSWORD_OF_THE_OWNER;
     private static final String WRONG = "not the password of the owner";
 
+    // What the check of a form without faults hands over.
+    private static final List<Violation> NO_FAULTS = List.of();
+
     private final TestClock clock = new TestClock(TestRegistration.NOW);
 
     private final TestRegistration registration = new TestRegistration();
@@ -43,7 +46,8 @@ class EmailCorrectionTest {
 
     @Test
     void theNewAddressIsSavedInTheFormAnAddressIsStoredInAndTheSessionIsToldAboutIt() {
-        SignedInUser corrected = correction.correct(ANNA, CURRENT, "  Anna@Example.COM ", sessionOfTheRequest);
+        SignedInUser corrected =
+                correction.correct(ANNA, CURRENT, "  Anna@Example.COM ", sessionOfTheRequest, NO_FAULTS);
 
         assertThat(anna.getEmail()).isEqualTo(RIGHT);
         assertThat(anna.isEmailConfirmed()).isFalse();
@@ -52,7 +56,7 @@ class EmailCorrectionTest {
 
     @Test
     void aConfirmationLetterGoesToTheNewAddressAndItsLinkConfirmsIt() {
-        correction.correct(ANNA, CURRENT, RIGHT, sessionOfTheRequest);
+        correction.correct(ANNA, CURRENT, RIGHT, sessionOfTheRequest, NO_FAULTS);
 
         List<Mail> letters = registration.queuedLetters.letters();
         assertThat(letters).hasSize(1);
@@ -68,7 +72,7 @@ class EmailCorrectionTest {
         String sentToTheMistypedAddress =
                 TestLinks.valueFrom(registration.queuedLetters.letters().get(0));
 
-        correction.correct(ANNA, CURRENT, RIGHT, sessionOfTheRequest);
+        correction.correct(ANNA, CURRENT, RIGHT, sessionOfTheRequest, NO_FAULTS);
 
         assertRefused(() -> confirmation.confirm(sentToTheMistypedAddress), ErrorCode.LINK_USED);
         assertThat(anna.isEmailConfirmed()).isFalse();
@@ -79,7 +83,7 @@ class EmailCorrectionTest {
         registration.sessions.sessionOf(ANNA);
         String ofSomeoneElse = registration.sessions.sessionOf(TestRegistration.ID_OF_ANOTHER_ACCOUNT);
 
-        correction.correct(ANNA, CURRENT, RIGHT, sessionOfTheRequest);
+        correction.correct(ANNA, CURRENT, RIGHT, sessionOfTheRequest, NO_FAULTS);
 
         assertThat(registration.sessions.open()).containsExactly(sessionOfTheRequest, ofSomeoneElse);
     }
@@ -88,7 +92,7 @@ class EmailCorrectionTest {
     void withoutTheCurrentPasswordNothingChanges() {
         registration.sessions.sessionOf(ANNA);
 
-        assertThatThrownBy(() -> correction.correct(ANNA, WRONG, RIGHT, sessionOfTheRequest))
+        assertThatThrownBy(() -> correction.correct(ANNA, WRONG, RIGHT, sessionOfTheRequest, NO_FAULTS))
                 .isInstanceOfSatisfying(
                         InvalidInputException.class,
                         refusal -> assertThat(refusal.getViolations())
@@ -103,9 +107,11 @@ class EmailCorrectionTest {
         anna.confirmEmail(TestRegistration.NOW);
 
         assertRefused(
-                () -> correction.correct(ANNA, CURRENT, RIGHT, sessionOfTheRequest), ErrorCode.EMAIL_ALREADY_CONFIRMED);
+                () -> correction.correct(ANNA, CURRENT, RIGHT, sessionOfTheRequest, NO_FAULTS),
+                ErrorCode.EMAIL_ALREADY_CONFIRMED);
         assertRefused(
-                () -> correction.correct(ANNA, WRONG, RIGHT, sessionOfTheRequest), ErrorCode.EMAIL_ALREADY_CONFIRMED);
+                () -> correction.correct(ANNA, WRONG, RIGHT, sessionOfTheRequest, NO_FAULTS),
+                ErrorCode.EMAIL_ALREADY_CONFIRMED);
 
         assertNothingHasChanged();
         // The password was not asked about, so nothing was counted either.
@@ -118,7 +124,7 @@ class EmailCorrectionTest {
         registration.sessions.sessionOf(ANNA);
 
         assertRefused(
-                () -> correction.correct(ANNA, CURRENT, "Boris@Example.com", sessionOfTheRequest),
+                () -> correction.correct(ANNA, CURRENT, "Boris@Example.com", sessionOfTheRequest, NO_FAULTS),
                 ErrorCode.EMAIL_TAKEN);
 
         assertNothingHasChanged();
@@ -129,7 +135,8 @@ class EmailCorrectionTest {
     void anAddressTakenByAnotherAccountAtTheSameMomentIsRefusedAsTaken() {
         registration.anotherAccountTakesTheAddressFirst = true;
 
-        assertRefused(() -> correction.correct(ANNA, CURRENT, RIGHT, sessionOfTheRequest), ErrorCode.EMAIL_TAKEN);
+        assertRefused(
+                () -> correction.correct(ANNA, CURRENT, RIGHT, sessionOfTheRequest, NO_FAULTS), ErrorCode.EMAIL_TAKEN);
 
         assertNothingHasChanged();
     }
@@ -138,7 +145,7 @@ class EmailCorrectionTest {
     void anotherRefusalOfTheDatabaseIsNotNamedATakenAddress() {
         registration.theDatabaseRefusesTheCorrection = true;
 
-        assertThatThrownBy(() -> correction.correct(ANNA, CURRENT, RIGHT, sessionOfTheRequest))
+        assertThatThrownBy(() -> correction.correct(ANNA, CURRENT, RIGHT, sessionOfTheRequest, NO_FAULTS))
                 .isInstanceOf(DataIntegrityViolationException.class);
 
         assertNothingHasChanged();
@@ -146,11 +153,11 @@ class EmailCorrectionTest {
 
     @Test
     void theFourthCorrectionToOneAddressInARowIsPausedAsARequestForALetter() {
-        correction.correct(ANNA, CURRENT, RIGHT, sessionOfTheRequest);
-        correction.correct(ANNA, CURRENT, RIGHT, sessionOfTheRequest);
-        correction.correct(ANNA, CURRENT, RIGHT, sessionOfTheRequest);
+        correction.correct(ANNA, CURRENT, RIGHT, sessionOfTheRequest, NO_FAULTS);
+        correction.correct(ANNA, CURRENT, RIGHT, sessionOfTheRequest, NO_FAULTS);
+        correction.correct(ANNA, CURRENT, RIGHT, sessionOfTheRequest, NO_FAULTS);
 
-        assertThatThrownBy(() -> correction.correct(ANNA, CURRENT, RIGHT, sessionOfTheRequest))
+        assertThatThrownBy(() -> correction.correct(ANNA, CURRENT, RIGHT, sessionOfTheRequest, NO_FAULTS))
                 .isInstanceOfSatisfying(RefusalException.class, refusal -> {
                     assertThat(refusal.getErrorCode()).isEqualTo(ErrorCode.TOO_MANY_ATTEMPTS);
                     assertThat(refusal.getRetryAfter()).isEqualTo(Duration.ofSeconds(60));
@@ -161,11 +168,49 @@ class EmailCorrectionTest {
     @Test
     void theFourthWrongCurrentPasswordInARowIsPaused() {
         for (int attempt = 1; attempt <= 3; attempt++) {
-            assertThatThrownBy(() -> correction.correct(ANNA, WRONG, RIGHT, sessionOfTheRequest))
+            assertThatThrownBy(() -> correction.correct(ANNA, WRONG, RIGHT, sessionOfTheRequest, NO_FAULTS))
                     .isInstanceOf(InvalidInputException.class);
         }
 
-        assertRefused(() -> correction.correct(ANNA, CURRENT, RIGHT, sessionOfTheRequest), ErrorCode.TOO_MANY_ATTEMPTS);
+        assertRefused(
+                () -> correction.correct(ANNA, CURRENT, RIGHT, sessionOfTheRequest, NO_FAULTS),
+                ErrorCode.TOO_MANY_ATTEMPTS);
+        assertNothingHasChanged();
+    }
+
+    @Test
+    void aFaultTheCheckOfTheFormHasFoundAndAWrongCurrentPasswordComeInOneAnswer() {
+        Violation notAnAddress = new Violation("email", "email");
+
+        assertFaults(
+                () -> correction.correct(ANNA, WRONG, "not an address", sessionOfTheRequest, List.of(notAnAddress)),
+                notAnAddress,
+                new Violation("currentPassword", "incorrect"));
+
+        assertNothingHasChanged();
+    }
+
+    @Test
+    void aFormWithAFaultCorrectsNothingEvenWithTheRightCurrentPassword() {
+        Violation emptyAddress = new Violation("email", "not-blank");
+
+        assertFaults(
+                () -> correction.correct(ANNA, CURRENT, null, sessionOfTheRequest, List.of(emptyAddress)),
+                emptyAddress);
+
+        assertNothingHasChanged();
+    }
+
+    @Test
+    void aCurrentPasswordTheCheckOfTheFormHasNamedIsNotCheckedAndNotCountedAsWrong() {
+        Violation emptyCurrentPassword = new Violation("currentPassword", "not-blank");
+
+        assertFaults(
+                () -> correction.correct(ANNA, null, RIGHT, sessionOfTheRequest, List.of(emptyCurrentPassword)),
+                emptyCurrentPassword);
+
+        assertThat(registration.encoder.checkedAgainst).isEmpty();
+        assertThat(registration.attempts.rows).isEmpty();
         assertNothingHasChanged();
     }
 
@@ -174,12 +219,20 @@ class EmailCorrectionTest {
         long noSuchUser = 999;
 
         assertRefused(
-                () -> correction.correct(noSuchUser, CURRENT, RIGHT, sessionOfTheRequest), ErrorCode.UNAUTHENTICATED);
+                () -> correction.correct(noSuchUser, CURRENT, RIGHT, sessionOfTheRequest, NO_FAULTS),
+                ErrorCode.UNAUTHENTICATED);
     }
 
     private void assertNothingHasChanged() {
         assertThat(anna.getEmail()).isEqualTo(MISTYPED);
         assertThat(registration.queuedLetters.letters()).isEmpty();
+    }
+
+    private static void assertFaults(Runnable action, Violation... faults) {
+        assertThatThrownBy(action::run)
+                .isInstanceOfSatisfying(
+                        InvalidInputException.class,
+                        refusal -> assertThat(refusal.getViolations()).containsExactly(faults));
     }
 
     private static void assertRefused(Runnable action, ErrorCode reason) {

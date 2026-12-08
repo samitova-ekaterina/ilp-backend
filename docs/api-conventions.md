@@ -92,6 +92,8 @@ Every error has the same body, in the format of RFC 9457 (Problem Details for HT
 
 A form is answered once: the faults of the form itself (a field that is not filled in, an address that does not look like an e-mail address) and the rules of the application it breaks come in one list. A field that is not filled in is named only as such. A body that cannot be read as the form at all, for example with letters where a number is expected, is answered without the list.
 
+One form is answered in steps on purpose: the new password by a value from a letter, `POST /api/v1/password-resets`. Its address is open to everyone, so the rules of the password, which may ask an outside service, are checked only when the value opens a link; until then the answer names the value alone.
+
 A refusal by a rule of the application has a name of its own:
 
 | Code | Name of the error | When |

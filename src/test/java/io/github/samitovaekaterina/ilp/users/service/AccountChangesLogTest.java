@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import io.github.samitovaekaterina.ilp.common.error.InvalidInputException;
+import io.github.samitovaekaterina.ilp.common.error.InvalidInputException.Violation;
 import io.github.samitovaekaterina.ilp.common.error.RefusalException;
 import io.github.samitovaekaterina.ilp.common.log.CapturedLog;
 import io.github.samitovaekaterina.ilp.common.time.TestClock;
@@ -31,6 +32,9 @@ class AccountChangesLogTest {
     private static final String NEW_PASSWORD = "a new phrase for the account";
 
     private static final String ONE_MORE_PASSWORD = "one more phrase after the letter";
+
+    // What the check of a form without faults hands over.
+    private static final List<Violation> NO_FAULTS = List.of();
 
     private final TestClock clock = new TestClock(TestRegistration.NOW);
 
@@ -81,14 +85,14 @@ class AccountChangesLogTest {
 
     @Test
     void aPasswordChangedInTheSettingsIsWrittenAsAnEventWithTheNumberOfTheUser() {
-        passwordChange.change(ANNA, CURRENT, NEW_PASSWORD, sessionOfTheRequest);
+        passwordChange.change(ANNA, CURRENT, NEW_PASSWORD, sessionOfTheRequest, NO_FAULTS);
 
         assertThat(log.lines()).containsExactly("INFO password-change: user 7");
     }
 
     @Test
     void aCorrectedAddressIsWrittenAsAnEventWithTheNumberOfTheUser() {
-        correction.correct(ANNA, CURRENT, RIGHT, sessionOfTheRequest);
+        correction.correct(ANNA, CURRENT, RIGHT, sessionOfTheRequest, NO_FAULTS);
 
         assertThat(log.lines()).containsExactly("INFO email-correction: user 7");
     }
@@ -102,9 +106,9 @@ class AccountChangesLogTest {
 
     @Test
     void aWrongCurrentPasswordIsWrittenAsARefusalWithTheNumberOfTheUserAndNoChangeIsWritten() {
-        assertThatThrownBy(() -> passwordChange.change(ANNA, WRONG, NEW_PASSWORD, sessionOfTheRequest))
+        assertThatThrownBy(() -> passwordChange.change(ANNA, WRONG, NEW_PASSWORD, sessionOfTheRequest, NO_FAULTS))
                 .isInstanceOf(InvalidInputException.class);
-        assertThatThrownBy(() -> correction.correct(ANNA, WRONG, RIGHT, sessionOfTheRequest))
+        assertThatThrownBy(() -> correction.correct(ANNA, WRONG, RIGHT, sessionOfTheRequest, NO_FAULTS))
                 .isInstanceOf(InvalidInputException.class);
 
         assertThat(log.lines())
@@ -135,11 +139,11 @@ class AccountChangesLogTest {
 
     @Test
     void neitherAnAddressNorAPasswordNorAValueFromALetterGetsIntoTheLog() {
-        correction.correct(ANNA, CURRENT, RIGHT, sessionOfTheRequest);
+        correction.correct(ANNA, CURRENT, RIGHT, sessionOfTheRequest, NO_FAULTS);
         String valueOfTheConfirmation = valueFromTheLastLetter();
         confirmation.confirm(valueOfTheConfirmation);
         currentPassword.fits(anna, WRONG);
-        passwordChange.change(ANNA, CURRENT, NEW_PASSWORD, sessionOfTheRequest);
+        passwordChange.change(ANNA, CURRENT, NEW_PASSWORD, sessionOfTheRequest, NO_FAULTS);
         reset.sendLetterTo(RIGHT);
         String valueOfTheReset = valueFromTheLastLetter();
         reset.setNewPassword(valueOfTheReset, ONE_MORE_PASSWORD);

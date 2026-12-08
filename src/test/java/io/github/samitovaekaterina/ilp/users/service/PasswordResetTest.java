@@ -266,6 +266,20 @@ class PasswordResetTest {
     }
 
     @Test
+    void aLetterAboutTheChangeThatCouldNotBeSentDoesNotUndoTheChange() {
+        String value = valueFromTheLetter();
+        registration.sessions.sessionOf(TestRegistration.ID_OF_THE_OWNER);
+        registration.queuedLetters.failFromNowOn();
+
+        reset.setNewPassword(value, NEW_PASSWORD);
+
+        assertThat(anna.getPasswordHash()).isEqualTo(MarkingEncoder.CURRENT + NEW_PASSWORD);
+        assertThat(registration.sessions.open()).isEmpty();
+        // Only the letter with the link, sent before the failure.
+        assertThat(registration.queuedLetters.letters()).hasSize(1);
+    }
+
+    @Test
     void theLettersAreHandedOverToBeSentLaterAndNotSentAtOnce() {
         reset.setNewPassword(valueFromTheLetter(), NEW_PASSWORD);
 

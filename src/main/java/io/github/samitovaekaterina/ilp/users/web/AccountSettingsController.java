@@ -2,6 +2,7 @@ package io.github.samitovaekaterina.ilp.users.web;
 
 import io.github.samitovaekaterina.ilp.common.security.SessionSignIn;
 import io.github.samitovaekaterina.ilp.common.security.SignedInUser;
+import io.github.samitovaekaterina.ilp.common.web.FormFaults;
 import io.github.samitovaekaterina.ilp.users.service.EmailCorrection;
 import io.github.samitovaekaterina.ilp.users.service.PasswordChange;
 import io.github.samitovaekaterina.ilp.users.service.ProfileService;
@@ -12,6 +13,7 @@ import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.Authentication;
+import org.springframework.validation.BindingResult;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -62,26 +64,34 @@ public class AccountSettingsController {
     @PutMapping("/password")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void changePassword(
-            @Valid @RequestBody PasswordChangeRequest body, Authentication authentication, HttpServletRequest request) {
+            @Valid @RequestBody PasswordChangeRequest body,
+            BindingResult checkOfTheForm,
+            Authentication authentication,
+            HttpServletRequest request) {
+        // The faults of the form are not answered at once: the service adds its rules, and one answer names all.
         passwordChange.change(
                 SignedInUser.from(authentication).id(),
                 body.currentPassword(),
                 body.password(),
-                request.getSession().getId());
+                request.getSession().getId(),
+                FormFaults.of(checkOfTheForm));
     }
 
     @PutMapping("/email")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void correctEmail(
             @Valid @RequestBody EmailCorrectionRequest body,
+            BindingResult checkOfTheForm,
             Authentication authentication,
             HttpServletRequest request,
             HttpServletResponse response) {
+        // As above: a wrong current password is named together with the faults of the form.
         SignedInUser corrected = emailCorrection.correct(
                 SignedInUser.from(authentication).id(),
                 body.currentPassword(),
                 body.email(),
-                request.getSession().getId());
+                request.getSession().getId(),
+                FormFaults.of(checkOfTheForm));
         // The session remembers the address of the person, so it gets the new one.
         sessionSignIn.refresh(corrected, request, response);
     }

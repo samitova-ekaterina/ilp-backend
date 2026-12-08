@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import io.github.samitovaekaterina.ilp.common.error.InvalidInputException;
+import io.github.samitovaekaterina.ilp.common.error.InvalidInputException.Violation;
 import io.github.samitovaekaterina.ilp.common.security.Role;
 import io.github.samitovaekaterina.ilp.common.security.SessionSignIn;
 import io.github.samitovaekaterina.ilp.common.security.SignedInUser;
@@ -24,6 +25,9 @@ import org.springframework.security.core.context.SecurityContext;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.web.context.HttpSessionSecurityContextRepository;
 import org.springframework.security.web.csrf.CookieCsrfTokenRepository;
+import org.springframework.validation.BeanPropertyBindingResult;
+import org.springframework.validation.BindingResult;
+import org.springframework.validation.FieldError;
 
 class AccountSettingsControllerTest {
 
@@ -67,7 +71,9 @@ class AccountSettingsControllerTest {
 
     @Test
     void thePasswordOfThePersonOfTheSessionIsChangedAndOnlyTheSessionOfTheRequestGoesOn() {
-        controller.changePassword(new PasswordChangeRequest(CURRENT, NEW_PASSWORD), signedIn(), request);
+        PasswordChangeRequest form = new PasswordChangeRequest(CURRENT, NEW_PASSWORD);
+
+        controller.changePassword(form, checked(form), signedIn(), request);
 
         assertThat(anna.getPasswordHash()).isEqualTo(MarkingEncoder.CURRENT + NEW_PASSWORD);
         assertThat(registration.sessions.open()).containsExactly(sessionOfTheRequest);
@@ -75,7 +81,9 @@ class AccountSettingsControllerTest {
 
     @Test
     void theAddressIsCorrectedAndTheSessionOfTheRequestRemembersTheNewOne() {
-        controller.correctEmail(new EmailCorrectionRequest(CURRENT, CORRECTED), signedIn(), request, response);
+        EmailCorrectionRequest form = new EmailCorrectionRequest(CURRENT, CORRECTED);
+
+        controller.correctEmail(form, checked(form), signedIn(), request, response);
 
         assertThat(anna.getEmail()).isEqualTo(CORRECTED);
         assertThat(registration.sessions.open()).containsExactly(sessionOfTheRequest);
@@ -90,7 +98,7 @@ class AccountSettingsControllerTest {
     void aRefusedCorrectionLeavesTheAddressAndTheSessionAsTheyWere() {
         EmailCorrectionRequest form = new EmailCorrectionRequest("not the password of the owner", CORRECTED);
 
-        assertThatThrownBy(() -> controller.correctEmail(form, signedIn(), request, response))
+        assertThatThrownBy(() -> controller.correctEmail(form, checked(form), signedIn(), request, response))
                 .isInstanceOf(InvalidInputException.class);
 
         assertThat(anna.getEmail()).isEqualTo(EMAIL);
@@ -140,9 +148,54 @@ class AccountSettingsControllerTest {
     }
 
     @Test
+    void whatTheCheckOfThePasswordFormFoundIsAnsweredInOneListWithTheBrokenRule() {
+        PasswordChangeRequest form = new PasswordChangeRequest(null, "too short");
+        BindingResult checkOfTheForm = checked(form);
+        checkOfTheForm.addError(fault("currentPassword", "NotBlank"));
+
+        assertThatThrownBy(() -> controller.changePassword(form, checkOfTheForm, signedIn(), request))
+                .isInstanceOfSatisfying(
+                        InvalidInputException.class,
+                        refusal -> assertThat(refusal.getViolations())
+                                .containsExactly(
+                                        new Violation("currentPassword", "not-blank"),
+                                        new Violation("password", "size")));
+
+        assertThat(anna.getPasswordHash()).isEqualTo(MarkingEncoder.CURRENT + CURRENT);
+    }
+
+    @Test
+    void whatTheCheckOfTheAddressFormFoundIsAnsweredInOneListWithTheWrongCurrentPassword() {
+        EmailCorrectionRequest form = new EmailCorrectionRequest("not the password of the owner", "not an address");
+        BindingResult checkOfTheForm = checked(form);
+        checkOfTheForm.addError(fault("email", "Email"));
+
+        assertThatThrownBy(() -> controller.correctEmail(form, checkOfTheForm, signedIn(), request, response))
+                .isInstanceOfSatisfying(
+                        InvalidInputException.class,
+                        refusal -> assertThat(refusal.getViolations())
+                                .containsExactly(
+                                        new Violation("email", "email"),
+                                        new Violation("currentPassword", "incorrect")));
+
+        assertThat(anna.getEmail()).isEqualTo(EMAIL);
+    }
+
+    @Test
     void theFormsDoNotShowTheirValuesWhenTheyArePrinted() {
         assertThat(new PasswordChangeRequest(CURRENT, NEW_PASSWORD).toString()).isEqualTo("PasswordChangeRequest[...]");
         assertThat(new EmailCorrectionRequest(CURRENT, CORRECTED).toString()).isEqualTo("EmailCorrectionRequest[...]");
+    }
+
+    // What Spring hands to the controller for a form in which the check of the form has found nothing.
+    private static BindingResult checked(Object form) {
+        return new BeanPropertyBindingResult(form, "form");
+    }
+
+    // A fault written by hand in the shape the check of the form gives it.
+    private static FieldError fault(String field, String rule) {
+        String[] names = {rule + ".form." + field, rule};
+        return new FieldError("form", field, null, false, names, null, null);
     }
 
     private static Authentication signedIn() {

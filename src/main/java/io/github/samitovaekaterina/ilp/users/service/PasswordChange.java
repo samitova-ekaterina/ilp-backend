@@ -9,6 +9,8 @@ import io.github.samitovaekaterina.ilp.common.security.UserSessions;
 import io.github.samitovaekaterina.ilp.users.model.AppUser;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
+import java.util.stream.Collectors;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 
@@ -47,16 +49,28 @@ public class PasswordChange {
         this.passwordChangedNotice = passwordChangedNotice;
     }
 
-    /** Changes the password; the session the request came with goes on, the other sessions of the person end. */
-    public void change(Long userId, String typedCurrentPassword, String newPassword, String sessionToKeep) {
+    /**
+     * Changes the password; the session the request came with goes on, the other sessions of the person end. Names
+     * every broken rule in one list with the faults the check of the form has found.
+     */
+    public void change(
+            Long userId,
+            String typedCurrentPassword,
+            String newPassword,
+            String sessionToKeep,
+            List<Violation> faultsOfTheForm) {
         // A session may outlive its account by a moment; such a person is not signed in any more.
         AppUser user = accounts.findById(userId).orElseThrow(() -> new RefusalException(ErrorCode.UNAUTHENTICATED));
         // Both fields are looked at before the answer: one answer names everything that is wrong in the form.
-        List<Violation> faults = new ArrayList<>();
-        if (!currentPassword.fits(user, typedCurrentPassword)) {
+        List<Violation> faults = new ArrayList<>(faultsOfTheForm);
+        // A field the check of the form has named gets no second reason: its value may be missing altogether.
+        Set<String> named = faultsOfTheForm.stream().map(Violation::field).collect(Collectors.toSet());
+        if (!named.contains(CurrentPassword.FIELD) && !currentPassword.fits(user, typedCurrentPassword)) {
             faults.add(CurrentPassword.FAULT);
         }
-        passwordRules.violationOf(newPassword).ifPresent(faults::add);
+        if (!named.contains(PasswordRules.FIELD)) {
+            passwordRules.violationOf(newPassword).ifPresent(faults::add);
+        }
         if (!faults.isEmpty()) {
             throw new InvalidInputException(faults);
         }

@@ -123,6 +123,23 @@ class AccountSettingsIT extends IntegrationTestBase {
     }
 
     @Test
+    void aFormIsAnsweredOnceWithTheFaultsOfTheFormAndTheBrokenRulesTogether() throws Exception {
+        changePassword(session, "", "too short")
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errors.length()").value(2))
+                .andExpect(jsonPath("$.errors[*].field", containsInAnyOrder("currentPassword", "password")))
+                .andExpect(jsonPath("$.errors[*].code", containsInAnyOrder("not-blank", "size")));
+        correctEmail(session, WRONG_PASSWORD, "not an address")
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errors.length()").value(2))
+                .andExpect(jsonPath("$.errors[*].field", containsInAnyOrder("email", "currentPassword")))
+                .andExpect(jsonPath("$.errors[*].code", containsInAnyOrder("email", "incorrect")));
+
+        mockMvc.perform(get(ME).cookie(session)).andExpect(jsonPath("$.email").value(EMAIL));
+        assertThat(queuedLetters.letters()).hasSize(1);
+    }
+
+    @Test
     void theFourthWrongCurrentPasswordInARowIsPausedAndThePauseIsKeptInTheDatabase() throws Exception {
         changePassword(session, WRONG_PASSWORD, NEW_PASSWORD).andExpect(status().isBadRequest());
         changePassword(session, WRONG_PASSWORD, NEW_PASSWORD).andExpect(status().isBadRequest());

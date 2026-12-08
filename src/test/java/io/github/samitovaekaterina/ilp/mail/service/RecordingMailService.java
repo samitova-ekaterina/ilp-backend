@@ -8,10 +8,20 @@ public class RecordingMailService implements MailService {
 
     private final List<Mail> letters = new CopyOnWriteArrayList<>();
 
+    private volatile boolean failing;
+
     @Override
     public boolean send(Mail mail) {
+        if (failing) {
+            return false;
+        }
         letters.add(mail);
         return true;
+    }
+
+    /** From now on no letter is sent; as the real service does, the stand-in reports it and does not throw. */
+    public void failFromNowOn() {
+        failing = true;
     }
 
     public List<Mail> letters() {
