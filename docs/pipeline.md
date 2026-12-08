@@ -54,8 +54,9 @@ The pipeline starts:
 | Tests and coverage | Runs the unit tests and the integration tests with a real PostgreSQL in a container, then checks that the tests cover at least 80 % of the lines (JaCoCo) | The tests show that the code works; the threshold does not let the coverage fall |
 | Mutation tests | Changes the code in small ways and checks that the tests notice each change (PIT, threshold 80) | Shows that the tests check the behaviour and do not only run the lines |
 | Libraries: licences and vulnerabilities | Checks the licences of the libraries, builds the application file and scans the libraries inside it with Trivy; a critical vulnerability fails the run | A library with a wrong licence or a known critical vulnerability must not reach the deployed application |
+| All checks | Is green only when every other job is green | One job tells whether the whole run is green |
 
-The last three jobs run at the same time, after the build.
+The three jobs before the last one run at the same time, after the build; the job All checks waits for every other job.
 
 ### Front end
 
@@ -67,34 +68,39 @@ The last three jobs run at the same time, after the build.
 | End-to-end tests and accessibility | Opens the built application in three browser engines and two window sizes and runs the end-to-end tests with an accessibility check (Playwright) | Shows that the pages work for a user, not only as separate components |
 | Mutation tests | Changes the code of the request layer in small ways and checks that the tests notice (Stryker, threshold 80) | The same reason as in the back end |
 | Libraries: licences and vulnerabilities | Checks the licences of the libraries that go into the application and runs `npm audit`; a critical vulnerability fails the run | The same reason as in the back end |
+| All checks | Is green only when every other job is green | The same reason as in the back end |
 
 Both pipelines keep the downloaded libraries between runs: the Gradle cache for the back end, the npm cache and the browsers of the tests for the front end.
 
+The jobs Code style, Tests and coverage, Mutation tests and Libraries, and in the front end also End-to-end tests and accessibility, write their results to the first page of the run, also when they fail: the numbers of the tests, the coverage of lines, the results of the code style checks, the detected mutants, the licences and the vulnerabilities. The tables are written by a short script of each repository: [`RunSummary.java`](https://github.com/samitova-ekaterina/ilp-backend/blob/develop/.github/scripts/RunSummary.java) in the back end and [`write-summary.mjs`](https://github.com/samitova-ekaterina/ilp-frontend/blob/develop/scripts/write-summary.mjs) in the front end.
+
 ## The artifacts
 
-Every run saves its reports; they are in the block "Artifacts" at the bottom of the page of a run.
+Every run saves what it has built and its reports; they are in the block "Artifacts" at the bottom of the page of a run.
 
 | Repository | Artifact | What is inside |
 |---|---|---|
+| ilp-backend | `application` | The application file built by the run |
 | ilp-backend | `test-and-coverage-reports` | The reports of the unit and integration tests and the coverage report |
 | ilp-backend | `mutation-report` | The report of the mutation tests |
 | ilp-backend | `library-reports` | The licence report and the Trivy report |
+| ilp-frontend | `site` | The built site, the folder `dist` |
 | ilp-frontend | `test-and-coverage-reports` | The reports of the component tests and the coverage report |
 | ilp-frontend | `end-to-end-report` | The report of the end-to-end tests |
 | ilp-frontend | `mutation-report` | The report of the mutation tests |
 | ilp-frontend | `library-reports` | The licence report and the full list of `npm audit` |
 
-The Docker image of the server is built from a two-stage [`Dockerfile`](https://github.com/samitova-ekaterina/ilp-backend/blob/develop/Dockerfile): the first stage builds the application file with Gradle, the second holds only Java 25 and that file and runs as an ordinary user. Now Render builds this image. Building the image in the pipeline and keeping it in a registry is being added, and so is saving the built front end.
+The Docker image of the server is built from a two-stage [`Dockerfile`](https://github.com/samitova-ekaterina/ilp-backend/blob/develop/Dockerfile): the first stage builds the application file with Gradle, the second holds only Java 25 and that file and runs as an ordinary user. Now Render builds this image. Building the image in the pipeline and keeping it in a registry is being added.
 
 ## The environments
 
 | Environment | What it is | How it is created |
 |---|---|---|
-| Local | The computer of the developer | By hand, as the README files say. Starting everything with one command is being added |
+| Local | The computer of the developer | By hand, as the README files say |
 | Test, inside a run | The integration tests start PostgreSQL 17.5 in a container; the end-to-end tests open the built front end | Created by the run and removed when it ends |
 | Deployed | The server at `https://ilp-backend-7jv7.onrender.com` and the site at `https://ilp-frontend-apex.onrender.com` on Render; PostgreSQL 17 on Neon | Described in the file `render.yaml` of each repository and deployed from `develop` |
 
-A separate staging environment and a production environment fed from `main` are being added.
+The project keeps one deployed environment. The branch `main` receives the code with a release.
 
 ## The deployment and what happens on an error
 
@@ -121,10 +127,10 @@ A separate staging environment and a production environment fed from `main` are 
 | CD, at least one type | Render: the server as a Docker web service, the front end as a static site | `render.yaml` in each repository; the public addresses above | Done |
 | Starts on push, on pull request and by hand | `on: push`, `pull_request`, `workflow_dispatch` | The first lines of `checks.yml`; the button "Run workflow" | Done |
 | Caching of dependencies | The Gradle cache for every job; the npm cache; the cache of the test browsers | The steps "Restore the libraries downloaded by earlier runs" and "Set up Node.js" | Done |
-| Produce artifacts | The reports of tests, coverage, mutation tests, licences and vulnerabilities | The block "Artifacts" on the page of a run | Reports: done. The Docker image and the built front end as artifacts are being added |
+| Produce artifacts | The application file of the back end, the built site of the front end and the reports of tests, coverage, mutation tests, licences and vulnerabilities | The block "Artifacts" on the page of a run | Done. The Docker image as an artifact is being added |
 | The pipeline fails on build or test errors | Every job stops the run on an error | [A failed run of the front end](https://github.com/samitova-ekaterina/ilp-frontend/actions/runs/47309142705) | Done |
 | Clear and readable stage logs | Every job and every step has a name in plain words | The log of any job | Done |
-| CI reports show the number of tests and the linter results | In the logs of the jobs and in the saved reports | The saved reports | A summary on the page of a run is being added |
+| CI reports show the number of tests and the linter results | The jobs that check the code style, run the tests and check the libraries write a table with their results to the first page of the run | The first page of any run, below the graph of the jobs | Done |
 | Cancel the deployment on a failed build | `autoDeployTrigger: checksPass` | `render.yaml` in each repository | Done |
 | Check that the server started | `healthCheckPath: /actuator/health/liveness` | `render.yaml` of the back end; [the address itself](https://ilp-backend-7jv7.onrender.com/actuator/health/liveness) | Done |
 | Secrets in a protected store | The values are in the closed settings of Render; the file holds only the names | The lines with `sync: false` in `render.yaml` of the back end | Done |
@@ -134,47 +140,44 @@ A separate staging environment and a production environment fed from `main` are 
 
 ## The maximum requirements: the state and the plan
 
+The work goes for two complete directions: Quality Gates and Observability. For the other directions the table shows what already works; their remaining items are not planned.
+
 | Direction | Item | State |
 |---|---|---|
-| Advanced CD | Automatic database migration in CD | Done: at the start-up of the application. Moving it to a step of the pipeline is planned |
-| Advanced CD | Zero downtime deploy | Planned: a measurement of failed requests during every deployment |
-| Advanced CD | Rollback mechanisms | Planned: three ways back, each tried once |
-| Advanced CD | Blue/Green deployment | Planned in a small form: a description of how the platform replaces the running version |
+| Advanced CD | Automatic database migration in CD | Done: the application applies the migrations at start-up, before it begins to serve requests |
+| Advanced CD | Zero downtime deploy | Not planned |
+| Advanced CD | Rollback mechanisms | Not planned |
+| Advanced CD | Blue/Green deployment | Not planned |
 | Advanced CD | Canary releases | Not planned: the application runs as one instance on a free plan, so there is no share of the traffic to send to a new version |
 | Containerization and Orchestration | Docker multi-stage build | Done |
-| Containerization and Orchestration | Docker Compose with multiple services | Planned: the local environment started with one command |
-| Containerization and Orchestration | Kubernetes: Deployments, Services, Ingress, automatic deployment through CI | Planned in a small form: the descriptions are checked in a temporary cluster inside every run; the hosting platform stays Render |
+| Containerization and Orchestration | Docker Compose with multiple services | Not planned: the local start is described in the README files |
+| Containerization and Orchestration | Kubernetes: Deployments, Services, Ingress, automatic deployment through CI | Not planned: the hosting platform is Render |
 | Observability | Grafana, Prometheus | Planned: the application sends its metrics to Grafana Cloud |
 | Observability | Elastic Stack | Planned in a small form: a local stand for searching the log of the application |
 | Observability | CI/CD logs in a separate storage | Planned |
 | Observability | Auto-tagging containers with versions | Planned: the commit and the version number as tags of the image |
 | Observability | Slack/Teams/Discord notifications | Planned: Teams |
-| Quality Gates | SonarQube or SonarCloud analysis; code smells, bugs, vulnerabilities | Planned: SonarQube Cloud for both repositories |
+| Quality Gates | SonarQube or SonarCloud analysis; code smells, bugs, vulnerabilities | Planned: SonarQube Cloud for the back end. The front end is checked by ESLint, Stylelint and Prettier in every run |
 | Quality Gates | Test coverage > 70 % | Done: the threshold is 80 % in both repositories |
 | Quality Gates | Successful pipeline required | Planned: a ruleset for `develop` and `main` |
 | Quality Gates | Code review required | The project has one author, so GitHub cannot ask another person for an approval. Every change goes through a pull request and is reviewed before merging; the fixes made after a review are visible in the commit messages |
 | Infrastructure as Code | Terraform, Pulumi, Ansible | Not planned: the services are described in `render.yaml`, the infrastructure file of the platform itself, and the project has no machines to configure |
-| Infrastructure as Code | Automated environment creation | Planned: the local, the temporary and the staging environments are created from files |
-| Infrastructure as Code | Versioned environments | Partly done: `render.yaml`, `Dockerfile`, the pipeline files, the migrations and the versions of the tools are in the repositories. A list of the settings made by hand is being added |
+| Infrastructure as Code | Automated environment creation | Partly done: the test environment is created by every run and removed when it ends; the deployed services are created from `render.yaml` |
+| Infrastructure as Code | Versioned environments | Partly done: `render.yaml`, `Dockerfile`, the pipeline files, the migrations and the versions of the tools are in the repositories. The settings made by hand are recorded in [`manual-settings.md`](manual-settings.md); the list grows with every step |
 
 ## What is being added
 
-Each step is an issue with sub-issues. All of them are in the milestone CI/CD: [ilp-backend](https://github.com/samitova-ekaterina/ilp-backend/milestone/13) (15 issues, 67 sub-issues) and [ilp-frontend](https://github.com/samitova-ekaterina/ilp-frontend/milestone/13) (9 issues, 25 sub-issues).
+Each step is an issue with sub-issues. All of them are in the milestone CI/CD: [ilp-backend](https://github.com/samitova-ekaterina/ilp-backend/milestone/13) and [ilp-frontend](https://github.com/samitova-ekaterina/ilp-frontend/milestone/13). The issues closed there as not planned belong to the steps that were dropped when the work was narrowed to two directions.
 
 | Step | What will appear | Issues |
 |---|---|---|
-| 1. Order in the repositories | `develop` as the default branch; the Render Blueprints linked to `develop` | [back end #428](https://github.com/samitova-ekaterina/ilp-backend/issues/428), [front end #252](https://github.com/samitova-ekaterina/ilp-frontend/issues/252) |
-| 2. Run summary and the final check | The number of tests and the linter results on the page of a run; the build saved as an artifact; one final job | [back end #424](https://github.com/samitova-ekaterina/ilp-backend/issues/424), [front end #256](https://github.com/samitova-ekaterina/ilp-frontend/issues/256) |
+| 1. Order in the repositories | Done on 07.12.2026: `develop` is the default branch; the Render Blueprints are linked to `develop`; both settings are in the list of settings made by hand | [back end #428](https://github.com/samitova-ekaterina/ilp-backend/issues/428), [front end #252](https://github.com/samitova-ekaterina/ilp-frontend/issues/252) |
+| 2. Run summary and the final check | Done on 08.12.2026: the jobs that check the code style, run the tests and check the libraries write their results to the first page of the run; the build is saved as an artifact; the job All checks is green only when every other job is green | [back end #424](https://github.com/samitova-ekaterina/ilp-backend/issues/424), [front end #256](https://github.com/samitova-ekaterina/ilp-frontend/issues/256) |
 | 3. Rule for the branches | Merging into `develop` and `main` only with a green pipeline | [back end #432](https://github.com/samitova-ekaterina/ilp-backend/issues/432), [front end #260](https://github.com/samitova-ekaterina/ilp-frontend/issues/260) |
-| 4. Static analysis of the code | SonarQube Cloud for both repositories | [back end #437](https://github.com/samitova-ekaterina/ilp-backend/issues/437), [front end #265](https://github.com/samitova-ekaterina/ilp-frontend/issues/265) |
-| 5. Local environment | The whole application started with one command (Docker Compose) | [back end #443](https://github.com/samitova-ekaterina/ilp-backend/issues/443), [front end #271](https://github.com/samitova-ekaterina/ilp-frontend/issues/271) |
-| 6. The image is built by the pipeline | The image of the server in a registry, tagged with the commit and the version | [back end #449](https://github.com/samitova-ekaterina/ilp-backend/issues/449) |
-| 7. Migrations as a step of the pipeline | The migrations applied before the deployment; the application no longer knows the password of the owner of the database | [back end #455](https://github.com/samitova-ekaterina/ilp-backend/issues/455) |
-| 8. Deployment started by the pipeline | Render takes the image that passed the checks | [back end #461](https://github.com/samitova-ekaterina/ilp-backend/issues/461) |
-| 9. No downtime and the ways back | The number of failed requests during a deployment; three tried ways back | [back end #467](https://github.com/samitova-ekaterina/ilp-backend/issues/467) |
-| 10. Staging environment | A second pair of services and its own database branch; `main` as the branch of releases | [back end #475](https://github.com/samitova-ekaterina/ilp-backend/issues/475), [front end #274](https://github.com/samitova-ekaterina/ilp-frontend/issues/274) |
-| 11. Metrics and logs | A dashboard in Grafana Cloud; the logs of the pipeline in a separate storage | [back end #481](https://github.com/samitova-ekaterina/ilp-backend/issues/481), [front end #277](https://github.com/samitova-ekaterina/ilp-frontend/issues/277) |
-| 12. Notifications | Messages about the pipeline in Teams | [back end #487](https://github.com/samitova-ekaterina/ilp-backend/issues/487), [front end #280](https://github.com/samitova-ekaterina/ilp-frontend/issues/280) |
-| 13. Temporary Kubernetes cluster | The Kubernetes descriptions checked in every run | [back end #490](https://github.com/samitova-ekaterina/ilp-backend/issues/490) |
-| 14. Elastic stand | A local stand for searching the log of the application | [back end #496](https://github.com/samitova-ekaterina/ilp-backend/issues/496) |
-| 15. Documentation | This document kept up to date; the list of settings made by hand | [back end #501](https://github.com/samitova-ekaterina/ilp-backend/issues/501), [front end #283](https://github.com/samitova-ekaterina/ilp-frontend/issues/283) |
+| 4. Static analysis of the code | SonarQube Cloud for the back end | [back end #437](https://github.com/samitova-ekaterina/ilp-backend/issues/437) |
+| 5. The image is built by the pipeline | The image of the server in a registry, tagged with the commit and the version | [back end #449](https://github.com/samitova-ekaterina/ilp-backend/issues/449) |
+| 6. Deployment started by the pipeline | Render takes the image that passed the checks | [back end #461](https://github.com/samitova-ekaterina/ilp-backend/issues/461) |
+| 7. Metrics and logs | A dashboard in Grafana Cloud; the logs of the pipeline in a separate storage | [back end #481](https://github.com/samitova-ekaterina/ilp-backend/issues/481), [front end #277](https://github.com/samitova-ekaterina/ilp-frontend/issues/277) |
+| 8. Notifications | Messages about the pipeline in Teams | [back end #487](https://github.com/samitova-ekaterina/ilp-backend/issues/487), [front end #280](https://github.com/samitova-ekaterina/ilp-frontend/issues/280) |
+| 9. Elastic stand | A local stand for searching the log of the application | [back end #496](https://github.com/samitova-ekaterina/ilp-backend/issues/496) |
+| 10. Documentation | This document kept up to date; the list of settings made by hand | [back end #501](https://github.com/samitova-ekaterina/ilp-backend/issues/501), [front end #283](https://github.com/samitova-ekaterina/ilp-frontend/issues/283) |

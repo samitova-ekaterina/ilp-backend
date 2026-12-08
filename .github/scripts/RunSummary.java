@@ -1,0 +1,157 @@
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
+import java.util.Locale;
+import java.util.stream.Stream;
+import javax.xml.stream.XMLInputFactory;
+import javax.xml.stream.XMLStreamConstants;
+import javax.xml.stream.XMLStreamException;
+import javax.xml.stream.XMLStreamReader;
+
+/**
+ * Writes the results of one job as a table for the first page of a run.
+ * Started by the pipeline without a build: {@code java .github/scripts/RunSummary.java tests}.
+ */
+public class RunSummary {
+
+    private static final String NO_REPORT = "no report";
+
+    public static void main(String[] args) throws IOException, XMLStreamException {
+        List<Row> rows =
+                switch (args.length == 1 ? args[0] : "") {
+                    case "style" -> List.of(new Row("Code format: Spotless", outcome("FORMAT")));
+                    case "tests" -> List.of(
+                            new Row("Fast tests", tests(Path.of("build/test-results/test"))),
+                            new Row("Tests with a real PostgreSQL", tests(Path.of("build/test-results/integrationTest"))),
+                            new Row("Coverage of lines", coverage(Path.of("build/reports/jacoco"))));
+                    case "mutation" -> List.of(new Row(
+                            "Mutants detected by the tests", mutants(Path.of("build/reports/pitest/mutations.xml"))));
+                    case "libraries" -> List.of(
+                            new Row("Licences of the libraries", outcome("LICENCES")),
+                            new Row("Libraries read by Trivy", number("LIBRARIES")),
+                            new Row("Critical vulnerabilities", number("CRITICAL")));
+                    default -> throw new IllegalArgumentException(
+                            "Unknown part of the summary: style, tests, mutation or libraries is expected.");
+                };
+        System.out.println("| Check | Result |");
+        System.out.println("| --- | --- |");
+        rows.forEach(row -> System.out.println("| " + row.check() + " | " + row.result() + " |"));
+    }
+
+    private record Row(String check, String result) {}
+
+    /** The words GitHub uses for the outcome of a step, turned into the words of the summary. */
+    private static String outcome(String variable) {
+        return switch (String.valueOf(System.getenv(variable))) {
+            case "success" -> "passed";
+            case "failure" -> "failed";
+            default -> "not run";
+        };
+    }
+
+    private static String number(String variable) {
+        String value = System.getenv(variable);
+        return value == null || value.isBlank() ? NO_REPORT : value;
+    }
+
+    /** Every test class has a report file of its own; the numbers stand in the attributes of its first element. */
+    private static String tests(Path folder) throws IOException, XMLStreamException {
+        if (!Files.isDirectory(folder)) {
+            return NO_REPORT;
+        }
+        List<Path> reports;
+        try (Stream<Path> files = Files.list(folder)) {
+            reports = files.filter(file -> file.getFileName().toString().endsWith(".xml"))
+                    .toList();
+        }
+        if (reports.isEmpty()) {
+            return NO_REPORT;
+        }
+        int all = 0;
+        int failed = 0;
+        int skipped = 0;
+        for (Path report : reports) {
+            try (InputStream input = Files.newInputStream(report)) {
+                XMLStreamReader xml = reader(input);
+                xml.nextTag();
+                all += attribute(xml, "tests");
+                failed += attribute(xml, "failures") + attribute(xml, "errors");
+                skipped += attribute(xml, "skipped");
+            }
+        }
+        return (all - failed - skipped) + " passed, " + failed + " failed, " + skipped + " skipped";
+    }
+
+    /** The report repeats the counters for every class and package; the totals are the ones directly under the root. */
+    private static String coverage(Path folder) throws IOException, XMLStreamException {
+        if (!Files.isDirectory(folder)) {
+            return NO_REPORT;
+        }
+        List<Path> reports;
+        try (Stream<Path> files = Files.walk(folder)) {
+            reports = files.filter(file -> file.getFileName().toString().endsWith(".xml"))
+                    .toList();
+        }
+        if (reports.isEmpty()) {
+            return NO_REPORT;
+        }
+        try (InputStream input = Files.newInputStream(reports.get(0))) {
+            XMLStreamReader xml = reader(input);
+            int depth = 0;
+            while (xml.hasNext()) {
+                int event = xml.next();
+                if (event == XMLStreamConstants.START_ELEMENT) {
+                    depth++;
+                    if (depth == 2
+                            && xml.getLocalName().equals("counter")
+                            && "LINE".equals(xml.getAttributeValue(null, "type"))) {
+                        int covered = attribute(xml, "covered");
+                        int lines = covered + attribute(xml, "missed");
+                        return lines == 0
+                                ? NO_REPORT
+                                : String.format(Locale.ROOT, "%.1f %%", 100.0 * covered / lines);
+                    }
+                } else if (event == XMLStreamConstants.END_ELEMENT) {
+                    depth--;
+                }
+            }
+        }
+        return NO_REPORT;
+    }
+
+    private static String mutants(Path report) throws IOException, XMLStreamException {
+        if (!Files.isRegularFile(report)) {
+            return NO_REPORT;
+        }
+        int all = 0;
+        int detected = 0;
+        try (InputStream input = Files.newInputStream(report)) {
+            XMLStreamReader xml = reader(input);
+            while (xml.hasNext()) {
+                if (xml.next() == XMLStreamConstants.START_ELEMENT
+                        && xml.getLocalName().equals("mutation")) {
+                    all++;
+                    if ("true".equals(xml.getAttributeValue(null, "detected"))) {
+                        detected++;
+                    }
+                }
+            }
+        }
+        return detected + " of " + all;
+    }
+
+    private static XMLStreamReader reader(InputStream input) throws XMLStreamException {
+        XMLInputFactory factory = XMLInputFactory.newFactory();
+        // The coverage report names a description file that is not saved next to it; it is not needed for reading.
+        factory.setProperty(XMLInputFactory.SUPPORT_DTD, false);
+        factory.setProperty(XMLInputFactory.IS_SUPPORTING_EXTERNAL_ENTITIES, false);
+        return factory.createXMLStreamReader(input);
+    }
+
+    private static int attribute(XMLStreamReader xml, String name) {
+        String value = xml.getAttributeValue(null, name);
+        return value == null ? 0 : Integer.parseInt(value);
+    }
+}
