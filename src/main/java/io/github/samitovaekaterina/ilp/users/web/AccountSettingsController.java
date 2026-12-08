@@ -69,12 +69,14 @@ public class AccountSettingsController {
             Authentication authentication,
             HttpServletRequest request) {
         // The faults of the form are not answered at once: the service adds its rules, and one answer names all.
-        passwordChange.change(
+        String markOfTheNewPassword = passwordChange.change(
                 SignedInUser.from(authentication).id(),
                 body.currentPassword(),
                 body.password(),
                 request.getSession().getId(),
                 FormFaults.of(checkOfTheForm));
+        // The session of this request goes on, so it is let in by the new password from now on.
+        sessionSignIn.passwordChanged(markOfTheNewPassword, request);
     }
 
     @PutMapping("/email")

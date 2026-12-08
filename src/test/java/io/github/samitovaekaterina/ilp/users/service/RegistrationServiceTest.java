@@ -41,7 +41,8 @@ class RegistrationServiceTest {
 
     @Test
     void anAdultLearnerGetsAnAccountWithTheDataOfTheFormAndTheMomentOfTheClock() {
-        SignedInUser signedIn = service.register(validForm().toCommand(), NO_FAULTS_OF_THE_FORM);
+        SignedInUser signedIn =
+                service.register(validForm().toCommand(), NO_FAULTS_OF_THE_FORM).user();
 
         assertThat(registration.savedUsers).hasSize(1);
         AppUser user = registration.savedUsers.get(0);
@@ -85,11 +86,20 @@ class RegistrationServiceTest {
     }
 
     @Test
+    void theSessionOfANewAccountBeginsWithTheMarkOfItsPassword() {
+        String mark =
+                service.register(validForm().toCommand(), NO_FAULTS_OF_THE_FORM).passwordMark();
+
+        assertThat(mark).isEqualTo(PasswordMark.of("hashed:" + TestRegistration.GOOD_PASSWORD));
+    }
+
+    @Test
     void whoRegistersAsATeacherTeachesAtOnce() {
         Form form = validForm();
         form.role = "teacher";
 
-        SignedInUser signedIn = service.register(form.toCommand(), NO_FAULTS_OF_THE_FORM);
+        SignedInUser signedIn =
+                service.register(form.toCommand(), NO_FAULTS_OF_THE_FORM).user();
 
         assertThat(registration.savedUsers.get(0).isTeaches()).isTrue();
         assertThat(registration.savedUsers.get(0).getRegistrationRole()).isEqualTo(RegistrationRole.TEACHER);

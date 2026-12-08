@@ -12,9 +12,12 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import io.github.samitovaekaterina.ilp.AntiForgery;
 import io.github.samitovaekaterina.ilp.common.time.ClockConfig;
 import jakarta.servlet.http.Cookie;
+import java.util.Optional;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
+import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockHttpServletResponse;
@@ -26,7 +29,13 @@ import org.springframework.web.bind.annotation.RestController;
 
 // The security rules with a controller of this test only: no database and no other part of the application.
 @WebMvcTest(controllers = SecurityRulesTest.ProbeController.class)
-@Import({SecurityConfig.class, RefusalHandler.class, ClockConfig.class, SecurityRulesTest.ProbeController.class})
+@Import({
+    SecurityConfig.class,
+    RefusalHandler.class,
+    ClockConfig.class,
+    SecurityRulesTest.ProbeController.class,
+    SecurityRulesTest.NoAccounts.class
+})
 class SecurityRulesTest {
 
     @Autowired
@@ -142,6 +151,16 @@ class SecurityRulesTest {
                 .andExpect(status().isOk())
                 .andReturn()
                 .getResponse();
+    }
+
+    // The users of these tests are made known without a session, so nobody asks about the password of an account.
+    @TestConfiguration
+    static class NoAccounts {
+
+        @Bean
+        PasswordMarks passwordMarks() {
+            return userId -> Optional.empty();
+        }
     }
 
     // Exists only in this test: one address from the open list and one outside it.

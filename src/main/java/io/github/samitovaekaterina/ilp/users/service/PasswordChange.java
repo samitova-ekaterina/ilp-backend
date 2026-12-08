@@ -51,9 +51,10 @@ public class PasswordChange {
 
     /**
      * Changes the password; the session the request came with goes on, the other sessions of the person end. Names
-     * every broken rule in one list with the faults the check of the form has found.
+     * every broken rule in one list with the faults the check of the form has found. Returns the mark of the new
+     * password: the session that goes on is let in by it from now on.
      */
-    public void change(
+    public String change(
             Long userId,
             String typedCurrentPassword,
             String newPassword,
@@ -61,6 +62,8 @@ public class PasswordChange {
             List<Violation> faultsOfTheForm) {
         // A session may outlive its account by a moment; such a person is not signed in any more.
         AppUser user = accounts.findById(userId).orElseThrow(() -> new RefusalException(ErrorCode.UNAUTHENTICATED));
+        // Remembered before the check: the new password is saved only over the hash the current one fitted.
+        String checkedHash = user.getPasswordHash();
         // Both fields are looked at before the answer: one answer names everything that is wrong in the form.
         List<Violation> faults = new ArrayList<>(faultsOfTheForm);
         // A field the check of the form has named gets no second reason: its value may be missing altogether.
@@ -74,10 +77,16 @@ public class PasswordChange {
         if (!faults.isEmpty()) {
             throw new InvalidInputException(faults);
         }
-        accounts.replacePasswordHash(userId, passwordEncoder.encode(newPassword));
+        String newHash = passwordEncoder.encode(newPassword);
+        // Replaced during the check, by a letter or on another device: the session of this request is over with it.
+        if (!accounts.replacePasswordHash(userId, checkedHash, newHash)) {
+            EVENTS.refusal(PASSWORD_CHANGE, ErrorCode.UNAUTHENTICATED, userId);
+            throw new RefusalException(ErrorCode.UNAUTHENTICATED);
+        }
         EVENTS.event(PASSWORD_CHANGE, userId);
         // Whoever else is signed in with the old password, on another device, is not signed in any more.
         userSessions.closeOthers(userId, sessionToKeep);
         passwordChangedNotice.sendTo(user);
+        return PasswordMark.of(newHash);
     }
 }

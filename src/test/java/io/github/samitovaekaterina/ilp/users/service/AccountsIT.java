@@ -110,8 +110,9 @@ class AccountsIT extends IntegrationTestBase {
         Long id = accounts.create(aLearnerUnder18(), List.of(ConsentKind.MAIN), idOfThePolicy(), MOMENT)
                 .getId();
 
-        accounts.replacePasswordHash(id, "another-hash");
+        boolean replaced = accounts.replacePasswordHash(id, "not-a-hash", "another-hash");
 
+        assertThat(replaced).isTrue();
         assertThat(asOwner()
                         .queryForObject(
                                 "SELECT password_hash || ' ' || age_group || ' ' || adult_from FROM core.app_user"
@@ -122,8 +123,23 @@ class AccountsIT extends IntegrationTestBase {
     }
 
     @Test
+    void theHashOfThePasswordIsNotReplacedOverAHashOtherThanTheOneThatWasChecked() {
+        Long id = accounts.create(aLearnerUnder18(), List.of(ConsentKind.MAIN), idOfThePolicy(), MOMENT)
+                .getId();
+        asOwner().update("UPDATE core.app_user SET password_hash = 'set-in-the-meantime' WHERE id = ?", id);
+
+        boolean replaced = accounts.replacePasswordHash(id, "not-a-hash", "another-hash");
+
+        assertThat(replaced).isFalse();
+        assertThat(asOwner().queryForObject("SELECT password_hash FROM core.app_user WHERE id = ?", String.class, id))
+                .isEqualTo("set-in-the-meantime");
+    }
+
+    @Test
     void replacingTheHashOfAnAccountThatIsGoneChangesNothingAndIsNotAnError() {
-        accounts.replacePasswordHash(-1L, "another-hash");
+        boolean replaced = accounts.replacePasswordHash(-1L, "not-a-hash", "another-hash");
+
+        assertThat(replaced).isFalse();
 
         Integer users = asOwner()
                 .queryForObject(

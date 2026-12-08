@@ -28,6 +28,9 @@ class SignInServiceTest {
 
     private static final String PASSWORD = TestRegistration.PASSWORD_OF_THE_OWNER;
 
+    // What a new password set through a letter leaves in the account while a sign-in is still being checked.
+    private static final String HASH_SET_BY_A_LETTER = MarkingEncoder.CURRENT + "a password set by a letter";
+
     private final TestSignIn signIn = new TestSignIn();
 
     private final SignInService service = signIn.service();
@@ -41,14 +44,15 @@ class SignInServiceTest {
 
     @Test
     void theRightAddressAndPasswordSignTheOwnerInAsALearner() {
-        SignedInUser signedIn = service.signIn(EMAIL, PASSWORD);
+        SignedInUser signedIn = service.signIn(EMAIL, PASSWORD).user();
 
         assertThat(signedIn).isEqualTo(new SignedInUser(TestRegistration.ID_OF_THE_OWNER, EMAIL, Set.of(Role.LEARNER)));
     }
 
     @Test
     void theAddressFitsInAnyCaseOfItsLettersAndWithSpacesAround() {
-        SignedInUser signedIn = service.signIn("  Anna.Learner@EXAMPLE.com ", PASSWORD);
+        SignedInUser signedIn =
+                service.signIn("  Anna.Learner@EXAMPLE.com ", PASSWORD).user();
 
         assertThat(signedIn.email()).isEqualTo(EMAIL);
     }
@@ -57,7 +61,8 @@ class SignInServiceTest {
     void aLearnerWhoHasBegunToTeachIsSignedInWithBothRoles() {
         ReflectionTestUtils.setField(owner, "teaches", true);
 
-        assertThat(service.signIn(EMAIL, PASSWORD).roles()).containsExactlyInAnyOrder(Role.TEACHER, Role.LEARNER);
+        assertThat(service.signIn(EMAIL, PASSWORD).user().roles())
+                .containsExactlyInAnyOrder(Role.TEACHER, Role.LEARNER);
     }
 
     @Test
@@ -65,7 +70,7 @@ class SignInServiceTest {
         ReflectionTestUtils.setField(owner, "registrationRole", RegistrationRole.TEACHER);
         ReflectionTestUtils.setField(owner, "teaches", true);
 
-        assertThat(service.signIn(EMAIL, PASSWORD).roles()).containsExactly(Role.TEACHER);
+        assertThat(service.signIn(EMAIL, PASSWORD).user().roles()).containsExactly(Role.TEACHER);
     }
 
     @Test
@@ -109,7 +114,7 @@ class SignInServiceTest {
         failTimes(EMAIL, 3);
         signIn.clock.advance(Duration.ofSeconds(60));
 
-        assertThat(service.signIn(EMAIL, PASSWORD).id()).isEqualTo(TestRegistration.ID_OF_THE_OWNER);
+        assertThat(service.signIn(EMAIL, PASSWORD).user().id()).isEqualTo(TestRegistration.ID_OF_THE_OWNER);
     }
 
     @Test
@@ -145,6 +150,44 @@ class SignInServiceTest {
         service.signIn(EMAIL, PASSWORD);
 
         assertThat(owner.getPasswordHash()).isEqualTo(MarkingEncoder.CURRENT + PASSWORD);
+    }
+
+    @Test
+    void theSessionBeginsWithTheMarkOfTheHashThePasswordFitted() {
+        assertThat(service.signIn(EMAIL, PASSWORD).passwordMark())
+                .isEqualTo(PasswordMark.of(MarkingEncoder.CURRENT + PASSWORD));
+    }
+
+    @Test
+    void whenThePasswordIsReplacedDuringTheCheckTheSessionBeginsWithTheMarkOfTheOldOne() {
+        signIn.registration.encoder.duringTheCheck = () -> owner.changePasswordHash(HASH_SET_BY_A_LETTER);
+
+        String mark = service.signIn(EMAIL, PASSWORD).passwordMark();
+
+        // With the mark of the new password the session would go on although the old password let the person in.
+        assertThat(mark)
+                .isEqualTo(PasswordMark.of(MarkingEncoder.CURRENT + PASSWORD))
+                .isNotEqualTo(PasswordMark.of(owner.getPasswordHash()));
+    }
+
+    @Test
+    void afterAHashIsReplacedByAStrongerOneTheSessionBeginsWithTheMarkOfTheStrongerOne() {
+        ReflectionTestUtils.setField(owner, "passwordHash", MarkingEncoder.OLD + PASSWORD);
+
+        assertThat(service.signIn(EMAIL, PASSWORD).passwordMark())
+                .isEqualTo(PasswordMark.of(MarkingEncoder.CURRENT + PASSWORD))
+                .isEqualTo(PasswordMark.of(owner.getPasswordHash()));
+    }
+
+    @Test
+    void aStrongerHashOfTheOldPasswordIsNotWrittenOverAPasswordReplacedDuringTheCheck() {
+        ReflectionTestUtils.setField(owner, "passwordHash", MarkingEncoder.OLD + PASSWORD);
+        signIn.registration.encoder.duringTheCheck = () -> owner.changePasswordHash(HASH_SET_BY_A_LETTER);
+
+        String mark = service.signIn(EMAIL, PASSWORD).passwordMark();
+
+        assertThat(owner.getPasswordHash()).isEqualTo(HASH_SET_BY_A_LETTER);
+        assertThat(mark).isEqualTo(PasswordMark.of(MarkingEncoder.OLD + PASSWORD));
     }
 
     @Test

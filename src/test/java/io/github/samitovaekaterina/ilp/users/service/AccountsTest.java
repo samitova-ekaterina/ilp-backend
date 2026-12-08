@@ -70,11 +70,27 @@ class AccountsTest {
         String hashOfTheOther = other.getPasswordHash();
         ReflectionTestUtils.setField(owner, "email", "anna.corrected@example.com");
 
-        accounts.replacePasswordHash(TestRegistration.ID_OF_THE_OWNER, "another-hash");
-        accounts.replacePasswordHash(999L, "a-hash-for-nobody");
+        boolean replaced =
+                accounts.replacePasswordHash(TestRegistration.ID_OF_THE_OWNER, owner.getPasswordHash(), "another-hash");
+        boolean replacedForNobody = accounts.replacePasswordHash(999L, hashOfTheOther, "a-hash-for-nobody");
 
+        assertThat(replaced).isTrue();
+        assertThat(replacedForNobody).isFalse();
         assertThat(owner.getPasswordHash()).isEqualTo("another-hash");
         assertThat(other.getPasswordHash()).isEqualTo(hashOfTheOther);
+    }
+
+    @Test
+    void theHashOfThePasswordIsNotReplacedWhenTheAccountNoLongerHasTheHashThatWasChecked() {
+        String checked = owner.getPasswordHash();
+        owner.changePasswordHash("a-hash-set-in-the-meantime");
+
+        boolean replaced = accounts.replacePasswordHash(TestRegistration.ID_OF_THE_OWNER, checked, "another-hash");
+
+        assertThat(replaced).isFalse();
+        assertThat(owner.getPasswordHash()).isEqualTo("a-hash-set-in-the-meantime");
+        // The hash is compared under the lock: a comparison before it could miss a change made a moment later.
+        assertThat(registration.lockedUsers).containsExactly(TestRegistration.ID_OF_THE_OWNER);
     }
 
     @Test
@@ -89,7 +105,7 @@ class AccountsTest {
         accounts.changeProfile(id, "Anna", null, null);
         accounts.startTeaching(id);
         accounts.answerAboutStatistics(id, false, TestRegistration.ID_OF_THE_POLICY, TestRegistration.NOW);
-        accounts.replacePasswordHash(id, "another-hash");
+        accounts.replacePasswordHash(id, owner.getPasswordHash(), "another-hash");
         accounts.moveToAdults(id, TestRegistration.NOW);
         accounts.correctEmail(id, "anna.right@example.com", NOTHING_ELSE);
 

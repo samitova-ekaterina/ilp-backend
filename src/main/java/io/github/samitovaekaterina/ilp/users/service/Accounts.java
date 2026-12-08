@@ -139,11 +139,17 @@ public class Accounts {
     }
 
     /**
-     * The account is named by its number, not by its address: an address can be corrected, and then it may belong
-     * to someone else. The row is read again inside the operation, so nothing changed in the meantime is lost.
+     * Replaces the hash of the password when the account still has the hash the typed password was checked against,
+     * and tells whether it has: a password set in the meantime is not written over. The account is named by its
+     * number, not by its address: an address can be corrected, and then it may belong to someone else.
      */
     @Transactional
-    public void replacePasswordHash(Long userId, String passwordHash) {
-        appUserRepository.lockById(userId).ifPresent(user -> user.changePasswordHash(passwordHash));
+    public boolean replacePasswordHash(Long userId, String checkedHash, String passwordHash) {
+        Optional<AppUser> user = appUserRepository.lockById(userId);
+        if (user.isEmpty() || !user.get().getPasswordHash().equals(checkedHash)) {
+            return false;
+        }
+        user.get().changePasswordHash(passwordHash);
+        return true;
     }
 }

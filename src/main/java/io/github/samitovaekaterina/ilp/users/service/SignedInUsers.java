@@ -1,6 +1,7 @@
 package io.github.samitovaekaterina.ilp.users.service;
 
 import io.github.samitovaekaterina.ilp.common.security.Role;
+import io.github.samitovaekaterina.ilp.common.security.SessionStart;
 import io.github.samitovaekaterina.ilp.common.security.SignedInUser;
 import io.github.samitovaekaterina.ilp.users.model.AppUser;
 import io.github.samitovaekaterina.ilp.users.model.RegistrationRole;
@@ -25,5 +26,13 @@ final class SignedInUsers {
             roles.add(Role.TEACHER);
         }
         return new SignedInUser(user.getId(), user.getEmail(), roles);
+    }
+
+    /**
+     * What a session of the account begins with. The hash is the one the person was let in by, not the one read from
+     * the account afterwards: a password replaced in the meantime must end this session.
+     */
+    static SessionStart start(AppUser user, String hashOfThePassword) {
+        return new SessionStart(of(user), PasswordMark.of(hashOfThePassword));
     }
 }

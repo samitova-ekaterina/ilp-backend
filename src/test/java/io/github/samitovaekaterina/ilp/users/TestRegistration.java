@@ -318,6 +318,9 @@ public final class TestRegistration {
 
         public final List<String> checkedAgainst = new ArrayList<>();
 
+        /** Set by a test: what another request does while this one is checking a password. */
+        public Runnable duringTheCheck = () -> {};
+
         @Override
         public String encode(CharSequence rawPassword) {
             encoded.add(rawPassword.toString());
@@ -327,6 +330,7 @@ public final class TestRegistration {
         @Override
         public boolean matches(CharSequence rawPassword, String encodedPassword) {
             checkedAgainst.add(encodedPassword);
+            duringTheCheck.run();
             return (CURRENT + rawPassword).equals(encodedPassword) || (OLD + rawPassword).equals(encodedPassword);
         }
 

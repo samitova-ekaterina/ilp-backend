@@ -5,7 +5,7 @@ import io.github.samitovaekaterina.ilp.common.error.InvalidInputException;
 import io.github.samitovaekaterina.ilp.common.error.InvalidInputException.Violation;
 import io.github.samitovaekaterina.ilp.common.error.RefusalException;
 import io.github.samitovaekaterina.ilp.common.log.EventLog;
-import io.github.samitovaekaterina.ilp.common.security.SignedInUser;
+import io.github.samitovaekaterina.ilp.common.security.SessionStart;
 import io.github.samitovaekaterina.ilp.users.model.AppUser;
 import io.github.samitovaekaterina.ilp.users.model.AttemptKind;
 import java.time.Clock;
@@ -45,8 +45,11 @@ public class SignInService {
         this.hashForAnUnknownAddress = passwordEncoder.encode(UUID.randomUUID().toString());
     }
 
-    /** Returns who is now signed in, or refuses: a pause is on, or the address and the password do not fit. */
-    public SignedInUser signIn(String typedEmail, String password) {
+    /**
+     * Returns what the session of the person begins with, or refuses: a pause is on, or the address and the password
+     * do not fit.
+     */
+    public SessionStart signIn(String typedEmail, String password) {
         // Longer than any password the application accepts: it cannot fit, and it is not worth a slow check.
         if (password.codePointCount(0, password.length()) > PasswordRules.MAX_LENGTH) {
             throw new InvalidInputException(List.of(new Violation("password", PasswordFault.SIZE.getCode())));
@@ -73,7 +76,11 @@ public class SignInService {
         attemptCounter.forget(AttemptKind.SIGN_IN, email);
         // A hash made with weaker settings than the current ones is replaced while the password is at hand.
         if (passwordEncoder.upgradeEncoding(hash)) {
-            accounts.replacePasswordHash(user.get().getId(), passwordEncoder.encode(password));
+            String stronger = passwordEncoder.encode(password);
+            // Refused when the password was replaced during the check: the old one must not come back.
+            if (accounts.replacePasswordHash(user.get().getId(), hash, stronger)) {
+                hash = stronger;
+            }
         }
         // The day is the first day of the month after the 18th birthday; the person does not have to ask for it.
         LocalDate adultFrom = user.get().getAdultFrom();
@@ -81,6 +88,6 @@ public class SignInService {
             accounts.moveToAdults(user.get().getId(), clock.instant());
         }
         EVENTS.event(SIGN_IN, user.get().getId());
-        return SignedInUsers.of(user.get());
+        return SignedInUsers.start(user.get(), hash);
     }
 }

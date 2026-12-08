@@ -105,6 +105,16 @@ class AccountChangesLogTest {
     }
 
     @Test
+    void aChangeOfAPasswordReplacedDuringTheCheckIsWrittenAsARefusalAndNotAsAChange() {
+        registration.encoder.duringTheCheck = () -> anna.changePasswordHash("hashed:a password set by a letter");
+
+        assertThatThrownBy(() -> passwordChange.change(ANNA, CURRENT, NEW_PASSWORD, sessionOfTheRequest, NO_FAULTS))
+                .isInstanceOf(RefusalException.class);
+
+        assertThat(log.lines()).containsExactly("WARN password-change refused: auth.unauthenticated, user 7");
+    }
+
+    @Test
     void aWrongCurrentPasswordIsWrittenAsARefusalWithTheNumberOfTheUserAndNoChangeIsWritten() {
         assertThatThrownBy(() -> passwordChange.change(ANNA, WRONG, NEW_PASSWORD, sessionOfTheRequest, NO_FAULTS))
                 .isInstanceOf(InvalidInputException.class);

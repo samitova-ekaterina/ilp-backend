@@ -6,6 +6,7 @@ import java.util.Set;
 import org.junit.jupiter.api.Test;
 import org.springframework.security.core.context.SecurityContext;
 import org.springframework.security.web.context.HttpSessionSecurityContextRepository;
+import org.springframework.session.MapSession;
 
 class UserSessionsTest {
 
@@ -74,6 +75,22 @@ class UserSessionsTest {
         assertThat(rememberedBy(ofTheRequest)).isNull();
         assertThat(rememberedBy(ofBoris)).isNull();
         assertThat(store.open()).containsExactly(onAnotherDevice, ofTheRequest, ofBoris);
+    }
+
+    @Test
+    void changedDataOfThePersonLeaveTheMarkOfThePasswordOfEverySessionAsItWas() {
+        String onAnotherDevice = store.sessionOf(ANNA);
+        String ofTheRequest = store.sessionOf(ANNA);
+        MapSession kept = store.findById(onAnotherDevice);
+        kept.setAttribute(PasswordMarkFilter.SESSION_ATTRIBUTE, "the-mark-of-an-earlier-password");
+        store.save(kept);
+
+        userSessions.refreshOthers(
+                new SignedInUser(ANNA, "anna@example.com", Set.of(Role.LEARNER, Role.TEACHER)), ofTheRequest);
+
+        // A session let in by an earlier password must not get a fresh mark with the fresh data.
+        assertThat((String) store.findById(onAnotherDevice).getAttribute(PasswordMarkFilter.SESSION_ATTRIBUTE))
+                .isEqualTo("the-mark-of-an-earlier-password");
     }
 
     @Test

@@ -47,6 +47,31 @@ class PasswordChangeTest {
     }
 
     @Test
+    void theChangeReturnsTheMarkOfTheNewPasswordForTheSessionThatGoesOn() {
+        String mark = passwordChange.change(ANNA, CURRENT, NEW_PASSWORD, sessionOfTheRequest, NO_FAULTS);
+
+        assertThat(mark)
+                .isEqualTo(PasswordMark.of(MarkingEncoder.CURRENT + NEW_PASSWORD))
+                .isEqualTo(PasswordMark.of(anna.getPasswordHash()));
+    }
+
+    @Test
+    void aPasswordReplacedDuringTheCheckOfTheCurrentOneIsNotWrittenOverAndTheSessionIsOver() {
+        String setByALetter = MarkingEncoder.CURRENT + "a password set by a letter";
+        String onAnotherDevice = registration.sessions.sessionOf(ANNA);
+        registration.encoder.duringTheCheck = () -> anna.changePasswordHash(setByALetter);
+
+        assertRefused(
+                () -> passwordChange.change(ANNA, CURRENT, NEW_PASSWORD, sessionOfTheRequest, NO_FAULTS),
+                ErrorCode.UNAUTHENTICATED);
+
+        assertThat(anna.getPasswordHash()).isEqualTo(setByALetter);
+        // Nothing of a change has happened: no session is closed by this request and no letter is written.
+        assertThat(registration.sessions.open()).containsExactly(sessionOfTheRequest, onAnotherDevice);
+        assertThat(registration.queuedLetters.letters()).isEmpty();
+    }
+
+    @Test
     void afterTheChangeTheOtherSessionsOfThePersonAreClosedAndTheOneOfTheRequestGoesOn() {
         registration.sessions.sessionOf(ANNA);
         String ofSomeoneElse = registration.sessions.sessionOf(TestRegistration.ID_OF_ANOTHER_ACCOUNT);

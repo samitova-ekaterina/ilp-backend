@@ -6,12 +6,14 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import io.github.samitovaekaterina.ilp.common.error.InvalidInputException;
 import io.github.samitovaekaterina.ilp.common.error.InvalidInputException.Violation;
 import io.github.samitovaekaterina.ilp.common.security.Role;
+import io.github.samitovaekaterina.ilp.common.security.SessionMarks;
 import io.github.samitovaekaterina.ilp.common.security.SessionSignIn;
 import io.github.samitovaekaterina.ilp.common.security.SignedInUser;
 import io.github.samitovaekaterina.ilp.common.time.TestClock;
 import io.github.samitovaekaterina.ilp.users.TestRegistration;
 import io.github.samitovaekaterina.ilp.users.TestRegistration.MarkingEncoder;
 import io.github.samitovaekaterina.ilp.users.model.AppUser;
+import io.github.samitovaekaterina.ilp.users.service.AccountPasswordMarks;
 import java.util.Set;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -77,6 +79,31 @@ class AccountSettingsControllerTest {
 
         assertThat(anna.getPasswordHash()).isEqualTo(MarkingEncoder.CURRENT + NEW_PASSWORD);
         assertThat(registration.sessions.open()).containsExactly(sessionOfTheRequest);
+    }
+
+    @Test
+    void afterAChangeOfThePasswordTheSessionOfTheRequestKeepsTheMarkOfTheNewOne() {
+        AccountPasswordMarks marks = new AccountPasswordMarks(registration.accounts());
+        String markOfTheOldPassword =
+                marks.currentOf(TestRegistration.ID_OF_THE_OWNER).orElseThrow();
+        PasswordChangeRequest form = new PasswordChangeRequest(CURRENT, NEW_PASSWORD);
+
+        controller.changePassword(form, checked(form), signedIn(), request);
+
+        assertThat(request.getSession(false).getId()).isEqualTo(sessionOfTheRequest);
+        assertThat(SessionMarks.keptBy(request.getSession(false)))
+                .isEqualTo(marks.currentOf(TestRegistration.ID_OF_THE_OWNER).orElseThrow())
+                .isNotEqualTo(markOfTheOldPassword);
+    }
+
+    @Test
+    void aRefusedChangeOfThePasswordLeavesTheMarkOfTheSessionAsItWas() {
+        PasswordChangeRequest form = new PasswordChangeRequest("not the password of the owner", NEW_PASSWORD);
+
+        assertThatThrownBy(() -> controller.changePassword(form, checked(form), signedIn(), request))
+                .isInstanceOf(InvalidInputException.class);
+
+        assertThat(SessionMarks.keptBy(request.getSession(false))).isNull();
     }
 
     @Test

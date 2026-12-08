@@ -25,14 +25,16 @@ public class SessionSignIn {
         this.antiForgery = new CsrfAuthenticationStrategy(antiForgeryTokens);
     }
 
-    public void signIn(SignedInUser user, HttpServletRequest request, HttpServletResponse response) {
+    public void signIn(SessionStart start, HttpServletRequest request, HttpServletResponse response) {
         // A session begun earlier is closed: a planted id becomes useless, the lifetime counts from this sign-in.
         HttpSession earlier = request.getSession(false);
         if (earlier != null) {
             earlier.invalidate();
         }
-        Authentication authentication = user.toAuthentication();
+        Authentication authentication = start.user().toAuthentication();
         remember(authentication, request, response);
+        // Kept apart from the data of the user: refreshing those data must not renew the mark.
+        request.getSession().setAttribute(PasswordMarkFilter.SESSION_ATTRIBUTE, start.passwordMark());
         // The token the visitor had before the sign-in is dropped; the next answer of the server brings a new one.
         antiForgery.onAuthentication(authentication, request, response);
     }
@@ -40,6 +42,11 @@ public class SessionSignIn {
     /** Puts changed data of the signed-in user into the session of this request; the session itself goes on. */
     public void refresh(SignedInUser user, HttpServletRequest request, HttpServletResponse response) {
         remember(user.toAuthentication(), request, response);
+    }
+
+    /** The person has changed the password in the session of this request: the session goes on with the new mark. */
+    public void passwordChanged(String passwordMark, HttpServletRequest request) {
+        request.getSession().setAttribute(PasswordMarkFilter.SESSION_ATTRIBUTE, passwordMark);
     }
 
     private void remember(Authentication authentication, HttpServletRequest request, HttpServletResponse response) {

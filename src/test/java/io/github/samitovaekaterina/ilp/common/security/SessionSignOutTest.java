@@ -30,7 +30,7 @@ class SessionSignOutTest {
 
     @BeforeEach
     void theUserIsSignedIn() {
-        new SessionSignIn(tokens).signIn(user, request, new MockHttpServletResponse());
+        new SessionSignIn(tokens).signIn(new SessionStart(user, "a-mark"), request, new MockHttpServletResponse());
         signedIn = SecurityContextHolder.getContext().getAuthentication();
     }
 
