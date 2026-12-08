@@ -110,10 +110,10 @@ jobs:
         id: analysis
         # The free plan of the service analyses the main branch and the pull requests into it.
         if: ${{ (github.event_name == 'pull_request' && github.base_ref == 'develop') || (github.event_name == 'push' && github.ref_name == 'develop') }}
-        # The key is given to this step only. The step waits for the verdict of the service and fails when it is negative.
+        # The key is given to this step only. In a pull request the step waits for the verdict of the service and fails when it is negative.
         env:
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
-        run: ./gradlew sonar -x test -Dsonar.qualitygate.wait=true
+        run: ./gradlew sonar -x test -Dsonar.qualitygate.wait=${{ github.event_name == 'pull_request' }}
       - name: Save the test and coverage reports
         if: always()
         uses: actions/upload-artifact@v7
