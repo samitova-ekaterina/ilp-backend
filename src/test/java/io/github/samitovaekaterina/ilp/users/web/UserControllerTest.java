@@ -10,7 +10,7 @@ import io.github.samitovaekaterina.ilp.common.security.SessionMarks;
 import io.github.samitovaekaterina.ilp.common.security.SessionSignIn;
 import io.github.samitovaekaterina.ilp.common.security.SignedInUser;
 import io.github.samitovaekaterina.ilp.users.TestRegistration;
-import io.github.samitovaekaterina.ilp.users.service.AccountPasswordMarks;
+import io.github.samitovaekaterina.ilp.users.service.SessionAccounts;
 import java.net.URI;
 import java.util.List;
 import java.util.Set;
@@ -69,9 +69,10 @@ class UserControllerTest {
         controller.register(form, checked(form), request, response);
 
         assertThat(SessionMarks.keptBy(request.getSession(false)))
-                .isEqualTo(new AccountPasswordMarks(registration.accounts())
-                        .currentOf(TestRegistration.ID_OF_THE_NEW_USER)
-                        .orElseThrow());
+                .isEqualTo(new SessionAccounts(registration.accounts())
+                        .current(TestRegistration.ID_OF_THE_NEW_USER)
+                        .orElseThrow()
+                        .signInMark());
     }
 
     @Test

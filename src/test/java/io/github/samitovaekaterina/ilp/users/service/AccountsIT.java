@@ -5,6 +5,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.catchThrowable;
 
 import io.github.samitovaekaterina.ilp.IntegrationTestBase;
+import io.github.samitovaekaterina.ilp.common.error.ErrorCode;
+import io.github.samitovaekaterina.ilp.common.error.RefusalException;
 import io.github.samitovaekaterina.ilp.users.model.AgeGroup;
 import io.github.samitovaekaterina.ilp.users.model.AppUser;
 import io.github.samitovaekaterina.ilp.users.model.ConsentKind;
@@ -16,6 +18,7 @@ import java.io.StringWriter;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Optional;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -110,9 +113,9 @@ class AccountsIT extends IntegrationTestBase {
         Long id = accounts.create(aLearnerUnder18(), List.of(ConsentKind.MAIN), idOfThePolicy(), MOMENT)
                 .getId();
 
-        boolean replaced = accounts.replacePasswordHash(id, "not-a-hash", "another-hash");
+        Optional<AppUser> replaced = accounts.replacePasswordHash(id, "not-a-hash", "another-hash");
 
-        assertThat(replaced).isTrue();
+        assertThat(replaced).isPresent();
         assertThat(asOwner()
                         .queryForObject(
                                 "SELECT password_hash || ' ' || age_group || ' ' || adult_from FROM core.app_user"
@@ -128,18 +131,34 @@ class AccountsIT extends IntegrationTestBase {
                 .getId();
         asOwner().update("UPDATE core.app_user SET password_hash = 'set-in-the-meantime' WHERE id = ?", id);
 
-        boolean replaced = accounts.replacePasswordHash(id, "not-a-hash", "another-hash");
+        Optional<AppUser> replaced = accounts.replacePasswordHash(id, "not-a-hash", "another-hash");
 
-        assertThat(replaced).isFalse();
+        assertThat(replaced).isEmpty();
         assertThat(asOwner().queryForObject("SELECT password_hash FROM core.app_user WHERE id = ?", String.class, id))
                 .isEqualTo("set-in-the-meantime");
     }
 
     @Test
-    void replacingTheHashOfAnAccountThatIsGoneChangesNothingAndIsNotAnError() {
-        boolean replaced = accounts.replacePasswordHash(-1L, "not-a-hash", "another-hash");
+    void anAddressIsNotCorrectedOverAHashOtherThanTheOneThatWasChecked() {
+        Long id = accounts.create(aLearnerUnder18(), List.of(ConsentKind.MAIN), idOfThePolicy(), MOMENT)
+                .getId();
+        asOwner().update("UPDATE core.app_user SET password_hash = 'set-in-the-meantime' WHERE id = ?", id);
 
-        assertThat(replaced).isFalse();
+        assertThatThrownBy(
+                        () -> accounts.correctEmail(id, "not-a-hash", "carla.right@account-creation.test", user -> {}))
+                .isInstanceOfSatisfying(
+                        RefusalException.class,
+                        refusal -> assertThat(refusal.getErrorCode()).isEqualTo(ErrorCode.UNAUTHENTICATED));
+
+        assertThat(asOwner().queryForObject("SELECT email FROM core.app_user WHERE id = ?", String.class, id))
+                .isEqualTo(EMAIL);
+    }
+
+    @Test
+    void replacingTheHashOfAnAccountThatIsGoneChangesNothingAndIsNotAnError() {
+        Optional<AppUser> replaced = accounts.replacePasswordHash(-1L, "not-a-hash", "another-hash");
+
+        assertThat(replaced).isEmpty();
 
         Integer users = asOwner()
                 .queryForObject(

@@ -82,14 +82,14 @@ class UserSessionsTest {
         String onAnotherDevice = store.sessionOf(ANNA);
         String ofTheRequest = store.sessionOf(ANNA);
         MapSession kept = store.findById(onAnotherDevice);
-        kept.setAttribute(PasswordMarkFilter.SESSION_ATTRIBUTE, "the-mark-of-an-earlier-password");
+        kept.setAttribute(SessionCheckFilter.SESSION_ATTRIBUTE, "the-mark-of-an-earlier-password");
         store.save(kept);
 
         userSessions.refreshOthers(
                 new SignedInUser(ANNA, "anna@example.com", Set.of(Role.LEARNER, Role.TEACHER)), ofTheRequest);
 
         // A session let in by an earlier password must not get a fresh mark with the fresh data.
-        assertThat((String) store.findById(onAnotherDevice).getAttribute(PasswordMarkFilter.SESSION_ATTRIBUTE))
+        assertThat((String) store.findById(onAnotherDevice).getAttribute(SessionCheckFilter.SESSION_ATTRIBUTE))
                 .isEqualTo("the-mark-of-an-earlier-password");
     }
 

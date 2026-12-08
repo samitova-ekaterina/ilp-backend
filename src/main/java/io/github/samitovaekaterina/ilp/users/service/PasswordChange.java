@@ -5,6 +5,7 @@ import io.github.samitovaekaterina.ilp.common.error.InvalidInputException;
 import io.github.samitovaekaterina.ilp.common.error.InvalidInputException.Violation;
 import io.github.samitovaekaterina.ilp.common.error.RefusalException;
 import io.github.samitovaekaterina.ilp.common.log.EventLog;
+import io.github.samitovaekaterina.ilp.common.security.SessionStart;
 import io.github.samitovaekaterina.ilp.common.security.UserSessions;
 import io.github.samitovaekaterina.ilp.users.model.AppUser;
 import java.util.ArrayList;
@@ -51,10 +52,10 @@ public class PasswordChange {
 
     /**
      * Changes the password; the session the request came with goes on, the other sessions of the person end. Names
-     * every broken rule in one list with the faults the check of the form has found. Returns the mark of the new
-     * password: the session that goes on is let in by it from now on.
+     * every broken rule in one list with the faults the check of the form has found. Returns what the session that
+     * goes on holds from now on: it is let in by the new password.
      */
-    public String change(
+    public SessionStart change(
             Long userId,
             String typedCurrentPassword,
             String newPassword,
@@ -77,16 +78,16 @@ public class PasswordChange {
         if (!faults.isEmpty()) {
             throw new InvalidInputException(faults);
         }
-        String newHash = passwordEncoder.encode(newPassword);
         // Replaced during the check, by a letter or on another device: the session of this request is over with it.
-        if (!accounts.replacePasswordHash(userId, checkedHash, newHash)) {
-            EVENTS.refusal(PASSWORD_CHANGE, ErrorCode.UNAUTHENTICATED, userId);
-            throw new RefusalException(ErrorCode.UNAUTHENTICATED);
-        }
+        AppUser changed = accounts.replacePasswordHash(userId, checkedHash, passwordEncoder.encode(newPassword))
+                .orElseThrow(() -> {
+                    EVENTS.refusal(PASSWORD_CHANGE, ErrorCode.UNAUTHENTICATED, userId);
+                    return new RefusalException(ErrorCode.UNAUTHENTICATED);
+                });
         EVENTS.event(PASSWORD_CHANGE, userId);
         // Whoever else is signed in with the old password, on another device, is not signed in any more.
         userSessions.closeOthers(userId, sessionToKeep);
-        passwordChangedNotice.sendTo(user);
-        return PasswordMark.of(newHash);
+        passwordChangedNotice.sendTo(changed);
+        return SignedInUsers.current(changed);
     }
 }

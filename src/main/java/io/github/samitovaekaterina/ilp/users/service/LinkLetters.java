@@ -45,11 +45,12 @@ public class LinkLetters {
             log.warn("A letter with a link was not sent: the address of the front end is not set");
             return;
         }
-        String value = oneTimeLinks.issue(user, letter.purpose(), settings.lifetimeOf(letter.purpose()));
-        Locale language = LetterLanguage.of(user, languageService);
+        // The address and the language come with the link: a letter must not carry a new link to an earlier address.
+        IssuedLink issued = oneTimeLinks.issue(user, letter.purpose(), settings.lifetimeOf(letter.purpose()));
+        Locale language = LetterLanguage.of(issued.owner(), languageService);
         String subject = messages.getMessage(letter.subject(), null, language);
-        String link = settings.linkTo(letter.screenPath(), value);
+        String link = settings.linkTo(letter.screenPath(), issued.value());
         String text = messages.getMessage(letter.text(), new Object[] {link}, language);
-        mailQueue.sendLater(new Mail(user.getEmail(), subject, text));
+        mailQueue.sendLater(new Mail(issued.owner().getEmail(), subject, text));
     }
 }

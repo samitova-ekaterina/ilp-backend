@@ -76,11 +76,7 @@ public class SignInService {
         attemptCounter.forget(AttemptKind.SIGN_IN, email);
         // A hash made with weaker settings than the current ones is replaced while the password is at hand.
         if (passwordEncoder.upgradeEncoding(hash)) {
-            String stronger = passwordEncoder.encode(password);
-            // Refused when the password was replaced during the check: the old one must not come back.
-            if (accounts.replacePasswordHash(user.get().getId(), hash, stronger)) {
-                hash = stronger;
-            }
+            hash = upgrade(user.get().getId(), password, hash);
         }
         // The day is the first day of the month after the 18th birthday; the person does not have to ask for it.
         LocalDate adultFrom = user.get().getAdultFrom();
@@ -89,5 +85,22 @@ public class SignInService {
         }
         EVENTS.event(SIGN_IN, user.get().getId());
         return SignedInUsers.start(user.get(), hash);
+    }
+
+    // Returns the hash the session is let in by: the stronger one, or the one another request has saved meanwhile.
+    private String upgrade(Long userId, String password, String checkedHash) {
+        String stronger = passwordEncoder.encode(password);
+        // Refused when the hash was replaced during the check: neither the old password nor a weaker hash comes back.
+        if (accounts.replacePasswordHash(userId, checkedHash, stronger).isPresent()) {
+            return stronger;
+        }
+        // Another sign-in may have saved its own stronger hash of the same password: then this sign-in fits it too.
+        // An account removed in the meantime is checked against the hash nobody knows: it fits no password.
+        String now = accounts.findById(userId).map(AppUser::getPasswordHash).orElse(hashForAnUnknownAddress);
+        if (!passwordEncoder.matches(password, now)) {
+            EVENTS.refusal(SIGN_IN, ErrorCode.INVALID_CREDENTIALS, userId);
+            throw new RefusalException(ErrorCode.INVALID_CREDENTIALS);
+        }
+        return now;
     }
 }

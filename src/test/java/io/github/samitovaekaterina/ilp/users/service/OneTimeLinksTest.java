@@ -13,8 +13,14 @@ import io.github.samitovaekaterina.ilp.users.model.AgeGroup;
 import io.github.samitovaekaterina.ilp.users.model.AppUser;
 import io.github.samitovaekaterina.ilp.users.model.LinkPurpose;
 import io.github.samitovaekaterina.ilp.users.model.RegistrationRole;
+import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.ZoneId;
+import java.time.ZoneOffset;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Optional;
 import org.junit.jupiter.api.Test;
 import org.springframework.test.util.ReflectionTestUtils;
 
@@ -30,8 +36,51 @@ class OneTimeLinksTest {
     private final AppUser boris = user(2, "boris@example.com");
 
     @Test
+    void theLinkComesWithTheAccountAsTheLockHasReadItAndNotAsTheCallerHadReadIt() {
+        AppUser annaNow = user(1, "anna.corrected@example.com");
+        stored.accountsById = id -> id == 1 ? Optional.of(annaNow) : Optional.empty();
+
+        IssuedLink issued = links.issue(anna, LinkPurpose.EMAIL_CONFIRMATION, LIFETIME);
+
+        assertThat(issued.owner()).isSameAs(annaNow);
+        assertThat(stored.rows.get(0).getAppUser()).isSameAs(annaNow);
+    }
+
+    @Test
+    void theClockIsReadOnlyAfterTheAccountIsLockedWhenALinkIsGivenAndWhenItIsUsed() {
+        // How many locks there were each time the clock was asked: a time read before the wait would be stale.
+        List<Integer> locksAtEachReading = new ArrayList<>();
+        Clock watched = new Clock() {
+            @Override
+            public Instant instant() {
+                locksAtEachReading.add(stored.lockedUsers.size());
+                return START;
+            }
+
+            @Override
+            public ZoneId getZone() {
+                return ZoneOffset.UTC;
+            }
+
+            @Override
+            public Clock withZone(ZoneId zone) {
+                return this;
+            }
+        };
+        OneTimeLinks withTheWatchedClock = stored.links(watched);
+
+        String value = withTheWatchedClock
+                .issue(anna, LinkPurpose.EMAIL_CONFIRMATION, LIFETIME)
+                .value();
+        withTheWatchedClock.use(value, LinkPurpose.EMAIL_CONFIRMATION);
+
+        assertThat(locksAtEachReading).containsExactly(1, 2);
+    }
+
+    @Test
     void theValueItselfIsNotStoredOnlyItsHash() {
-        String value = links.issue(anna, LinkPurpose.EMAIL_CONFIRMATION, LIFETIME);
+        String value =
+                links.issue(anna, LinkPurpose.EMAIL_CONFIRMATION, LIFETIME).value();
 
         assertThat(value).matches("[A-Za-z0-9_-]{43}");
         assertThat(stored.rows).hasSize(1);
@@ -52,15 +101,18 @@ class OneTimeLinksTest {
 
     @Test
     void twoLinksNeverCarryTheSameValue() {
-        String first = links.issue(anna, LinkPurpose.EMAIL_CONFIRMATION, LIFETIME);
-        String second = links.issue(boris, LinkPurpose.EMAIL_CONFIRMATION, LIFETIME);
+        String first =
+                links.issue(anna, LinkPurpose.EMAIL_CONFIRMATION, LIFETIME).value();
+        String second =
+                links.issue(boris, LinkPurpose.EMAIL_CONFIRMATION, LIFETIME).value();
 
         assertThat(first).isNotEqualTo(second);
     }
 
     @Test
     void aLinkWorksOnceForTheUserItWasSentTo() {
-        String value = links.issue(anna, LinkPurpose.EMAIL_CONFIRMATION, LIFETIME);
+        String value =
+                links.issue(anna, LinkPurpose.EMAIL_CONFIRMATION, LIFETIME).value();
 
         assertThat(links.use(value, LinkPurpose.EMAIL_CONFIRMATION)).isSameAs(anna);
 
@@ -69,7 +121,8 @@ class OneTimeLinksTest {
 
     @Test
     void aLinkWorksUntilTheLastMomentOfItsTime() {
-        String value = links.issue(anna, LinkPurpose.EMAIL_CONFIRMATION, LIFETIME);
+        String value =
+                links.issue(anna, LinkPurpose.EMAIL_CONFIRMATION, LIFETIME).value();
         clock.advance(LIFETIME.minusNanos(1000));
 
         assertThat(links.use(value, LinkPurpose.EMAIL_CONFIRMATION)).isSameAs(anna);
@@ -77,7 +130,8 @@ class OneTimeLinksTest {
 
     @Test
     void aLinkDoesNotWorkFromTheMomentItsTimeHasPassed() {
-        String value = links.issue(anna, LinkPurpose.EMAIL_CONFIRMATION, LIFETIME);
+        String value =
+                links.issue(anna, LinkPurpose.EMAIL_CONFIRMATION, LIFETIME).value();
         clock.advance(LIFETIME);
 
         assertRefused(() -> links.use(value, LinkPurpose.EMAIL_CONFIRMATION), ErrorCode.LINK_EXPIRED);
@@ -87,7 +141,8 @@ class OneTimeLinksTest {
 
     @Test
     void aUsedLinkIsNamedUsedAlsoAfterItsTimeHasPassed() {
-        String value = links.issue(anna, LinkPurpose.EMAIL_CONFIRMATION, LIFETIME);
+        String value =
+                links.issue(anna, LinkPurpose.EMAIL_CONFIRMATION, LIFETIME).value();
         links.use(value, LinkPurpose.EMAIL_CONFIRMATION);
         clock.advance(LIFETIME.plusHours(1));
 
@@ -107,7 +162,7 @@ class OneTimeLinksTest {
 
     @Test
     void aLinkForOnePurposeIsUnknownToTheOtherAndStaysUnused() {
-        String value = links.issue(anna, LinkPurpose.PASSWORD_RESET, LIFETIME);
+        String value = links.issue(anna, LinkPurpose.PASSWORD_RESET, LIFETIME).value();
 
         assertThatThrownBy(() -> links.use(value, LinkPurpose.EMAIL_CONFIRMATION))
                 .isInstanceOf(InvalidInputException.class);
@@ -116,8 +171,10 @@ class OneTimeLinksTest {
 
     @Test
     void aNewLinkClosesTheEarlierLinkOfTheSameUserForTheSamePurpose() {
-        String earlier = links.issue(anna, LinkPurpose.EMAIL_CONFIRMATION, LIFETIME);
-        String newer = links.issue(anna, LinkPurpose.EMAIL_CONFIRMATION, LIFETIME);
+        String earlier =
+                links.issue(anna, LinkPurpose.EMAIL_CONFIRMATION, LIFETIME).value();
+        String newer =
+                links.issue(anna, LinkPurpose.EMAIL_CONFIRMATION, LIFETIME).value();
 
         assertRefused(() -> links.use(earlier, LinkPurpose.EMAIL_CONFIRMATION), ErrorCode.LINK_USED);
         assertThat(links.use(newer, LinkPurpose.EMAIL_CONFIRMATION)).isSameAs(anna);
@@ -125,8 +182,10 @@ class OneTimeLinksTest {
 
     @Test
     void aNewLinkLeavesTheLinksForAnotherPurposeAndOfAnotherUserOpen() {
-        String forThePassword = links.issue(anna, LinkPurpose.PASSWORD_RESET, LIFETIME);
-        String ofBoris = links.issue(boris, LinkPurpose.EMAIL_CONFIRMATION, LIFETIME);
+        String forThePassword =
+                links.issue(anna, LinkPurpose.PASSWORD_RESET, LIFETIME).value();
+        String ofBoris =
+                links.issue(boris, LinkPurpose.EMAIL_CONFIRMATION, LIFETIME).value();
 
         links.issue(anna, LinkPurpose.EMAIL_CONFIRMATION, LIFETIME);
 
@@ -136,7 +195,8 @@ class OneTimeLinksTest {
 
     @Test
     void theAccountIsLockedBeforeALinkIsGivenAndBeforeALinkIsUsed() {
-        String value = links.issue(anna, LinkPurpose.EMAIL_CONFIRMATION, LIFETIME);
+        String value =
+                links.issue(anna, LinkPurpose.EMAIL_CONFIRMATION, LIFETIME).value();
         assertThat(stored.lockedUsers).containsExactly(1L);
 
         links.use(value, LinkPurpose.EMAIL_CONFIRMATION);
@@ -150,9 +210,12 @@ class OneTimeLinksTest {
 
     @Test
     void theUnusedLinksOfAUserAreClosedForOnePurposeAndTheOtherLinksStayInForce() {
-        String closed = links.issue(anna, LinkPurpose.EMAIL_CONFIRMATION, LIFETIME);
-        String forAnotherPurpose = links.issue(anna, LinkPurpose.PASSWORD_RESET, LIFETIME);
-        String ofAnotherUser = links.issue(boris, LinkPurpose.EMAIL_CONFIRMATION, LIFETIME);
+        String closed =
+                links.issue(anna, LinkPurpose.EMAIL_CONFIRMATION, LIFETIME).value();
+        String forAnotherPurpose =
+                links.issue(anna, LinkPurpose.PASSWORD_RESET, LIFETIME).value();
+        String ofAnotherUser =
+                links.issue(boris, LinkPurpose.EMAIL_CONFIRMATION, LIFETIME).value();
 
         links.closeUnused(anna, LinkPurpose.EMAIL_CONFIRMATION);
 
@@ -163,7 +226,7 @@ class OneTimeLinksTest {
 
     @Test
     void aLinkIsUsedAndItsUserIsChangedTogether() {
-        String value = links.issue(anna, LinkPurpose.PASSWORD_RESET, LIFETIME);
+        String value = links.issue(anna, LinkPurpose.PASSWORD_RESET, LIFETIME).value();
 
         AppUser changed = links.use(value, LinkPurpose.PASSWORD_RESET, user -> user.changePasswordHash("a-new-hash"));
 
@@ -174,7 +237,7 @@ class OneTimeLinksTest {
 
     @Test
     void aLinkThatIsRefusedChangesNothingInItsUser() {
-        String value = links.issue(anna, LinkPurpose.PASSWORD_RESET, LIFETIME);
+        String value = links.issue(anna, LinkPurpose.PASSWORD_RESET, LIFETIME).value();
         clock.advance(LIFETIME);
 
         assertRefused(
@@ -186,7 +249,7 @@ class OneTimeLinksTest {
 
     @Test
     void aLinkThatWouldWorkPassesTheCheckAndIsNotUsedUpByIt() {
-        String value = links.issue(anna, LinkPurpose.PASSWORD_RESET, LIFETIME);
+        String value = links.issue(anna, LinkPurpose.PASSWORD_RESET, LIFETIME).value();
 
         links.check(value, LinkPurpose.PASSWORD_RESET);
         links.check(value, LinkPurpose.PASSWORD_RESET);
@@ -197,10 +260,12 @@ class OneTimeLinksTest {
 
     @Test
     void theCheckRefusesALinkForTheSameReasonsAsTheUseOfIt() {
-        String used = links.issue(anna, LinkPurpose.PASSWORD_RESET, LIFETIME);
+        String used = links.issue(anna, LinkPurpose.PASSWORD_RESET, LIFETIME).value();
         links.use(used, LinkPurpose.PASSWORD_RESET);
-        String forAnotherPurpose = links.issue(anna, LinkPurpose.EMAIL_CONFIRMATION, LIFETIME);
-        String outOfTime = links.issue(boris, LinkPurpose.PASSWORD_RESET, LIFETIME);
+        String forAnotherPurpose =
+                links.issue(anna, LinkPurpose.EMAIL_CONFIRMATION, LIFETIME).value();
+        String outOfTime =
+                links.issue(boris, LinkPurpose.PASSWORD_RESET, LIFETIME).value();
         clock.advance(LIFETIME);
 
         assertRefused(() -> links.check(used, LinkPurpose.PASSWORD_RESET), ErrorCode.LINK_USED);

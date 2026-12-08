@@ -3,6 +3,7 @@ package io.github.samitovaekaterina.ilp.mail.service;
 import java.time.Duration;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.TimeUnit;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -38,8 +39,14 @@ public class BackgroundMailQueue implements MailQueue, DisposableBean {
 
     @Override
     public void sendLater(Mail mail) {
-        // A letter that could not be sent changes nothing here: the mail service has written it to the log.
-        sender.execute(() -> mailService.send(mail));
+        try {
+            // A letter that could not be sent changes nothing here: the mail service has written it to the log.
+            sender.execute(() -> mailService.send(mail));
+        } catch (RejectedExecutionException stopping) {
+            // A stopping queue takes no new work, yet a preparation it has taken hands its letter over now: its link
+            // is saved already and the earlier one closed, so the letter is sent at once instead of being lost.
+            mailService.send(mail);
+        }
     }
 
     @Override

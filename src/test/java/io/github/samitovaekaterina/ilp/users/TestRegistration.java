@@ -127,6 +127,11 @@ public final class TestRegistration {
 
     private final List<AppUser> usersOfOthers = new ArrayList<>();
 
+    {
+        // A lock taken by the links reads the account the way a lock of the database does: as it is at that moment.
+        links.accountsById = id -> new Users().findById(id);
+    }
+
     public RegistrationService service() {
         Clock clock = Clock.fixed(NOW, ZoneOffset.UTC);
         CountryService countries =
@@ -244,7 +249,8 @@ public final class TestRegistration {
     public Accounts accounts() {
         return new Accounts(new Users(), new Consents()) {
             @Override
-            public AppUser correctEmail(Long userId, String email, Consumer<AppUser> inTheSameOperation) {
+            public AppUser correctEmail(
+                    Long userId, String checkedHash, String email, Consumer<AppUser> inTheSameOperation) {
                 // What the database does at the end of the operation, when it refuses the changed row.
                 if (anotherAccountTakesTheAddressFirst) {
                     anotherAccount(email);
@@ -253,7 +259,7 @@ public final class TestRegistration {
                 if (theDatabaseRefusesTheCorrection) {
                     throw new DataIntegrityViolationException("ck_app_user__something_else");
                 }
-                return super.correctEmail(userId, email, inTheSameOperation);
+                return super.correctEmail(userId, checkedHash, email, inTheSameOperation);
             }
         };
     }

@@ -14,6 +14,7 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.function.Function;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.springframework.test.util.ReflectionTestUtils;
@@ -34,6 +35,9 @@ public final class TestLinks {
 
     /** The numbers of the users whose rows were locked by the operations with links, in the order of the locks. */
     public final List<Long> lockedUsers = new ArrayList<>();
+
+    /** Where a lock finds the row of an account; without accounts the links keep the user object they are given. */
+    public Function<Long, Optional<AppUser>> accountsById = id -> Optional.empty();
 
     public OneTimeLinks links(Clock clock) {
         return new OneTimeLinks(new Rows(), new Locks(), clock);
@@ -113,7 +117,7 @@ public final class TestLinks {
         @Override
         public Optional<AppUser> lockById(Long id) {
             lockedUsers.add(id);
-            return Optional.empty();
+            return accountsById.apply(id);
         }
     }
 }

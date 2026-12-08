@@ -88,9 +88,10 @@ class RegistrationServiceTest {
     @Test
     void theSessionOfANewAccountBeginsWithTheMarkOfItsPassword() {
         String mark =
-                service.register(validForm().toCommand(), NO_FAULTS_OF_THE_FORM).passwordMark();
+                service.register(validForm().toCommand(), NO_FAULTS_OF_THE_FORM).signInMark();
 
-        assertThat(mark).isEqualTo(PasswordMark.of("hashed:" + TestRegistration.GOOD_PASSWORD));
+        assertThat(mark)
+                .isEqualTo(SignInMark.of("hashed:" + TestRegistration.GOOD_PASSWORD, "anna.learner@example.com"));
     }
 
     @Test

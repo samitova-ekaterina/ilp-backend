@@ -8,18 +8,22 @@ import io.github.samitovaekaterina.ilp.common.error.InvalidInputException;
 import io.github.samitovaekaterina.ilp.common.error.InvalidInputException.Violation;
 import io.github.samitovaekaterina.ilp.common.error.RefusalException;
 import io.github.samitovaekaterina.ilp.common.security.Role;
+import io.github.samitovaekaterina.ilp.common.security.SessionStart;
 import io.github.samitovaekaterina.ilp.common.security.SignedInUser;
 import io.github.samitovaekaterina.ilp.common.time.TestClock;
 import io.github.samitovaekaterina.ilp.mail.service.Mail;
 import io.github.samitovaekaterina.ilp.users.TestLinks;
 import io.github.samitovaekaterina.ilp.users.TestMailTexts;
 import io.github.samitovaekaterina.ilp.users.TestRegistration;
+import io.github.samitovaekaterina.ilp.users.model.AgeGroup;
 import io.github.samitovaekaterina.ilp.users.model.AppUser;
+import io.github.samitovaekaterina.ilp.users.model.RegistrationRole;
 import java.time.Duration;
 import java.util.List;
 import java.util.Set;
 import org.junit.jupiter.api.Test;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.test.util.ReflectionTestUtils;
 
 class EmailCorrectionTest {
 
@@ -46,12 +50,16 @@ class EmailCorrectionTest {
 
     @Test
     void theNewAddressIsSavedInTheFormAnAddressIsStoredInAndTheSessionIsToldAboutIt() {
-        SignedInUser corrected =
+        SessionStart corrected =
                 correction.correct(ANNA, CURRENT, "  Anna@Example.COM ", sessionOfTheRequest, NO_FAULTS);
 
         assertThat(anna.getEmail()).isEqualTo(RIGHT);
         assertThat(anna.isEmailConfirmed()).isFalse();
-        assertThat(corrected).isEqualTo(new SignedInUser(ANNA, RIGHT, Set.of(Role.LEARNER)));
+        assertThat(corrected.user()).isEqualTo(new SignedInUser(ANNA, RIGHT, Set.of(Role.LEARNER)));
+        // The session of the request goes on with the new address; one let in by the earlier address does not.
+        assertThat(corrected.signInMark())
+                .isEqualTo(SignInMark.of(anna))
+                .isNotEqualTo(SignInMark.of(anna.getPasswordHash(), MISTYPED));
     }
 
     @Test
@@ -102,6 +110,43 @@ class EmailCorrectionTest {
         correction.correct(ANNA, CURRENT, RIGHT, sessionOfTheRequest, NO_FAULTS);
 
         assertThat(registration.sessions.open()).containsExactly(sessionOfTheRequest, ofSomeoneElse);
+    }
+
+    @Test
+    void aLetterAskedForBeforeTheCorrectionGoesToTheCorrectedAddressAndItsLinkConfirmsThatAddress() {
+        AppUser readBeforeTheCorrection = new AppUser(
+                MISTYPED,
+                anna.getPasswordHash(),
+                TestRegistration.ID_OF_LITHUANIA,
+                AgeGroup.ADULT,
+                RegistrationRole.LEARNER,
+                TestRegistration.ID_OF_RUSSIAN,
+                TestRegistration.NOW,
+                "Europe/Vilnius",
+                null);
+        ReflectionTestUtils.setField(readBeforeTheCorrection, "id", ANNA);
+        correction.correct(ANNA, CURRENT, RIGHT, sessionOfTheRequest, NO_FAULTS);
+
+        confirmation.sendLetterTo(readBeforeTheCorrection);
+
+        List<Mail> letters = registration.queuedLetters.letters();
+        assertThat(letters).hasSize(2);
+        assertThat(letters.get(1).to()).isEqualTo(RIGHT);
+        confirmation.confirm(TestLinks.valueFrom(letters.get(1)));
+        assertThat(anna.isEmailConfirmed()).isTrue();
+    }
+
+    @Test
+    void aPasswordReplacedDuringTheCheckCorrectsNoAddressClosesNoSessionAndWritesNoLetter() {
+        String onAnotherDevice = registration.sessions.sessionOf(ANNA);
+        registration.encoder.duringTheCheck = () -> anna.changePasswordHash("hashed:a password set by a letter");
+
+        assertRefused(
+                () -> correction.correct(ANNA, CURRENT, RIGHT, sessionOfTheRequest, NO_FAULTS),
+                ErrorCode.UNAUTHENTICATED);
+
+        assertNothingHasChanged();
+        assertThat(registration.sessions.open()).containsExactly(sessionOfTheRequest, onAnotherDevice);
     }
 
     @Test

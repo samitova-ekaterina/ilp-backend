@@ -90,7 +90,7 @@ class SessionSignInTest {
     void theSessionKeepsTheMarkOfThePasswordThePersonWasLetInBy() {
         signIn.signIn(start, request, response);
 
-        assertThat(request.getSession(false).getAttribute(PasswordMarkFilter.SESSION_ATTRIBUTE))
+        assertThat(request.getSession(false).getAttribute(SessionCheckFilter.SESSION_ATTRIBUTE))
                 .isEqualTo("the-mark-of-the-password");
     }
 
@@ -100,20 +100,28 @@ class SessionSignInTest {
 
         signIn.refresh(new SignedInUser(42L, "anna.new@example.com", Set.of(Role.LEARNER)), request, response);
 
-        assertThat(request.getSession(false).getAttribute(PasswordMarkFilter.SESSION_ATTRIBUTE))
+        assertThat(request.getSession(false).getAttribute(SessionCheckFilter.SESSION_ATTRIBUTE))
                 .isEqualTo("the-mark-of-the-password");
     }
 
     @Test
-    void afterAChangeOfThePasswordTheSameSessionKeepsTheMarkOfTheNewOne() {
+    void afterAChangeOfTheSignInDataTheSameSessionGoesOnWithTheNewDataAndTheNewMark() {
         signIn.signIn(start, request, response);
         String idOfTheSession = request.getSession(false).getId();
+        SignedInUser withANewAddress = new SignedInUser(42L, "anna.new@example.com", Set.of(Role.LEARNER));
+        MockHttpServletResponse answerOfTheNextRequest = new MockHttpServletResponse();
 
-        signIn.passwordChanged("the-mark-of-the-new-password", request);
+        signIn.continueWith(
+                new SessionStart(withANewAddress, "the-mark-of-the-new-data"), request, answerOfTheNextRequest);
 
         assertThat(request.getSession(false).getId()).isEqualTo(idOfTheSession);
-        assertThat(request.getSession(false).getAttribute(PasswordMarkFilter.SESSION_ATTRIBUTE))
-                .isEqualTo("the-mark-of-the-new-password");
+        assertThat(request.getSession(false).getAttribute(SessionCheckFilter.SESSION_ATTRIBUTE))
+                .isEqualTo("the-mark-of-the-new-data");
+        SecurityContext remembered = (SecurityContext) request.getSession(false)
+                .getAttribute(HttpSessionSecurityContextRepository.SPRING_SECURITY_CONTEXT_KEY);
+        assertThat(remembered.getAuthentication().getPrincipal()).isEqualTo(withANewAddress);
+        // The session goes on, so the anti-forgery token stays as it was.
+        assertThat(answerOfTheNextRequest.getHeaders("Set-Cookie")).isEmpty();
     }
 
     @Test

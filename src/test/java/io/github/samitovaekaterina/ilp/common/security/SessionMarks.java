@@ -16,7 +16,7 @@ public final class SessionMarks {
 
     /** The mark the session keeps, or null when it keeps none. */
     public static String keptBy(HttpSession session) {
-        return (String) session.getAttribute(PasswordMarkFilter.SESSION_ATTRIBUTE);
+        return (String) session.getAttribute(SessionCheckFilter.SESSION_ATTRIBUTE);
     }
 
     /**
@@ -29,8 +29,8 @@ public final class SessionMarks {
         session.setAttribute(
                 HttpSessionSecurityContextRepository.SPRING_SECURITY_CONTEXT_KEY,
                 new SecurityContextImpl(start.user().toAuthentication()));
-        if (start.passwordMark() != null) {
-            session.setAttribute(PasswordMarkFilter.SESSION_ATTRIBUTE, start.passwordMark());
+        if (start.signInMark() != null) {
+            session.setAttribute(SessionCheckFilter.SESSION_ATTRIBUTE, start.signInMark());
         }
         store.save(session);
         // The session cookie carries the id in Base64: this is how Spring Session writes it.

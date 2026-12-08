@@ -158,7 +158,7 @@ class SecurityRulesTest {
     static class NoAccounts {
 
         @Bean
-        PasswordMarks passwordMarks() {
+        AccountsOfSessions accountsOfSessions() {
             return userId -> Optional.empty();
         }
     }

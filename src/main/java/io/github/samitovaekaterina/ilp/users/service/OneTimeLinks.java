@@ -49,18 +49,22 @@ public class OneTimeLinks {
         this.clock = clock;
     }
 
-    /** A new link of the user; the earlier unused links for the same purpose stop working. Returns the value. */
+    /**
+     * A new link of the user; the earlier unused links for the same purpose stop working. Returns the value with the
+     * account as it is now: its address may have been corrected since the given object was read.
+     */
     @Transactional
-    public String issue(AppUser user, LinkPurpose purpose, Duration lifetime) {
-        Instant now = clock.instant();
+    public IssuedLink issue(AppUser user, LinkPurpose purpose, Duration lifetime) {
         // Of two requests for a link at once the second waits here and then closes the link of the first.
         AppUser owner = appUserRepository.lockById(user.getId()).orElse(user);
+        // Read after the wait: a link saved by the request that waited less cannot be closed before it was made.
+        Instant now = clock.instant();
         oneTimeLinkRepository.closeUnused(owner, purpose, now);
         byte[] bytes = new byte[VALUE_BYTES];
         random.nextBytes(bytes);
         String value = Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
         oneTimeLinkRepository.save(new OneTimeLink(owner, purpose, Sha256.hex(value), now, now.plus(lifetime)));
-        return value;
+        return new IssuedLink(owner, value);
     }
 
     /**
@@ -69,10 +73,11 @@ public class OneTimeLinks {
      */
     @Transactional
     public AppUser use(String value, LinkPurpose purpose) {
-        Instant now = clock.instant();
         String tokenHash = Sha256.hex(value);
         // The account of the link is locked before the link: a change of the account going on now is finished first.
         oneTimeLinkRepository.findUserIdByTokenHash(tokenHash).ifPresent(appUserRepository::lockById);
+        // Read after the wait: the time of the link is judged at the moment it is used.
+        Instant now = clock.instant();
         OneTimeLink link = working(oneTimeLinkRepository.findByTokenHash(tokenHash), purpose, now);
         link.use(now);
         return link.getAppUser();

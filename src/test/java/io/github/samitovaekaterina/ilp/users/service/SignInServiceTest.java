@@ -154,40 +154,53 @@ class SignInServiceTest {
 
     @Test
     void theSessionBeginsWithTheMarkOfTheHashThePasswordFitted() {
-        assertThat(service.signIn(EMAIL, PASSWORD).passwordMark())
-                .isEqualTo(PasswordMark.of(MarkingEncoder.CURRENT + PASSWORD));
+        assertThat(service.signIn(EMAIL, PASSWORD).signInMark())
+                .isEqualTo(SignInMark.of(MarkingEncoder.CURRENT + PASSWORD, EMAIL));
     }
 
     @Test
     void whenThePasswordIsReplacedDuringTheCheckTheSessionBeginsWithTheMarkOfTheOldOne() {
         signIn.registration.encoder.duringTheCheck = () -> owner.changePasswordHash(HASH_SET_BY_A_LETTER);
 
-        String mark = service.signIn(EMAIL, PASSWORD).passwordMark();
+        String mark = service.signIn(EMAIL, PASSWORD).signInMark();
 
         // With the mark of the new password the session would go on although the old password let the person in.
         assertThat(mark)
-                .isEqualTo(PasswordMark.of(MarkingEncoder.CURRENT + PASSWORD))
-                .isNotEqualTo(PasswordMark.of(owner.getPasswordHash()));
+                .isEqualTo(SignInMark.of(MarkingEncoder.CURRENT + PASSWORD, EMAIL))
+                .isNotEqualTo(SignInMark.of(owner));
     }
 
     @Test
     void afterAHashIsReplacedByAStrongerOneTheSessionBeginsWithTheMarkOfTheStrongerOne() {
         ReflectionTestUtils.setField(owner, "passwordHash", MarkingEncoder.OLD + PASSWORD);
 
-        assertThat(service.signIn(EMAIL, PASSWORD).passwordMark())
-                .isEqualTo(PasswordMark.of(MarkingEncoder.CURRENT + PASSWORD))
-                .isEqualTo(PasswordMark.of(owner.getPasswordHash()));
+        assertThat(service.signIn(EMAIL, PASSWORD).signInMark())
+                .isEqualTo(SignInMark.of(MarkingEncoder.CURRENT + PASSWORD, EMAIL))
+                .isEqualTo(SignInMark.of(owner));
     }
 
     @Test
-    void aStrongerHashOfTheOldPasswordIsNotWrittenOverAPasswordReplacedDuringTheCheck() {
+    void aStrongerHashOfTheOldPasswordIsNotWrittenOverAPasswordReplacedDuringTheCheckAndTheSignInIsRefused() {
         ReflectionTestUtils.setField(owner, "passwordHash", MarkingEncoder.OLD + PASSWORD);
         signIn.registration.encoder.duringTheCheck = () -> owner.changePasswordHash(HASH_SET_BY_A_LETTER);
 
-        String mark = service.signIn(EMAIL, PASSWORD).passwordMark();
+        // The typed password fitted the hash of the moment before: it does not fit the account as it is now.
+        assertRefused(EMAIL, PASSWORD, ErrorCode.INVALID_CREDENTIALS, null);
 
         assertThat(owner.getPasswordHash()).isEqualTo(HASH_SET_BY_A_LETTER);
-        assertThat(mark).isEqualTo(PasswordMark.of(MarkingEncoder.OLD + PASSWORD));
+    }
+
+    @Test
+    void whenAnotherSignInHasSavedAStrongerHashOfTheSamePasswordThisSignInFitsItAndItsSessionGoesOn() {
+        ReflectionTestUtils.setField(owner, "passwordHash", MarkingEncoder.OLD + PASSWORD);
+        String savedByTheOther = MarkingEncoder.CURRENT + PASSWORD;
+        signIn.registration.encoder.duringTheCheck = () -> owner.changePasswordHash(savedByTheOther);
+
+        String mark = service.signIn(EMAIL, PASSWORD).signInMark();
+
+        assertThat(owner.getPasswordHash()).isEqualTo(savedByTheOther);
+        // With the mark of the weaker hash the next request would be refused although this sign-in was right.
+        assertThat(mark).isEqualTo(SignInMark.of(owner));
     }
 
     @Test

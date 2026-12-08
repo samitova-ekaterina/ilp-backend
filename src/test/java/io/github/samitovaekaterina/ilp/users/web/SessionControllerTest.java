@@ -9,7 +9,7 @@ import io.github.samitovaekaterina.ilp.common.security.SessionSignIn;
 import io.github.samitovaekaterina.ilp.common.security.SessionSignOut;
 import io.github.samitovaekaterina.ilp.users.TestRegistration;
 import io.github.samitovaekaterina.ilp.users.TestSignIn;
-import io.github.samitovaekaterina.ilp.users.service.AccountPasswordMarks;
+import io.github.samitovaekaterina.ilp.users.service.SessionAccounts;
 import java.net.URI;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -67,9 +67,10 @@ class SessionControllerTest {
         controller.signIn(new SignInRequest(EMAIL, TestRegistration.PASSWORD_OF_THE_OWNER), request, response);
 
         assertThat(SessionMarks.keptBy(request.getSession(false)))
-                .isEqualTo(new AccountPasswordMarks(signIn.registration.accounts())
-                        .currentOf(TestRegistration.ID_OF_THE_OWNER)
-                        .orElseThrow());
+                .isEqualTo(new SessionAccounts(signIn.registration.accounts())
+                        .current(TestRegistration.ID_OF_THE_OWNER)
+                        .orElseThrow()
+                        .signInMark());
     }
 
     @Test

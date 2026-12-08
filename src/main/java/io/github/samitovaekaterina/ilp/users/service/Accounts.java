@@ -68,12 +68,17 @@ public class Accounts {
 
     /**
      * Replaces the address of an account while it is not confirmed; the address is expected in the form it is
-     * stored in. The row is read again inside the operation: an address confirmed in the meantime is not replaced.
-     * What is handed over is done in the same operation, before the address is replaced: both are done or neither.
+     * stored in. The row is read again inside the operation: an address confirmed in the meantime is not replaced,
+     * and neither is one whose account no longer has the hash the typed password was checked against. What is handed
+     * over is done in the same operation, before the address is replaced: both are done or neither.
      */
     @Transactional
-    public AppUser correctEmail(Long userId, String email, Consumer<AppUser> inTheSameOperation) {
+    public AppUser correctEmail(Long userId, String checkedHash, String email, Consumer<AppUser> inTheSameOperation) {
         AppUser user = signedIn(userId);
+        // Replaced during the check, by a letter or on another device: the session that asks is over with it.
+        if (!user.getPasswordHash().equals(checkedHash)) {
+            throw new RefusalException(ErrorCode.UNAUTHENTICATED);
+        }
         if (user.isEmailConfirmed()) {
             throw new RefusalException(ErrorCode.EMAIL_ALREADY_CONFIRMED);
         }
@@ -140,16 +145,17 @@ public class Accounts {
 
     /**
      * Replaces the hash of the password when the account still has the hash the typed password was checked against,
-     * and tells whether it has: a password set in the meantime is not written over. The account is named by its
-     * number, not by its address: an address can be corrected, and then it may belong to someone else.
+     * and returns the account as it is now; empty when it has not: a password set in the meantime is not written
+     * over. The account is named by its number, not by its address: an address can be corrected, and then it may
+     * belong to someone else.
      */
     @Transactional
-    public boolean replacePasswordHash(Long userId, String checkedHash, String passwordHash) {
+    public Optional<AppUser> replacePasswordHash(Long userId, String checkedHash, String passwordHash) {
         Optional<AppUser> user = appUserRepository.lockById(userId);
         if (user.isEmpty() || !user.get().getPasswordHash().equals(checkedHash)) {
-            return false;
+            return Optional.empty();
         }
         user.get().changePasswordHash(passwordHash);
-        return true;
+        return user;
     }
 }

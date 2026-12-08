@@ -34,7 +34,7 @@ public class SessionSignIn {
         Authentication authentication = start.user().toAuthentication();
         remember(authentication, request, response);
         // Kept apart from the data of the user: refreshing those data must not renew the mark.
-        request.getSession().setAttribute(PasswordMarkFilter.SESSION_ATTRIBUTE, start.passwordMark());
+        request.getSession().setAttribute(SessionCheckFilter.SESSION_ATTRIBUTE, start.signInMark());
         // The token the visitor had before the sign-in is dropped; the next answer of the server brings a new one.
         antiForgery.onAuthentication(authentication, request, response);
     }
@@ -44,9 +44,13 @@ public class SessionSignIn {
         remember(user.toAuthentication(), request, response);
     }
 
-    /** The person has changed the password in the session of this request: the session goes on with the new mark. */
-    public void passwordChanged(String passwordMark, HttpServletRequest request) {
-        request.getSession().setAttribute(PasswordMarkFilter.SESSION_ATTRIBUTE, passwordMark);
+    /**
+     * The person has changed the password or the address in the session of this request: the session goes on with
+     * the new data and the new mark, while the other sessions are let in by the old mark no more.
+     */
+    public void continueWith(SessionStart start, HttpServletRequest request, HttpServletResponse response) {
+        remember(start.user().toAuthentication(), request, response);
+        request.getSession().setAttribute(SessionCheckFilter.SESSION_ATTRIBUTE, start.signInMark());
     }
 
     private void remember(Authentication authentication, HttpServletRequest request, HttpServletResponse response) {

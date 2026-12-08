@@ -48,11 +48,13 @@ class PasswordChangeTest {
 
     @Test
     void theChangeReturnsTheMarkOfTheNewPasswordForTheSessionThatGoesOn() {
-        String mark = passwordChange.change(ANNA, CURRENT, NEW_PASSWORD, sessionOfTheRequest, NO_FAULTS);
+        String mark = passwordChange
+                .change(ANNA, CURRENT, NEW_PASSWORD, sessionOfTheRequest, NO_FAULTS)
+                .signInMark();
 
         assertThat(mark)
-                .isEqualTo(PasswordMark.of(MarkingEncoder.CURRENT + NEW_PASSWORD))
-                .isEqualTo(PasswordMark.of(anna.getPasswordHash()));
+                .isEqualTo(SignInMark.of(MarkingEncoder.CURRENT + NEW_PASSWORD, EMAIL))
+                .isEqualTo(SignInMark.of(anna));
     }
 
     @Test

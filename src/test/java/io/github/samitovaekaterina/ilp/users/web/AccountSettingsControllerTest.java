@@ -13,7 +13,7 @@ import io.github.samitovaekaterina.ilp.common.time.TestClock;
 import io.github.samitovaekaterina.ilp.users.TestRegistration;
 import io.github.samitovaekaterina.ilp.users.TestRegistration.MarkingEncoder;
 import io.github.samitovaekaterina.ilp.users.model.AppUser;
-import io.github.samitovaekaterina.ilp.users.service.AccountPasswordMarks;
+import io.github.samitovaekaterina.ilp.users.service.SessionAccounts;
 import java.util.Set;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -75,7 +75,7 @@ class AccountSettingsControllerTest {
     void thePasswordOfThePersonOfTheSessionIsChangedAndOnlyTheSessionOfTheRequestGoesOn() {
         PasswordChangeRequest form = new PasswordChangeRequest(CURRENT, NEW_PASSWORD);
 
-        controller.changePassword(form, checked(form), signedIn(), request);
+        controller.changePassword(form, checked(form), signedIn(), request, response);
 
         assertThat(anna.getPasswordHash()).isEqualTo(MarkingEncoder.CURRENT + NEW_PASSWORD);
         assertThat(registration.sessions.open()).containsExactly(sessionOfTheRequest);
@@ -83,16 +83,18 @@ class AccountSettingsControllerTest {
 
     @Test
     void afterAChangeOfThePasswordTheSessionOfTheRequestKeepsTheMarkOfTheNewOne() {
-        AccountPasswordMarks marks = new AccountPasswordMarks(registration.accounts());
+        SessionAccounts marks = new SessionAccounts(registration.accounts());
         String markOfTheOldPassword =
-                marks.currentOf(TestRegistration.ID_OF_THE_OWNER).orElseThrow();
+                marks.current(TestRegistration.ID_OF_THE_OWNER).orElseThrow().signInMark();
         PasswordChangeRequest form = new PasswordChangeRequest(CURRENT, NEW_PASSWORD);
 
-        controller.changePassword(form, checked(form), signedIn(), request);
+        controller.changePassword(form, checked(form), signedIn(), request, response);
 
         assertThat(request.getSession(false).getId()).isEqualTo(sessionOfTheRequest);
         assertThat(SessionMarks.keptBy(request.getSession(false)))
-                .isEqualTo(marks.currentOf(TestRegistration.ID_OF_THE_OWNER).orElseThrow())
+                .isEqualTo(marks.current(TestRegistration.ID_OF_THE_OWNER)
+                        .orElseThrow()
+                        .signInMark())
                 .isNotEqualTo(markOfTheOldPassword);
     }
 
@@ -100,7 +102,7 @@ class AccountSettingsControllerTest {
     void aRefusedChangeOfThePasswordLeavesTheMarkOfTheSessionAsItWas() {
         PasswordChangeRequest form = new PasswordChangeRequest("not the password of the owner", NEW_PASSWORD);
 
-        assertThatThrownBy(() -> controller.changePassword(form, checked(form), signedIn(), request))
+        assertThatThrownBy(() -> controller.changePassword(form, checked(form), signedIn(), request, response))
                 .isInstanceOf(InvalidInputException.class);
 
         assertThat(SessionMarks.keptBy(request.getSession(false))).isNull();
@@ -119,6 +121,12 @@ class AccountSettingsControllerTest {
                 .getAttribute(HttpSessionSecurityContextRepository.SPRING_SECURITY_CONTEXT_KEY);
         assertThat(remembered.getAuthentication().getPrincipal())
                 .isEqualTo(new SignedInUser(TestRegistration.ID_OF_THE_OWNER, CORRECTED, Set.of(Role.LEARNER)));
+        // The session goes on with the mark of the new address: a session let in by the earlier one does not.
+        assertThat(SessionMarks.keptBy(request.getSession(false)))
+                .isEqualTo(new SessionAccounts(registration.accounts())
+                        .current(TestRegistration.ID_OF_THE_OWNER)
+                        .orElseThrow()
+                        .signInMark());
     }
 
     @Test
@@ -180,7 +188,7 @@ class AccountSettingsControllerTest {
         BindingResult checkOfTheForm = checked(form);
         checkOfTheForm.addError(fault("currentPassword", "NotBlank"));
 
-        assertThatThrownBy(() -> controller.changePassword(form, checkOfTheForm, signedIn(), request))
+        assertThatThrownBy(() -> controller.changePassword(form, checkOfTheForm, signedIn(), request, response))
                 .isInstanceOfSatisfying(
                         InvalidInputException.class,
                         refusal -> assertThat(refusal.getViolations())

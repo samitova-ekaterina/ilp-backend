@@ -1,6 +1,7 @@
 package io.github.samitovaekaterina.ilp.users.web;
 
 import io.github.samitovaekaterina.ilp.common.security.SessionSignIn;
+import io.github.samitovaekaterina.ilp.common.security.SessionStart;
 import io.github.samitovaekaterina.ilp.common.security.SignedInUser;
 import io.github.samitovaekaterina.ilp.common.web.FormFaults;
 import io.github.samitovaekaterina.ilp.users.service.EmailCorrection;
@@ -67,16 +68,17 @@ public class AccountSettingsController {
             @Valid @RequestBody PasswordChangeRequest body,
             BindingResult checkOfTheForm,
             Authentication authentication,
-            HttpServletRequest request) {
+            HttpServletRequest request,
+            HttpServletResponse response) {
         // The faults of the form are not answered at once: the service adds its rules, and one answer names all.
-        String markOfTheNewPassword = passwordChange.change(
+        SessionStart withTheNewPassword = passwordChange.change(
                 SignedInUser.from(authentication).id(),
                 body.currentPassword(),
                 body.password(),
                 request.getSession().getId(),
                 FormFaults.of(checkOfTheForm));
         // The session of this request goes on, so it is let in by the new password from now on.
-        sessionSignIn.passwordChanged(markOfTheNewPassword, request);
+        sessionSignIn.continueWith(withTheNewPassword, request, response);
     }
 
     @PutMapping("/email")
@@ -88,14 +90,14 @@ public class AccountSettingsController {
             HttpServletRequest request,
             HttpServletResponse response) {
         // As above: a wrong current password is named together with the faults of the form.
-        SignedInUser corrected = emailCorrection.correct(
+        SessionStart withTheNewAddress = emailCorrection.correct(
                 SignedInUser.from(authentication).id(),
                 body.currentPassword(),
                 body.email(),
                 request.getSession().getId(),
                 FormFaults.of(checkOfTheForm));
-        // The session remembers the address of the person, so it gets the new one.
-        sessionSignIn.refresh(corrected, request, response);
+        // The session goes on with the new address, and the other sessions are let in by the earlier one no more.
+        sessionSignIn.continueWith(withTheNewAddress, request, response);
     }
 
     // Without a body: the mark is only switched on. A second request changes nothing.

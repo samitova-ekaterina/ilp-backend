@@ -35,7 +35,7 @@ Masking protects against a reader of the database. The application itself works 
 
 ## Sessions
 
-A session is the record that a browser is signed in. The library Spring Session keeps it in two tables, `core.spring_session` and `core.spring_session_attributes`: the id of the session, the moments of its creation, last request and expiry, who is signed in, and a mark of the password the person was let in by. The mark is a SHA-256 hash of the stored hash of the password: it only tells whether the account still has that password, and neither the password nor its stored hash can be restored from it. A session holds no password.
+A session is the record that a browser is signed in. The library Spring Session keeps it in two tables, `core.spring_session` and `core.spring_session_attributes`: the id of the session, the moments of its creation, last request and expiry, who is signed in, and a mark of the sign-in data the person was let in by. The mark is a SHA-256 hash of the stored hash of the password together with the e-mail address: it only tells whether the account still has that password and that address, and neither the password, nor its stored hash, nor the address can be restored from it. A session holds no password.
 
 The id of a session is all a browser needs to act as the signed-in user, so both tables are closed to the reading role as a whole, without a masked view: a report needs nothing from a session. A session ends 30 days after it was created at the latest, and expired sessions are deleted by a clean-up that runs once an hour. When an account is erased, its sessions are deleted in the same transaction, so a browser that was signed in stops being signed in at once.
 

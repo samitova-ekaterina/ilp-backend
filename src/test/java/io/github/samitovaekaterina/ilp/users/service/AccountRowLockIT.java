@@ -101,8 +101,9 @@ class AccountRowLockIT extends IntegrationTestBase {
         }));
         assertThat(theFirstHoldsTheRow.await(10, TimeUnit.SECONDS)).isTrue();
 
-        Future<String> second =
-                threads.submit(() -> oneTimeLinks.issue(dana, LinkPurpose.EMAIL_CONFIRMATION, Duration.ofHours(1)));
+        Future<String> second = threads.submit(() -> oneTimeLinks
+                .issue(dana, LinkPurpose.EMAIL_CONFIRMATION, Duration.ofHours(1))
+                .value());
 
         assertThatThrownBy(() -> second.get(500, TimeUnit.MILLISECONDS)).isInstanceOf(TimeoutException.class);
         theFirstMayFinish.countDown();

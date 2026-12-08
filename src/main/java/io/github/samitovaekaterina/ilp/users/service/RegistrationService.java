@@ -207,7 +207,7 @@ public class RegistrationService {
         EVENTS.event(REGISTRATION, saved.getId());
         // After the account is saved: the person works at once, the letter with the link follows.
         emailConfirmation.sendLetterTo(saved);
-        return SignedInUsers.start(saved, saved.getPasswordHash());
+        return SignedInUsers.current(saved);
     }
 
     // The owner learns about the attempt from a letter. Repeated attempts are paused: otherwise anyone could fill

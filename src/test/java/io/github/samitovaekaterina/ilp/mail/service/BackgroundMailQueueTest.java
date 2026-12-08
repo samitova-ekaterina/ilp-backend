@@ -7,6 +7,8 @@ import java.util.List;
 import java.util.concurrent.AbstractExecutorService;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Test;
 
@@ -81,6 +83,31 @@ class BackgroundMailQueueTest {
         assertThat(prepared.await(10, TimeUnit.SECONDS)).isTrue();
         queue.destroy();
         assertThat(threads).containsExactly("mail-queue");
+        assertThat(sent.letters()).containsExactly(FIRST);
+    }
+
+    @Test
+    void aLetterOfAPreparationTakenBeforeTheStopIsSentAlthoughTheQueueTakesNoNewWork() throws InterruptedException {
+        ExecutorService sender = Executors.newSingleThreadExecutor();
+        BackgroundMailQueue queue = new BackgroundMailQueue(sent, sender);
+        CountDownLatch preparationTaken = new CountDownLatch(1);
+        CountDownLatch theQueueStops = new CountDownLatch(1);
+        queue.prepareLater(() -> {
+            preparationTaken.countDown();
+            try {
+                theQueueStops.await(10, TimeUnit.SECONDS);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+            queue.sendLater(FIRST);
+        });
+        assertThat(preparationTaken.await(10, TimeUnit.SECONDS)).isTrue();
+
+        // What the stop of the application does first: from now on the queue takes no new work.
+        sender.shutdown();
+        theQueueStops.countDown();
+
+        assertThat(sender.awaitTermination(10, TimeUnit.SECONDS)).isTrue();
         assertThat(sent.letters()).containsExactly(FIRST);
     }
 

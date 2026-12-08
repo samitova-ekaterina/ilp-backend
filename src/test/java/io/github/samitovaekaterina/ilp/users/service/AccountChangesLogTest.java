@@ -115,6 +115,26 @@ class AccountChangesLogTest {
     }
 
     @Test
+    void aCorrectionAfterThePasswordWasReplacedDuringTheCheckIsWrittenAsARefusalAndNotAsAChange() {
+        registration.encoder.duringTheCheck = () -> anna.changePasswordHash("hashed:a password set by a letter");
+
+        assertThatThrownBy(() -> correction.correct(ANNA, CURRENT, RIGHT, sessionOfTheRequest, NO_FAULTS))
+                .isInstanceOf(RefusalException.class);
+
+        assertThat(log.lines()).containsExactly("WARN email-correction refused: auth.unauthenticated, user 7");
+    }
+
+    @Test
+    void anAddressOfAnotherAccountIsNotWrittenAsTheEndOfASession() {
+        registration.anotherAccount("boris@example.com");
+
+        assertThatThrownBy(() -> correction.correct(ANNA, CURRENT, "boris@example.com", sessionOfTheRequest, NO_FAULTS))
+                .isInstanceOf(RefusalException.class);
+
+        assertThat(log.lines()).isEmpty();
+    }
+
+    @Test
     void aWrongCurrentPasswordIsWrittenAsARefusalWithTheNumberOfTheUserAndNoChangeIsWritten() {
         assertThatThrownBy(() -> passwordChange.change(ANNA, WRONG, NEW_PASSWORD, sessionOfTheRequest, NO_FAULTS))
                 .isInstanceOf(InvalidInputException.class);
