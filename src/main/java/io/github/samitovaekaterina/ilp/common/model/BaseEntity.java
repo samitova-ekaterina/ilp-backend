@@ -18,7 +18,9 @@ public abstract class BaseEntity {
         return id;
     }
 
+    // Both methods are final on purpose: neither a subclass nor a stand-in object of Hibernate may change them.
     @Override
+    @SuppressWarnings("java:S8947")
     public final boolean equals(Object other) {
         if (this == other) {
             return true;
@@ -32,6 +34,7 @@ public abstract class BaseEntity {
 
     // The same for every object of a class: a hash built on the id would change at the moment of saving.
     @Override
+    @SuppressWarnings("java:S8947")
     public final int hashCode() {
         return tableClass(this).hashCode();
     }

@@ -10,7 +10,7 @@ The list grows step by step: each step of the CI/CD plan adds the settings it ma
 |---|---|---|---|
 | The default branch is `develop` | GitHub: Settings, General, Default branch | The repository opens on the current state of the project. Pull requests go into `develop`, and an issue named in a pull request is closed when the pull request is merged | 07.12.2026 |
 | The Blueprint `ilp` is linked to the branch `develop` | Render: Blueprints, `ilp`, Settings, Branch | Render reads `render.yaml` from `develop`, so a merged change of the file reaches the service `ilp-backend`. Before, the Blueprint was linked to the branch `feature/4-first-deploy` | 07.12.2026 |
-| The organization `samitova-ekaterina` with the project `ilp-backend`, plan Free | SonarQube Cloud: sign-in with GitHub; the service is given access only to the repository `ilp-backend` | The service analyses the code of the back end in every pull request into `develop` and in `develop` itself | 08.12.2026 |
+| The organization `samitova-ekaterina` with the project `ilp-backend`, plan Free | SonarQube Cloud: sign-in with GitHub; the service is given access only to the repository `ilp-backend` | The service analyses the code of the back end in every pull request from this repository into `develop` and in `develop` itself | 08.12.2026 |
 | The secret `SONAR_TOKEN` | GitHub: Settings, Secrets and variables, Actions | The key with which the pipeline sends the code to SonarQube Cloud. The value is created in SonarQube Cloud and kept only in GitHub Secrets | 08.12.2026 |
 
 ## ilp-frontend
