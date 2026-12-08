@@ -108,8 +108,8 @@ jobs:
         run: ./gradlew jacocoTestReport jacocoTestCoverageVerification -x test -x integrationTest
       - name: Analyse the code with SonarQube Cloud
         id: analysis
-        # The free plan of the service analyses the main branch and the pull requests into it.
-        if: ${{ (github.event_name == 'pull_request' && github.base_ref == 'develop') || (github.event_name == 'push' && github.ref_name == 'develop') }}
+        # The free plan of the service analyses develop and the pull requests into it; a pull request from a fork gets no key.
+        if: ${{ (github.event_name == 'pull_request' && github.base_ref == 'develop' && github.event.pull_request.head.repo.full_name == github.repository) || (github.event_name != 'pull_request' && github.ref_name == 'develop') }}
         # The key is given to this step only. In a pull request the step waits for the verdict of the service and fails when it is negative.
         env:
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
@@ -127,6 +127,7 @@ jobs:
         if: always()
         env:
           ANALYSIS: ${{ steps.analysis.outcome }}
+          FROM_FORK: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository }}
         run: java .github/scripts/RunSummary.java tests >> "$GITHUB_STEP_SUMMARY"
 
   mutation:

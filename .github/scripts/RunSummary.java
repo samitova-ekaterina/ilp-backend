@@ -17,6 +17,8 @@ import javax.xml.stream.XMLStreamReader;
 public class RunSummary {
 
     private static final String NO_REPORT = "no report";
+    private static final String PROJECT_PAGE =
+            "https://sonarcloud.io/project/overview?id=samitova-ekaterina_ilp-backend";
 
     public static void main(String[] args) throws IOException, XMLStreamException {
         List<Row> rows =
@@ -26,7 +28,7 @@ public class RunSummary {
                             new Row("Fast tests", tests(Path.of("build/test-results/test"))),
                             new Row("Tests with a real PostgreSQL", tests(Path.of("build/test-results/integrationTest"))),
                             new Row("Coverage of lines", coverage(Path.of("build/reports/jacoco"))),
-                            new Row("Code analysis: SonarQube Cloud", outcome("ANALYSIS")));
+                            new Row("Code analysis: SonarQube Cloud", analysis()));
                     case "mutation" -> List.of(new Row(
                             "Mutants detected by the tests", mutants(Path.of("build/reports/pitest/mutations.xml"))));
                     case "libraries" -> List.of(
@@ -49,6 +51,20 @@ public class RunSummary {
             case "success" -> "passed";
             case "failure" -> "failed";
             default -> "not run";
+        };
+    }
+
+    /** In a pull request the step waits for the verdict of the service; in develop it only sends the report. */
+    private static String analysis() {
+        boolean verdict = "pull_request".equals(System.getenv("GITHUB_EVENT_NAME"));
+        return switch (String.valueOf(System.getenv("ANALYSIS"))) {
+            case "success" ->
+                verdict ? "passed" : "sent, the verdict is on [the page of the project](" + PROJECT_PAGE + ")";
+            case "failure" -> verdict ? "failed" : "not sent";
+            default ->
+                "true".equals(System.getenv("FROM_FORK"))
+                        ? "not run: a pull request from a fork gets no key of the service"
+                        : "not run";
         };
     }
 

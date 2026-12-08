@@ -52,7 +52,7 @@ The pipeline starts:
 |---|---|---|
 | Code style | Checks the code format with Spotless (`./gradlew spotlessCheck`) | The cheapest check goes first; the other jobs do not start when it fails |
 | Build | Compiles and assembles the application (`./gradlew assemble`) | Nothing is tested until the code builds |
-| Tests and coverage | Runs the unit tests and the integration tests with a real PostgreSQL in a container, checks that the tests cover at least 80 % of the lines (JaCoCo), then sends the code and the coverage report to SonarQube Cloud. In a pull request a negative verdict of the analysis fails the run | The tests show that the code works; the threshold does not let the coverage fall; the analysis reads the code itself and finds what the tests cannot see |
+| Tests and coverage | Runs the unit tests and the integration tests with a real PostgreSQL in a container, checks that the tests cover at least 80 % of the lines (JaCoCo), then sends the code and the coverage report to SonarQube Cloud. In a pull request the step waits for the verdict of the analysis, and a negative verdict fails the run. In `develop` the report is only sent: the summary of the run gives a link to the page with the verdict | The tests show that the code works; the threshold does not let the coverage fall; the analysis reads the code itself and finds what the tests cannot see |
 | Mutation tests | Changes the code in small ways and checks that the tests notice each change (PIT, threshold 80) | Shows that the tests check the behaviour and do not only run the lines |
 | Libraries: licences and vulnerabilities | Checks the licences of the libraries, builds the application file and scans the libraries inside it with Trivy; a critical vulnerability fails the run | A library with a wrong licence or a known critical vulnerability must not reach the deployed application |
 | All checks | Is green only when every other job is green | One job tells whether the whole run is green |
@@ -113,7 +113,7 @@ The project keeps one deployed environment. The branch `main` receives the code 
 ## Secrets and security
 
 - The repositories contain no password, key or token. The file `render.yaml` holds only the names of the secret settings; their values are typed in the closed settings of Render. The README of the back end lists them.
-- The pipeline of the back end uses one secret, the key of SonarQube Cloud. It is kept in GitHub Secrets under the name `SONAR_TOKEN` and is given only to the step that runs the analysis. The pipeline of the front end uses no secrets. Both pipelines have only the right to read the code.
+- The pipeline of the back end uses one secret, the key of SonarQube Cloud. It is kept in GitHub Secrets under the name `SONAR_TOKEN` and is given only to the step that runs the analysis. GitHub gives no secrets to a pull request from a fork, so the analysis is skipped for it and the summary of the run says why. The pipeline of the front end uses no secrets. Both pipelines have only the right to read the code.
 - Secret scanning and push protection of GitHub are on in both repositories.
 - The libraries are checked in every run: Trivy in the back end, `npm audit` in the front end, the licences in both. See [`library-checks.md`](library-checks.md).
 
@@ -158,7 +158,7 @@ The work goes for two complete directions: Quality Gates and Observability. For 
 | Observability | CI/CD logs in a separate storage | Planned |
 | Observability | Auto-tagging containers with versions | Planned: the commit and the version number as tags of the image |
 | Observability | Slack/Teams/Discord notifications | Planned: Teams |
-| Quality Gates | SonarQube or SonarCloud analysis; code smells, bugs, vulnerabilities | Done for the back end: SonarQube Cloud analyses every pull request into `develop` and the branch `develop` itself; in a pull request a negative verdict fails the run. The front end is checked by ESLint, Stylelint and Prettier in every run |
+| Quality Gates | SonarQube or SonarCloud analysis; code smells, bugs, vulnerabilities | Done for the back end: SonarQube Cloud analyses every pull request into `develop` from this repository and the branch `develop` itself; in a pull request a negative verdict fails the run. The front end is checked by ESLint, Stylelint and Prettier in every run |
 | Quality Gates | Test coverage > 70 % | Done: the threshold is 80 % in both repositories |
 | Quality Gates | Successful pipeline required | Planned: a ruleset for `develop` and `main` |
 | Quality Gates | Code review required | The project has one author, so GitHub cannot ask another person for an approval. Every change goes through a pull request and is reviewed before merging; the fixes made after a review are visible in the commit messages |
