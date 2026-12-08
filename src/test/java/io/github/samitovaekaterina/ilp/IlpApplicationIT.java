@@ -13,7 +13,9 @@ class IlpApplicationIT extends IntegrationTestBase {
     private ApplicationContext context;
 
     @Test
-    void contextLoads() {}
+    void contextLoads() {
+        assertThat(context.getBeansOfType(IlpApplication.class)).hasSize(1);
+    }
 
     @Test
     void springSecurityCreatesNoUserOfItsOwn() {

@@ -39,7 +39,9 @@ class BaseEntityTest {
         assertThat(saved(new Word(), 7L)).isNotEqualTo(new Word());
     }
 
+    // Objects of two different table classes are compared on purpose: this is what the test checks.
     @Test
+    @SuppressWarnings("java:S5845")
     void theSameRowNumberInAnotherTableIsNotTheSameRow() {
         assertThat(saved(new Word(), 7L)).isNotEqualTo(saved(new Note(), 7L));
     }
