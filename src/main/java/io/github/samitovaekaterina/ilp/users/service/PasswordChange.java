@@ -74,7 +74,7 @@ public class PasswordChange {
         if (!faults.isEmpty()) {
             throw new InvalidInputException(faults);
         }
-        accounts.replacePasswordHash(user.getEmail(), passwordEncoder.encode(newPassword));
+        accounts.replacePasswordHash(userId, passwordEncoder.encode(newPassword));
         EVENTS.event(PASSWORD_CHANGE, userId);
         // Whoever else is signed in with the old password, on another device, is not signed in any more.
         userSessions.closeOthers(userId, sessionToKeep);

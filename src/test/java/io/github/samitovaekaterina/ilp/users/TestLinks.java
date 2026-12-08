@@ -4,6 +4,7 @@ import io.github.samitovaekaterina.ilp.mail.service.Mail;
 import io.github.samitovaekaterina.ilp.users.model.AppUser;
 import io.github.samitovaekaterina.ilp.users.model.LinkPurpose;
 import io.github.samitovaekaterina.ilp.users.model.OneTimeLink;
+import io.github.samitovaekaterina.ilp.users.repository.AppUserRepository;
 import io.github.samitovaekaterina.ilp.users.repository.OneTimeLinkRepository;
 import io.github.samitovaekaterina.ilp.users.service.LinkSettings;
 import io.github.samitovaekaterina.ilp.users.service.OneTimeLinks;
@@ -31,8 +32,11 @@ public final class TestLinks {
 
     public final List<OneTimeLink> rows = new ArrayList<>();
 
+    /** The numbers of the users whose rows were locked by the operations with links, in the order of the locks. */
+    public final List<Long> lockedUsers = new ArrayList<>();
+
     public OneTimeLinks links(Clock clock) {
-        return new OneTimeLinks(new Rows(), clock);
+        return new OneTimeLinks(new Rows(), new Locks(), clock);
     }
 
     public static LinkSettings settings() {
@@ -71,6 +75,11 @@ public final class TestLinks {
         }
 
         @Override
+        public Optional<Long> findUserIdByTokenHash(String tokenHash) {
+            return findByTokenHash(tokenHash).map(row -> row.getAppUser().getId());
+        }
+
+        @Override
         public int closeUnused(AppUser user, LinkPurpose purpose, Instant moment) {
             int closed = 0;
             for (OneTimeLink row : rows) {
@@ -80,6 +89,31 @@ public final class TestLinks {
                 }
             }
             return closed;
+        }
+    }
+
+    // Of the accounts the links need one thing only: the lock of a row. A stand-in has no rows to lock, it remembers.
+    private final class Locks implements AppUserRepository {
+
+        @Override
+        public AppUser save(AppUser user) {
+            throw new UnsupportedOperationException("The links save no account");
+        }
+
+        @Override
+        public Optional<AppUser> findByEmail(String email) {
+            return Optional.empty();
+        }
+
+        @Override
+        public Optional<AppUser> findById(Long id) {
+            return Optional.empty();
+        }
+
+        @Override
+        public Optional<AppUser> lockById(Long id) {
+            lockedUsers.add(id);
+            return Optional.empty();
         }
     }
 }

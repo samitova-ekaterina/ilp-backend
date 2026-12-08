@@ -87,6 +87,23 @@ class PasswordResetTest {
     }
 
     @Test
+    void theSearchForTheAccountAndTheLetterAreLeftForAfterTheAnswerForAnyAddress() {
+        registration.preparationsWait = true;
+
+        reset.sendLetterTo(EMAIL);
+        reset.sendLetterTo("nobody@example.com");
+
+        // The answer is given at this point: nothing has been looked up or written for either address.
+        assertThat(registration.waitingPreparations).hasSize(2);
+        assertThat(registration.queuedLetters.letters()).isEmpty();
+        assertThat(registration.links.rows).isEmpty();
+
+        registration.waitingPreparations.forEach(Runnable::run);
+
+        assertThat(theOnlyLetter().to()).isEqualTo(EMAIL);
+    }
+
+    @Test
     void anAccountWhoseAddressIsNotConfirmedGetsNoLetterAndNoRefusal() {
         ReflectionTestUtils.setField(anna, "emailConfirmedAt", null);
 

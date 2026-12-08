@@ -135,6 +135,33 @@ class OneTimeLinksTest {
     }
 
     @Test
+    void theAccountIsLockedBeforeALinkIsGivenAndBeforeALinkIsUsed() {
+        String value = links.issue(anna, LinkPurpose.EMAIL_CONFIRMATION, LIFETIME);
+        assertThat(stored.lockedUsers).containsExactly(1L);
+
+        links.use(value, LinkPurpose.EMAIL_CONFIRMATION);
+        assertThat(stored.lockedUsers).containsExactly(1L, 1L);
+
+        // A value that stands in no link belongs to no account, so there is nothing to lock.
+        assertThatThrownBy(() -> links.use("not-a-value-from-a-letter", LinkPurpose.EMAIL_CONFIRMATION))
+                .isInstanceOf(InvalidInputException.class);
+        assertThat(stored.lockedUsers).hasSize(2);
+    }
+
+    @Test
+    void theUnusedLinksOfAUserAreClosedForOnePurposeAndTheOtherLinksStayInForce() {
+        String closed = links.issue(anna, LinkPurpose.EMAIL_CONFIRMATION, LIFETIME);
+        String forAnotherPurpose = links.issue(anna, LinkPurpose.PASSWORD_RESET, LIFETIME);
+        String ofAnotherUser = links.issue(boris, LinkPurpose.EMAIL_CONFIRMATION, LIFETIME);
+
+        links.closeUnused(anna, LinkPurpose.EMAIL_CONFIRMATION);
+
+        assertRefused(() -> links.use(closed, LinkPurpose.EMAIL_CONFIRMATION), ErrorCode.LINK_USED);
+        assertThat(links.use(forAnotherPurpose, LinkPurpose.PASSWORD_RESET)).isSameAs(anna);
+        assertThat(links.use(ofAnotherUser, LinkPurpose.EMAIL_CONFIRMATION)).isSameAs(boris);
+    }
+
+    @Test
     void aLinkIsUsedAndItsUserIsChangedTogether() {
         String value = links.issue(anna, LinkPurpose.PASSWORD_RESET, LIFETIME);
 

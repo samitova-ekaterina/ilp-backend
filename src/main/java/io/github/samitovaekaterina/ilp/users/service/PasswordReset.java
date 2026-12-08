@@ -6,6 +6,7 @@ import io.github.samitovaekaterina.ilp.common.error.InvalidInputException.Violat
 import io.github.samitovaekaterina.ilp.common.error.RefusalException;
 import io.github.samitovaekaterina.ilp.common.log.EventLog;
 import io.github.samitovaekaterina.ilp.common.security.UserSessions;
+import io.github.samitovaekaterina.ilp.mail.service.MailQueue;
 import io.github.samitovaekaterina.ilp.users.model.AppUser;
 import io.github.samitovaekaterina.ilp.users.model.AttemptKind;
 import io.github.samitovaekaterina.ilp.users.model.LinkPurpose;
@@ -37,6 +38,8 @@ public class PasswordReset {
 
     private final LinkLetters linkLetters;
 
+    private final MailQueue mailQueue;
+
     private final OneTimeLinks oneTimeLinks;
 
     private final PasswordRules passwordRules;
@@ -51,6 +54,7 @@ public class PasswordReset {
             Accounts accounts,
             AttemptCounter attemptCounter,
             LinkLetters linkLetters,
+            MailQueue mailQueue,
             OneTimeLinks oneTimeLinks,
             PasswordRules passwordRules,
             PasswordEncoder passwordEncoder,
@@ -59,6 +63,7 @@ public class PasswordReset {
         this.accounts = accounts;
         this.attemptCounter = attemptCounter;
         this.linkLetters = linkLetters;
+        this.mailQueue = mailQueue;
         this.oneTimeLinks = oneTimeLinks;
         this.passwordRules = passwordRules;
         this.passwordEncoder = passwordEncoder;
@@ -77,6 +82,11 @@ public class PasswordReset {
         if (pause.isPresent()) {
             throw new RefusalException(ErrorCode.TOO_MANY_ATTEMPTS, pause.get());
         }
+        // After the answer, the search for the account included: the answer takes the same time for any address.
+        mailQueue.prepareLater(() -> writeTheLetterFor(email));
+    }
+
+    private void writeTheLetterFor(String email) {
         // Until an address is confirmed the password is not changed by mail: the mailbox may be someone else's.
         accounts.findByEmail(email).filter(AppUser::isEmailConfirmed).ifPresent(user -> linkLetters.send(user, LETTER));
     }

@@ -7,6 +7,7 @@ import io.github.samitovaekaterina.ilp.common.error.RefusalException;
 import io.github.samitovaekaterina.ilp.users.model.AppUser;
 import io.github.samitovaekaterina.ilp.users.model.LinkPurpose;
 import io.github.samitovaekaterina.ilp.users.model.OneTimeLink;
+import io.github.samitovaekaterina.ilp.users.repository.AppUserRepository;
 import io.github.samitovaekaterina.ilp.users.repository.OneTimeLinkRepository;
 import java.security.SecureRandom;
 import java.time.Clock;
@@ -19,7 +20,10 @@ import java.util.function.Consumer;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-/** The links sent in letters: each works once and for a limited time. Every method is one short operation. */
+/**
+ * The links sent in letters: each works once and for a limited time. Every method is one short operation. An
+ * operation locks the account first and a link after it, always in this order, so no two of them wait for each other.
+ */
 @Service
 public class OneTimeLinks {
 
@@ -33,12 +37,15 @@ public class OneTimeLinks {
 
     private final OneTimeLinkRepository oneTimeLinkRepository;
 
+    private final AppUserRepository appUserRepository;
+
     private final Clock clock;
 
     private final SecureRandom random = new SecureRandom();
 
-    public OneTimeLinks(OneTimeLinkRepository oneTimeLinkRepository, Clock clock) {
+    public OneTimeLinks(OneTimeLinkRepository oneTimeLinkRepository, AppUserRepository appUserRepository, Clock clock) {
         this.oneTimeLinkRepository = oneTimeLinkRepository;
+        this.appUserRepository = appUserRepository;
         this.clock = clock;
     }
 
@@ -46,11 +53,13 @@ public class OneTimeLinks {
     @Transactional
     public String issue(AppUser user, LinkPurpose purpose, Duration lifetime) {
         Instant now = clock.instant();
-        oneTimeLinkRepository.closeUnused(user, purpose, now);
+        // Of two requests for a link at once the second waits here and then closes the link of the first.
+        AppUser owner = appUserRepository.lockById(user.getId()).orElse(user);
+        oneTimeLinkRepository.closeUnused(owner, purpose, now);
         byte[] bytes = new byte[VALUE_BYTES];
         random.nextBytes(bytes);
         String value = Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
-        oneTimeLinkRepository.save(new OneTimeLink(user, purpose, Sha256.hex(value), now, now.plus(lifetime)));
+        oneTimeLinkRepository.save(new OneTimeLink(owner, purpose, Sha256.hex(value), now, now.plus(lifetime)));
         return value;
     }
 
@@ -61,7 +70,10 @@ public class OneTimeLinks {
     @Transactional
     public AppUser use(String value, LinkPurpose purpose) {
         Instant now = clock.instant();
-        OneTimeLink link = working(oneTimeLinkRepository.findByTokenHash(Sha256.hex(value)), purpose, now);
+        String tokenHash = Sha256.hex(value);
+        // The account of the link is locked before the link: a change of the account going on now is finished first.
+        oneTimeLinkRepository.findUserIdByTokenHash(tokenHash).ifPresent(appUserRepository::lockById);
+        OneTimeLink link = working(oneTimeLinkRepository.findByTokenHash(tokenHash), purpose, now);
         link.use(now);
         return link.getAppUser();
     }
@@ -72,6 +84,15 @@ public class OneTimeLinks {
         AppUser user = use(value, purpose);
         change.accept(user);
         return user;
+    }
+
+    /**
+     * Closes the unused links of the user for this purpose. Meant for an operation that changes the user and has
+     * locked the account already: the links stop working together with that change.
+     */
+    @Transactional
+    public void closeUnused(AppUser user, LinkPurpose purpose) {
+        oneTimeLinkRepository.closeUnused(user, purpose, clock.instant());
     }
 
     /** Refuses a link that would not work now, for the same reasons as the use of it, and changes nothing. */

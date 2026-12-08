@@ -9,6 +9,7 @@ import io.github.samitovaekaterina.ilp.common.security.SignedInUser;
 import io.github.samitovaekaterina.ilp.common.security.UserSessions;
 import io.github.samitovaekaterina.ilp.users.model.AppUser;
 import io.github.samitovaekaterina.ilp.users.model.AttemptKind;
+import io.github.samitovaekaterina.ilp.users.model.LinkPurpose;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
@@ -36,17 +37,21 @@ public class EmailCorrection {
 
     private final EmailConfirmation emailConfirmation;
 
+    private final OneTimeLinks oneTimeLinks;
+
     public EmailCorrection(
             Accounts accounts,
             CurrentPassword currentPassword,
             AttemptCounter attemptCounter,
             UserSessions userSessions,
-            EmailConfirmation emailConfirmation) {
+            EmailConfirmation emailConfirmation,
+            OneTimeLinks oneTimeLinks) {
         this.accounts = accounts;
         this.currentPassword = currentPassword;
         this.attemptCounter = attemptCounter;
         this.userSessions = userSessions;
         this.emailConfirmation = emailConfirmation;
+        this.oneTimeLinks = oneTimeLinks;
     }
 
     /**
@@ -91,7 +96,9 @@ public class EmailCorrection {
 
     private AppUser saveTheAddress(Long userId, String email) {
         try {
-            return accounts.correctEmail(userId, email);
+            // In one operation with the new address: from that moment a link sent to the earlier one confirms nothing.
+            return accounts.correctEmail(
+                    userId, email, owner -> oneTimeLinks.closeUnused(owner, LinkPurpose.EMAIL_CONFIRMATION));
         } catch (DataIntegrityViolationException refusedByTheDatabase) {
             // Another account took the address between the check and the saving: the database lets one in.
             if (accounts.findByEmail(email).isEmpty()) {

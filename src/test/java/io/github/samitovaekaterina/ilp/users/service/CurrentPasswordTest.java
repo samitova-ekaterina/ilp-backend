@@ -97,13 +97,26 @@ class CurrentPasswordTest {
     }
 
     @Test
-    void aPasswordLongerThanAnyAcceptedOneDoesNotFitAndIsNeitherCheckedNorCounted() {
+    void aPasswordLongerThanAnyAcceptedOneIsCountedAsAWrongOneWithoutTheSlowCheck() {
         String tooLong = "quiet walk ".repeat(11) + "12345678";
 
         assertThat(currentPassword.fits(anna, tooLong)).isFalse();
 
         assertThat(registration.encoder.checkedAgainst).isEmpty();
-        assertThat(registration.attempts.rows).isEmpty();
+        assertThat(registration.attempts.rows).hasSize(1);
+    }
+
+    @Test
+    void duringAPauseAPasswordThatIsTooLongIsToldToWaitLikeAnyOther() {
+        String tooLong = "quiet walk ".repeat(11) + "12345678";
+        currentPassword.fits(anna, tooLong);
+        currentPassword.fits(anna, tooLong);
+        currentPassword.fits(anna, tooLong);
+
+        assertThatThrownBy(() -> currentPassword.fits(anna, tooLong))
+                .isInstanceOfSatisfying(
+                        RefusalException.class,
+                        refusal -> assertThat(refusal.getErrorCode()).isEqualTo(ErrorCode.TOO_MANY_ATTEMPTS));
     }
 
     @Test

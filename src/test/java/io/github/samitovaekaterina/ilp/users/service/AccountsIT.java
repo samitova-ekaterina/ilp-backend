@@ -110,7 +110,7 @@ class AccountsIT extends IntegrationTestBase {
         Long id = accounts.create(aLearnerUnder18(), List.of(ConsentKind.MAIN), idOfThePolicy(), MOMENT)
                 .getId();
 
-        accounts.replacePasswordHash(EMAIL, "another-hash");
+        accounts.replacePasswordHash(id, "another-hash");
 
         assertThat(asOwner()
                         .queryForObject(
@@ -122,8 +122,8 @@ class AccountsIT extends IntegrationTestBase {
     }
 
     @Test
-    void replacingTheHashForAnAddressWithoutAnAccountChangesNothingAndIsNotAnError() {
-        accounts.replacePasswordHash("nobody@account-creation.test", "another-hash");
+    void replacingTheHashOfAnAccountThatIsGoneChangesNothingAndIsNotAnError() {
+        accounts.replacePasswordHash(-1L, "another-hash");
 
         Integer users = asOwner()
                 .queryForObject(

@@ -23,6 +23,10 @@ public interface OneTimeLinkRepository extends Repository<OneTimeLink, Long> {
     // Without the lock: only to look at the link, nothing is changed.
     Optional<OneTimeLink> readByTokenHash(String tokenHash);
 
+    // Only the number: the link itself is read later, under its lock, and must not be remembered from here.
+    @Query("select l.appUser.id from OneTimeLink l where l.tokenHash = :tokenHash")
+    Optional<Long> findUserIdByTokenHash(@Param("tokenHash") String tokenHash);
+
     // No row is deleted: an earlier link is closed by the same mark a used one gets.
     @Modifying
     @Query("update OneTimeLink l set l.usedAt = :moment"

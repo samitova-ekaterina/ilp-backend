@@ -130,11 +130,13 @@ class AccountChangesLogTest {
     }
 
     @Test
-    void aRightCurrentPasswordAndOneTooLongToBeCheckedLeaveNoLine() {
+    void aRightCurrentPasswordLeavesNoLineAndOneTooLongToBeCheckedIsWrittenAsAWrongOne() {
         currentPassword.fits(anna, CURRENT);
+        assertThat(log.lines()).isEmpty();
+
         currentPassword.fits(anna, "a".repeat(PasswordRules.MAX_LENGTH + 1));
 
-        assertThat(log.lines()).isEmpty();
+        assertThat(log.lines()).containsExactly("WARN password-check refused: auth.invalid-credentials, user 7");
     }
 
     @Test

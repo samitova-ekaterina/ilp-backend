@@ -73,12 +73,12 @@ public class SignInService {
         attemptCounter.forget(AttemptKind.SIGN_IN, email);
         // A hash made with weaker settings than the current ones is replaced while the password is at hand.
         if (passwordEncoder.upgradeEncoding(hash)) {
-            accounts.replacePasswordHash(email, passwordEncoder.encode(password));
+            accounts.replacePasswordHash(user.get().getId(), passwordEncoder.encode(password));
         }
         // The day is the first day of the month after the 18th birthday; the person does not have to ask for it.
         LocalDate adultFrom = user.get().getAdultFrom();
         if (adultFrom != null && !LocalDate.now(clock).isBefore(adultFrom)) {
-            accounts.moveToAdults(email, clock.instant());
+            accounts.moveToAdults(user.get().getId(), clock.instant());
         }
         EVENTS.event(SIGN_IN, user.get().getId());
         return SignedInUsers.of(user.get());

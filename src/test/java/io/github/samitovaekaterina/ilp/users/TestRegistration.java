@@ -7,6 +7,8 @@ import static io.github.samitovaekaterina.ilp.reference.TestPolicyVersions.polic
 import io.github.samitovaekaterina.ilp.common.error.InvalidInputException.Violation;
 import io.github.samitovaekaterina.ilp.common.security.TestSessions;
 import io.github.samitovaekaterina.ilp.common.security.UserSessions;
+import io.github.samitovaekaterina.ilp.mail.service.Mail;
+import io.github.samitovaekaterina.ilp.mail.service.MailQueue;
 import io.github.samitovaekaterina.ilp.mail.service.RecordingMailService;
 import io.github.samitovaekaterina.ilp.reference.TestCountries;
 import io.github.samitovaekaterina.ilp.reference.TestLanguages;
@@ -43,6 +45,7 @@ import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.function.Consumer;
 import java.util.stream.Stream;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -113,6 +116,15 @@ public final class TestRegistration {
     /** Set by a test: the database refuses the account for a reason that has nothing to do with the address. */
     public boolean theDatabaseRefusesTheAccount;
 
+    /** The numbers of the accounts whose rows were locked, in the order of the locks. */
+    public final List<Long> lockedUsers = new ArrayList<>();
+
+    /** Set by a test: the work handed over to be done after the answer waits here until the test runs it. */
+    public boolean preparationsWait;
+
+    /** The work that waits, see above. */
+    public final List<Runnable> waitingPreparations = new ArrayList<>();
+
     private final List<AppUser> usersOfOthers = new ArrayList<>();
 
     public RegistrationService service() {
@@ -148,7 +160,7 @@ public final class TestRegistration {
 
     /** The letters with a link on the same stand-ins: what is handed over lies in the queued letters. */
     public LinkLetters linkLetters(Clock clock, LinkSettings settings) {
-        return new LinkLetters(links.links(clock), settings, TestMailTexts.source(), languages(), queuedLetters::send);
+        return new LinkLetters(links.links(clock), settings, TestMailTexts.source(), languages(), queue());
     }
 
     /** The change of a forgotten password on the same stand-ins, with the address of the front end set. */
@@ -157,6 +169,7 @@ public final class TestRegistration {
                 accounts(),
                 attempts.counter(clock),
                 linkLetters(clock, TestLinks.settings()),
+                queue(),
                 links.links(clock),
                 passwordsWithALeakedOne(),
                 encoder,
@@ -182,12 +195,36 @@ public final class TestRegistration {
 
     /** The correction of an address that is not confirmed, on the same stand-ins. */
     public EmailCorrection emailCorrection(Clock clock) {
+        return emailCorrection(clock, TestLinks.settings());
+    }
+
+    public EmailCorrection emailCorrection(Clock clock, LinkSettings settings) {
         return new EmailCorrection(
                 accounts(),
                 currentPassword(clock),
                 attempts.counter(clock),
                 new UserSessions(sessions),
-                emailConfirmation(clock));
+                emailConfirmation(clock, settings),
+                links.links(clock));
+    }
+
+    // The queue of letters on a stand-in: a letter lies in the queued letters at once, a preparation runs at once.
+    private MailQueue queue() {
+        return new MailQueue() {
+            @Override
+            public void sendLater(Mail mail) {
+                queuedLetters.send(mail);
+            }
+
+            @Override
+            public void prepareLater(Runnable preparation) {
+                if (preparationsWait) {
+                    waitingPreparations.add(preparation);
+                } else {
+                    preparation.run();
+                }
+            }
+        };
     }
 
     private static PasswordRules passwordsWithALeakedOne() {
@@ -195,7 +232,7 @@ public final class TestRegistration {
     }
 
     private PasswordChangedNotice passwordChangedNotice() {
-        return new PasswordChangedNotice(TestMailTexts.source(), languages(), queuedLetters::send);
+        return new PasswordChangedNotice(TestMailTexts.source(), languages(), queue());
     }
 
     public LanguageService languages() {
@@ -207,7 +244,7 @@ public final class TestRegistration {
     public Accounts accounts() {
         return new Accounts(new Users(), new Consents()) {
             @Override
-            public AppUser correctEmail(Long userId, String email) {
+            public AppUser correctEmail(Long userId, String email, Consumer<AppUser> inTheSameOperation) {
                 // What the database does at the end of the operation, when it refuses the changed row.
                 if (anotherAccountTakesTheAddressFirst) {
                     anotherAccount(email);
@@ -216,7 +253,7 @@ public final class TestRegistration {
                 if (theDatabaseRefusesTheCorrection) {
                     throw new DataIntegrityViolationException("ck_app_user__something_else");
                 }
-                return super.correctEmail(userId, email);
+                return super.correctEmail(userId, email, inTheSameOperation);
             }
         };
     }
@@ -329,6 +366,13 @@ public final class TestRegistration {
             return Stream.concat(savedUsers.stream(), usersOfOthers.stream())
                     .filter(user -> id.equals(user.getId()))
                     .findFirst();
+        }
+
+        // A stand-in has no rows to lock: it remembers that the lock was asked for.
+        @Override
+        public Optional<AppUser> lockById(Long id) {
+            lockedUsers.add(id);
+            return findById(id);
         }
     }
 

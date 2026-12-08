@@ -42,6 +42,18 @@ public class BackgroundMailQueue implements MailQueue, DisposableBean {
         sender.execute(() -> mailService.send(mail));
     }
 
+    @Override
+    public void prepareLater(Runnable preparation) {
+        sender.execute(() -> {
+            try {
+                preparation.run();
+            } catch (RuntimeException failure) {
+                // The thread goes on for the next letters. Only the kind is written: the text may carry an address.
+                log.warn("A letter was not prepared: {}", failure.getClass().getSimpleName());
+            }
+        });
+    }
+
     /** The letters already taken are sent before the application stops. */
     @Override
     public void destroy() {

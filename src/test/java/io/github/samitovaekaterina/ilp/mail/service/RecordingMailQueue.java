@@ -13,6 +13,12 @@ public class RecordingMailQueue implements MailQueue {
         letters.add(mail);
     }
 
+    // At once: a test sees the letter of a preparation without waiting for the thread that sends letters.
+    @Override
+    public void prepareLater(Runnable preparation) {
+        preparation.run();
+    }
+
     public List<Mail> letters() {
         return List.copyOf(letters);
     }

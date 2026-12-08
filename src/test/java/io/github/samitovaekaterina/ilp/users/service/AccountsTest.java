@@ -9,6 +9,9 @@ import io.github.samitovaekaterina.ilp.users.TestRegistration;
 import io.github.samitovaekaterina.ilp.users.model.AgeGroup;
 import io.github.samitovaekaterina.ilp.users.model.AppUser;
 import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.function.Consumer;
 import org.junit.jupiter.api.Test;
 import org.springframework.test.util.ReflectionTestUtils;
 
@@ -22,6 +25,9 @@ class AccountsTest {
 
     private final AppUser owner = registration.alreadyRegistered(EMAIL, TestRegistration.ID_OF_RUSSIAN);
 
+    // The correction of an address with nothing else to do in the same operation.
+    private static final Consumer<AppUser> NOTHING_ELSE = user -> {};
+
     @Test
     void anAccountIsFoundByItsNumberAndByItsAddress() {
         assertThat(accounts.findById(TestRegistration.ID_OF_THE_OWNER)).containsSame(owner);
@@ -34,7 +40,7 @@ class AccountsTest {
         ReflectionTestUtils.setField(owner, "ageGroup", AgeGroup.FROM_14_TO_17);
         ReflectionTestUtils.setField(owner, "adultFrom", LocalDate.of(2026, 12, 1));
 
-        accounts.moveToAdults(EMAIL, TestRegistration.NOW);
+        accounts.moveToAdults(TestRegistration.ID_OF_THE_OWNER, TestRegistration.NOW);
 
         assertThat(owner.getAgeGroup()).isEqualTo(AgeGroup.ADULT);
         assertThat(owner.getAdultFrom()).isNull();
@@ -45,30 +51,71 @@ class AccountsTest {
     @Test
     void aSecondMoveOfTheSamePersonChangesNothingSoAnAnsweredQuestionIsNotAskedAgain() {
         // An adult already: another request has moved the person, and the question has been answered since.
-        accounts.moveToAdults(EMAIL, TestRegistration.NOW);
+        accounts.moveToAdults(TestRegistration.ID_OF_THE_OWNER, TestRegistration.NOW);
 
         assertThat(owner.isStatisticsConsentQuestionPending()).isFalse();
         assertThat(registration.withdrawnConsents).isEmpty();
     }
 
     @Test
-    void movingAnAddressWithoutAnAccountIsNotAnError() {
-        accounts.moveToAdults("nobody@example.com", TestRegistration.NOW);
+    void movingAnAccountThatIsGoneIsNotAnError() {
+        accounts.moveToAdults(999L, TestRegistration.NOW);
 
         assertThat(registration.withdrawnConsents).isEmpty();
     }
 
     @Test
-    void theHashOfThePasswordIsReplacedForTheAccountWithTheAddress() {
-        accounts.replacePasswordHash(EMAIL, "another-hash");
-        accounts.replacePasswordHash("nobody@example.com", "a-hash-for-nobody");
+    void theHashOfThePasswordIsReplacedForTheAccountWithTheNumberWhateverItsAddressIsNow() {
+        AppUser other = registration.anotherAccount("boris@example.com");
+        String hashOfTheOther = other.getPasswordHash();
+        ReflectionTestUtils.setField(owner, "email", "anna.corrected@example.com");
+
+        accounts.replacePasswordHash(TestRegistration.ID_OF_THE_OWNER, "another-hash");
+        accounts.replacePasswordHash(999L, "a-hash-for-nobody");
 
         assertThat(owner.getPasswordHash()).isEqualTo("another-hash");
+        assertThat(other.getPasswordHash()).isEqualTo(hashOfTheOther);
+    }
+
+    @Test
+    void everyOperationThatChangesAnAccountLocksItsRowFirstAndReadingLocksNothing() {
+        long id = TestRegistration.ID_OF_THE_OWNER;
+
+        accounts.findById(id);
+        accounts.findByEmail(EMAIL);
+        accounts.hasStatisticsConsent(owner);
+        assertThat(registration.lockedUsers).isEmpty();
+
+        accounts.changeProfile(id, "Anna", null, null);
+        accounts.startTeaching(id);
+        accounts.answerAboutStatistics(id, false, TestRegistration.ID_OF_THE_POLICY, TestRegistration.NOW);
+        accounts.replacePasswordHash(id, "another-hash");
+        accounts.moveToAdults(id, TestRegistration.NOW);
+        accounts.correctEmail(id, "anna.right@example.com", NOTHING_ELSE);
+
+        assertThat(registration.lockedUsers).containsExactly(id, id, id, id, id, id);
+    }
+
+    @Test
+    void whatIsHandedOverIsDoneForTheAccountBeforeItsAddressIsReplacedAndNotAtAllWhenTheCorrectionIsRefused() {
+        List<String> addressesAtThatMoment = new ArrayList<>();
+        Consumer<AppUser> remember = user -> addressesAtThatMoment.add(user.getEmail());
+
+        accounts.correctEmail(TestRegistration.ID_OF_THE_OWNER, "anna.right@example.com", remember);
+
+        assertThat(addressesAtThatMoment).containsExactly(EMAIL);
+
+        owner.confirmEmail(TestRegistration.NOW);
+        assertRefused(
+                () -> accounts.correctEmail(TestRegistration.ID_OF_THE_OWNER, "anna.other@example.com", remember),
+                ErrorCode.EMAIL_ALREADY_CONFIRMED);
+        assertThat(addressesAtThatMoment).hasSize(1);
     }
 
     @Test
     void anAddressThatIsNotConfirmedIsReplacedByTheCorrectedOne() {
-        AppUser corrected = accounts.correctEmail(TestRegistration.ID_OF_THE_OWNER, "anna.right@example.com");
+        AppUser corrected =
+                accounts.correctEmail(TestRegistration.ID_OF_THE_OWNER, "anna.right@example.com", NOTHING_ELSE);
 
         assertThat(corrected).isSameAs(owner);
         assertThat(owner.getEmail()).isEqualTo("anna.right@example.com");
@@ -79,7 +126,7 @@ class AccountsTest {
         owner.confirmEmail(TestRegistration.NOW);
 
         assertRefused(
-                () -> accounts.correctEmail(TestRegistration.ID_OF_THE_OWNER, "anna.right@example.com"),
+                () -> accounts.correctEmail(TestRegistration.ID_OF_THE_OWNER, "anna.right@example.com", NOTHING_ELSE),
                 ErrorCode.EMAIL_ALREADY_CONFIRMED);
         assertThat(owner.getEmail()).isEqualTo(EMAIL);
     }
@@ -89,16 +136,17 @@ class AccountsTest {
         registration.anotherAccount("boris@example.com");
 
         assertRefused(
-                () -> accounts.correctEmail(TestRegistration.ID_OF_THE_OWNER, "boris@example.com"),
+                () -> accounts.correctEmail(TestRegistration.ID_OF_THE_OWNER, "boris@example.com", NOTHING_ELSE),
                 ErrorCode.EMAIL_TAKEN);
         assertThat(owner.getEmail()).isEqualTo(EMAIL);
-        assertThat(accounts.correctEmail(TestRegistration.ID_OF_THE_OWNER, EMAIL))
+        assertThat(accounts.correctEmail(TestRegistration.ID_OF_THE_OWNER, EMAIL, NOTHING_ELSE))
                 .isSameAs(owner);
     }
 
     @Test
     void anAccountThatIsGoneHasNoAddressToCorrect() {
-        assertRefused(() -> accounts.correctEmail(999L, "anna.right@example.com"), ErrorCode.UNAUTHENTICATED);
+        assertRefused(
+                () -> accounts.correctEmail(999L, "anna.right@example.com", NOTHING_ELSE), ErrorCode.UNAUTHENTICATED);
     }
 
     @Test

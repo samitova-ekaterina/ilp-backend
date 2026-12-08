@@ -66,6 +66,64 @@ class BackgroundMailQueueTest {
     }
 
     @Test
+    void aPreparationIsDoneInTheThreadOfTheQueueAndTheLetterItHandsOverIsSentAfterIt() throws InterruptedException {
+        List<String> threads = new CopyOnWriteArrayList<>();
+        CountDownLatch prepared = new CountDownLatch(1);
+        BackgroundMailQueue queue = new BackgroundMailQueue(sent);
+
+        queue.prepareLater(() -> {
+            threads.add(Thread.currentThread().getName());
+            queue.sendLater(FIRST);
+            prepared.countDown();
+        });
+
+        // The queue is stopped only after the preparation has handed its letter over: a stopped queue takes none.
+        assertThat(prepared.await(10, TimeUnit.SECONDS)).isTrue();
+        queue.destroy();
+        assertThat(threads).containsExactly("mail-queue");
+        assertThat(sent.letters()).containsExactly(FIRST);
+    }
+
+    @Test
+    void theOneWhoHandsAPreparationOverDoesNotWaitForIt() {
+        CountDownLatch thePreparationMayGoOn = new CountDownLatch(1);
+        List<String> done = new CopyOnWriteArrayList<>();
+        BackgroundMailQueue queue = new BackgroundMailQueue(sent);
+
+        queue.prepareLater(() -> {
+            try {
+                thePreparationMayGoOn.await(10, TimeUnit.SECONDS);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+            done.add("prepared");
+        });
+
+        // The preparation still waits, and the call above has already returned.
+        assertThat(done).isEmpty();
+        thePreparationMayGoOn.countDown();
+        queue.destroy();
+        assertThat(done).containsExactly("prepared");
+    }
+
+    @Test
+    void aPreparationThatFailsIsWrittenToTheLogByItsKindOnlyAndTheNextLetterIsSent() {
+        try (CapturedLog log = CapturedLog.of(BackgroundMailQueue.class)) {
+            BackgroundMailQueue queue = new BackgroundMailQueue(sent);
+
+            queue.prepareLater(() -> {
+                throw new IllegalStateException("anna@example.com cannot be reached");
+            });
+            queue.sendLater(SECOND);
+            queue.destroy();
+
+            assertThat(sent.letters()).containsExactly(SECOND);
+            assertThat(log.lines()).containsExactly("WARN A letter was not prepared: IllegalStateException");
+            assertThat(log.everything()).doesNotContain("anna");
+        }
+    }
+
+    @Test
     void aStopAfterEveryLetterIsSentWritesNothingToTheLog() {
         try (CapturedLog log = CapturedLog.of(BackgroundMailQueue.class)) {
             BackgroundMailQueue queue = new BackgroundMailQueue(sent);

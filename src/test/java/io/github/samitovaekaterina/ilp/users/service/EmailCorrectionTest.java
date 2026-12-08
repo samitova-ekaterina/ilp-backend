@@ -79,6 +79,22 @@ class EmailCorrectionTest {
     }
 
     @Test
+    void theLinkSentToTheEarlierAddressStopsWorkingAlsoWhenNoNewLetterCanBeWritten() {
+        confirmation.sendLetterTo(anna);
+        String sentToTheMistypedAddress =
+                TestLinks.valueFrom(registration.queuedLetters.letters().get(0));
+        // Without the address of the front end no letter is written, so no new link closes the earlier one.
+        EmailCorrection withoutLetters = registration.emailCorrection(
+                clock, new LinkSettings("", TestLinks.EMAIL_CONFIRMATION_LIFETIME, TestLinks.PASSWORD_RESET_LIFETIME));
+
+        withoutLetters.correct(ANNA, CURRENT, RIGHT, sessionOfTheRequest, NO_FAULTS);
+
+        assertRefused(() -> confirmation.confirm(sentToTheMistypedAddress), ErrorCode.LINK_USED);
+        assertThat(anna.isEmailConfirmed()).isFalse();
+        assertThat(registration.queuedLetters.letters()).hasSize(1);
+    }
+
+    @Test
     void theOtherSessionsOfThePersonAreClosedAndTheOneOfTheRequestGoesOn() {
         registration.sessions.sessionOf(ANNA);
         String ofSomeoneElse = registration.sessions.sessionOf(TestRegistration.ID_OF_ANOTHER_ACCOUNT);

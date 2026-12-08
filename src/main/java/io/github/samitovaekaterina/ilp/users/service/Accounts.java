@@ -11,10 +11,15 @@ import io.github.samitovaekaterina.ilp.users.repository.ConsentRepository;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
+import java.util.function.Consumer;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-/** The accounts in the database. Every method is one short operation: all of it is done or nothing. */
+/**
+ * The accounts in the database. Every method is one short operation: all of it is done or nothing. An operation that
+ * changes an account first locks its row and reads it under the lock, so two changes of one account go one after
+ * another and neither writes over what the other has saved.
+ */
 @Service
 public class Accounts {
 
@@ -53,8 +58,8 @@ public class Accounts {
      * asked anew. The row is read again inside the operation, so a second request with the same aim changes nothing.
      */
     @Transactional
-    public void moveToAdults(String email, Instant moment) {
-        Optional<AppUser> user = appUserRepository.findByEmail(email);
+    public void moveToAdults(Long userId, Instant moment) {
+        Optional<AppUser> user = appUserRepository.lockById(userId);
         if (user.isPresent() && user.get().getAdultFrom() != null) {
             user.get().becomeAdult();
             consentRepository.withdraw(user.get(), ConsentKind.STATISTICS, moment);
@@ -64,9 +69,10 @@ public class Accounts {
     /**
      * Replaces the address of an account while it is not confirmed; the address is expected in the form it is
      * stored in. The row is read again inside the operation: an address confirmed in the meantime is not replaced.
+     * What is handed over is done in the same operation, before the address is replaced: both are done or neither.
      */
     @Transactional
-    public AppUser correctEmail(Long userId, String email) {
+    public AppUser correctEmail(Long userId, String email, Consumer<AppUser> inTheSameOperation) {
         AppUser user = signedIn(userId);
         if (user.isEmailConfirmed()) {
             throw new RefusalException(ErrorCode.EMAIL_ALREADY_CONFIRMED);
@@ -75,6 +81,7 @@ public class Accounts {
         if (owner.isPresent() && !owner.get().getId().equals(userId)) {
             throw new RefusalException(ErrorCode.EMAIL_TAKEN);
         }
+        inTheSameOperation.accept(user);
         user.correctEmail(email);
         return user;
     }
@@ -128,12 +135,15 @@ public class Accounts {
 
     // A session may outlive its account by a moment; such a person is not signed in any more.
     private AppUser signedIn(Long userId) {
-        return appUserRepository.findById(userId).orElseThrow(() -> new RefusalException(ErrorCode.UNAUTHENTICATED));
+        return appUserRepository.lockById(userId).orElseThrow(() -> new RefusalException(ErrorCode.UNAUTHENTICATED));
     }
 
-    /** The row is read again inside the operation: nothing changed by another request in the meantime is lost. */
+    /**
+     * The account is named by its number, not by its address: an address can be corrected, and then it may belong
+     * to someone else. The row is read again inside the operation, so nothing changed in the meantime is lost.
+     */
     @Transactional
-    public void replacePasswordHash(String email, String passwordHash) {
-        appUserRepository.findByEmail(email).ifPresent(user -> user.changePasswordHash(passwordHash));
+    public void replacePasswordHash(Long userId, String passwordHash) {
+        appUserRepository.lockById(userId).ifPresent(user -> user.changePasswordHash(passwordHash));
     }
 }
