@@ -25,7 +25,8 @@ public class RunSummary {
                     case "tests" -> List.of(
                             new Row("Fast tests", tests(Path.of("build/test-results/test"))),
                             new Row("Tests with a real PostgreSQL", tests(Path.of("build/test-results/integrationTest"))),
-                            new Row("Coverage of lines", coverage(Path.of("build/reports/jacoco"))));
+                            new Row("Coverage of lines", coverage(Path.of("build/reports/jacoco"))),
+                            new Row("Code analysis: SonarQube Cloud", outcome("ANALYSIS")));
                     case "mutation" -> List.of(new Row(
                             "Mutants detected by the tests", mutants(Path.of("build/reports/pitest/mutations.xml"))));
                     case "libraries" -> List.of(
