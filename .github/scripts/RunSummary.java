@@ -17,6 +17,7 @@ import javax.xml.stream.XMLStreamReader;
 public class RunSummary {
 
     private static final String NO_REPORT = "no report";
+    private static final String SUCCESS = "success";
     private static final String PROJECT_PAGE =
             "https://sonarcloud.io/project/overview?id=samitova-ekaterina_ilp-backend";
 
@@ -35,11 +36,11 @@ public class RunSummary {
                             new Row("Licences of the libraries", outcome("LICENCES")),
                             new Row("Libraries read by Trivy", number("LIBRARIES")),
                             new Row("Critical vulnerabilities", number("CRITICAL")));
-                    case "image" -> List.of(
-                            new Row("Image build", imageBuild()),
-                            new Row("Image in the registry", imagePush()));
+                    case "image" -> List.of(new Row("Image build", imageBuild()));
+                    case "publish" -> List.of(new Row("Image in the registry", publish()));
                     default -> throw new IllegalArgumentException(
-                            "Unknown part of the summary: style, tests, mutation, libraries or image is expected.");
+                            "Unknown part of the summary: style, tests, mutation, libraries, image or publish "
+                                    + "is expected.");
                 };
         System.out.println("| Check | Result |");
         System.out.println("| --- | --- |");
@@ -51,7 +52,7 @@ public class RunSummary {
     /** The words GitHub uses for the outcome of a step, turned into the words of the summary. */
     private static String outcome(String variable) {
         return switch (String.valueOf(System.getenv(variable))) {
-            case "success" -> "passed";
+            case SUCCESS -> "passed";
             case "failure" -> "failed";
             default -> "not run";
         };
@@ -61,7 +62,7 @@ public class RunSummary {
     private static String analysis() {
         boolean verdict = "pull_request".equals(System.getenv("GITHUB_EVENT_NAME"));
         return switch (String.valueOf(System.getenv("ANALYSIS"))) {
-            case "success" ->
+            case SUCCESS ->
                 verdict ? "passed" : "sent, the verdict is on [the page of the project](" + PROJECT_PAGE + ")";
             case "failure" -> verdict ? "failed" : "not sent";
             default ->
@@ -74,22 +75,23 @@ public class RunSummary {
     private static String imageBuild() {
         String result = outcome("BUILD");
         String seconds = System.getenv("BUILD_SECONDS");
-        return "passed".equals(result) && seconds != null && !seconds.isBlank()
+        return SUCCESS.equals(System.getenv("BUILD")) && seconds != null && !seconds.isBlank()
                 ? result + " in " + seconds + " s"
                 : result;
     }
 
-    /** Only develop and version tags push the image; the address with the checksum names exactly one image. */
-    private static String imagePush() {
-        return switch (String.valueOf(System.getenv("PUSH"))) {
-            case "success" -> "`" + number("DIGEST") + "`, tags: `" + System.getenv("GITHUB_SHA") + "`" + versionTag();
-            case "failure" -> "failed";
-            default -> "not pushed: only `develop` and version tags are pushed";
-        };
-    }
-
-    private static String versionTag() {
-        return "tag".equals(System.getenv("GITHUB_REF_TYPE")) ? ", `" + System.getenv("GITHUB_REF_NAME") + "`" : "";
+    /** The address with the checksum names exactly one image; a version is added to the image of its commit. */
+    private static String publish() {
+        if (!SUCCESS.equals(System.getenv("PUBLISH"))) {
+            return outcome("PUBLISH");
+        }
+        String address = "`" + number("ADDRESS") + "`";
+        if ("tag".equals(System.getenv("GITHUB_REF_TYPE"))) {
+            return "the version `" + System.getenv("GITHUB_REF_NAME") + "` is added to " + address;
+        }
+        return "true".equals(System.getenv("AGAIN"))
+                ? "already published, kept: " + address
+                : address + ", tagged with the commit `" + System.getenv("GITHUB_SHA") + "`";
     }
 
     private static String number(String variable) {

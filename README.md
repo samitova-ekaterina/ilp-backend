@@ -162,7 +162,7 @@ The rows follow the requirements of the Back-end rubric of the course. "Planned"
 
 | Requirement | Where to look | State |
 |---|---|---|
-| CI/CD practices | Now: the workflow [`checks.yml`](.github/workflows/checks.yml) runs on every push; it builds the image in every run and pushes it from `develop` to the GitHub registry, tagged with the commit; Render still builds its own image and deploys it after green checks; secrets come from the closed settings of the platform. Planned: Render takes the image from the registry and the pipeline starts the deployment, see [`docs/pipeline.md`](docs/pipeline.md) | Partly |
+| CI/CD practices | Now: the workflow [`checks.yml`](.github/workflows/checks.yml) runs on every push; it builds the image in every run and, when all checks are green, pushes the image of every commit of `develop` to the GitHub registry, tagged with the commit; Render still builds its own image and deploys it after green checks; secrets come from the closed settings of the platform. Planned: Render takes the image from the registry and the pipeline starts the deployment, see [`docs/pipeline.md`](docs/pipeline.md) | Partly |
 | Microservice architecture | The system is one application split into modules with checked borders | Not planned |
 | Asynchronous communication | No message queue: there is one application | Not planned |
 | Caching | A cache of the reference lists: [the task](https://github.com/samitova-ekaterina/ilp-backend/issues/420) | Planned |

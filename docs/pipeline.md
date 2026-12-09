@@ -23,8 +23,8 @@ Each repository has one pipeline file, `.github/workflows/checks.yml`: [back end
 
 ```mermaid
 flowchart LR
-  start[Push, pull request or manual start] --> style[Code style]
-  style --> build[Build]
+  start[Push, pull request or manual start] --> codestyle[Code style]
+  codestyle --> build[Build]
   build --> tests[Tests and coverage]
   build --> mutation[Mutation tests]
   build --> libraries[Libraries: licences and vulnerabilities]
@@ -35,7 +35,9 @@ flowchart LR
   libraries --> gate
   e2e --> gate
   image --> gate
-  image -- develop and version tags --> registry[(GitHub registry)]
+  gate -- yes, on develop or a version tag --> publish[Publish the image, back end only]
+  publish --> registry[(GitHub registry)]
+  publish -. back end: Render waits for this job too .-> deploy
   gate -- yes, on develop --> deploy[Render builds and deploys]
   gate -- no --> stop[No deployment]
   deploy --> health[Render checks that the new version answers]
@@ -58,10 +60,11 @@ The pipeline starts:
 | Tests and coverage | Runs the unit tests and the integration tests with a real PostgreSQL in a container, checks that the tests cover at least 80 % of the lines (JaCoCo), then sends the code and the coverage report to SonarQube Cloud. In a pull request the step waits for the verdict of the analysis, and a negative verdict fails the run. In `develop` the report is only sent: the summary of the run gives a link to the page with the verdict | The tests show that the code works; the threshold does not let the coverage fall; the analysis reads the code itself and finds what the tests cannot see |
 | Mutation tests | Changes the code in small ways and checks that the tests notice each change (PIT, threshold 80) | Shows that the tests check the behaviour and do not only run the lines |
 | Libraries: licences and vulnerabilities | Checks the licences of the libraries, builds the application file and scans the libraries inside it with Trivy; a critical vulnerability fails the run | A library with a wrong licence or a known critical vulnerability must not reach the deployed application |
-| Container image | Builds the Docker image from the `Dockerfile` in every run, after the job Build. After a push to `develop` and for a version tag like `v0.1.0` it pushes the image to the GitHub registry, tagged with the commit hash and, for a version tag, also with the version | The image that passed the checks is the one that is kept; a broken recipe shows before merging. Only this job may write to the registry |
-| All checks | Is green only when every other job is green | One job tells whether the whole run is green |
+| Container image | Builds the Docker image from the `Dockerfile` in every run, after the job Build. After a push to `develop` it keeps the built image for the job Publish the image | A broken recipe shows before merging; the published image is the one built in the same run as the checks |
+| All checks | Is green only when every job before it is green | One job tells whether the whole run is green |
+| Publish the image | Runs only after All checks is green, after a push to `develop` or for a version tag like `v0.1.0`. In `develop` it pushes the image built by this run to the GitHub registry, tagged with the commit hash; if the image of this commit is already there, it is kept. A version tag is set on a commit of `develop`: it adds the version to the image already published for that commit, and the job checks that the checksum stays the same. A tag on a commit without a published image, or a tag that starts with `v` but is not a version like `v0.1.0`, fails the job | Only a commit whose checks are all green reaches the registry. Only this job may write to the registry |
 
-The four jobs before the last one run at the same time, after the build; the job All checks waits for every other job.
+The jobs Tests and coverage, Mutation tests, Libraries and Container image run at the same time, after the build; the job All checks waits for them, and the job Publish the image comes after it.
 
 ### Front end
 
@@ -77,7 +80,7 @@ The four jobs before the last one run at the same time, after the build; the job
 
 Both pipelines keep the downloaded libraries between runs: the Gradle cache for the back end, the npm cache and the browsers of the tests for the front end.
 
-The jobs Code style, Tests and coverage, Mutation tests and Libraries, in the back end also Container image and in the front end also End-to-end tests and accessibility, write their results to the first page of the run, also when they fail: the numbers of the tests, the coverage of lines, the results of the code style checks, the detected mutants, the licences and the vulnerabilities, the time of the image build and, when the image is pushed, its address with the checksum. The tables are written by a short script of each repository: [`RunSummary.java`](https://github.com/samitova-ekaterina/ilp-backend/blob/develop/.github/scripts/RunSummary.java) in the back end and [`write-summary.mjs`](https://github.com/samitova-ekaterina/ilp-frontend/blob/develop/scripts/write-summary.mjs) in the front end.
+The jobs Code style, Tests and coverage, Mutation tests and Libraries, in the back end also Container image and Publish the image and in the front end also End-to-end tests and accessibility, write their results to the first page of the run, also when they fail: the numbers of the tests, the coverage of lines, the results of the code style checks, the detected mutants, the licences and the vulnerabilities, the time of the image build and the address of the image in the registry with its checksum. The tables are written by a short script of each repository: [`RunSummary.java`](https://github.com/samitova-ekaterina/ilp-backend/blob/develop/.github/scripts/RunSummary.java) in the back end and [`write-summary.mjs`](https://github.com/samitova-ekaterina/ilp-frontend/blob/develop/scripts/write-summary.mjs) in the front end.
 
 ## The artifacts
 
@@ -89,14 +92,15 @@ Every run saves what it has built and its reports; they are in the block "Artifa
 | ilp-backend | `test-and-coverage-reports` | The reports of the unit and integration tests and the coverage report |
 | ilp-backend | `mutation-report` | The report of the mutation tests |
 | ilp-backend | `library-reports` | The licence report and the Trivy report |
-| ilp-backend | The image `ghcr.io/samitova-ekaterina/ilp-backend` | Kept in the GitHub registry, not in the block Artifacts: [the page of the image](https://github.com/samitova-ekaterina/ilp-backend/pkgs/container/ilp-backend). Every image from `develop` is tagged with the commit hash; a tag like `v0.1.0` gives an image with the same version. The tag `latest` is not used, and images are not deleted |
+| ilp-backend | The image `ghcr.io/samitova-ekaterina/ilp-backend` | Kept in the GitHub registry, not in the block Artifacts: [the page of the image](https://github.com/samitova-ekaterina/ilp-backend/pkgs/container/ilp-backend). Every commit of `develop` whose checks are green gets an image tagged with the commit hash; a tag like `v0.1.0` adds the version to the image of its commit. The tag `latest` is not used, and images are not deleted |
+| ilp-backend | `image` | The built image as a file, only after a push to `develop`; kept for one day: the job Publish the image takes it in the same run, also when it is rerun on that day |
 | ilp-frontend | `site` | The built site, the folder `dist` |
 | ilp-frontend | `test-and-coverage-reports` | The reports of the component tests and the coverage report |
 | ilp-frontend | `end-to-end-report` | The report of the end-to-end tests |
 | ilp-frontend | `mutation-report` | The report of the mutation tests |
 | ilp-frontend | `library-reports` | The licence report and the full list of `npm audit` |
 
-The Docker image of the server is built from a two-stage [`Dockerfile`](https://github.com/samitova-ekaterina/ilp-backend/blob/develop/Dockerfile): the first stage builds the application file with Gradle, the second holds only Java 25 and that file and runs as an ordinary user. The pipeline builds this image in every run and keeps the images from `develop` and from version tags in the registry. Render still builds its own image from the same recipe; taking the image from the registry is step 6 of the plan.
+The Docker image of the server is built from a two-stage [`Dockerfile`](https://github.com/samitova-ekaterina/ilp-backend/blob/develop/Dockerfile): the first stage builds the application file with Gradle, the second holds only Java 25 and that file and runs as an ordinary user. The pipeline builds this image in every run and, when all checks are green, keeps the image of every commit of `develop` in the registry. Render still builds its own image from the same recipe; taking the image from the registry belongs to the task [Deployment started by the pipeline](https://github.com/samitova-ekaterina/ilp-backend/issues/461).
 
 ## The environments
 
@@ -106,11 +110,11 @@ The Docker image of the server is built from a two-stage [`Dockerfile`](https://
 | Test, inside a run | The integration tests start PostgreSQL 17.5 in a container; the end-to-end tests open the built front end | Created by the run and removed when it ends |
 | Deployed | The server at `https://ilp-backend-7jv7.onrender.com` and the site at `https://ilp-frontend-apex.onrender.com` on Render; PostgreSQL 17 on Neon | Described in the file `render.yaml` of each repository and deployed from `develop` |
 
-The project keeps one deployed environment. The branch `main` receives the code with a release.
+The project keeps one deployed environment. The branch `main` receives the code with a release. A version tag is set on the commit of `develop` that goes into the release: only the commits of `develop` have an image in the registry.
 
 ## The deployment and what happens on an error
 
-- Render deploys a commit only when all its checks have passed: the setting `autoDeployTrigger: checksPass` in both `render.yaml` files. A failed build or a failed test means no deployment.
+- Render deploys a commit only when all its checks have passed: the setting `autoDeployTrigger: checksPass` in both `render.yaml` files. A failed build or a failed test means no deployment. In the back end the job Publish the image is one of these checks: if the image does not reach the registry, the commit is not deployed.
 - The setting `healthCheckPath: /actuator/health/liveness` tells Render which address shows that the new version of the server has started.
 - The migrations of the database are applied by the application at start-up with Liquibase, before it begins to serve requests. Every migration has a rollback, and a test applies all migrations to an empty database and rolls the last one back.
 - The free service stops after 15 minutes without requests, so the first request after a pause is slow.
@@ -143,7 +147,7 @@ On 08.12.2026 a pull request with a test that fails on purpose was opened in eac
 ## Secrets and security
 
 - The repositories contain no password, key or token. The file `render.yaml` holds only the names of the secret settings; their values are typed in the closed settings of Render. The README of the back end lists them.
-- The pipeline of the back end uses one secret, the key of SonarQube Cloud. It is kept in GitHub Secrets under the name `SONAR_TOKEN` and is given only to the step that runs the analysis. GitHub gives no secrets to a pull request from a fork, so the analysis is skipped for it and the summary of the run says why. The pipeline of the front end uses no secrets. Both pipelines have only the right to read the code. In the back end the job Container image also has the right to write to the registry; it logs in with the key that GitHub creates for every run, so no secret is stored for it.
+- The pipeline of the back end uses one secret, the key of SonarQube Cloud. It is kept in GitHub Secrets under the name `SONAR_TOKEN` and is given only to the step that runs the analysis. GitHub gives no secrets to a pull request from a fork, so the analysis is skipped for it and the summary of the run says why. The pipeline of the front end uses no secrets. Both pipelines have only the right to read the code. In the back end the job Publish the image also has the right to write to the registry; it logs in with the key that GitHub creates for every run, so no secret is stored for it.
 - Secret scanning and push protection of GitHub are on in both repositories.
 - The libraries are checked in every run: Trivy in the back end, `npm audit` in the front end, the licences in both. See [`library-checks.md`](library-checks.md).
 
@@ -186,7 +190,7 @@ The work goes for two complete directions: Quality Gates and Observability. For 
 | Observability | Grafana, Prometheus | Planned: the application sends its metrics to Grafana Cloud |
 | Observability | Elastic Stack | Planned in a small form: a local stand for searching the log of the application |
 | Observability | CI/CD logs in a separate storage | Planned |
-| Observability | Auto-tagging containers with versions | Partly done: every image from `develop` is tagged with the commit hash. A tag like `v0.1.0` gives an image with the same version; the first version tag is set when the deployment from the registry works |
+| Observability | Auto-tagging containers with versions | Partly done: every image from `develop` is tagged with the commit hash. A tag like `v0.1.0` on a commit of `develop` adds the version to the image of that commit; the first version tag is set when the deployment from the registry works |
 | Observability | Slack/Teams/Discord notifications | Planned: Teams |
 | Quality Gates | SonarQube or SonarCloud analysis; code smells, bugs, vulnerabilities | Done for the back end: SonarQube Cloud analyses every pull request into `develop` from this repository and the branch `develop` itself; in a pull request a negative verdict fails the run. The analysis reads the Java code, the tests and the pipeline file; the migrations and the settings files of the application are outside it. Of the five findings of the first analysis one is fixed and four are marked in the code as deliberate, each with its reason. The front end is checked by ESLint, Stylelint and Prettier in every run |
 | Quality Gates | Test coverage > 70 % | Done: the threshold is 80 % in both repositories |
@@ -206,8 +210,8 @@ Each step is an issue with sub-issues. All of them are in the milestone CI/CD: [
 | 2. Run summary and the final check | Done on 08.12.2026: the jobs that check the code style, run the tests and check the libraries write their results to the first page of the run; the build is saved as an artifact; the job All checks is green only when every other job is green | [back end #424](https://github.com/samitova-ekaterina/ilp-backend/issues/424), [front end #256](https://github.com/samitova-ekaterina/ilp-frontend/issues/256) |
 | 3. Rule for the branches | Done on 08.12.2026: merging into `develop` and `main` only through a pull request with a green pipeline; the trial pull requests are linked in [the rule](#the-rule-for-develop-and-main) | [back end #432](https://github.com/samitova-ekaterina/ilp-backend/issues/432), [front end #260](https://github.com/samitova-ekaterina/ilp-frontend/issues/260) |
 | 4. Static analysis of the code | Done on 08.12.2026: SonarQube Cloud analyses the code of the back end; the findings of the first analysis are reviewed | [back end #437](https://github.com/samitova-ekaterina/ilp-backend/issues/437) |
-| 5. The image is built by the pipeline | Done on 09.12.2026: the image of the server is built in every run and pushed from `develop` to the GitHub registry, tagged with the commit; the version tag waits for the first version | [back end #449](https://github.com/samitova-ekaterina/ilp-backend/issues/449) |
-| 6. Deployment started by the pipeline | Render takes the image that passed the checks | [back end #461](https://github.com/samitova-ekaterina/ilp-backend/issues/461) |
+| 5. The image is built by the pipeline | Partly done: the image of the server is built in every run; when all checks are green, the image of every commit of `develop` is pushed to the GitHub registry, tagged with the commit. The version tag waits for the first version | [back end #449](https://github.com/samitova-ekaterina/ilp-backend/issues/449) |
+| 6. Deployment started by the pipeline | Render takes the image that the pipeline published after the checks | [back end #461](https://github.com/samitova-ekaterina/ilp-backend/issues/461) |
 | 7. Metrics and logs | A dashboard in Grafana Cloud; the logs of the pipeline in a separate storage | [back end #481](https://github.com/samitova-ekaterina/ilp-backend/issues/481), [front end #277](https://github.com/samitova-ekaterina/ilp-frontend/issues/277) |
 | 8. Notifications | Messages about the pipeline in Teams | [back end #487](https://github.com/samitova-ekaterina/ilp-backend/issues/487), [front end #280](https://github.com/samitova-ekaterina/ilp-frontend/issues/280) |
 | 9. Elastic stand | A local stand for searching the log of the application | [back end #496](https://github.com/samitova-ekaterina/ilp-backend/issues/496) |
