@@ -7,6 +7,7 @@ import io.github.samitovaekaterina.ilp.common.error.ErrorCode;
 import io.github.samitovaekaterina.ilp.common.error.InvalidInputException;
 import io.github.samitovaekaterina.ilp.common.error.InvalidInputException.Violation;
 import io.github.samitovaekaterina.ilp.common.error.RefusalException;
+import io.github.samitovaekaterina.ilp.common.security.RequestSession;
 import io.github.samitovaekaterina.ilp.common.security.Role;
 import io.github.samitovaekaterina.ilp.common.security.SessionStart;
 import io.github.samitovaekaterina.ilp.common.security.SignedInUser;
@@ -46,7 +47,7 @@ class EmailCorrectionTest {
 
     private final AppUser anna = registration.alreadyRegistered(MISTYPED, TestRegistration.ID_OF_RUSSIAN);
 
-    private final String sessionOfTheRequest = registration.sessions.sessionOf(ANNA);
+    private final RequestSession sessionOfTheRequest = registration.signedIn(ANNA);
 
     @Test
     void theNewAddressIsSavedInTheFormAnAddressIsStoredInAndTheSessionIsToldAboutIt() {
@@ -109,7 +110,7 @@ class EmailCorrectionTest {
 
         correction.correct(ANNA, CURRENT, RIGHT, sessionOfTheRequest, NO_FAULTS);
 
-        assertThat(registration.sessions.open()).containsExactly(sessionOfTheRequest, ofSomeoneElse);
+        assertThat(registration.sessions.open()).containsExactly(sessionOfTheRequest.id(), ofSomeoneElse);
     }
 
     @Test
@@ -146,7 +147,22 @@ class EmailCorrectionTest {
                 ErrorCode.UNAUTHENTICATED);
 
         assertNothingHasChanged();
-        assertThat(registration.sessions.open()).containsExactly(sessionOfTheRequest, onAnotherDevice);
+        assertThat(registration.sessions.open()).containsExactly(sessionOfTheRequest.id(), onAnotherDevice);
+    }
+
+    @Test
+    void aSessionLetInByThePasswordBeforeItWasChangedOnAnotherDeviceCorrectsNoAddress() {
+        String onAnotherDevice = registration.sessions.sessionOf(ANNA);
+        // The new password is known to the person: the form is right, the session is the one that is behind.
+        anna.changePasswordHash("hashed:the password set on another device");
+
+        assertRefused(
+                () -> correction.correct(
+                        ANNA, "the password set on another device", RIGHT, sessionOfTheRequest, NO_FAULTS),
+                ErrorCode.UNAUTHENTICATED);
+
+        assertNothingHasChanged();
+        assertThat(registration.sessions.open()).containsExactly(sessionOfTheRequest.id(), onAnotherDevice);
     }
 
     @Test
@@ -214,11 +230,15 @@ class EmailCorrectionTest {
 
     @Test
     void theFourthCorrectionToOneAddressInARowIsPausedAsARequestForALetter() {
-        correction.correct(ANNA, CURRENT, RIGHT, sessionOfTheRequest, NO_FAULTS);
-        correction.correct(ANNA, CURRENT, RIGHT, sessionOfTheRequest, NO_FAULTS);
-        correction.correct(ANNA, CURRENT, RIGHT, sessionOfTheRequest, NO_FAULTS);
+        // The session goes on with what each correction returns, as the controller keeps it.
+        RequestSession session = sessionOfTheRequest;
+        for (int request = 1; request <= 3; request++) {
+            SessionStart goesOn = correction.correct(ANNA, CURRENT, RIGHT, session, NO_FAULTS);
+            session = new RequestSession(session.id(), goesOn.signInMark());
+        }
+        RequestSession ofTheFourthRequest = session;
 
-        assertThatThrownBy(() -> correction.correct(ANNA, CURRENT, RIGHT, sessionOfTheRequest, NO_FAULTS))
+        assertThatThrownBy(() -> correction.correct(ANNA, CURRENT, RIGHT, ofTheFourthRequest, NO_FAULTS))
                 .isInstanceOfSatisfying(RefusalException.class, refusal -> {
                     assertThat(refusal.getErrorCode()).isEqualTo(ErrorCode.TOO_MANY_ATTEMPTS);
                     assertThat(refusal.getRetryAfter()).isEqualTo(Duration.ofSeconds(60));

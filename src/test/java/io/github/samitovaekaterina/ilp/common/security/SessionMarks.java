@@ -19,6 +19,11 @@ public final class SessionMarks {
         return (String) session.getAttribute(SessionCheckFilter.SESSION_ATTRIBUTE);
     }
 
+    /** Makes the session keep the mark the way the sign-in of the application does: for a test of a controller. */
+    public static void keep(HttpSession session, String mark) {
+        session.setAttribute(SessionCheckFilter.SESSION_ATTRIBUTE, mark);
+    }
+
     /**
      * Writes a session into the session store the way the sign-in of the application leaves it, and returns the
      * cookie a browser would hold for it: for a test that puts its own steps between the check of a password and

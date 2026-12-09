@@ -7,6 +7,8 @@ import io.github.samitovaekaterina.ilp.common.error.InvalidInputException;
 import io.github.samitovaekaterina.ilp.common.error.InvalidInputException.Violation;
 import io.github.samitovaekaterina.ilp.common.error.RefusalException;
 import io.github.samitovaekaterina.ilp.common.log.CapturedLog;
+import io.github.samitovaekaterina.ilp.common.security.RequestSession;
+import io.github.samitovaekaterina.ilp.common.security.SessionStart;
 import io.github.samitovaekaterina.ilp.common.time.TestClock;
 import io.github.samitovaekaterina.ilp.mail.service.Mail;
 import io.github.samitovaekaterina.ilp.users.TestLinks;
@@ -54,7 +56,7 @@ class AccountChangesLogTest {
 
     private final AppUser anna = registration.alreadyRegistered(MISTYPED, TestRegistration.ID_OF_RUSSIAN);
 
-    private final String sessionOfTheRequest = registration.sessions.sessionOf(ANNA);
+    private final RequestSession sessionOfTheRequest = registration.signedIn(ANNA);
 
     // Of the whole package: a line of any class that takes part in a change is caught, not only of the expected one.
     private final CapturedLog log = CapturedLog.ofThePackageOf(Accounts.class);
@@ -105,27 +107,46 @@ class AccountChangesLogTest {
     }
 
     @Test
-    void aChangeOfAPasswordReplacedDuringTheCheckIsWrittenAsARefusalAndNotAsAChange() {
+    void aChangeOfAPasswordReplacedDuringTheCheckIsWrittenAsARefusalOfTheSessionAndNotAsAChange() {
         registration.encoder.duringTheCheck = () -> anna.changePasswordHash("hashed:a password set by a letter");
 
         assertThatThrownBy(() -> passwordChange.change(ANNA, CURRENT, NEW_PASSWORD, sessionOfTheRequest, NO_FAULTS))
                 .isInstanceOf(RefusalException.class);
 
-        assertThat(log.lines()).containsExactly("WARN password-change refused: auth.unauthenticated, user 7");
+        assertThat(log.lines()).containsExactly("WARN session-check refused: auth.unauthenticated, user 7");
     }
 
     @Test
-    void aCorrectionAfterThePasswordWasReplacedDuringTheCheckIsWrittenAsARefusalAndNotAsAChange() {
+    void aCorrectionAfterThePasswordWasReplacedDuringTheCheckIsWrittenAsARefusalOfTheSessionAndNotAsAChange() {
         registration.encoder.duringTheCheck = () -> anna.changePasswordHash("hashed:a password set by a letter");
 
         assertThatThrownBy(() -> correction.correct(ANNA, CURRENT, RIGHT, sessionOfTheRequest, NO_FAULTS))
                 .isInstanceOf(RefusalException.class);
 
-        assertThat(log.lines()).containsExactly("WARN email-correction refused: auth.unauthenticated, user 7");
+        assertThat(log.lines()).containsExactly("WARN session-check refused: auth.unauthenticated, user 7");
     }
 
     @Test
-    void anAddressOfAnotherAccountIsNotWrittenAsTheEndOfASession() {
+    void theOtherChangesFromASessionLeftBehindByANewPasswordAreWrittenAsRefusalsOfTheSession() {
+        ProfileService profiles = registration.profiles();
+        StatisticsConsent statistics = registration.statisticsConsent(clock);
+        anna.changePasswordHash("hashed:the password set on another device");
+
+        assertThatThrownBy(() -> profiles.change(ANNA, sessionOfTheRequest, "Anna", null, null))
+                .isInstanceOf(RefusalException.class);
+        assertThatThrownBy(() -> teaching.start(ANNA, sessionOfTheRequest)).isInstanceOf(RefusalException.class);
+        assertThatThrownBy(() -> statistics.answer(ANNA, sessionOfTheRequest, true))
+                .isInstanceOf(RefusalException.class);
+
+        assertThat(log.lines())
+                .containsExactly(
+                        "WARN session-check refused: auth.unauthenticated, user 7",
+                        "WARN session-check refused: auth.unauthenticated, user 7",
+                        "WARN session-check refused: auth.unauthenticated, user 7");
+    }
+
+    @Test
+    void aTakenAddressIsNotWrittenAsARefusalOfTheSession() {
         registration.anotherAccount("boris@example.com");
 
         assertThatThrownBy(() -> correction.correct(ANNA, CURRENT, "boris@example.com", sessionOfTheRequest, NO_FAULTS))
@@ -171,15 +192,18 @@ class AccountChangesLogTest {
 
     @Test
     void neitherAnAddressNorAPasswordNorAValueFromALetterGetsIntoTheLog() {
-        correction.correct(ANNA, CURRENT, RIGHT, sessionOfTheRequest, NO_FAULTS);
+        SessionStart corrected = correction.correct(ANNA, CURRENT, RIGHT, sessionOfTheRequest, NO_FAULTS);
         String valueOfTheConfirmation = valueFromTheLastLetter();
         confirmation.confirm(valueOfTheConfirmation);
         currentPassword.fits(anna, WRONG);
-        passwordChange.change(ANNA, CURRENT, NEW_PASSWORD, sessionOfTheRequest, NO_FAULTS);
+        // The session goes on with the mark the correction returned, as the controller keeps it.
+        RequestSession goesOn = new RequestSession(sessionOfTheRequest.id(), corrected.signInMark());
+        passwordChange.change(ANNA, CURRENT, NEW_PASSWORD, goesOn, NO_FAULTS);
         reset.sendLetterTo(RIGHT);
         String valueOfTheReset = valueFromTheLastLetter();
         reset.setNewPassword(valueOfTheReset, ONE_MORE_PASSWORD);
-        teaching.start(ANNA, sessionOfTheRequest);
+        // The new password has closed every session: the switch comes from a session of a new sign-in.
+        teaching.start(ANNA, registration.signedIn(ANNA));
 
         assertThat(log.lines()).hasSize(6);
         assertThat(log.everything())

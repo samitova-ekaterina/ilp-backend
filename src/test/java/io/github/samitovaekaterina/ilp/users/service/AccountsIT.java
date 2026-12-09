@@ -139,13 +139,26 @@ class AccountsIT extends IntegrationTestBase {
     }
 
     @Test
-    void anAddressIsNotCorrectedOverAHashOtherThanTheOneThatWasChecked() {
-        Long id = accounts.create(aLearnerUnder18(), List.of(ConsentKind.MAIN), idOfThePolicy(), MOMENT)
-                .getId();
+    void aChangeFromASessionLetInByTheStoredDataIsSaved() {
+        AppUser carla = accounts.create(aLearnerUnder18(), List.of(ConsentKind.MAIN), idOfThePolicy(), MOMENT);
+
+        accounts.changeProfile(carla.getId(), SignInMark.of(carla), "Carla", null, null);
+
+        assertThat(asOwner()
+                        .queryForObject(
+                                "SELECT display_name FROM core.app_user WHERE id = ?", String.class, carla.getId()))
+                .isEqualTo("Carla");
+    }
+
+    @Test
+    void anAddressIsNotCorrectedFromASessionLetInByAPasswordTheAccountNoLongerHas() {
+        AppUser carla = accounts.create(aLearnerUnder18(), List.of(ConsentKind.MAIN), idOfThePolicy(), MOMENT);
+        Long id = carla.getId();
+        String letInBefore = SignInMark.of(carla);
         asOwner().update("UPDATE core.app_user SET password_hash = 'set-in-the-meantime' WHERE id = ?", id);
 
         assertThatThrownBy(
-                        () -> accounts.correctEmail(id, "not-a-hash", "carla.right@account-creation.test", user -> {}))
+                        () -> accounts.correctEmail(id, letInBefore, "carla.right@account-creation.test", user -> {}))
                 .isInstanceOfSatisfying(
                         RefusalException.class,
                         refusal -> assertThat(refusal.getErrorCode()).isEqualTo(ErrorCode.UNAUTHENTICATED));

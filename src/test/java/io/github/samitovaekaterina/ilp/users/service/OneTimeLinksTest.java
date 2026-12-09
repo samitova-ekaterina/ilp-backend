@@ -13,14 +13,12 @@ import io.github.samitovaekaterina.ilp.users.model.AgeGroup;
 import io.github.samitovaekaterina.ilp.users.model.AppUser;
 import io.github.samitovaekaterina.ilp.users.model.LinkPurpose;
 import io.github.samitovaekaterina.ilp.users.model.RegistrationRole;
-import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
-import java.time.ZoneId;
-import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.test.util.ReflectionTestUtils;
 
@@ -35,6 +33,11 @@ class OneTimeLinksTest {
     private final AppUser anna = user(1, "anna@example.com");
     private final AppUser boris = user(2, "boris@example.com");
 
+    @BeforeEach
+    void theLocksFindTheAccountsOfAnnaAndBoris() {
+        stored.accountsById = id -> id == 1 ? Optional.of(anna) : id == 2 ? Optional.of(boris) : Optional.empty();
+    }
+
     @Test
     void theLinkComesWithTheAccountAsTheLockHasReadItAndNotAsTheCallerHadReadIt() {
         AppUser annaNow = user(1, "anna.corrected@example.com");
@@ -47,34 +50,44 @@ class OneTimeLinksTest {
     }
 
     @Test
-    void theClockIsReadOnlyAfterTheAccountIsLockedWhenALinkIsGivenAndWhenItIsUsed() {
-        // How many locks there were each time the clock was asked: a time read before the wait would be stale.
-        List<Integer> locksAtEachReading = new ArrayList<>();
-        Clock watched = new Clock() {
-            @Override
-            public Instant instant() {
-                locksAtEachReading.add(stored.lockedUsers.size());
-                return START;
-            }
+    void theClockIsReadOnlyAfterEveryWaitForALockWhenALinkIsGivenAndWhenItIsUsed() {
+        // The locks there were each time the clock was asked: a time read before a wait would be stale.
+        List<String> locksAtEachReading = new ArrayList<>();
+        clock.onEachReading(() ->
+                locksAtEachReading.add("accounts " + stored.lockedUsers.size() + ", links " + stored.lockedLinkReads));
 
-            @Override
-            public ZoneId getZone() {
-                return ZoneOffset.UTC;
-            }
+        String value =
+                links.issue(anna, LinkPurpose.EMAIL_CONFIRMATION, LIFETIME).value();
+        links.use(value, LinkPurpose.EMAIL_CONFIRMATION);
 
-            @Override
-            public Clock withZone(ZoneId zone) {
-                return this;
-            }
-        };
-        OneTimeLinks withTheWatchedClock = stored.links(watched);
+        assertThat(locksAtEachReading).containsExactly("accounts 1, links 0", "accounts 2, links 1");
+    }
 
-        String value = withTheWatchedClock
-                .issue(anna, LinkPurpose.EMAIL_CONFIRMATION, LIFETIME)
-                .value();
-        withTheWatchedClock.use(value, LinkPurpose.EMAIL_CONFIRMATION);
+    @Test
+    void aLinkToConfirmTheAddressIsNotGivenOnceTheLockedAccountHasItConfirmedAndAPasswordLinkStillIs() {
+        // The caller has read the account before the confirmation: the lock reads it as it is now.
+        AppUser annaNow = user(1, "anna@example.com");
+        annaNow.confirmEmail(START);
+        stored.accountsById = id -> Optional.of(annaNow);
+        String earlier = links.issue(anna, LinkPurpose.PASSWORD_RESET, LIFETIME).value();
 
-        assertThat(locksAtEachReading).containsExactly(1, 2);
+        assertRefused(
+                () -> links.issue(anna, LinkPurpose.EMAIL_CONFIRMATION, LIFETIME), ErrorCode.EMAIL_ALREADY_CONFIRMED);
+
+        assertThat(stored.rows).hasSize(1);
+        assertThat(links.issue(anna, LinkPurpose.PASSWORD_RESET, LIFETIME).owner())
+                .isSameAs(annaNow);
+        assertRefused(() -> links.use(earlier, LinkPurpose.PASSWORD_RESET), ErrorCode.LINK_USED);
+    }
+
+    @Test
+    void noLinkIsGivenForAnAccountRemovedSinceItWasRead() {
+        stored.accountsById = id -> Optional.empty();
+
+        assertRefused(() -> links.issue(anna, LinkPurpose.EMAIL_CONFIRMATION, LIFETIME), ErrorCode.UNAUTHENTICATED);
+        assertRefused(() -> links.issue(anna, LinkPurpose.PASSWORD_RESET, LIFETIME), ErrorCode.UNAUTHENTICATED);
+
+        assertThat(stored.rows).isEmpty();
     }
 
     @Test

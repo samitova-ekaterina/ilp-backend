@@ -2,12 +2,14 @@ package io.github.samitovaekaterina.ilp.users.service;
 
 import io.github.samitovaekaterina.ilp.common.error.ErrorCode;
 import io.github.samitovaekaterina.ilp.common.error.RefusalException;
+import io.github.samitovaekaterina.ilp.common.log.EventLog;
 import io.github.samitovaekaterina.ilp.users.model.AgeGroup;
 import io.github.samitovaekaterina.ilp.users.model.AppUser;
 import io.github.samitovaekaterina.ilp.users.model.Consent;
 import io.github.samitovaekaterina.ilp.users.model.ConsentKind;
 import io.github.samitovaekaterina.ilp.users.repository.AppUserRepository;
 import io.github.samitovaekaterina.ilp.users.repository.ConsentRepository;
+import java.time.Clock;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
@@ -18,18 +20,27 @@ import org.springframework.transaction.annotation.Transactional;
 /**
  * The accounts in the database. Every method is one short operation: all of it is done or nothing. An operation that
  * changes an account first locks its row and reads it under the lock, so two changes of one account go one after
- * another and neither writes over what the other has saved.
+ * another and neither writes over what the other has saved. A change asked for in a session is saved only while the
+ * account still has the sign-in data that session was let in by: the comparison is made under the same lock. The
+ * moment of a change is read under the lock as well, so the history keeps the order the changes were saved in.
  */
 @Service
 public class Accounts {
+
+    static final String SESSION_CHECK = "session-check";
+
+    private static final EventLog EVENTS = EventLog.of(Accounts.class);
 
     private final AppUserRepository appUserRepository;
 
     private final ConsentRepository consentRepository;
 
-    public Accounts(AppUserRepository appUserRepository, ConsentRepository consentRepository) {
+    private final Clock clock;
+
+    public Accounts(AppUserRepository appUserRepository, ConsentRepository consentRepository, Clock clock) {
         this.appUserRepository = appUserRepository;
         this.consentRepository = consentRepository;
+        this.clock = clock;
     }
 
     /** A new account: the user and the consents. */
@@ -58,27 +69,23 @@ public class Accounts {
      * asked anew. The row is read again inside the operation, so a second request with the same aim changes nothing.
      */
     @Transactional
-    public void moveToAdults(Long userId, Instant moment) {
+    public void moveToAdults(Long userId) {
         Optional<AppUser> user = appUserRepository.lockById(userId);
         if (user.isPresent() && user.get().getAdultFrom() != null) {
             user.get().becomeAdult();
-            consentRepository.withdraw(user.get(), ConsentKind.STATISTICS, moment);
+            // Read after the wait: a consent saved by the request that held the lock is not withdrawn before it.
+            consentRepository.withdraw(user.get(), ConsentKind.STATISTICS, clock.instant());
         }
     }
 
     /**
      * Replaces the address of an account while it is not confirmed; the address is expected in the form it is
-     * stored in. The row is read again inside the operation: an address confirmed in the meantime is not replaced,
-     * and neither is one whose account no longer has the hash the typed password was checked against. What is handed
-     * over is done in the same operation, before the address is replaced: both are done or neither.
+     * stored in. The row is read again inside the operation: an address confirmed in the meantime is not replaced.
+     * What is handed over is done in the same operation, before the address is replaced: both are done or neither.
      */
     @Transactional
-    public AppUser correctEmail(Long userId, String checkedHash, String email, Consumer<AppUser> inTheSameOperation) {
-        AppUser user = signedIn(userId);
-        // Replaced during the check, by a letter or on another device: the session that asks is over with it.
-        if (!user.getPasswordHash().equals(checkedHash)) {
-            throw new RefusalException(ErrorCode.UNAUTHENTICATED);
-        }
+    public AppUser correctEmail(Long userId, String sessionMark, String email, Consumer<AppUser> inTheSameOperation) {
+        AppUser user = signedIn(userId, sessionMark);
         if (user.isEmailConfirmed()) {
             throw new RefusalException(ErrorCode.EMAIL_ALREADY_CONFIRMED);
         }
@@ -102,8 +109,10 @@ public class Accounts {
      * the one in force and keeps its row as history. Either answer closes the repeated question.
      */
     @Transactional
-    public void answerAboutStatistics(Long userId, boolean given, Long policyVersionId, Instant moment) {
-        AppUser user = signedIn(userId);
+    public void answerAboutStatistics(Long userId, String sessionMark, boolean given, Long policyVersionId) {
+        AppUser user = signedIn(userId, sessionMark);
+        // Read after the wait: of two answers at once the later saved one never gets the earlier moment.
+        Instant moment = clock.instant();
         if (!given) {
             consentRepository.withdraw(user, ConsentKind.STATISTICS, moment);
         } else if (!consentRepository.existsByAppUserAndConsentKindAndWithdrawnAtIsNull(user, ConsentKind.STATISTICS)) {
@@ -114,8 +123,9 @@ public class Accounts {
 
     /** Changes the name, the language of the screen and the time zone; what is null stays as it is. */
     @Transactional
-    public void changeProfile(Long userId, String displayName, Long interfaceLanguageId, String timeZone) {
-        AppUser user = signedIn(userId);
+    public void changeProfile(
+            Long userId, String sessionMark, String displayName, Long interfaceLanguageId, String timeZone) {
+        AppUser user = signedIn(userId, sessionMark);
         if (displayName != null) {
             user.rename(displayName);
         }
@@ -129,8 +139,8 @@ public class Accounts {
 
     /** Marks an adult as teaching; a person from the 14-17 group may not teach. */
     @Transactional
-    public AppUser startTeaching(Long userId) {
-        AppUser user = signedIn(userId);
+    public AppUser startTeaching(Long userId, String sessionMark) {
+        AppUser user = signedIn(userId, sessionMark);
         if (user.getAgeGroup() != AgeGroup.ADULT) {
             throw new RefusalException(ErrorCode.FORBIDDEN);
         }
@@ -138,16 +148,30 @@ public class Accounts {
         return user;
     }
 
-    // A session may outlive its account by a moment; such a person is not signed in any more.
-    private AppUser signedIn(Long userId) {
-        return appUserRepository.lockById(userId).orElseThrow(() -> new RefusalException(ErrorCode.UNAUTHENTICATED));
+    /** Replaces the password of the person of the session; the other sessions are the business of the caller. */
+    @Transactional
+    public AppUser changePassword(Long userId, String sessionMark, String passwordHash) {
+        AppUser user = signedIn(userId, sessionMark);
+        user.changePasswordHash(passwordHash);
+        return user;
+    }
+
+    // A session may outlive its account or the data it was let in by, for a moment: such a person is not signed in
+    // any more. Compared under the lock, so a change another device has just saved is seen.
+    private AppUser signedIn(Long userId, String sessionMark) {
+        Optional<AppUser> user = appUserRepository.lockById(userId);
+        if (user.isEmpty() || !SignInMark.of(user.get()).equals(sessionMark)) {
+            EVENTS.refusal(SESSION_CHECK, ErrorCode.UNAUTHENTICATED, userId);
+            throw new RefusalException(ErrorCode.UNAUTHENTICATED);
+        }
+        return user.get();
     }
 
     /**
-     * Replaces the hash of the password when the account still has the hash the typed password was checked against,
-     * and returns the account as it is now; empty when it has not: a password set in the meantime is not written
-     * over. The account is named by its number, not by its address: an address can be corrected, and then it may
-     * belong to someone else.
+     * Replaces the hash of the password at a sign-in when the account still has the hash the typed password was
+     * checked against, and returns the account as it is now; empty when it has not: a password set in the meantime is
+     * not written over. The account is named by its number, not by its address: an address can be corrected, and then
+     * it may belong to someone else.
      */
     @Transactional
     public Optional<AppUser> replacePasswordHash(Long userId, String checkedHash, String passwordHash) {

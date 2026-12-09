@@ -7,6 +7,7 @@ import io.github.samitovaekaterina.ilp.common.error.ErrorCode;
 import io.github.samitovaekaterina.ilp.common.error.InvalidInputException;
 import io.github.samitovaekaterina.ilp.common.error.InvalidInputException.Violation;
 import io.github.samitovaekaterina.ilp.common.error.RefusalException;
+import io.github.samitovaekaterina.ilp.common.security.RequestSession;
 import io.github.samitovaekaterina.ilp.common.time.TestClock;
 import io.github.samitovaekaterina.ilp.mail.service.Mail;
 import io.github.samitovaekaterina.ilp.users.TestMailTexts;
@@ -37,7 +38,7 @@ class PasswordChangeTest {
 
     private final AppUser anna = registration.alreadyRegistered(EMAIL, TestRegistration.ID_OF_RUSSIAN);
 
-    private final String sessionOfTheRequest = registration.sessions.sessionOf(ANNA);
+    private final RequestSession sessionOfTheRequest = registration.signedIn(ANNA);
 
     @Test
     void withTheCurrentPasswordTheNewOneIsSaved() {
@@ -69,7 +70,22 @@ class PasswordChangeTest {
 
         assertThat(anna.getPasswordHash()).isEqualTo(setByALetter);
         // Nothing of a change has happened: no session is closed by this request and no letter is written.
-        assertThat(registration.sessions.open()).containsExactly(sessionOfTheRequest, onAnotherDevice);
+        assertThat(registration.sessions.open()).containsExactly(sessionOfTheRequest.id(), onAnotherDevice);
+        assertThat(registration.queuedLetters.letters()).isEmpty();
+    }
+
+    @Test
+    void aSessionLetInByTheAddressBeforeItWasCorrectedOnAnotherDeviceChangesNoPassword() {
+        String onAnotherDevice = registration.sessions.sessionOf(ANNA);
+        // The correction has closed this session, and the request had passed the check of sessions before that.
+        anna.correctEmail("anna.right@example.com");
+
+        assertRefused(
+                () -> passwordChange.change(ANNA, CURRENT, NEW_PASSWORD, sessionOfTheRequest, NO_FAULTS),
+                ErrorCode.UNAUTHENTICATED);
+
+        assertThat(anna.getPasswordHash()).isEqualTo(OLD_HASH);
+        assertThat(registration.sessions.open()).containsExactly(sessionOfTheRequest.id(), onAnotherDevice);
         assertThat(registration.queuedLetters.letters()).isEmpty();
     }
 
@@ -80,7 +96,7 @@ class PasswordChangeTest {
 
         passwordChange.change(ANNA, CURRENT, NEW_PASSWORD, sessionOfTheRequest, NO_FAULTS);
 
-        assertThat(registration.sessions.open()).containsExactly(sessionOfTheRequest, ofSomeoneElse);
+        assertThat(registration.sessions.open()).containsExactly(sessionOfTheRequest.id(), ofSomeoneElse);
     }
 
     @Test
@@ -187,7 +203,7 @@ class PasswordChangeTest {
         passwordChange.change(ANNA, CURRENT, NEW_PASSWORD, sessionOfTheRequest, NO_FAULTS);
 
         assertThat(anna.getPasswordHash()).isEqualTo(MarkingEncoder.CURRENT + NEW_PASSWORD);
-        assertThat(registration.sessions.open()).containsExactly(sessionOfTheRequest);
+        assertThat(registration.sessions.open()).containsExactly(sessionOfTheRequest.id());
         assertThat(registration.queuedLetters.letters()).isEmpty();
     }
 

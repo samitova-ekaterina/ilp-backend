@@ -50,16 +50,17 @@ public class SignInService {
      * do not fit.
      */
     public SessionStart signIn(String typedEmail, String password) {
-        // Longer than any password the application accepts: it cannot fit, and it is not worth a slow check.
-        if (password.codePointCount(0, password.length()) > PasswordRules.MAX_LENGTH) {
-            throw new InvalidInputException(List.of(new Violation("password", PasswordFault.SIZE.getCode())));
-        }
         String email = EmailAddress.normalize(typedEmail);
-        // Counted for an address without an account too: the answer must not tell whether the account exists.
+        // Counted before the password is looked at: for an address without an account too, so the answer tells
+        // nothing about the account, and for a password of any length, so no attempt passes by the count or a pause.
         Optional<Duration> pause = attemptCounter.tryAttempt(AttemptKind.SIGN_IN, email);
         if (pause.isPresent()) {
             EVENTS.refusal(SIGN_IN, ErrorCode.TOO_MANY_ATTEMPTS, null);
             throw new RefusalException(ErrorCode.TOO_MANY_ATTEMPTS, pause.get());
+        }
+        // Longer than any password the application accepts: it cannot fit, and it is not worth a slow check.
+        if (password.codePointCount(0, password.length()) > PasswordRules.MAX_LENGTH) {
+            throw new InvalidInputException(List.of(new Violation("password", PasswordFault.SIZE.getCode())));
         }
         Optional<AppUser> user = accounts.findByEmail(email);
         // The check takes as long for an unknown address as for a wrong password: the time tells nothing either.
@@ -81,7 +82,7 @@ public class SignInService {
         // The day is the first day of the month after the 18th birthday; the person does not have to ask for it.
         LocalDate adultFrom = user.get().getAdultFrom();
         if (adultFrom != null && !LocalDate.now(clock).isBefore(adultFrom)) {
-            accounts.moveToAdults(user.get().getId(), clock.instant());
+            accounts.moveToAdults(user.get().getId());
         }
         EVENTS.event(SIGN_IN, user.get().getId());
         return SignedInUsers.start(user.get(), hash);

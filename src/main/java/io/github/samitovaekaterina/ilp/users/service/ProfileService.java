@@ -4,6 +4,7 @@ import io.github.samitovaekaterina.ilp.common.error.ErrorCode;
 import io.github.samitovaekaterina.ilp.common.error.InvalidInputException;
 import io.github.samitovaekaterina.ilp.common.error.InvalidInputException.Violation;
 import io.github.samitovaekaterina.ilp.common.error.RefusalException;
+import io.github.samitovaekaterina.ilp.common.security.RequestSession;
 import io.github.samitovaekaterina.ilp.reference.service.LanguageService;
 import io.github.samitovaekaterina.ilp.users.model.AppUser;
 import java.time.ZoneId;
@@ -51,7 +52,8 @@ public class ProfileService {
      * Changes the name, the language of the screen and the time zone of the own account. What is null was not sent
      * and stays as it is. One answer names every fault of what was sent.
      */
-    public void change(Long userId, String displayName, String interfaceLanguage, String timeZone) {
+    public void change(
+            Long userId, RequestSession session, String displayName, String interfaceLanguage, String timeZone) {
         List<Violation> faults = new ArrayList<>();
         String name = displayName == null ? null : displayName.strip();
         if (name != null && name.isEmpty()) {
@@ -73,6 +75,6 @@ public class ProfileService {
         if (!faults.isEmpty()) {
             throw new InvalidInputException(faults);
         }
-        accounts.changeProfile(userId, name, languageId.orElse(null), timeZone);
+        accounts.changeProfile(userId, session.signInMark(), name, languageId.orElse(null), timeZone);
     }
 }

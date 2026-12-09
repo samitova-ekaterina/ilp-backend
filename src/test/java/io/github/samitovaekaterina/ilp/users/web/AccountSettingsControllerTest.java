@@ -3,8 +3,10 @@ package io.github.samitovaekaterina.ilp.users.web;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import io.github.samitovaekaterina.ilp.common.error.ErrorCode;
 import io.github.samitovaekaterina.ilp.common.error.InvalidInputException;
 import io.github.samitovaekaterina.ilp.common.error.InvalidInputException.Violation;
+import io.github.samitovaekaterina.ilp.common.error.RefusalException;
 import io.github.samitovaekaterina.ilp.common.security.Role;
 import io.github.samitovaekaterina.ilp.common.security.SessionMarks;
 import io.github.samitovaekaterina.ilp.common.security.SessionSignIn;
@@ -58,11 +60,20 @@ class AccountSettingsControllerTest {
 
     private String sessionOfTheRequest;
 
+    // The mark of the sign-in data the account has at the start of a test: the session of the request keeps it.
+    private String markAtTheStart;
+
     @BeforeEach
     void theRequestComesWithOneOfTwoSessionsOfThePerson() {
         registration.sessions.sessionOf(TestRegistration.ID_OF_THE_OWNER);
         sessionOfTheRequest = registration.sessions.sessionOf(TestRegistration.ID_OF_THE_OWNER);
-        request.setSession(new MockHttpSession(null, sessionOfTheRequest));
+        MockHttpSession session = new MockHttpSession(null, sessionOfTheRequest);
+        markAtTheStart = new SessionAccounts(registration.accounts())
+                .current(TestRegistration.ID_OF_THE_OWNER)
+                .orElseThrow()
+                .signInMark();
+        SessionMarks.keep(session, markAtTheStart);
+        request.setSession(session);
     }
 
     @AfterEach
@@ -84,8 +95,6 @@ class AccountSettingsControllerTest {
     @Test
     void afterAChangeOfThePasswordTheSessionOfTheRequestKeepsTheMarkOfTheNewOne() {
         SessionAccounts marks = new SessionAccounts(registration.accounts());
-        String markOfTheOldPassword =
-                marks.current(TestRegistration.ID_OF_THE_OWNER).orElseThrow().signInMark();
         PasswordChangeRequest form = new PasswordChangeRequest(CURRENT, NEW_PASSWORD);
 
         controller.changePassword(form, checked(form), signedIn(), request, response);
@@ -95,7 +104,7 @@ class AccountSettingsControllerTest {
                 .isEqualTo(marks.current(TestRegistration.ID_OF_THE_OWNER)
                         .orElseThrow()
                         .signInMark())
-                .isNotEqualTo(markOfTheOldPassword);
+                .isNotEqualTo(markAtTheStart);
     }
 
     @Test
@@ -105,7 +114,7 @@ class AccountSettingsControllerTest {
         assertThatThrownBy(() -> controller.changePassword(form, checked(form), signedIn(), request, response))
                 .isInstanceOf(InvalidInputException.class);
 
-        assertThat(SessionMarks.keptBy(request.getSession(false))).isNull();
+        assertThat(SessionMarks.keptBy(request.getSession(false))).isEqualTo(markAtTheStart);
     }
 
     @Test
@@ -144,7 +153,7 @@ class AccountSettingsControllerTest {
 
     @Test
     void theNameTheLanguageAndTheTimeZoneOfThePersonOfTheSessionAreChanged() {
-        controller.changeProfile(new ProfileChangeRequest("Anna", "en", "Europe/Warsaw"), signedIn());
+        controller.changeProfile(new ProfileChangeRequest("Anna", "en", "Europe/Warsaw"), signedIn(), request);
 
         assertThat(anna.getDisplayName()).isEqualTo("Anna");
         assertThat(anna.getInterfaceLanguageId()).isEqualTo(1L);
@@ -153,7 +162,7 @@ class AccountSettingsControllerTest {
 
     @Test
     void aFieldTheFormLeavesOutStaysAsItIs() {
-        controller.changeProfile(new ProfileChangeRequest("Anna", null, null), signedIn());
+        controller.changeProfile(new ProfileChangeRequest("Anna", null, null), signedIn(), request);
 
         assertThat(anna.getDisplayName()).isEqualTo("Anna");
         assertThat(anna.getInterfaceLanguageId()).isEqualTo(TestRegistration.ID_OF_RUSSIAN);
@@ -175,11 +184,33 @@ class AccountSettingsControllerTest {
 
     @Test
     void theAnswerAboutStatisticsIsRecordedForThePersonOfTheSession() {
-        controller.answerAboutStatistics(new StatisticsConsentRequest(true), signedIn());
+        controller.answerAboutStatistics(new StatisticsConsentRequest(true), signedIn(), request);
         assertThat(registration.accounts().hasStatisticsConsent(anna)).isTrue();
 
-        controller.answerAboutStatistics(new StatisticsConsentRequest(false), signedIn());
+        controller.answerAboutStatistics(new StatisticsConsentRequest(false), signedIn(), request);
         assertThat(registration.accounts().hasStatisticsConsent(anna)).isFalse();
+    }
+
+    @Test
+    void everyChangeFromASessionLetInByDataTheAccountNoLongerHasIsAnsweredAsNotSignedInAndChangesNothing() {
+        SessionMarks.keep(request.getSession(false), "the-mark-of-data-the-account-no-longer-has");
+        PasswordChangeRequest password = new PasswordChangeRequest(CURRENT, NEW_PASSWORD);
+        EmailCorrectionRequest address = new EmailCorrectionRequest(CURRENT, CORRECTED);
+
+        assertNotSignedIn(
+                () -> controller.changeProfile(new ProfileChangeRequest("Anna", null, null), signedIn(), request));
+        assertNotSignedIn(() -> controller.changePassword(password, checked(password), signedIn(), request, response));
+        assertNotSignedIn(() -> controller.correctEmail(address, checked(address), signedIn(), request, response));
+        assertNotSignedIn(() -> controller.startTeaching(signedIn(), request, response));
+        assertNotSignedIn(
+                () -> controller.answerAboutStatistics(new StatisticsConsentRequest(true), signedIn(), request));
+
+        assertThat(anna.getDisplayName()).isNull();
+        assertThat(anna.getPasswordHash()).isEqualTo(MarkingEncoder.CURRENT + CURRENT);
+        assertThat(anna.getEmail()).isEqualTo(EMAIL);
+        assertThat(anna.isTeaches()).isFalse();
+        assertThat(registration.accounts().hasStatisticsConsent(anna)).isFalse();
+        assertThat(registration.sessions.open()).hasSize(2);
     }
 
     @Test
@@ -231,6 +262,13 @@ class AccountSettingsControllerTest {
     private static FieldError fault(String field, String rule) {
         String[] names = {rule + ".form." + field, rule};
         return new FieldError("form", field, null, false, names, null, null);
+    }
+
+    private static void assertNotSignedIn(Runnable action) {
+        assertThatThrownBy(action::run)
+                .isInstanceOfSatisfying(
+                        RefusalException.class,
+                        refusal -> assertThat(refusal.getErrorCode()).isEqualTo(ErrorCode.UNAUTHENTICATED));
     }
 
     private static Authentication signedIn() {

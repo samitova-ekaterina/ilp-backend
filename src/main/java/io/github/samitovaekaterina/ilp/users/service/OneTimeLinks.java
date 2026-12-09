@@ -51,12 +51,20 @@ public class OneTimeLinks {
 
     /**
      * A new link of the user; the earlier unused links for the same purpose stop working. Returns the value with the
-     * account as it is now: its address may have been corrected since the given object was read.
+     * account as it is now: its address may have been corrected since the given object was read. Refused for an
+     * account removed since then, and a link to confirm the address once the address is confirmed.
      */
     @Transactional
     public IssuedLink issue(AppUser user, LinkPurpose purpose, Duration lifetime) {
         // Of two requests for a link at once the second waits here and then closes the link of the first.
-        AppUser owner = appUserRepository.lockById(user.getId()).orElse(user);
+        // An account removed in the meantime gets no link: the answer is the one to a session whose account is gone.
+        AppUser owner = appUserRepository
+                .lockById(user.getId())
+                .orElseThrow(() -> new RefusalException(ErrorCode.UNAUTHENTICATED));
+        // Judged on the locked row, not on the copy of the caller: a confirmation finished a moment ago is seen here.
+        if (purpose == LinkPurpose.EMAIL_CONFIRMATION && owner.isEmailConfirmed()) {
+            throw new RefusalException(ErrorCode.EMAIL_ALREADY_CONFIRMED);
+        }
         // Read after the wait: a link saved by the request that waited less cannot be closed before it was made.
         Instant now = clock.instant();
         oneTimeLinkRepository.closeUnused(owner, purpose, now);
@@ -76,9 +84,10 @@ public class OneTimeLinks {
         String tokenHash = Sha256.hex(value);
         // The account of the link is locked before the link: a change of the account going on now is finished first.
         oneTimeLinkRepository.findUserIdByTokenHash(tokenHash).ifPresent(appUserRepository::lockById);
-        // Read after the wait: the time of the link is judged at the moment it is used.
+        Optional<OneTimeLink> found = oneTimeLinkRepository.findByTokenHash(tokenHash);
+        // Read after both waits, for the account and for the link: the time of the link is judged when it is used.
         Instant now = clock.instant();
-        OneTimeLink link = working(oneTimeLinkRepository.findByTokenHash(tokenHash), purpose, now);
+        OneTimeLink link = working(found, purpose, now);
         link.use(now);
         return link.getAppUser();
     }

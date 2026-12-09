@@ -1,6 +1,7 @@
 package io.github.samitovaekaterina.ilp.users.service;
 
 import io.github.samitovaekaterina.ilp.common.log.EventLog;
+import io.github.samitovaekaterina.ilp.common.security.RequestSession;
 import io.github.samitovaekaterina.ilp.common.security.SignedInUser;
 import io.github.samitovaekaterina.ilp.common.security.UserSessions;
 import org.springframework.stereotype.Service;
@@ -23,11 +24,11 @@ public class Teaching {
     }
 
     /** Returns what the session of the request has to remember now: the person with the role of a teacher. */
-    public SignedInUser start(Long userId, String sessionOfTheRequest) {
-        SignedInUser teacher = SignedInUsers.of(accounts.startTeaching(userId));
+    public SignedInUser start(Long userId, RequestSession session) {
+        SignedInUser teacher = SignedInUsers.of(accounts.startTeaching(userId, session.signInMark()));
         EVENTS.event(TEACHING_START, userId);
         // The other devices of the person see the role at their next request, without a new sign-in.
-        userSessions.refreshOthers(teacher, sessionOfTheRequest);
+        userSessions.refreshOthers(teacher, session.id());
         return teacher;
     }
 }

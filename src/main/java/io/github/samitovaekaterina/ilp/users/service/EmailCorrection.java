@@ -5,6 +5,7 @@ import io.github.samitovaekaterina.ilp.common.error.InvalidInputException;
 import io.github.samitovaekaterina.ilp.common.error.InvalidInputException.Violation;
 import io.github.samitovaekaterina.ilp.common.error.RefusalException;
 import io.github.samitovaekaterina.ilp.common.log.EventLog;
+import io.github.samitovaekaterina.ilp.common.security.RequestSession;
 import io.github.samitovaekaterina.ilp.common.security.SessionStart;
 import io.github.samitovaekaterina.ilp.common.security.UserSessions;
 import io.github.samitovaekaterina.ilp.users.model.AppUser;
@@ -63,7 +64,7 @@ public class EmailCorrection {
             Long userId,
             String typedCurrentPassword,
             String typedEmail,
-            String sessionToKeep,
+            RequestSession session,
             List<Violation> faultsOfTheForm) {
         // A session may outlive its account by a moment; such a person is not signed in any more.
         AppUser user = accounts.findById(userId).orElseThrow(() -> new RefusalException(ErrorCode.UNAUTHENTICATED));
@@ -71,8 +72,6 @@ public class EmailCorrection {
         if (user.isEmailConfirmed()) {
             throw new RefusalException(ErrorCode.EMAIL_ALREADY_CONFIRMED);
         }
-        // Remembered before the check: the address is replaced only while the account has the hash the password fitted.
-        String checkedHash = user.getPasswordHash();
         List<Violation> faults = new ArrayList<>(faultsOfTheForm);
         // A field the check of the form has named gets no second reason: its value may be missing altogether.
         Set<String> named = faultsOfTheForm.stream().map(Violation::field).collect(Collectors.toSet());
@@ -88,28 +87,23 @@ public class EmailCorrection {
         if (pause.isPresent()) {
             throw new RefusalException(ErrorCode.TOO_MANY_ATTEMPTS, pause.get());
         }
-        AppUser corrected = saveTheAddress(userId, checkedHash, email);
+        // Saved only while the account has the data the session was let in by: then the hash checked above is current.
+        AppUser corrected = saveTheAddress(userId, session.signInMark(), email);
         EVENTS.event(EMAIL_CORRECTION, userId);
         // A device signed in under the earlier address has to sign in anew.
-        userSessions.closeOthers(userId, sessionToKeep);
+        userSessions.closeOthers(userId, session.id());
         emailConfirmation.sendLetterTo(corrected);
         return SignedInUsers.current(corrected);
     }
 
-    private AppUser saveTheAddress(Long userId, String checkedHash, String email) {
+    private AppUser saveTheAddress(Long userId, String sessionMark, String email) {
         try {
             // In one operation with the new address: from that moment a link sent to the earlier one confirms nothing.
             return accounts.correctEmail(
                     userId,
-                    checkedHash,
+                    sessionMark,
                     email,
                     owner -> oneTimeLinks.closeUnused(owner, LinkPurpose.EMAIL_CONFIRMATION));
-        } catch (RefusalException refusal) {
-            // The password was replaced, or the account is gone: either way the session that asks is over.
-            if (refusal.getErrorCode() == ErrorCode.UNAUTHENTICATED) {
-                EVENTS.refusal(EMAIL_CORRECTION, ErrorCode.UNAUTHENTICATED, userId);
-            }
-            throw refusal;
         } catch (DataIntegrityViolationException refusedByTheDatabase) {
             // Another account took the address between the check and the saving: the database lets one in.
             if (accounts.findByEmail(email).isEmpty()) {

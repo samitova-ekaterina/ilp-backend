@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import io.github.samitovaekaterina.ilp.common.error.ErrorCode;
 import io.github.samitovaekaterina.ilp.common.error.RefusalException;
+import io.github.samitovaekaterina.ilp.common.security.RequestSession;
 import io.github.samitovaekaterina.ilp.common.time.TestClock;
 import io.github.samitovaekaterina.ilp.users.TestRegistration;
 import io.github.samitovaekaterina.ilp.users.model.AppUser;
@@ -29,11 +30,13 @@ class StatisticsConsentTest {
 
     private final AppUser anna = registration.alreadyRegistered("anna@example.com", TestRegistration.ID_OF_RUSSIAN);
 
+    private final RequestSession session = registration.signedIn(ANNA);
+
     @Test
     void theAnswerYesGivesTheConsentToThePolicyVersionInForceAtThatMoment() {
         assertThat(accounts.hasStatisticsConsent(anna)).isFalse();
 
-        statisticsConsent.answer(ANNA, true);
+        statisticsConsent.answer(ANNA, session, true);
 
         assertThat(accounts.hasStatisticsConsent(anna)).isTrue();
         assertThat(registration.savedConsents).hasSize(1);
@@ -46,10 +49,10 @@ class StatisticsConsentTest {
 
     @Test
     void aSecondYesChangesNothing() {
-        statisticsConsent.answer(ANNA, true);
+        statisticsConsent.answer(ANNA, session, true);
         clock.advance(Duration.ofDays(1));
 
-        statisticsConsent.answer(ANNA, true);
+        statisticsConsent.answer(ANNA, session, true);
 
         assertThat(registration.savedConsents).hasSize(1);
         assertThat(ReflectionTestUtils.getField(registration.savedConsents.get(0), "givenAt"))
@@ -58,10 +61,10 @@ class StatisticsConsentTest {
 
     @Test
     void theAnswerNoWithdrawsTheConsentAndItsRowStaysWithTheMomentOfTheWithdrawal() {
-        statisticsConsent.answer(ANNA, true);
+        statisticsConsent.answer(ANNA, session, true);
         clock.advance(Duration.ofDays(1));
 
-        statisticsConsent.answer(ANNA, false);
+        statisticsConsent.answer(ANNA, session, false);
 
         assertThat(accounts.hasStatisticsConsent(anna)).isFalse();
         assertThat(registration.savedConsents).hasSize(1);
@@ -71,7 +74,7 @@ class StatisticsConsentTest {
 
     @Test
     void theAnswerNoWithoutAConsentInForceAddsNoRow() {
-        statisticsConsent.answer(ANNA, false);
+        statisticsConsent.answer(ANNA, session, false);
 
         assertThat(accounts.hasStatisticsConsent(anna)).isFalse();
         assertThat(registration.savedConsents).isEmpty();
@@ -79,11 +82,11 @@ class StatisticsConsentTest {
 
     @Test
     void aConsentGivenAgainAfterAWithdrawalIsANewRowBesideTheEarlierOne() {
-        statisticsConsent.answer(ANNA, true);
-        statisticsConsent.answer(ANNA, false);
+        statisticsConsent.answer(ANNA, session, true);
+        statisticsConsent.answer(ANNA, session, false);
         clock.advance(Duration.ofDays(1));
 
-        statisticsConsent.answer(ANNA, true);
+        statisticsConsent.answer(ANNA, session, true);
 
         assertThat(accounts.hasStatisticsConsent(anna)).isTrue();
         assertThat(registration.savedConsents).hasSize(2);
@@ -97,22 +100,25 @@ class StatisticsConsentTest {
     void theConsentOfOnePersonIsNotTheConsentOfAnother() {
         AppUser boris = registration.anotherAccount("boris@example.com");
 
-        statisticsConsent.answer(ANNA, true);
+        statisticsConsent.answer(ANNA, session, true);
 
         assertThat(accounts.hasStatisticsConsent(boris)).isFalse();
-        statisticsConsent.answer(TestRegistration.ID_OF_ANOTHER_ACCOUNT, false);
+        statisticsConsent.answer(
+                TestRegistration.ID_OF_ANOTHER_ACCOUNT,
+                registration.signedIn(TestRegistration.ID_OF_ANOTHER_ACCOUNT),
+                false);
         assertThat(accounts.hasStatisticsConsent(anna)).isTrue();
     }
 
     @Test
     void eitherAnswerClosesTheQuestionAskedAnewAfterComingOfAge() {
         ReflectionTestUtils.setField(anna, "statisticsConsentQuestionPending", true);
-        statisticsConsent.answer(ANNA, false);
+        statisticsConsent.answer(ANNA, session, false);
         assertThat(anna.isStatisticsConsentQuestionPending()).isFalse();
         assertThat(accounts.hasStatisticsConsent(anna)).isFalse();
 
         ReflectionTestUtils.setField(anna, "statisticsConsentQuestionPending", true);
-        statisticsConsent.answer(ANNA, true);
+        statisticsConsent.answer(ANNA, session, true);
         assertThat(anna.isStatisticsConsentQuestionPending()).isFalse();
         assertThat(accounts.hasStatisticsConsent(anna)).isTrue();
     }
@@ -121,7 +127,7 @@ class StatisticsConsentTest {
     void theSameYesFromAnotherRequestAtTheSameMomentIsNotAnError() {
         registration.anotherRequestGivesTheConsentFirst = true;
 
-        statisticsConsent.answer(ANNA, true);
+        statisticsConsent.answer(ANNA, session, true);
 
         assertThat(accounts.hasStatisticsConsent(anna)).isTrue();
     }
@@ -130,15 +136,29 @@ class StatisticsConsentTest {
     void anotherRefusalOfTheDatabaseIsNotSwallowed() {
         registration.theDatabaseRefusesTheConsent = true;
 
-        assertThatThrownBy(() -> statisticsConsent.answer(ANNA, true))
+        assertThatThrownBy(() -> statisticsConsent.answer(ANNA, session, true))
                 .isInstanceOf(DataIntegrityViolationException.class);
 
         assertThat(accounts.hasStatisticsConsent(anna)).isFalse();
     }
 
     @Test
+    void anAnswerFromASessionLetInByThePasswordBeforeItWasChangedOnAnotherDeviceIsNotRecorded() {
+        anna.changePasswordHash("hashed:the password set on another device");
+        ReflectionTestUtils.setField(anna, "statisticsConsentQuestionPending", true);
+
+        assertThatThrownBy(() -> statisticsConsent.answer(ANNA, session, true))
+                .isInstanceOfSatisfying(
+                        RefusalException.class,
+                        refusal -> assertThat(refusal.getErrorCode()).isEqualTo(ErrorCode.UNAUTHENTICATED));
+
+        assertThat(registration.savedConsents).isEmpty();
+        assertThat(anna.isStatisticsConsentQuestionPending()).isTrue();
+    }
+
+    @Test
     void aSessionWhoseAccountIsGoneIsNotSignedInAnyMore() {
-        assertThatThrownBy(() -> statisticsConsent.answer(999L, true))
+        assertThatThrownBy(() -> statisticsConsent.answer(999L, session, true))
                 .isInstanceOfSatisfying(
                         RefusalException.class,
                         refusal -> assertThat(refusal.getErrorCode()).isEqualTo(ErrorCode.UNAUTHENTICATED));

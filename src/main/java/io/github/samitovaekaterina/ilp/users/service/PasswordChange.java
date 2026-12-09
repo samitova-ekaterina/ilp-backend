@@ -5,6 +5,7 @@ import io.github.samitovaekaterina.ilp.common.error.InvalidInputException;
 import io.github.samitovaekaterina.ilp.common.error.InvalidInputException.Violation;
 import io.github.samitovaekaterina.ilp.common.error.RefusalException;
 import io.github.samitovaekaterina.ilp.common.log.EventLog;
+import io.github.samitovaekaterina.ilp.common.security.RequestSession;
 import io.github.samitovaekaterina.ilp.common.security.SessionStart;
 import io.github.samitovaekaterina.ilp.common.security.UserSessions;
 import io.github.samitovaekaterina.ilp.users.model.AppUser;
@@ -59,12 +60,10 @@ public class PasswordChange {
             Long userId,
             String typedCurrentPassword,
             String newPassword,
-            String sessionToKeep,
+            RequestSession session,
             List<Violation> faultsOfTheForm) {
         // A session may outlive its account by a moment; such a person is not signed in any more.
         AppUser user = accounts.findById(userId).orElseThrow(() -> new RefusalException(ErrorCode.UNAUTHENTICATED));
-        // Remembered before the check: the new password is saved only over the hash the current one fitted.
-        String checkedHash = user.getPasswordHash();
         // Both fields are looked at before the answer: one answer names everything that is wrong in the form.
         List<Violation> faults = new ArrayList<>(faultsOfTheForm);
         // A field the check of the form has named gets no second reason: its value may be missing altogether.
@@ -78,15 +77,11 @@ public class PasswordChange {
         if (!faults.isEmpty()) {
             throw new InvalidInputException(faults);
         }
-        // Replaced during the check, by a letter or on another device: the session of this request is over with it.
-        AppUser changed = accounts.replacePasswordHash(userId, checkedHash, passwordEncoder.encode(newPassword))
-                .orElseThrow(() -> {
-                    EVENTS.refusal(PASSWORD_CHANGE, ErrorCode.UNAUTHENTICATED, userId);
-                    return new RefusalException(ErrorCode.UNAUTHENTICATED);
-                });
+        // Saved only while the account has the data the session was let in by: then the hash checked above is current.
+        AppUser changed = accounts.changePassword(userId, session.signInMark(), passwordEncoder.encode(newPassword));
         EVENTS.event(PASSWORD_CHANGE, userId);
         // Whoever else is signed in with the old password, on another device, is not signed in any more.
-        userSessions.closeOthers(userId, sessionToKeep);
+        userSessions.closeOthers(userId, session.id());
         passwordChangedNotice.sendTo(changed);
         return SignedInUsers.current(changed);
     }

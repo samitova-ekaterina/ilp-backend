@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import io.github.samitovaekaterina.ilp.common.error.ErrorCode;
 import io.github.samitovaekaterina.ilp.common.error.RefusalException;
+import io.github.samitovaekaterina.ilp.common.security.RequestSession;
 import io.github.samitovaekaterina.ilp.common.security.Role;
 import io.github.samitovaekaterina.ilp.common.security.SignedInUser;
 import io.github.samitovaekaterina.ilp.users.TestRegistration;
@@ -28,7 +29,7 @@ class TeachingTest {
 
     private final AppUser anna = registration.alreadyRegistered(EMAIL, TestRegistration.ID_OF_RUSSIAN);
 
-    private final String sessionOfTheRequest = registration.sessions.sessionOf(ANNA);
+    private final RequestSession sessionOfTheRequest = registration.signedIn(ANNA);
 
     @Test
     void anAdultLearnerBeginsToTeachAndHasBothRolesFromNowOn() {
@@ -48,7 +49,8 @@ class TeachingTest {
         assertThat(rememberedBy(onAnotherDevice).getAuthentication().getPrincipal())
                 .isEqualTo(teacher);
         assertThat(rememberedBy(ofSomeoneElse)).isNull();
-        assertThat(registration.sessions.open()).containsExactly(sessionOfTheRequest, onAnotherDevice, ofSomeoneElse);
+        assertThat(registration.sessions.open())
+                .containsExactly(sessionOfTheRequest.id(), onAnotherDevice, ofSomeoneElse);
     }
 
     @Test
@@ -75,6 +77,17 @@ class TeachingTest {
         String onAnotherDevice = registration.sessions.sessionOf(ANNA);
 
         assertRefused(() -> teaching.start(ANNA, sessionOfTheRequest), ErrorCode.FORBIDDEN);
+
+        assertThat(anna.isTeaches()).isFalse();
+        assertThat(rememberedBy(onAnotherDevice)).isNull();
+    }
+
+    @Test
+    void aSessionLetInByThePasswordBeforeItWasChangedOnAnotherDeviceSwitchesNothingOnAndTouchesNoSession() {
+        String onAnotherDevice = registration.sessions.sessionOf(ANNA);
+        anna.changePasswordHash("hashed:the password set on another device");
+
+        assertRefused(() -> teaching.start(ANNA, sessionOfTheRequest), ErrorCode.UNAUTHENTICATED);
 
         assertThat(anna.isTeaches()).isFalse();
         assertThat(rememberedBy(onAnotherDevice)).isNull();

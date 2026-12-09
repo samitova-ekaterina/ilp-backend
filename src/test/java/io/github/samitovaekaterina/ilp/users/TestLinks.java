@@ -36,7 +36,10 @@ public final class TestLinks {
     /** The numbers of the users whose rows were locked by the operations with links, in the order of the locks. */
     public final List<Long> lockedUsers = new ArrayList<>();
 
-    /** Where a lock finds the row of an account; without accounts the links keep the user object they are given. */
+    /** How many times a link was read under its lock: by the use of a link, not by a look at it. */
+    public int lockedLinkReads;
+
+    /** Where a lock finds the row of an account; until a test says where, it finds none, as for a removed account. */
     public Function<Long, Optional<AppUser>> accountsById = id -> Optional.empty();
 
     public OneTimeLinks links(Clock clock) {
@@ -68,19 +71,24 @@ public final class TestLinks {
 
         @Override
         public Optional<OneTimeLink> findByTokenHash(String tokenHash) {
-            return rows.stream()
-                    .filter(row -> tokenHash.equals(ReflectionTestUtils.getField(row, "tokenHash")))
-                    .findFirst();
+            lockedLinkReads++;
+            return find(tokenHash);
         }
 
         @Override
         public Optional<OneTimeLink> readByTokenHash(String tokenHash) {
-            return findByTokenHash(tokenHash);
+            return find(tokenHash);
         }
 
         @Override
         public Optional<Long> findUserIdByTokenHash(String tokenHash) {
-            return findByTokenHash(tokenHash).map(row -> row.getAppUser().getId());
+            return find(tokenHash).map(row -> row.getAppUser().getId());
+        }
+
+        private Optional<OneTimeLink> find(String tokenHash) {
+            return rows.stream()
+                    .filter(row -> tokenHash.equals(ReflectionTestUtils.getField(row, "tokenHash")))
+                    .findFirst();
         }
 
         @Override

@@ -7,6 +7,7 @@ import io.github.samitovaekaterina.ilp.common.error.ErrorCode;
 import io.github.samitovaekaterina.ilp.common.error.InvalidInputException;
 import io.github.samitovaekaterina.ilp.common.error.InvalidInputException.Violation;
 import io.github.samitovaekaterina.ilp.common.error.RefusalException;
+import io.github.samitovaekaterina.ilp.common.security.RequestSession;
 import io.github.samitovaekaterina.ilp.common.time.TestClock;
 import io.github.samitovaekaterina.ilp.users.TestRegistration;
 import io.github.samitovaekaterina.ilp.users.model.AppUser;
@@ -23,6 +24,8 @@ class ProfileServiceTest {
     private final ProfileService service = registration.profiles();
 
     private final AppUser owner = registration.alreadyRegistered(EMAIL, TestRegistration.ID_OF_RUSSIAN);
+
+    private final RequestSession session = registration.signedIn(TestRegistration.ID_OF_THE_OWNER);
 
     @Test
     void aNewAccountHasNoNameAnUnconfirmedAddressAndNoQuestionWaiting() {
@@ -46,20 +49,20 @@ class ProfileServiceTest {
     void theProfileTellsWhetherTheStatisticsConsentIsInForceNow() {
         registration
                 .statisticsConsent(new TestClock(TestRegistration.NOW))
-                .answer(TestRegistration.ID_OF_THE_OWNER, true);
+                .answer(TestRegistration.ID_OF_THE_OWNER, session, true);
         assertThat(service.findProfile(TestRegistration.ID_OF_THE_OWNER).statisticsConsent())
                 .isTrue();
 
         registration
                 .statisticsConsent(new TestClock(TestRegistration.NOW))
-                .answer(TestRegistration.ID_OF_THE_OWNER, false);
+                .answer(TestRegistration.ID_OF_THE_OWNER, session, false);
         assertThat(service.findProfile(TestRegistration.ID_OF_THE_OWNER).statisticsConsent())
                 .isFalse();
     }
 
     @Test
     void theNameTheLanguageAndTheTimeZoneAreChangedAndSeenInTheProfile() {
-        service.change(TestRegistration.ID_OF_THE_OWNER, "  Anna  ", "en", "Europe/Warsaw");
+        service.change(TestRegistration.ID_OF_THE_OWNER, session, "  Anna  ", "en", "Europe/Warsaw");
 
         assertThat(service.findProfile(TestRegistration.ID_OF_THE_OWNER))
                 .isEqualTo(new Profile(EMAIL, "Anna", "en", "Europe/Warsaw", false, false, false));
@@ -67,10 +70,10 @@ class ProfileServiceTest {
 
     @Test
     void whatIsNotSentStaysAsItIs() {
-        service.change(TestRegistration.ID_OF_THE_OWNER, "Anna", null, null);
-        service.change(TestRegistration.ID_OF_THE_OWNER, null, "en", null);
-        service.change(TestRegistration.ID_OF_THE_OWNER, null, null, "Europe/Warsaw");
-        service.change(TestRegistration.ID_OF_THE_OWNER, null, null, null);
+        service.change(TestRegistration.ID_OF_THE_OWNER, session, "Anna", null, null);
+        service.change(TestRegistration.ID_OF_THE_OWNER, session, null, "en", null);
+        service.change(TestRegistration.ID_OF_THE_OWNER, session, null, null, "Europe/Warsaw");
+        service.change(TestRegistration.ID_OF_THE_OWNER, session, null, null, null);
 
         assertThat(service.findProfile(TestRegistration.ID_OF_THE_OWNER))
                 .isEqualTo(new Profile(EMAIL, "Anna", "en", "Europe/Warsaw", false, false, false));
@@ -80,11 +83,11 @@ class ProfileServiceTest {
     void aNameOfOneHundredCharactersIsAcceptedAndOneMoreCharacterIsTooMany() {
         // One such sign takes two units of a Java string, and a person sees it as one character.
         String sign = "\uD83C\uDF3F";
-        service.change(TestRegistration.ID_OF_THE_OWNER, sign.repeat(100), null, null);
+        service.change(TestRegistration.ID_OF_THE_OWNER, session, sign.repeat(100), null, null);
         assertThat(owner.getDisplayName()).isEqualTo(sign.repeat(100));
 
         assertFaults(
-                () -> service.change(TestRegistration.ID_OF_THE_OWNER, "a".repeat(101), null, null),
+                () -> service.change(TestRegistration.ID_OF_THE_OWNER, session, "a".repeat(101), null, null),
                 new Violation("displayName", "size"));
         assertThat(owner.getDisplayName()).isEqualTo(sign.repeat(100));
     }
@@ -92,7 +95,7 @@ class ProfileServiceTest {
     @Test
     void anEmptyNameIsRefused() {
         assertFaults(
-                () -> service.change(TestRegistration.ID_OF_THE_OWNER, "   ", null, null),
+                () -> service.change(TestRegistration.ID_OF_THE_OWNER, session, "   ", null, null),
                 new Violation("displayName", "not-blank"));
         assertThat(owner.getDisplayName()).isNull();
     }
@@ -100,26 +103,26 @@ class ProfileServiceTest {
     @Test
     void anUnknownLanguageAndATimeZoneThatDoesNotExistAreRefused() {
         assertFaults(
-                () -> service.change(TestRegistration.ID_OF_THE_OWNER, null, "xx", null),
+                () -> service.change(TestRegistration.ID_OF_THE_OWNER, session, null, "xx", null),
                 new Violation("interfaceLanguage", "unknown"));
         assertFaults(
-                () -> service.change(TestRegistration.ID_OF_THE_OWNER, null, null, "Mars/Olympus"),
+                () -> service.change(TestRegistration.ID_OF_THE_OWNER, session, null, null, "Mars/Olympus"),
                 new Violation("timeZone", "unknown"));
         // An offset is not the name of a time zone.
         assertFaults(
-                () -> service.change(TestRegistration.ID_OF_THE_OWNER, null, null, "+02:00"),
+                () -> service.change(TestRegistration.ID_OF_THE_OWNER, session, null, null, "+02:00"),
                 new Violation("timeZone", "unknown"));
     }
 
     @Test
     void oneAnswerNamesEveryFaultAndNothingIsChanged() {
         assertFaults(
-                () -> service.change(TestRegistration.ID_OF_THE_OWNER, " ", "xx", "Mars/Olympus"),
+                () -> service.change(TestRegistration.ID_OF_THE_OWNER, session, " ", "xx", "Mars/Olympus"),
                 new Violation("displayName", "not-blank"),
                 new Violation("interfaceLanguage", "unknown"),
                 new Violation("timeZone", "unknown"));
         assertFaults(
-                () -> service.change(TestRegistration.ID_OF_THE_OWNER, "Anna", "en", "Mars/Olympus"),
+                () -> service.change(TestRegistration.ID_OF_THE_OWNER, session, "Anna", "en", "Mars/Olympus"),
                 new Violation("timeZone", "unknown"));
 
         assertThat(service.findProfile(TestRegistration.ID_OF_THE_OWNER))
@@ -127,8 +130,23 @@ class ProfileServiceTest {
     }
 
     @Test
+    void aSessionLetInByThePasswordBeforeItWasChangedOnAnotherDeviceChangesNothingInTheProfile() {
+        owner.changePasswordHash("hashed:the password set on another device");
+
+        assertThatThrownBy(
+                        () -> service.change(TestRegistration.ID_OF_THE_OWNER, session, "Anna", "en", "Europe/Warsaw"))
+                .isInstanceOfSatisfying(
+                        RefusalException.class,
+                        refusal -> assertThat(refusal.getErrorCode()).isEqualTo(ErrorCode.UNAUTHENTICATED));
+
+        assertThat(owner.getDisplayName()).isNull();
+        assertThat(owner.getInterfaceLanguageId()).isEqualTo(TestRegistration.ID_OF_RUSSIAN);
+        assertThat(owner.getTimeZone()).isEqualTo("Europe/Vilnius");
+    }
+
+    @Test
     void aChangeForAnAccountThatIsGoneIsAnsweredAsNotSignedIn() {
-        assertThatThrownBy(() -> service.change(999L, "Anna", null, null))
+        assertThatThrownBy(() -> service.change(999L, session, "Anna", null, null))
                 .isInstanceOfSatisfying(
                         RefusalException.class,
                         refusal -> assertThat(refusal.getErrorCode()).isEqualTo(ErrorCode.UNAUTHENTICATED));

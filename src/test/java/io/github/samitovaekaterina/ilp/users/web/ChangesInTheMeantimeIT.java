@@ -1,6 +1,7 @@
 package io.github.samitovaekaterina.ilp.users.web;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.hamcrest.Matchers.containsInAnyOrder;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -11,6 +12,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.github.samitovaekaterina.ilp.AntiForgery;
 import io.github.samitovaekaterina.ilp.IntegrationTestBase;
+import io.github.samitovaekaterina.ilp.common.error.ErrorCode;
+import io.github.samitovaekaterina.ilp.common.error.RefusalException;
+import io.github.samitovaekaterina.ilp.common.security.RequestSession;
 import io.github.samitovaekaterina.ilp.common.security.SessionMarks;
 import io.github.samitovaekaterina.ilp.common.security.SessionStart;
 import io.github.samitovaekaterina.ilp.mail.service.Mail;
@@ -19,6 +23,8 @@ import io.github.samitovaekaterina.ilp.users.TestLinks;
 import io.github.samitovaekaterina.ilp.users.model.AppUser;
 import io.github.samitovaekaterina.ilp.users.service.Accounts;
 import io.github.samitovaekaterina.ilp.users.service.EmailConfirmation;
+import io.github.samitovaekaterina.ilp.users.service.PasswordChange;
+import io.github.samitovaekaterina.ilp.users.service.SessionAccounts;
 import io.github.samitovaekaterina.ilp.users.service.SignInService;
 import jakarta.servlet.http.Cookie;
 import java.util.LinkedHashMap;
@@ -61,6 +67,12 @@ class ChangesInTheMeantimeIT extends IntegrationTestBase {
 
     @Autowired
     private SignInService signInService;
+
+    @Autowired
+    private PasswordChange passwordChange;
+
+    @Autowired
+    private SessionAccounts sessionAccounts;
 
     @Autowired
     private SessionRepository<? extends Session> sessions;
@@ -145,6 +157,55 @@ class ChangesInTheMeantimeIT extends IntegrationTestBase {
         mockMvc.perform(get(ME).cookie(begunAfterTheSwitch))
                 .andExpect(jsonPath("$.roles", containsInAnyOrder("learner", "teacher")));
         assertThat(storedSessions()).isEqualTo(2);
+    }
+
+    @Test
+    void aPasswordChangeLetInBeforeTheAddressWasCorrectedOnAnotherDeviceChangesNoPassword() throws Exception {
+        Long id = accounts.findByEmail(MISTYPED).orElseThrow().getId();
+        // What a request of another device brought: its session was let in by the address before the correction.
+        RequestSession letInBeforeTheCorrection = new RequestSession(
+                "a-session-on-another-device",
+                sessionAccounts.current(id).orElseThrow().signInMark());
+        String hashBefore = passwordHashOf(id);
+        correctTheAddress();
+        queuedLetters.forgetLetters();
+
+        assertThatThrownBy(() -> passwordChange.change(
+                        id, PASSWORD, "a new phrase for the account", letInBeforeTheCorrection, List.of()))
+                .isInstanceOfSatisfying(
+                        RefusalException.class,
+                        refusal -> assertThat(refusal.getErrorCode()).isEqualTo(ErrorCode.UNAUTHENTICATED));
+
+        assertThat(passwordHashOf(id)).isEqualTo(hashBefore);
+        assertThat(queuedLetters.letters()).isEmpty();
+        // The session the address was corrected in goes on with the password it knows.
+        mockMvc.perform(get(ME).cookie(sessionOfTheRegistration)).andExpect(status().isOk());
+    }
+
+    @Test
+    void aLetterForAnAccountReadBeforeItsAddressWasConfirmedIsRefusedAndGivesNoLink() throws Exception {
+        AppUser readBeforeTheConfirmation = accounts.findByEmail(MISTYPED).orElseThrow();
+        emailConfirmation.sendLetterTo(readBeforeTheConfirmation);
+        send(post("/api/v1/email-confirmations"), null, Map.of("value", TestLinks.valueFrom(theOnlyLetter())))
+                .andExpect(status().isNoContent());
+        queuedLetters.forgetLetters();
+
+        assertThatThrownBy(() -> emailConfirmation.sendLetterTo(readBeforeTheConfirmation))
+                .isInstanceOfSatisfying(
+                        RefusalException.class,
+                        refusal -> assertThat(refusal.getErrorCode()).isEqualTo(ErrorCode.EMAIL_ALREADY_CONFIRMED));
+
+        assertThat(queuedLetters.letters()).isEmpty();
+        assertThat(asOwner()
+                        .queryForObject(
+                                "SELECT count(*) FROM core.one_time_link WHERE app_user_id = ? AND used_at IS NULL",
+                                Integer.class,
+                                readBeforeTheConfirmation.getId()))
+                .isZero();
+    }
+
+    private String passwordHashOf(Long id) {
+        return asOwner().queryForObject("SELECT password_hash FROM core.app_user WHERE id = ?", String.class, id);
     }
 
     private void correctTheAddress() throws Exception {

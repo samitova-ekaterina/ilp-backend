@@ -125,6 +125,17 @@ class SessionSignInTest {
     }
 
     @Test
+    void theSessionOfARequestIsNamedByItsIdAndByTheMarkItKeepsNow() {
+        signIn.signIn(start, request, response);
+        String idOfTheSession = request.getSession(false).getId();
+        assertThat(signIn.sessionOf(request)).isEqualTo(new RequestSession(idOfTheSession, "the-mark-of-the-password"));
+
+        signIn.continueWith(new SessionStart(user, "the-mark-of-the-new-data"), request, response);
+
+        assertThat(signIn.sessionOf(request)).isEqualTo(new RequestSession(idOfTheSession, "the-mark-of-the-new-data"));
+    }
+
+    @Test
     void refreshingTheDataDoesNotTouchTheAntiForgeryToken() {
         signIn.signIn(start, request, response);
         MockHttpServletResponse answerOfTheNextRequest = new MockHttpServletResponse();

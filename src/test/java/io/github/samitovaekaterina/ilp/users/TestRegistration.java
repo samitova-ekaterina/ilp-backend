@@ -5,6 +5,8 @@ import static io.github.samitovaekaterina.ilp.reference.TestLanguages.language;
 import static io.github.samitovaekaterina.ilp.reference.TestPolicyVersions.policyVersion;
 
 import io.github.samitovaekaterina.ilp.common.error.InvalidInputException.Violation;
+import io.github.samitovaekaterina.ilp.common.security.RequestSession;
+import io.github.samitovaekaterina.ilp.common.security.SessionStart;
 import io.github.samitovaekaterina.ilp.common.security.TestSessions;
 import io.github.samitovaekaterina.ilp.common.security.UserSessions;
 import io.github.samitovaekaterina.ilp.mail.service.Mail;
@@ -36,6 +38,7 @@ import io.github.samitovaekaterina.ilp.users.service.PasswordRules;
 import io.github.samitovaekaterina.ilp.users.service.ProfileService;
 import io.github.samitovaekaterina.ilp.users.service.RegistrationCommand;
 import io.github.samitovaekaterina.ilp.users.service.RegistrationService;
+import io.github.samitovaekaterina.ilp.users.service.SessionAccounts;
 import io.github.samitovaekaterina.ilp.users.service.StatisticsConsent;
 import io.github.samitovaekaterina.ilp.users.service.TakenEmailNotice;
 import io.github.samitovaekaterina.ilp.users.service.Teaching;
@@ -146,7 +149,7 @@ public final class TestRegistration {
                 policies,
                 passwords,
                 encoder,
-                accounts(),
+                accounts(clock),
                 attempts.counter(clock),
                 notice,
                 emailConfirmation(clock),
@@ -160,7 +163,7 @@ public final class TestRegistration {
 
     public EmailConfirmation emailConfirmation(Clock clock, LinkSettings settings) {
         return new EmailConfirmation(
-                linkLetters(clock, settings), links.links(clock), accounts(), attempts.counter(clock), clock);
+                linkLetters(clock, settings), links.links(clock), accounts(clock), attempts.counter(clock), clock);
     }
 
     /** The letters with a link on the same stand-ins: what is handed over lies in the queued letters. */
@@ -171,7 +174,7 @@ public final class TestRegistration {
     /** The change of a forgotten password on the same stand-ins, with the address of the front end set. */
     public PasswordReset passwordReset(Clock clock) {
         return new PasswordReset(
-                accounts(),
+                accounts(clock),
                 attempts.counter(clock),
                 linkLetters(clock, TestLinks.settings()),
                 queue(),
@@ -190,7 +193,7 @@ public final class TestRegistration {
     /** The change of the password in the settings on the same stand-ins. */
     public PasswordChange passwordChange(Clock clock) {
         return new PasswordChange(
-                accounts(),
+                accounts(clock),
                 currentPassword(clock),
                 passwordsWithALeakedOne(),
                 encoder,
@@ -205,7 +208,7 @@ public final class TestRegistration {
 
     public EmailCorrection emailCorrection(Clock clock, LinkSettings settings) {
         return new EmailCorrection(
-                accounts(),
+                accounts(clock),
                 currentPassword(clock),
                 attempts.counter(clock),
                 new UserSessions(sessions),
@@ -247,10 +250,15 @@ public final class TestRegistration {
 
     /** The accounts on the same stand-ins: what the registration saves, the sign-in finds. */
     public Accounts accounts() {
-        return new Accounts(new Users(), new Consents()) {
+        return accounts(Clock.fixed(NOW, ZoneOffset.UTC));
+    }
+
+    /** The same accounts with the clock the moments of their changes are read from. */
+    public Accounts accounts(Clock clock) {
+        return new Accounts(new Users(), new Consents(), clock) {
             @Override
             public AppUser correctEmail(
-                    Long userId, String checkedHash, String email, Consumer<AppUser> inTheSameOperation) {
+                    Long userId, String sessionMark, String email, Consumer<AppUser> inTheSameOperation) {
                 // What the database does at the end of the operation, when it refuses the changed row.
                 if (anotherAccountTakesTheAddressFirst) {
                     anotherAccount(email);
@@ -259,7 +267,7 @@ public final class TestRegistration {
                 if (theDatabaseRefusesTheCorrection) {
                     throw new DataIntegrityViolationException("ck_app_user__something_else");
                 }
-                return super.correctEmail(userId, checkedHash, email, inTheSameOperation);
+                return super.correctEmail(userId, sessionMark, email, inTheSameOperation);
             }
         };
     }
@@ -270,7 +278,7 @@ public final class TestRegistration {
 
     /** The answer about the statistics consent on the same stand-ins. */
     public StatisticsConsent statisticsConsent(Clock clock) {
-        return new StatisticsConsent(accounts(), policies(clock), clock);
+        return new StatisticsConsent(accounts(clock), policies(clock));
     }
 
     private static PolicyVersionService policies(Clock clock) {
@@ -280,6 +288,18 @@ public final class TestRegistration {
     /** The switch "I teach" on the same stand-ins. */
     public Teaching teaching() {
         return new Teaching(accounts(), new UserSessions(sessions));
+    }
+
+    /**
+     * The session a request of the account comes with: one more open session, let in by the sign-in data the account
+     * has at this moment. A change of those data later leaves this session behind, as it leaves a real one.
+     */
+    public RequestSession signedIn(long userId) {
+        String mark = new SessionAccounts(accounts())
+                .current(userId)
+                .map(SessionStart::signInMark)
+                .orElseThrow();
+        return new RequestSession(sessions.sessionOf(userId), mark);
     }
 
     /** An account that existed before the test: an adult learner with the screen in the given language. */

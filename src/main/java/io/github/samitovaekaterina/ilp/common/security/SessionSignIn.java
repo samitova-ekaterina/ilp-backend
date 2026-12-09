@@ -53,6 +53,12 @@ public class SessionSignIn {
         request.getSession().setAttribute(SessionCheckFilter.SESSION_ATTRIBUTE, start.signInMark());
     }
 
+    /** The session of this request; the check of sessions has let the request in, so the session holds a mark. */
+    public RequestSession sessionOf(HttpServletRequest request) {
+        HttpSession session = request.getSession();
+        return new RequestSession(session.getId(), (String) session.getAttribute(SessionCheckFilter.SESSION_ATTRIBUTE));
+    }
+
     private void remember(Authentication authentication, HttpServletRequest request, HttpServletResponse response) {
         SecurityContext context = SecurityContextHolder.createEmptyContext();
         context.setAuthentication(authentication);

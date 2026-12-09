@@ -221,7 +221,7 @@ class SignInServiceTest {
     }
 
     @Test
-    void aPasswordLongerThanAnyAcceptedOneIsRefusedAsInputAndIsNotCountedAsAnAttempt() {
+    void aPasswordLongerThanAnyAcceptedOneIsRefusedAsInputWithoutTheSlowCheckAndIsCountedAsAnAttempt() {
         String tooLong = "a".repeat(129);
 
         assertThatThrownBy(() -> service.signIn(EMAIL, tooLong))
@@ -229,7 +229,16 @@ class SignInServiceTest {
                         InvalidInputException.class,
                         refusal ->
                                 assertThat(refusal.getViolations()).containsExactly(new Violation("password", "size")));
-        assertThat(signIn.registration.attempts.rows).isEmpty();
+        assertThat(signIn.registration.encoder.checkedAgainst).isEmpty();
+        assertThat(signIn.registration.attempts.rows).hasSize(1);
+        assertThat(signIn.registration.attempts.rows.get(0).getFailures()).isEqualTo(1);
+    }
+
+    @Test
+    void duringAPauseAPasswordOfAnyLengthIsToldToWait() {
+        failTimes(EMAIL, 3);
+
+        assertRefused(EMAIL, "a".repeat(129), ErrorCode.TOO_MANY_ATTEMPTS, Duration.ofSeconds(60));
     }
 
     @Test

@@ -179,6 +179,8 @@ class PasswordResetTest {
 
     @Test
     void theValueOfALetterThatConfirmsTheAddressSetsNoPassword() {
+        // A letter to confirm the address is given only while the address is not confirmed.
+        ReflectionTestUtils.setField(anna, "emailConfirmedAt", null);
         registration.emailConfirmation(clock).sendLetterTo(anna);
         String valueOfTheOtherLetter = TestLinks.valueFrom(theOnlyLetter());
 

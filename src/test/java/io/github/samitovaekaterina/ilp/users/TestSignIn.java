@@ -13,6 +13,6 @@ public final class TestSignIn {
 
     public SignInService service() {
         return new SignInService(
-                registration.attempts.counter(clock), registration.accounts(), registration.encoder, clock);
+                registration.attempts.counter(clock), registration.accounts(clock), registration.encoder, clock);
     }
 }

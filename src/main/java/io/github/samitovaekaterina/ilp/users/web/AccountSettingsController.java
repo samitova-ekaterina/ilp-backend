@@ -57,9 +57,14 @@ public class AccountSettingsController {
     // Only what is sent changes, so the method is PATCH; the changed data are read at the address of "me".
     @PatchMapping
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    public void changeProfile(@RequestBody ProfileChangeRequest body, Authentication authentication) {
+    public void changeProfile(
+            @RequestBody ProfileChangeRequest body, Authentication authentication, HttpServletRequest request) {
         profileService.change(
-                SignedInUser.from(authentication).id(), body.displayName(), body.interfaceLanguage(), body.timeZone());
+                SignedInUser.from(authentication).id(),
+                sessionSignIn.sessionOf(request),
+                body.displayName(),
+                body.interfaceLanguage(),
+                body.timeZone());
     }
 
     @PutMapping("/password")
@@ -75,7 +80,7 @@ public class AccountSettingsController {
                 SignedInUser.from(authentication).id(),
                 body.currentPassword(),
                 body.password(),
-                request.getSession().getId(),
+                sessionSignIn.sessionOf(request),
                 FormFaults.of(checkOfTheForm));
         // The session of this request goes on, so it is let in by the new password from now on.
         sessionSignIn.continueWith(withTheNewPassword, request, response);
@@ -94,7 +99,7 @@ public class AccountSettingsController {
                 SignedInUser.from(authentication).id(),
                 body.currentPassword(),
                 body.email(),
-                request.getSession().getId(),
+                sessionSignIn.sessionOf(request),
                 FormFaults.of(checkOfTheForm));
         // The session goes on with the new address, and the other sessions are let in by the earlier one no more.
         sessionSignIn.continueWith(withTheNewAddress, request, response);
@@ -104,8 +109,7 @@ public class AccountSettingsController {
     @PutMapping("/teaching")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void startTeaching(Authentication authentication, HttpServletRequest request, HttpServletResponse response) {
-        SignedInUser teacher = teaching.start(
-                SignedInUser.from(authentication).id(), request.getSession().getId());
+        SignedInUser teacher = teaching.start(SignedInUser.from(authentication).id(), sessionSignIn.sessionOf(request));
         // The session of this request gets the new role at once, the other sessions of the person got it above.
         sessionSignIn.refresh(teacher, request, response);
     }
@@ -114,7 +118,10 @@ public class AccountSettingsController {
     @PutMapping("/statistics-consent")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void answerAboutStatistics(
-            @Valid @RequestBody StatisticsConsentRequest body, Authentication authentication) {
-        statisticsConsent.answer(SignedInUser.from(authentication).id(), body.given());
+            @Valid @RequestBody StatisticsConsentRequest body,
+            Authentication authentication,
+            HttpServletRequest request) {
+        statisticsConsent.answer(
+                SignedInUser.from(authentication).id(), sessionSignIn.sessionOf(request), body.given());
     }
 }

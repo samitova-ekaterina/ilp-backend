@@ -1,7 +1,7 @@
 package io.github.samitovaekaterina.ilp.users.service;
 
+import io.github.samitovaekaterina.ilp.common.security.RequestSession;
 import io.github.samitovaekaterina.ilp.reference.service.PolicyVersionService;
-import java.time.Clock;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 
@@ -16,19 +16,16 @@ public class StatisticsConsent {
 
     private final PolicyVersionService policyVersionService;
 
-    private final Clock clock;
-
-    public StatisticsConsent(Accounts accounts, PolicyVersionService policyVersionService, Clock clock) {
+    public StatisticsConsent(Accounts accounts, PolicyVersionService policyVersionService) {
         this.accounts = accounts;
         this.policyVersionService = policyVersionService;
-        this.clock = clock;
     }
 
     /** A consent is given to the policy version in force at this moment. */
-    public void answer(Long userId, boolean given) {
+    public void answer(Long userId, RequestSession session, boolean given) {
         Long policyVersionId = policyVersionService.findCurrentInfo().id();
         try {
-            accounts.answerAboutStatistics(userId, given, policyVersionId, clock.instant());
+            accounts.answerAboutStatistics(userId, session.signInMark(), given, policyVersionId);
         } catch (DataIntegrityViolationException refusedByTheDatabase) {
             // Two equal answers at once: the other request has saved the consent, and one is all a person has.
             boolean savedByAnotherRequest = given

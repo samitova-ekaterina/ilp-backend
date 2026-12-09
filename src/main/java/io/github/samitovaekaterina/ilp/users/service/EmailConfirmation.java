@@ -60,7 +60,10 @@ public class EmailConfirmation {
     @Transactional
     public void confirm(String value) {
         AppUser user = oneTimeLinks.use(value, LinkPurpose.EMAIL_CONFIRMATION);
-        user.confirmEmail(clock.instant());
+        // The first moment stays: the address was confirmed then, and a link used later tells nothing new about it.
+        if (!user.isEmailConfirmed()) {
+            user.confirmEmail(clock.instant());
+        }
         EVENTS.event(EMAIL_CONFIRMATION, user.getId());
     }
 
@@ -68,6 +71,7 @@ public class EmailConfirmation {
     public void sendAgain(Long userId) {
         // A session may outlive its account by a moment; such a person is not signed in any more.
         AppUser user = accounts.findById(userId).orElseThrow(() -> new RefusalException(ErrorCode.UNAUTHENTICATED));
+        // Answered at once and not counted; a confirmation finished after this reading is seen when the link is given.
         if (user.isEmailConfirmed()) {
             throw new RefusalException(ErrorCode.EMAIL_ALREADY_CONFIRMED);
         }

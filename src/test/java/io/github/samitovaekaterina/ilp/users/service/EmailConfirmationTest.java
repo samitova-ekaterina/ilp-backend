@@ -10,10 +10,13 @@ import io.github.samitovaekaterina.ilp.mail.service.Mail;
 import io.github.samitovaekaterina.ilp.users.TestLinks;
 import io.github.samitovaekaterina.ilp.users.TestMailTexts;
 import io.github.samitovaekaterina.ilp.users.TestRegistration;
+import io.github.samitovaekaterina.ilp.users.model.AgeGroup;
 import io.github.samitovaekaterina.ilp.users.model.AppUser;
+import io.github.samitovaekaterina.ilp.users.model.RegistrationRole;
 import java.time.Duration;
 import java.util.List;
 import org.junit.jupiter.api.Test;
+import org.springframework.test.util.ReflectionTestUtils;
 
 class EmailConfirmationTest {
 
@@ -74,6 +77,44 @@ class EmailConfirmationTest {
         confirmation.confirm(TestLinks.valueFrom(theOnlyLetter()));
 
         assertThat(anna.isEmailConfirmed()).isTrue();
+    }
+
+    @Test
+    void theAddressIsConfirmedAtTheMomentTheLinkIsUsed() {
+        AppUser anna = registration.alreadyRegistered(EMAIL, TestRegistration.ID_OF_RUSSIAN);
+        confirmation.sendLetterTo(anna);
+        clock.advance(Duration.ofMinutes(10));
+
+        confirmation.confirm(TestLinks.valueFrom(theOnlyLetter()));
+
+        assertThat(ReflectionTestUtils.getField(anna, "emailConfirmedAt"))
+                .isEqualTo(TestRegistration.NOW.plus(Duration.ofMinutes(10)));
+    }
+
+    @Test
+    void aLinkUsedAfterTheAddressWasConfirmedKeepsTheMomentOfTheFirstConfirmation() {
+        AppUser anna = registration.alreadyRegistered(EMAIL, TestRegistration.ID_OF_RUSSIAN);
+        confirmation.sendLetterTo(anna);
+        String value = TestLinks.valueFrom(theOnlyLetter());
+        // Confirmed before this link is used: a link given before the check under the lock may still be open.
+        anna.confirmEmail(TestRegistration.NOW);
+        clock.advance(Duration.ofHours(1));
+
+        confirmation.confirm(value);
+
+        assertThat(ReflectionTestUtils.getField(anna, "emailConfirmedAt")).isEqualTo(TestRegistration.NOW);
+    }
+
+    @Test
+    void anAccountReadBeforeItsAddressWasConfirmedGetsNoLetterAndNoLink() {
+        AppUser anna = registration.alreadyRegistered(EMAIL, TestRegistration.ID_OF_RUSSIAN);
+        AppUser readBeforeTheConfirmation = copyOf(anna);
+        anna.confirmEmail(TestRegistration.NOW);
+
+        assertRefused(() -> confirmation.sendLetterTo(readBeforeTheConfirmation), ErrorCode.EMAIL_ALREADY_CONFIRMED);
+
+        assertThat(registration.queuedLetters.letters()).isEmpty();
+        assertThat(registration.links.rows).isEmpty();
     }
 
     @Test
@@ -170,6 +211,22 @@ class EmailConfirmationTest {
         assertThat(registration.savedUsers.get(0).isEmailConfirmed()).isFalse();
         confirmation.confirm(TestLinks.valueFrom(letter));
         assertThat(registration.savedUsers.get(0).isEmailConfirmed()).isTrue();
+    }
+
+    // The account as a request read it before the change the test makes next: a copy the change does not reach.
+    private static AppUser copyOf(AppUser account) {
+        AppUser copy = new AppUser(
+                account.getEmail(),
+                account.getPasswordHash(),
+                TestRegistration.ID_OF_LITHUANIA,
+                AgeGroup.ADULT,
+                RegistrationRole.LEARNER,
+                TestRegistration.ID_OF_RUSSIAN,
+                TestRegistration.NOW,
+                "Europe/Vilnius",
+                null);
+        ReflectionTestUtils.setField(copy, "id", account.getId());
+        return copy;
     }
 
     private Mail theOnlyLetter() {
