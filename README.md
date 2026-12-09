@@ -171,7 +171,7 @@ The rows follow the requirements of the Back-end rubric of the course. "Planned"
 | Log management system | Now: structured logs with the number of the request. Planned: a stand with Elasticsearch and Kibana where the log is searched by the number of a request, see [the plan](docs/pipeline.md#the-maximum-requirements-the-state-and-the-plan) | Partly |
 | Request tracing | The number of a request follows it through the whole application: every log line, the response header and the error body. There is one application, so a request does not pass between services | Done for one application |
 | Alerting | Messages in Teams about the result of a run and of a deployment, see [the plan](docs/pipeline.md#the-maximum-requirements-the-state-and-the-plan) | Planned |
-| Quality gates | Code format, static analysis with SonarQube Cloud, tests, coverage of at least 80 %, mutation tests with a threshold of 80 %, licences and vulnerabilities; a new version is deployed only when all of them pass. See [the pipeline](docs/pipeline.md) | Done |
+| Quality gates | Code format, static analysis with SonarQube Cloud, tests, coverage of at least 80 %, mutation tests with a threshold of 80 %, licences and vulnerabilities. Merging into `develop` or `main` requires a successful `All checks` job. For pull requests from this repository into `develop`, that job also requires the SonarQube Cloud quality gate to pass. Render deploys a new version only when all checks of the commit have passed. See [the pipeline](docs/pipeline.md) | Done |
 
 ## Security
 
