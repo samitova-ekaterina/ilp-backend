@@ -238,9 +238,20 @@ jobs:
         id: build
         # The label links the image to this repository in the registry; the time of the build goes to the summary.
         run: |
-          start=$(date +%s)
-          docker build --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" --tag "$IMAGE:$GITHUB_SHA" .
-          echo "seconds=$(( $(date +%s) - start ))" >> "$GITHUB_OUTPUT"
+          set -o pipefail
+          for attempt in 1 2 3; do
+            start=$(date +%s)
+            if docker build --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" --tag "$IMAGE:$GITHUB_SHA" . 2>&1 | tee "$RUNNER_TEMP/build.log"; then
+              echo "seconds=$(( $(date +%s) - start ))" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            # Only a download refused for too many requests is worth another try; any other error is in the recipe or the code.
+            if [ "$attempt" -eq 3 ] || ! grep -q -e 'code 429' -e 'code: 429' -e 'toomanyrequests' "$RUNNER_TEMP/build.log"; then
+              exit 1
+            fi
+            echo "Attempt $attempt of 3: a download was refused for too many requests; the next attempt starts in a minute."
+            sleep 60
+          done
       - name: Save the image for the job that publishes it
         if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/develop' }}
         run: docker save --output image.tar "$IMAGE:$GITHUB_SHA"
