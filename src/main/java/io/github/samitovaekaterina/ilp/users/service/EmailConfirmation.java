@@ -51,9 +51,20 @@ public class EmailConfirmation {
         this.clock = clock;
     }
 
-    /** Hands over a letter with a new link; the links sent to the user before stop working. */
+    /**
+     * The letter that follows a saved change, a registration or a correction of the address: a new link, and the
+     * links sent to the user before stop working. An address confirmed in the meantime needs no letter: nothing is
+     * sent, and the change that has been saved stays a success.
+     */
     public void sendLetterTo(AppUser user) {
-        linkLetters.send(user, LETTER);
+        try {
+            linkLetters.send(user, LETTER);
+        } catch (RefusalException refusal) {
+            // Confirmed by a letter asked for on another device while the change was being saved: the aim is reached.
+            if (refusal.getErrorCode() != ErrorCode.EMAIL_ALREADY_CONFIRMED) {
+                throw refusal;
+            }
+        }
     }
 
     /** The value from the letter confirms the address; the link is used up in the same operation. */
@@ -80,6 +91,7 @@ public class EmailConfirmation {
         if (pause.isPresent()) {
             throw new RefusalException(ErrorCode.TOO_MANY_ATTEMPTS, pause.get());
         }
-        sendLetterTo(user);
+        // Asked for by the person: an address confirmed in the meantime is answered as confirmed, not passed over.
+        linkLetters.send(user, LETTER);
     }
 }

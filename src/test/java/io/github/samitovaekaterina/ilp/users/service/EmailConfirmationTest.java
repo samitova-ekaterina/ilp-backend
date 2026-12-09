@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import io.github.samitovaekaterina.ilp.common.error.ErrorCode;
 import io.github.samitovaekaterina.ilp.common.error.RefusalException;
+import io.github.samitovaekaterina.ilp.common.security.SessionStart;
 import io.github.samitovaekaterina.ilp.common.time.TestClock;
 import io.github.samitovaekaterina.ilp.mail.service.Mail;
 import io.github.samitovaekaterina.ilp.users.TestLinks;
@@ -15,6 +16,7 @@ import io.github.samitovaekaterina.ilp.users.model.AppUser;
 import io.github.samitovaekaterina.ilp.users.model.RegistrationRole;
 import java.time.Duration;
 import java.util.List;
+import java.util.Optional;
 import org.junit.jupiter.api.Test;
 import org.springframework.test.util.ReflectionTestUtils;
 
@@ -106,12 +108,38 @@ class EmailConfirmationTest {
     }
 
     @Test
-    void anAccountReadBeforeItsAddressWasConfirmedGetsNoLetterAndNoLink() {
+    void theLetterAfterAChangeIsNotWrittenForAnAccountWhoseAddressWasConfirmedSinceItWasRead() {
         AppUser anna = registration.alreadyRegistered(EMAIL, TestRegistration.ID_OF_RUSSIAN);
         AppUser readBeforeTheConfirmation = copyOf(anna);
         anna.confirmEmail(TestRegistration.NOW);
 
-        assertRefused(() -> confirmation.sendLetterTo(readBeforeTheConfirmation), ErrorCode.EMAIL_ALREADY_CONFIRMED);
+        // Not an error: the change that came before the letter is saved, and the aim of the letter is reached.
+        confirmation.sendLetterTo(readBeforeTheConfirmation);
+
+        assertThat(registration.queuedLetters.letters()).isEmpty();
+        assertThat(registration.links.rows).isEmpty();
+    }
+
+    @Test
+    void theLetterAfterAChangeForAnAccountRemovedMeanwhileIsRefusedAsNotSignedIn() {
+        AppUser anna = registration.alreadyRegistered(EMAIL, TestRegistration.ID_OF_RUSSIAN);
+        registration.links.accountsById = id -> Optional.empty();
+
+        assertRefused(() -> confirmation.sendLetterTo(anna), ErrorCode.UNAUTHENTICATED);
+        assertThat(registration.queuedLetters.letters()).isEmpty();
+    }
+
+    @Test
+    void aRequestForOneMoreLetterThatMeetsAConfirmationFinishedMeanwhileIsAnsweredAsConfirmed() {
+        AppUser anna = registration.alreadyRegistered(EMAIL, TestRegistration.ID_OF_RUSSIAN);
+        // Confirmed after the request has read the account and before its link is given.
+        registration.links.accountsById = id -> {
+            anna.confirmEmail(TestRegistration.NOW);
+            return Optional.of(anna);
+        };
+
+        assertRefused(
+                () -> confirmation.sendAgain(TestRegistration.ID_OF_THE_OWNER), ErrorCode.EMAIL_ALREADY_CONFIRMED);
 
         assertThat(registration.queuedLetters.letters()).isEmpty();
         assertThat(registration.links.rows).isEmpty();
@@ -211,6 +239,25 @@ class EmailConfirmationTest {
         assertThat(registration.savedUsers.get(0).isEmailConfirmed()).isFalse();
         confirmation.confirm(TestLinks.valueFrom(letter));
         assertThat(registration.savedUsers.get(0).isEmailConfirmed()).isTrue();
+    }
+
+    @Test
+    void aRegistrationWhoseAddressIsConfirmedBeforeItsLetterIsGivenEndsAsASuccessWithoutTheLetter() {
+        // The account is saved before its letter: a letter asked for at that moment may be confirmed in between.
+        registration.links.accountsById = id -> {
+            AppUser saved = registration.savedUsers.get(0);
+            saved.confirmEmail(TestRegistration.NOW);
+            return Optional.of(saved);
+        };
+
+        SessionStart start = registration
+                .service()
+                .register(TestRegistration.validForm().toCommand(), TestRegistration.NO_FAULTS_OF_THE_FORM);
+
+        assertThat(start.user().email()).isEqualTo("anna.learner@example.com");
+        assertThat(registration.savedUsers.get(0).isEmailConfirmed()).isTrue();
+        assertThat(registration.queuedLetters.letters()).isEmpty();
+        assertThat(registration.links.rows).isEmpty();
     }
 
     // The account as a request read it before the change the test makes next: a copy the change does not reach.

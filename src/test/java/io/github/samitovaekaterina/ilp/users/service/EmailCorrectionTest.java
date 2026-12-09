@@ -21,6 +21,7 @@ import io.github.samitovaekaterina.ilp.users.model.AppUser;
 import io.github.samitovaekaterina.ilp.users.model.RegistrationRole;
 import java.time.Duration;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 import org.junit.jupiter.api.Test;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -101,6 +102,25 @@ class EmailCorrectionTest {
         assertRefused(() -> confirmation.confirm(sentToTheMistypedAddress), ErrorCode.LINK_USED);
         assertThat(anna.isEmailConfirmed()).isFalse();
         assertThat(registration.queuedLetters.letters()).hasSize(1);
+    }
+
+    @Test
+    void anAddressConfirmedBetweenTheSavingAndItsLetterEndsTheCorrectionAsASuccessWithoutTheLetter() {
+        registration.sessions.sessionOf(ANNA);
+        // A letter asked for on another device is confirmed while this correction is being saved.
+        registration.links.accountsById = id -> {
+            anna.confirmEmail(TestRegistration.NOW);
+            return Optional.of(anna);
+        };
+
+        SessionStart corrected = correction.correct(ANNA, CURRENT, RIGHT, sessionOfTheRequest, NO_FAULTS);
+
+        assertThat(anna.getEmail()).isEqualTo(RIGHT);
+        assertThat(anna.isEmailConfirmed()).isTrue();
+        assertThat(registration.queuedLetters.letters()).isEmpty();
+        // The session of the request goes on with the mark of the new address, the other one is closed.
+        assertThat(corrected.signInMark()).isEqualTo(SignInMark.of(anna));
+        assertThat(registration.sessions.open()).containsExactly(sessionOfTheRequest.id());
     }
 
     @Test

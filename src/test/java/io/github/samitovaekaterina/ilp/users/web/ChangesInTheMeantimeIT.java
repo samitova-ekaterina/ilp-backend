@@ -183,17 +183,15 @@ class ChangesInTheMeantimeIT extends IntegrationTestBase {
     }
 
     @Test
-    void aLetterForAnAccountReadBeforeItsAddressWasConfirmedIsRefusedAndGivesNoLink() throws Exception {
+    void aLetterForAnAccountReadBeforeItsAddressWasConfirmedIsNotWrittenAndGivesNoLink() throws Exception {
         AppUser readBeforeTheConfirmation = accounts.findByEmail(MISTYPED).orElseThrow();
         emailConfirmation.sendLetterTo(readBeforeTheConfirmation);
         send(post("/api/v1/email-confirmations"), null, Map.of("value", TestLinks.valueFrom(theOnlyLetter())))
                 .andExpect(status().isNoContent());
         queuedLetters.forgetLetters();
 
-        assertThatThrownBy(() -> emailConfirmation.sendLetterTo(readBeforeTheConfirmation))
-                .isInstanceOfSatisfying(
-                        RefusalException.class,
-                        refusal -> assertThat(refusal.getErrorCode()).isEqualTo(ErrorCode.EMAIL_ALREADY_CONFIRMED));
+        // Not an error: the letter follows a saved change, and its aim is reached already.
+        emailConfirmation.sendLetterTo(readBeforeTheConfirmation);
 
         assertThat(queuedLetters.letters()).isEmpty();
         assertThat(asOwner()

@@ -16,6 +16,7 @@ import io.github.samitovaekaterina.ilp.users.TestRegistration;
 import io.github.samitovaekaterina.ilp.users.TestRegistration.MarkingEncoder;
 import io.github.samitovaekaterina.ilp.users.model.AppUser;
 import io.github.samitovaekaterina.ilp.users.service.SessionAccounts;
+import java.util.Optional;
 import java.util.Set;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -136,6 +137,28 @@ class AccountSettingsControllerTest {
                         .current(TestRegistration.ID_OF_THE_OWNER)
                         .orElseThrow()
                         .signInMark());
+    }
+
+    @Test
+    void anAddressConfirmedBetweenTheSavingAndItsLetterLeavesTheSessionOfTheRequestWithTheNewMark() {
+        // A letter asked for on another device is confirmed while this correction is being saved.
+        registration.links.accountsById = id -> {
+            anna.confirmEmail(TestRegistration.NOW);
+            return Optional.of(anna);
+        };
+        EmailCorrectionRequest form = new EmailCorrectionRequest(CURRENT, CORRECTED);
+
+        controller.correctEmail(form, checked(form), signedIn(), request, response);
+
+        assertThat(anna.getEmail()).isEqualTo(CORRECTED);
+        assertThat(anna.isEmailConfirmed()).isTrue();
+        // What the check of sessions compares at the next request: the mark kept by the session and the account.
+        assertThat(SessionMarks.keptBy(request.getSession(false)))
+                .isEqualTo(new SessionAccounts(registration.accounts())
+                        .current(TestRegistration.ID_OF_THE_OWNER)
+                        .orElseThrow()
+                        .signInMark())
+                .isNotEqualTo(markAtTheStart);
     }
 
     @Test
