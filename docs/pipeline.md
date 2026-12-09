@@ -110,6 +110,31 @@ The project keeps one deployed environment. The branch `main` receives the code 
 - The migrations of the database are applied by the application at start-up with Liquibase, before it begins to serve requests. Every migration has a rollback, and a test applies all migrations to an empty database and rolls the last one back.
 - The free service stops after 15 minutes without requests, so the first request after a pause is slow.
 
+## The rule for `develop` and `main`
+
+A ruleset of GitHub protects the branches `develop` and `main` in both repositories. It is described by the file `.github/rulesets/green-pipeline.json`, the same in both: [back end](https://github.com/samitova-ekaterina/ilp-backend/blob/develop/.github/rulesets/green-pipeline.json), [front end](https://github.com/samitova-ekaterina/ilp-frontend/blob/develop/.github/rulesets/green-pipeline.json).
+
+| Rule | What it means |
+|---|---|
+| A pull request is required, with no approvals | A change reaches `develop` or `main` only through a pull request. The project has one author, so no approval is required |
+| The check All checks is required | A pull request can be merged only when the job All checks of the pipeline is green. Only a check reported by GitHub Actions counts |
+| The branch is up to date | When the target branch has moved forward, the branch of the pull request takes its latest changes and passes the checks again |
+| No deletion, no rewriting of the history | `develop` and `main` cannot be deleted, and a force push to them is refused |
+
+The ruleset has no exceptions and applies to the owner too. The owner can switch it off in the settings of the repository: it protects against a mistake, it is not a lock.
+
+The ruleset was created from the file with the command below; in the front end the name of the repository changes.
+
+```
+gh api -X POST repos/samitova-ekaterina/ilp-backend/rulesets --input .github/rulesets/green-pipeline.json
+```
+
+To change the rule, the file is edited and the ruleset is replaced from it: `gh api -X PUT repos/samitova-ekaterina/ilp-backend/rulesets/29049269 --input .github/rulesets/green-pipeline.json`. The number of the ruleset in the front end is 29049272.
+
+### The trial
+
+On 08.12.2026 a pull request with a test that fails on purpose was opened in each repository: [back end #519](https://github.com/samitova-ekaterina/ilp-backend/pull/519), [front end #289](https://github.com/samitova-ekaterina/ilp-frontend/pull/289). In both the job All checks was red and GitHub reported the pull request as blocked. An attempt of the owner to merge it was refused with the message "the base branch policy prohibits the merge". Both pull requests were closed without merging; the result is written as a comment in each, and their runs stay as examples of a failed run.
+
 ## Secrets and security
 
 - The repositories contain no password, key or token. The file `render.yaml` holds only the names of the secret settings; their values are typed in the closed settings of Render. The README of the back end lists them.
@@ -160,11 +185,11 @@ The work goes for two complete directions: Quality Gates and Observability. For 
 | Observability | Slack/Teams/Discord notifications | Planned: Teams |
 | Quality Gates | SonarQube or SonarCloud analysis; code smells, bugs, vulnerabilities | Done for the back end: SonarQube Cloud analyses every pull request into `develop` from this repository and the branch `develop` itself; in a pull request a negative verdict fails the run. The analysis reads the Java code, the tests and the pipeline file; the migrations and the settings files of the application are outside it. Of the five findings of the first analysis one is fixed and four are marked in the code as deliberate, each with its reason. The front end is checked by ESLint, Stylelint and Prettier in every run |
 | Quality Gates | Test coverage > 70 % | Done: the threshold is 80 % in both repositories |
-| Quality Gates | Successful pipeline required | Planned: a ruleset for `develop` and `main` |
-| Quality Gates | Code review required | The project has one author, so GitHub cannot ask another person for an approval. Every change goes through a pull request and is reviewed before merging; the fixes made after a review are visible in the commit messages |
+| Quality Gates | Successful pipeline required | Done on 08.12.2026: a ruleset on `develop` and `main` in both repositories requires the green job All checks; see [the rule](#the-rule-for-develop-and-main) |
+| Quality Gates | Code review required | The project has one author, so GitHub cannot ask another person for an approval. Every change goes through a pull request, which the ruleset of `develop` and `main` requires, and is reviewed before merging; the fixes made after a review are visible in the commit messages |
 | Infrastructure as Code | Terraform, Pulumi, Ansible | Not planned: the services are described in `render.yaml`, the infrastructure file of the platform itself, and the project has no machines to configure |
 | Infrastructure as Code | Automated environment creation | Partly done: the test environment is created by every run and removed when it ends; the deployed services are created from `render.yaml` |
-| Infrastructure as Code | Versioned environments | Partly done: `render.yaml`, `Dockerfile`, the pipeline files, the migrations and the versions of the tools are in the repositories. The settings made by hand are recorded in [`manual-settings.md`](manual-settings.md); the list grows with every step |
+| Infrastructure as Code | Versioned environments | Partly done: `render.yaml`, `Dockerfile`, the pipeline files, the rulesets of the branches, the migrations and the versions of the tools are in the repositories. The settings made by hand are recorded in [`manual-settings.md`](manual-settings.md); the list grows with every step |
 
 ## What is being added
 
@@ -174,7 +199,7 @@ Each step is an issue with sub-issues. All of them are in the milestone CI/CD: [
 |---|---|---|
 | 1. Order in the repositories | Done on 07.12.2026: `develop` is the default branch; the Render Blueprints are linked to `develop`; both settings are in the list of settings made by hand | [back end #428](https://github.com/samitova-ekaterina/ilp-backend/issues/428), [front end #252](https://github.com/samitova-ekaterina/ilp-frontend/issues/252) |
 | 2. Run summary and the final check | Done on 08.12.2026: the jobs that check the code style, run the tests and check the libraries write their results to the first page of the run; the build is saved as an artifact; the job All checks is green only when every other job is green | [back end #424](https://github.com/samitova-ekaterina/ilp-backend/issues/424), [front end #256](https://github.com/samitova-ekaterina/ilp-frontend/issues/256) |
-| 3. Rule for the branches | Merging into `develop` and `main` only with a green pipeline | [back end #432](https://github.com/samitova-ekaterina/ilp-backend/issues/432), [front end #260](https://github.com/samitova-ekaterina/ilp-frontend/issues/260) |
+| 3. Rule for the branches | Done on 08.12.2026: merging into `develop` and `main` only through a pull request with a green pipeline; the trial pull requests are linked in [the rule](#the-rule-for-develop-and-main) | [back end #432](https://github.com/samitova-ekaterina/ilp-backend/issues/432), [front end #260](https://github.com/samitova-ekaterina/ilp-frontend/issues/260) |
 | 4. Static analysis of the code | Done on 08.12.2026: SonarQube Cloud analyses the code of the back end; the findings of the first analysis are reviewed | [back end #437](https://github.com/samitova-ekaterina/ilp-backend/issues/437) |
 | 5. The image is built by the pipeline | The image of the server in a registry, tagged with the commit and the version | [back end #449](https://github.com/samitova-ekaterina/ilp-backend/issues/449) |
 | 6. Deployment started by the pipeline | Render takes the image that passed the checks | [back end #461](https://github.com/samitova-ekaterina/ilp-backend/issues/461) |
