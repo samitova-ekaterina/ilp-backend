@@ -220,11 +220,60 @@ jobs:
           CRITICAL: ${{ steps.trivy.outputs.critical }}
         run: java .github/scripts/RunSummary.java libraries >> "$GITHUB_STEP_SUMMARY"
 
+  image:
+    name: Container image
+    needs: build
+    runs-on: ubuntu-latest
+    # The only job that may write to the registry of GitHub; it pushes only from develop and from a version tag.
+    permissions:
+      contents: read
+      packages: write
+    env:
+      IMAGE: ghcr.io/${{ github.repository }}
+    steps:
+      - name: Check out the code
+        uses: actions/checkout@v6
+      - name: Set up Java 25
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '25'
+      - name: Build the image
+        id: build
+        # The label links the image to this repository in the registry; the time of the build goes to the summary.
+        run: |
+          start=$(date +%s)
+          docker build --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" --tag "$IMAGE:$GITHUB_SHA" .
+          echo "seconds=$(( $(date +%s) - start ))" >> "$GITHUB_OUTPUT"
+      - name: Push the image to the registry
+        id: push
+        if: ${{ github.event_name == 'push' && (github.ref == 'refs/heads/develop' || startsWith(github.ref, 'refs/tags/v')) }}
+        # The key of this run is given to this step only; GitHub creates it for every run, nothing is stored.
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          echo "$TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          docker push "$IMAGE:$GITHUB_SHA"
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            docker tag "$IMAGE:$GITHUB_SHA" "$IMAGE:$GITHUB_REF_NAME"
+            docker push "$IMAGE:$GITHUB_REF_NAME"
+          fi
+          echo "digest=$(docker inspect --format '{{index .RepoDigests 0}}' "$IMAGE:$GITHUB_SHA")" >> "$GITHUB_OUTPUT"
+          docker logout ghcr.io
+      - name: Write the results to the summary of the run
+        if: always()
+        env:
+          BUILD: ${{ steps.build.outcome }}
+          BUILD_SECONDS: ${{ steps.build.outputs.seconds }}
+          PUSH: ${{ steps.push.outcome }}
+          DIGEST: ${{ steps.push.outputs.digest }}
+        run: java .github/scripts/RunSummary.java image >> "$GITHUB_STEP_SUMMARY"
+
   all-checks:
     name: All checks
     # The one job a branch rule looks at: it runs also when another job has failed or was skipped.
     if: always()
-    needs: [style, build, tests, mutation, libraries]
+    needs: [style, build, tests, mutation, libraries, image]
     runs-on: ubuntu-latest
     steps:
       - name: Fail when any other job is not green

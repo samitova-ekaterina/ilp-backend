@@ -35,8 +35,11 @@ public class RunSummary {
                             new Row("Licences of the libraries", outcome("LICENCES")),
                             new Row("Libraries read by Trivy", number("LIBRARIES")),
                             new Row("Critical vulnerabilities", number("CRITICAL")));
+                    case "image" -> List.of(
+                            new Row("Image build", imageBuild()),
+                            new Row("Image in the registry", imagePush()));
                     default -> throw new IllegalArgumentException(
-                            "Unknown part of the summary: style, tests, mutation or libraries is expected.");
+                            "Unknown part of the summary: style, tests, mutation, libraries or image is expected.");
                 };
         System.out.println("| Check | Result |");
         System.out.println("| --- | --- |");
@@ -66,6 +69,27 @@ public class RunSummary {
                         ? "not run: a pull request from a fork gets no key of the service"
                         : "not run";
         };
+    }
+
+    private static String imageBuild() {
+        String result = outcome("BUILD");
+        String seconds = System.getenv("BUILD_SECONDS");
+        return "passed".equals(result) && seconds != null && !seconds.isBlank()
+                ? result + " in " + seconds + " s"
+                : result;
+    }
+
+    /** Only develop and version tags push the image; the address with the checksum names exactly one image. */
+    private static String imagePush() {
+        return switch (String.valueOf(System.getenv("PUSH"))) {
+            case "success" -> "`" + number("DIGEST") + "`, tags: `" + System.getenv("GITHUB_SHA") + "`" + versionTag();
+            case "failure" -> "failed";
+            default -> "not pushed: only `develop` and version tags are pushed";
+        };
+    }
+
+    private static String versionTag() {
+        return "tag".equals(System.getenv("GITHUB_REF_TYPE")) ? ", `" + System.getenv("GITHUB_REF_NAME") + "`" : "";
     }
 
     private static String number(String variable) {
