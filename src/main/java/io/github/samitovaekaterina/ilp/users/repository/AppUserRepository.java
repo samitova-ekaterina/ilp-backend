@@ -1,8 +1,12 @@
 package io.github.samitovaekaterina.ilp.users.repository;
 
 import io.github.samitovaekaterina.ilp.users.model.AppUser;
+import jakarta.persistence.LockModeType;
 import java.util.Optional;
+import org.springframework.data.jpa.repository.Lock;
+import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.Repository;
+import org.springframework.data.repository.query.Param;
 
 public interface AppUserRepository extends Repository<AppUser, Long> {
 
@@ -11,4 +15,9 @@ public interface AppUserRepository extends Repository<AppUser, Long> {
     Optional<AppUser> findByEmail(String email);
 
     Optional<AppUser> findById(Long id);
+
+    // The row is locked until the end of the operation: whoever changes the account next waits and reads it anew.
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select u from AppUser u where u.id = :id")
+    Optional<AppUser> lockById(@Param("id") Long id);
 }

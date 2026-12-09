@@ -14,6 +14,7 @@ import io.github.samitovaekaterina.ilp.users.TestRegistration.MarkingEncoder;
 import io.github.samitovaekaterina.ilp.users.TestSignIn;
 import io.github.samitovaekaterina.ilp.users.model.AgeGroup;
 import io.github.samitovaekaterina.ilp.users.model.AppUser;
+import io.github.samitovaekaterina.ilp.users.model.RegistrationRole;
 import java.time.Duration;
 import java.time.LocalDate;
 import java.util.Set;
@@ -26,6 +27,9 @@ class SignInServiceTest {
     private static final String EMAIL = "anna.learner@example.com";
 
     private static final String PASSWORD = TestRegistration.PASSWORD_OF_THE_OWNER;
+
+    // What a new password set through a letter leaves in the account while a sign-in is still being checked.
+    private static final String HASH_SET_BY_A_LETTER = MarkingEncoder.CURRENT + "a password set by a letter";
 
     private final TestSignIn signIn = new TestSignIn();
 
@@ -40,23 +44,33 @@ class SignInServiceTest {
 
     @Test
     void theRightAddressAndPasswordSignTheOwnerInAsALearner() {
-        SignedInUser signedIn = service.signIn(EMAIL, PASSWORD);
+        SignedInUser signedIn = service.signIn(EMAIL, PASSWORD).user();
 
         assertThat(signedIn).isEqualTo(new SignedInUser(TestRegistration.ID_OF_THE_OWNER, EMAIL, Set.of(Role.LEARNER)));
     }
 
     @Test
     void theAddressFitsInAnyCaseOfItsLettersAndWithSpacesAround() {
-        SignedInUser signedIn = service.signIn("  Anna.Learner@EXAMPLE.com ", PASSWORD);
+        SignedInUser signedIn =
+                service.signIn("  Anna.Learner@EXAMPLE.com ", PASSWORD).user();
 
         assertThat(signedIn.email()).isEqualTo(EMAIL);
     }
 
     @Test
-    void whoTeachesIsSignedInAsATeacher() {
+    void aLearnerWhoHasBegunToTeachIsSignedInWithBothRoles() {
         ReflectionTestUtils.setField(owner, "teaches", true);
 
-        assertThat(service.signIn(EMAIL, PASSWORD).roles()).containsExactly(Role.TEACHER);
+        assertThat(service.signIn(EMAIL, PASSWORD).user().roles())
+                .containsExactlyInAnyOrder(Role.TEACHER, Role.LEARNER);
+    }
+
+    @Test
+    void whoRegisteredAsATeacherIsSignedInAsATeacherOnly() {
+        ReflectionTestUtils.setField(owner, "registrationRole", RegistrationRole.TEACHER);
+        ReflectionTestUtils.setField(owner, "teaches", true);
+
+        assertThat(service.signIn(EMAIL, PASSWORD).user().roles()).containsExactly(Role.TEACHER);
     }
 
     @Test
@@ -100,7 +114,7 @@ class SignInServiceTest {
         failTimes(EMAIL, 3);
         signIn.clock.advance(Duration.ofSeconds(60));
 
-        assertThat(service.signIn(EMAIL, PASSWORD).id()).isEqualTo(TestRegistration.ID_OF_THE_OWNER);
+        assertThat(service.signIn(EMAIL, PASSWORD).user().id()).isEqualTo(TestRegistration.ID_OF_THE_OWNER);
     }
 
     @Test
@@ -139,6 +153,57 @@ class SignInServiceTest {
     }
 
     @Test
+    void theSessionBeginsWithTheMarkOfTheHashThePasswordFitted() {
+        assertThat(service.signIn(EMAIL, PASSWORD).signInMark())
+                .isEqualTo(SignInMark.of(MarkingEncoder.CURRENT + PASSWORD, EMAIL));
+    }
+
+    @Test
+    void whenThePasswordIsReplacedDuringTheCheckTheSessionBeginsWithTheMarkOfTheOldOne() {
+        signIn.registration.encoder.duringTheCheck = () -> owner.changePasswordHash(HASH_SET_BY_A_LETTER);
+
+        String mark = service.signIn(EMAIL, PASSWORD).signInMark();
+
+        // With the mark of the new password the session would go on although the old password let the person in.
+        assertThat(mark)
+                .isEqualTo(SignInMark.of(MarkingEncoder.CURRENT + PASSWORD, EMAIL))
+                .isNotEqualTo(SignInMark.of(owner));
+    }
+
+    @Test
+    void afterAHashIsReplacedByAStrongerOneTheSessionBeginsWithTheMarkOfTheStrongerOne() {
+        ReflectionTestUtils.setField(owner, "passwordHash", MarkingEncoder.OLD + PASSWORD);
+
+        assertThat(service.signIn(EMAIL, PASSWORD).signInMark())
+                .isEqualTo(SignInMark.of(MarkingEncoder.CURRENT + PASSWORD, EMAIL))
+                .isEqualTo(SignInMark.of(owner));
+    }
+
+    @Test
+    void aStrongerHashOfTheOldPasswordIsNotWrittenOverAPasswordReplacedDuringTheCheckAndTheSignInIsRefused() {
+        ReflectionTestUtils.setField(owner, "passwordHash", MarkingEncoder.OLD + PASSWORD);
+        signIn.registration.encoder.duringTheCheck = () -> owner.changePasswordHash(HASH_SET_BY_A_LETTER);
+
+        // The typed password fitted the hash of the moment before: it does not fit the account as it is now.
+        assertRefused(EMAIL, PASSWORD, ErrorCode.INVALID_CREDENTIALS, null);
+
+        assertThat(owner.getPasswordHash()).isEqualTo(HASH_SET_BY_A_LETTER);
+    }
+
+    @Test
+    void whenAnotherSignInHasSavedAStrongerHashOfTheSamePasswordThisSignInFitsItAndItsSessionGoesOn() {
+        ReflectionTestUtils.setField(owner, "passwordHash", MarkingEncoder.OLD + PASSWORD);
+        String savedByTheOther = MarkingEncoder.CURRENT + PASSWORD;
+        signIn.registration.encoder.duringTheCheck = () -> owner.changePasswordHash(savedByTheOther);
+
+        String mark = service.signIn(EMAIL, PASSWORD).signInMark();
+
+        assertThat(owner.getPasswordHash()).isEqualTo(savedByTheOther);
+        // With the mark of the weaker hash the next request would be refused although this sign-in was right.
+        assertThat(mark).isEqualTo(SignInMark.of(owner));
+    }
+
+    @Test
     void aHashMadeWithWeakerSettingsStaysAfterAWrongPassword() {
         ReflectionTestUtils.setField(owner, "passwordHash", MarkingEncoder.OLD + PASSWORD);
 
@@ -156,7 +221,7 @@ class SignInServiceTest {
     }
 
     @Test
-    void aPasswordLongerThanAnyAcceptedOneIsRefusedAsInputAndIsNotCountedAsAnAttempt() {
+    void aPasswordLongerThanAnyAcceptedOneIsRefusedAsInputWithoutTheSlowCheckAndIsCountedAsAnAttempt() {
         String tooLong = "a".repeat(129);
 
         assertThatThrownBy(() -> service.signIn(EMAIL, tooLong))
@@ -164,7 +229,16 @@ class SignInServiceTest {
                         InvalidInputException.class,
                         refusal ->
                                 assertThat(refusal.getViolations()).containsExactly(new Violation("password", "size")));
-        assertThat(signIn.registration.attempts.rows).isEmpty();
+        assertThat(signIn.registration.encoder.checkedAgainst).isEmpty();
+        assertThat(signIn.registration.attempts.rows).hasSize(1);
+        assertThat(signIn.registration.attempts.rows.get(0).getFailures()).isEqualTo(1);
+    }
+
+    @Test
+    void duringAPauseAPasswordOfAnyLengthIsToldToWait() {
+        failTimes(EMAIL, 3);
+
+        assertRefused(EMAIL, "a".repeat(129), ErrorCode.TOO_MANY_ATTEMPTS, Duration.ofSeconds(60));
     }
 
     @Test

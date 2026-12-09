@@ -5,7 +5,7 @@ import io.github.samitovaekaterina.ilp.common.error.InvalidInputException;
 import io.github.samitovaekaterina.ilp.common.error.InvalidInputException.Violation;
 import io.github.samitovaekaterina.ilp.common.error.RefusalException;
 import io.github.samitovaekaterina.ilp.common.log.EventLog;
-import io.github.samitovaekaterina.ilp.common.security.SignedInUser;
+import io.github.samitovaekaterina.ilp.common.security.SessionStart;
 import io.github.samitovaekaterina.ilp.reference.service.CountryInfo;
 import io.github.samitovaekaterina.ilp.reference.service.CountryService;
 import io.github.samitovaekaterina.ilp.reference.service.LanguageService;
@@ -69,6 +69,8 @@ public class RegistrationService {
 
     private final TakenEmailNotice takenEmailNotice;
 
+    private final EmailConfirmation emailConfirmation;
+
     private final Clock clock;
 
     public RegistrationService(
@@ -80,6 +82,7 @@ public class RegistrationService {
             Accounts accounts,
             AttemptCounter attemptCounter,
             TakenEmailNotice takenEmailNotice,
+            EmailConfirmation emailConfirmation,
             Clock clock) {
         this.countryService = countryService;
         this.languageService = languageService;
@@ -89,6 +92,7 @@ public class RegistrationService {
         this.accounts = accounts;
         this.attemptCounter = attemptCounter;
         this.takenEmailNotice = takenEmailNotice;
+        this.emailConfirmation = emailConfirmation;
         this.clock = clock;
     }
 
@@ -96,7 +100,7 @@ public class RegistrationService {
      * Creates the account and returns who is now signed in; names every broken rule with its field, in one list with
      * the faults the check of the form has found; refuses an address that is taken.
      */
-    public SignedInUser register(RegistrationCommand command, List<Violation> faultsOfTheForm) {
+    public SessionStart register(RegistrationCommand command, List<Violation> faultsOfTheForm) {
         List<Violation> violations = new ArrayList<>(faultsOfTheForm);
         // A field the check of the form has named gets no second reason: its value may be missing altogether.
         Set<String> named = faultsOfTheForm.stream().map(Violation::field).collect(Collectors.toSet());
@@ -201,7 +205,9 @@ public class RegistrationService {
             throw takenBy(savedFirst.get());
         }
         EVENTS.event(REGISTRATION, saved.getId());
-        return SignedInUsers.of(saved);
+        // After the account is saved: the person works at once, the letter with the link follows.
+        emailConfirmation.sendLetterTo(saved);
+        return SignedInUsers.current(saved);
     }
 
     // The owner learns about the attempt from a letter. Repeated attempts are paused: otherwise anyone could fill

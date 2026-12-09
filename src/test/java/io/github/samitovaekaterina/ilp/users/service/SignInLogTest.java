@@ -6,10 +6,13 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import io.github.samitovaekaterina.ilp.common.error.RefusalException;
 import io.github.samitovaekaterina.ilp.common.log.CapturedLog;
 import io.github.samitovaekaterina.ilp.users.TestRegistration;
+import io.github.samitovaekaterina.ilp.users.TestRegistration.MarkingEncoder;
 import io.github.samitovaekaterina.ilp.users.TestSignIn;
+import io.github.samitovaekaterina.ilp.users.model.AppUser;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.test.util.ReflectionTestUtils;
 
 // The owner of the account has the number 7 here.
 class SignInLogTest {
@@ -26,9 +29,11 @@ class SignInLogTest {
 
     private final CapturedLog log = CapturedLog.of(SignInService.class);
 
+    private AppUser owner;
+
     @BeforeEach
     void anAccountExists() {
-        signIn.registration.alreadyRegistered(EMAIL, TestRegistration.ID_OF_RUSSIAN);
+        owner = signIn.registration.alreadyRegistered(EMAIL, TestRegistration.ID_OF_RUSSIAN);
     }
 
     @AfterEach
@@ -67,6 +72,18 @@ class SignInLogTest {
 
         assertThat(log.lines()).hasSize(4);
         assertThat(log.lines().get(3)).isEqualTo("WARN sign-in refused: auth.too-many-attempts");
+    }
+
+    @Test
+    void aSignInThatMeetsAPasswordReplacedWhileItsHashWasMadeStrongerIsWrittenAsARefusal() {
+        ReflectionTestUtils.setField(owner, "passwordHash", MarkingEncoder.OLD + PASSWORD);
+        signIn.registration.encoder.duringTheCheck =
+                () -> owner.changePasswordHash(MarkingEncoder.CURRENT + "a password set by a letter");
+
+        refused(EMAIL, PASSWORD);
+
+        assertThat(log.lines()).containsExactly("WARN sign-in refused: auth.invalid-credentials, user 7");
+        assertThat(log.everything()).doesNotContain("anna").doesNotContain(PASSWORD);
     }
 
     @Test

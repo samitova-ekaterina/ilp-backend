@@ -2,7 +2,7 @@
 
 ILP is a web system that turns PDF study materials into interactive exercises and repeats them at growing intervals, adapting to each learner. Its users are private language teachers, their learners from the age of 14 and people who study on their own. This folder documents the database of the system: what it stores, why it is built this way and how to check it.
 
-The database runs on PostgreSQL 17 and is created only by Liquibase migrations kept in Git. Everything below describes the state after the last migration, `0054`.
+The database runs on PostgreSQL 17 and is created only by Liquibase migrations kept in Git. Everything below describes the state after the last migration, `0055`.
 
 ## The database in numbers
 
@@ -18,7 +18,7 @@ The database runs on PostgreSQL 17 and is created only by Liquibase migrations k
 | Views | 4 and 1 materialized view |
 | Functions, procedures, triggers | 2 functions, 3 procedures, 1 trigger |
 | Roles | 3 |
-| Migrations | 54 files, 140 changesets |
+| Migrations | 55 files, 141 changesets |
 
 ## Where to find what
 

@@ -13,6 +13,9 @@ public interface ConsentRepository extends Repository<Consent, Long> {
 
     Consent save(Consent consent);
 
+    // In force means not withdrawn: the database keeps at most one such consent of a kind for a user.
+    boolean existsByAppUserAndConsentKindAndWithdrawnAtIsNull(AppUser appUser, ConsentKind consentKind);
+
     // Only a consent that is in force is withdrawn; the row stays as history.
     @Modifying
     @Query("update Consent c set c.withdrawnAt = :moment"

@@ -53,15 +53,19 @@ An error is never returned with the code 200.
 
 ## Sign-in and access
 
-- Every address requires sign-in, except the open ones. They are listed in one place, the class `OpenAddresses`: the health check, the build information, the description of the API with its page, the reference lists the registration form needs (languages, countries and the current policy version), the registration, `POST /api/v1/users`, and the sign-in, `POST /api/v1/sessions`. The metrics are open only on a developer's computer.
+- Every address requires sign-in, except the open ones. They are listed in one place, the class `OpenAddresses`: the health check, the build information, the description of the API with its page, the reference lists the registration form needs (languages, countries and the current policy version), the registration, `POST /api/v1/users`, the sign-in, `POST /api/v1/sessions`, the confirmation of an e-mail address by the value from a letter, `POST /api/v1/email-confirmations`, the request for a letter to change a forgotten password, `POST /api/v1/password-reset-letters`, and the new password by the value from that letter, `POST /api/v1/password-resets`. The metrics are open only on a developer's computer.
 - A visitor who is not signed in gets the answer 401 at every other address, also at one that does not exist: the answer does not tell which addresses exist.
+- The request for a letter to change a forgotten password is answered 204 for any address: the answer does not tell whether the address has an account. It is answered 204 also at the moment the application stops; the letter is then not written, the log says so, and the person asks again.
+- A sign-in is counted before its password is looked at, also one with a password longer than any accepted: such a password is answered as invalid input without the slow check, and during a pause a sign-in for the address is answered 429 whatever the length of its password.
+- A new password ends sessions. Set by the value from a letter, it ends every session of the person; changed in the settings, it ends every session except the one of the request. A correction of the address in the settings ends the other sessions the same way. A session is let in only while the account has the password and the e-mail address the session was begun with: one that has outlived a change of either, such as a session begun by a sign-in that was still being checked during the change, gets 401 at its next request and is closed. A session whose roles have fallen behind those of the account gets them at its next request. The switch "I teach" ends no session: the new role is seen on every device at its next request.
+- A change in the settings (the profile, the password, the address, the switch "I teach", the answer about statistics) is saved only while the account has the password and the e-mail address the session of the request was let in by. A request whose session a new password or a corrected address has just left behind is answered 401 and changes nothing, also when it passed the check of the session a moment before that change.
 - A changing request (`POST`, `PUT`, `PATCH`, `DELETE`) carries the anti-forgery token. The server gives the token in the cookie `XSRF-TOKEN` with its first answer; the front end returns the value of the cookie in the header `X-XSRF-TOKEN`. A reading request needs no token.
 
 | Code | Name of the error | When |
 |---|---|---|
 | 401 | `auth.unauthenticated` | The user is not signed in or the session has ended |
 | 401 | `auth.invalid-credentials` | A sign-in with a wrong e-mail address or a wrong password: one answer for both, so it does not tell whether the address has an account |
-| 403 | `auth.forbidden` | The role of the user does not allow the action |
+| 403 | `auth.forbidden` | The role of the user does not allow the action. Also the answer to a person from the 14-17 age group who switches on "I teach" |
 | 403 | `auth.csrf` | A changing request has no anti-forgery token, or the token is wrong |
 
 The generated description of the API shows these rules as well: the answers 401 and 403 at every address outside the open list and the token header at every changing request. They are added in the class `ApiDescriptionCustomizer`.
@@ -90,12 +94,19 @@ Every error has the same body, in the format of RFC 9457 (Problem Details for HT
 
 A form is answered once: the faults of the form itself (a field that is not filled in, an address that does not look like an e-mail address) and the rules of the application it breaks come in one list. A field that is not filled in is named only as such. A body that cannot be read as the form at all, for example with letters where a number is expected, is answered without the list.
 
+One form is answered in steps on purpose: the new password by a value from a letter, `POST /api/v1/password-resets`. Its address is open to everyone, so the rules of the password, which may ask an outside service, are checked only when the value opens a link; until then the answer names the value alone.
+
 A refusal by a rule of the application has a name of its own:
 
 | Code | Name of the error | When |
 |---|---|---|
-| 409 | `user.email-taken` | A registration with an e-mail address that already has an account. The owner of the address gets a letter about the attempt |
-| 429 | `auth.too-many-attempts` | Too many failed attempts in a row for one e-mail address. The `Retry-After` header holds the number of seconds until the next attempt is accepted |
+| 409 | `user.email-taken` | A registration, or a correction of the own address in the settings, with an e-mail address that already has an account. After a registration the owner of the address gets a letter about the attempt |
+| 409 | `user.email-already-confirmed` | A request for one more confirmation letter when the e-mail address is already confirmed, also when it was confirmed while the request was being answered. A correction of the address in the settings when the address is confirmed before the correction is saved; an address confirmed after that ends the correction as a success, without a letter |
+| 409 | `auth.link-expired` | The value from a letter belongs to a link whose time has passed. A new letter gives a new link |
+| 409 | `auth.link-used` | The value from a letter belongs to a link that was already used or that a newer letter has replaced |
+| 429 | `auth.too-many-attempts` | Too many attempts in a row for one e-mail address: failed sign-ins, registrations with a taken address, requests for a letter or wrong current passwords in the settings. The `Retry-After` header holds the number of seconds until the next attempt is accepted |
+
+A value that stands in no link is answered as invalid input: the field `value` with the reason `unknown`. A wrong current password in the settings is answered the same way, not as 401: the field `currentPassword` with the reason `incorrect`.
 
 The names of errors are kept in one place, the enum `ErrorCode`. The response never contains a stack trace, a class name or the text of a database query: these go to the log only.
 

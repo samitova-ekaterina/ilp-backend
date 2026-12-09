@@ -83,3 +83,51 @@ What follows:
 - If these were starts after a stop, whoever opens the application after a pause waits two to three minutes for the first answer and several seconds more for the first data from the database. This has been seen twice.
 - The script used to wait 180 seconds for the first answer, and at 16:28 the answer came about 8 seconds before that limit. The script now waits up to 300 seconds.
 - Whether to warm the application at start-up, and what to tell the people who will open it, is decided before the submission to the experts.
+
+## The time of a sign-in and the parameters of Argon2id
+
+A password is checked with Argon2id, which is slow on purpose: the slower one check is, the fewer passwords can be tried against a stolen hash. How slow it may be is decided on the platform itself. The limit is the working value of the [OWASP Password Storage Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html): the calculation of a hash takes less than a second. The parameters are the highest ones that keep this limit.
+
+### What is measured
+
+The script [`load/sign-in-time.js`](../load/sign-in-time.js): one visitor, one request after another. After the same waking requests as in the first script it asks five times for the list of languages and then signs in five times with an address nobody has registered, a new address each time.
+
+Such a sign-in is refused, but the application checks a password for it exactly as for an existing account, so that the time of the answer does not tell whether the account exists. This is why the measurement needs no account on the platform.
+
+The time of the password check is estimated as the median of the five sign-ins minus the median of the five simple requests: the way through the internet and back is in both and leaves the difference. A sign-in also makes a few more requests to the database than the list of languages, so the estimate is a little too high.
+
+Each run leaves five rows in `core.failed_attempt`, which hold only hashes of the addresses and are removed by the clean-up after 24 hours, and five refusals in the log.
+
+To repeat, with Docker running, in the root of the repository, in PowerShell:
+
+```
+docker run --rm -e ILP_BASE_URL=https://ilp-backend-7jv7.onrender.com -v "${PWD}\load:/scripts:ro" grafana/k6:2.4.0 run --quiet --log-output=stdout /scripts/sign-in-time.js
+```
+
+### Result
+
+Render free plan (512 MB, 0.1 CPU) and Neon free plan, both in Frankfurt; the requests are sent from a home computer in Vilnius.
+
+| Date | State of the application | Parameters | Simple requests | Failed sign-ins | Estimate of the password check |
+|---|---|---|---|---|---|
+| 08.12.2026, 15:40 | the deployed `develop`; the script woke the service, the waking request took 3 min 7 s | 19 MiB of memory, 2 iterations, 1 thread | 285, 109, 193, 95 and 103 ms; median 109 ms | 3793, 1004, 828, 872 and 801 ms; median 872 ms | 763 ms |
+
+### What the measurement showed
+
+The parameters stay as they are: 19 MiB of memory, two iterations, one thread. With them one check of a password takes about 0.8 seconds on the platform, which is under the limit.
+
+The next step would be 32 MiB of memory with the same two iterations. The time of Argon2id grows in proportion to the memory, so the estimate for this step is 763 ms x 32768 / 19456, about 1.3 seconds: over the limit. By the fastest sign-in of the run (801 ms, 692 ms without the simple request) it is still about 1.2 seconds. So the step was not tried on the platform.
+
+Observed:
+
+- The first sign-in after the wake-up took 3.8 seconds, the second 1.0 second, the next three 0.8 to 0.9 seconds.
+
+Assumed, not checked:
+
+- That the first sign-in was slow because its code ran for the first time in a copy of the application that had just started. This was not measured apart.
+- That the tenth of a processor of the free plan is the main reason why 19 MiB take 0.8 seconds. No other plan was measured.
+- The run was made right after a wake-up. An application that has been in use for a long time was not measured; it may be a little faster.
+
+What follows:
+
+- When the plan or the platform changes, the measurement is repeated and the parameters are raised if the limit allows. They are the named settings `ilp.security.password-hash.*`, and a hash made with weaker parameters is replaced at the next sign-in of its owner, so a change needs no migration.

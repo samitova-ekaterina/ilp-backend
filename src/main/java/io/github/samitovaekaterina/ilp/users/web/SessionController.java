@@ -2,7 +2,7 @@ package io.github.samitovaekaterina.ilp.users.web;
 
 import io.github.samitovaekaterina.ilp.common.security.SessionSignIn;
 import io.github.samitovaekaterina.ilp.common.security.SessionSignOut;
-import io.github.samitovaekaterina.ilp.common.security.SignedInUser;
+import io.github.samitovaekaterina.ilp.common.security.SessionStart;
 import io.github.samitovaekaterina.ilp.users.service.SignInService;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
@@ -41,8 +41,8 @@ public class SessionController {
     @ResponseStatus(HttpStatus.CREATED)
     public ResponseEntity<Void> signIn(
             @Valid @RequestBody SignInRequest body, HttpServletRequest request, HttpServletResponse response) {
-        SignedInUser user = signInService.signIn(body.email(), body.password());
-        sessionSignIn.signIn(user, request, response);
+        SessionStart start = signInService.signIn(body.email(), body.password());
+        sessionSignIn.signIn(start, request, response);
         return ResponseEntity.created(URI.create(ADDRESS_OF_THE_CURRENT_SESSION))
                 .build();
     }

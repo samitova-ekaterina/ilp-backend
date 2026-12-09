@@ -1,0 +1,127 @@
+package io.github.samitovaekaterina.ilp.users.web;
+
+import io.github.samitovaekaterina.ilp.common.security.SessionSignIn;
+import io.github.samitovaekaterina.ilp.common.security.SessionStart;
+import io.github.samitovaekaterina.ilp.common.security.SignedInUser;
+import io.github.samitovaekaterina.ilp.common.web.FormFaults;
+import io.github.samitovaekaterina.ilp.users.service.EmailCorrection;
+import io.github.samitovaekaterina.ilp.users.service.PasswordChange;
+import io.github.samitovaekaterina.ilp.users.service.ProfileService;
+import io.github.samitovaekaterina.ilp.users.service.StatisticsConsent;
+import io.github.samitovaekaterina.ilp.users.service.Teaching;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
+import jakarta.validation.Valid;
+import org.springframework.http.HttpStatus;
+import org.springframework.security.core.Authentication;
+import org.springframework.validation.BindingResult;
+import org.springframework.web.bind.annotation.PatchMapping;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.ResponseStatus;
+import org.springframework.web.bind.annotation.RestController;
+
+// What a signed-in person changes in the own account. The session of the request goes on after every change here.
+@RestController
+@RequestMapping("/api/v1/users/me")
+public class AccountSettingsController {
+
+    private final ProfileService profileService;
+
+    private final PasswordChange passwordChange;
+
+    private final EmailCorrection emailCorrection;
+
+    private final Teaching teaching;
+
+    private final StatisticsConsent statisticsConsent;
+
+    private final SessionSignIn sessionSignIn;
+
+    public AccountSettingsController(
+            ProfileService profileService,
+            PasswordChange passwordChange,
+            EmailCorrection emailCorrection,
+            Teaching teaching,
+            StatisticsConsent statisticsConsent,
+            SessionSignIn sessionSignIn) {
+        this.profileService = profileService;
+        this.passwordChange = passwordChange;
+        this.emailCorrection = emailCorrection;
+        this.teaching = teaching;
+        this.statisticsConsent = statisticsConsent;
+        this.sessionSignIn = sessionSignIn;
+    }
+
+    // Only what is sent changes, so the method is PATCH; the changed data are read at the address of "me".
+    @PatchMapping
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void changeProfile(
+            @RequestBody ProfileChangeRequest body, Authentication authentication, HttpServletRequest request) {
+        profileService.change(
+                SignedInUser.from(authentication).id(),
+                sessionSignIn.sessionOf(request),
+                body.displayName(),
+                body.interfaceLanguage(),
+                body.timeZone());
+    }
+
+    @PutMapping("/password")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void changePassword(
+            @Valid @RequestBody PasswordChangeRequest body,
+            BindingResult checkOfTheForm,
+            Authentication authentication,
+            HttpServletRequest request,
+            HttpServletResponse response) {
+        // The faults of the form are not answered at once: the service adds its rules, and one answer names all.
+        SessionStart withTheNewPassword = passwordChange.change(
+                SignedInUser.from(authentication).id(),
+                body.currentPassword(),
+                body.password(),
+                sessionSignIn.sessionOf(request),
+                FormFaults.of(checkOfTheForm));
+        // The session of this request goes on, so it is let in by the new password from now on.
+        sessionSignIn.continueWith(withTheNewPassword, request, response);
+    }
+
+    @PutMapping("/email")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void correctEmail(
+            @Valid @RequestBody EmailCorrectionRequest body,
+            BindingResult checkOfTheForm,
+            Authentication authentication,
+            HttpServletRequest request,
+            HttpServletResponse response) {
+        // As above: a wrong current password is named together with the faults of the form.
+        SessionStart withTheNewAddress = emailCorrection.correct(
+                SignedInUser.from(authentication).id(),
+                body.currentPassword(),
+                body.email(),
+                sessionSignIn.sessionOf(request),
+                FormFaults.of(checkOfTheForm));
+        // The session goes on with the new address, and the other sessions are let in by the earlier one no more.
+        sessionSignIn.continueWith(withTheNewAddress, request, response);
+    }
+
+    // Without a body: the mark is only switched on. A second request changes nothing.
+    @PutMapping("/teaching")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void startTeaching(Authentication authentication, HttpServletRequest request, HttpServletResponse response) {
+        SignedInUser teacher = teaching.start(SignedInUser.from(authentication).id(), sessionSignIn.sessionOf(request));
+        // The session of this request gets the new role at once, the other sessions of the person got it above.
+        sessionSignIn.refresh(teacher, request, response);
+    }
+
+    // One address for the switch in the settings and for the question asked anew when a person comes of age.
+    @PutMapping("/statistics-consent")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void answerAboutStatistics(
+            @Valid @RequestBody StatisticsConsentRequest body,
+            Authentication authentication,
+            HttpServletRequest request) {
+        statisticsConsent.answer(
+                SignedInUser.from(authentication).id(), sessionSignIn.sessionOf(request), body.given());
+    }
+}

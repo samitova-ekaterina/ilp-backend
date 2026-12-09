@@ -28,6 +28,7 @@ public class SecurityConfig {
             RefusalHandler refusals,
             SessionSettings session,
             Clock clock,
+            AccountsOfSessions accountsOfSessions,
             Environment environment,
             CsrfTokenRepository antiForgeryTokens)
             throws Exception {
@@ -44,8 +45,10 @@ public class SecurityConfig {
                 .csrf(csrf -> csrf.spa().csrfTokenRepository(antiForgeryTokens))
                 .addFilterBefore(
                         new SessionLifetimeFilter(session.sessionLifetime(), clock), SecurityContextHolderFilter.class)
-                // Right after the filter that makes the signed-in user known: every later filter may end the request.
-                .addFilterAfter(new RequestUserFilter(), SecurityContextHolderFilter.class)
+                // Right after the filter that makes the signed-in user known: a session of old sign-in data ends here.
+                .addFilterAfter(new SessionCheckFilter(accountsOfSessions), SecurityContextHolderFilter.class)
+                // Before every filter that may end the request: the request line of the log names the user anyway.
+                .addFilterAfter(new RequestUserFilter(), SessionCheckFilter.class)
                 .exceptionHandling(
                         handling -> handling.authenticationEntryPoint(refusals).accessDeniedHandler(refusals))
                 // By default a refused request is remembered in a session: every refusal would create one.
