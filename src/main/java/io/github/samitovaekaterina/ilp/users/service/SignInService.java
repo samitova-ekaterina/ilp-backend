@@ -5,7 +5,7 @@ import io.github.samitovaekaterina.ilp.common.error.InvalidInputException;
 import io.github.samitovaekaterina.ilp.common.error.InvalidInputException.Violation;
 import io.github.samitovaekaterina.ilp.common.error.RefusalException;
 import io.github.samitovaekaterina.ilp.common.log.EventLog;
-import io.github.samitovaekaterina.ilp.common.security.SignedInUser;
+import io.github.samitovaekaterina.ilp.common.security.SessionStart;
 import io.github.samitovaekaterina.ilp.users.model.AppUser;
 import io.github.samitovaekaterina.ilp.users.model.AttemptKind;
 import java.time.Clock;
@@ -45,18 +45,22 @@ public class SignInService {
         this.hashForAnUnknownAddress = passwordEncoder.encode(UUID.randomUUID().toString());
     }
 
-    /** Returns who is now signed in, or refuses: a pause is on, or the address and the password do not fit. */
-    public SignedInUser signIn(String typedEmail, String password) {
-        // Longer than any password the application accepts: it cannot fit, and it is not worth a slow check.
-        if (password.codePointCount(0, password.length()) > PasswordRules.MAX_LENGTH) {
-            throw new InvalidInputException(List.of(new Violation("password", PasswordFault.SIZE.getCode())));
-        }
+    /**
+     * Returns what the session of the person begins with, or refuses: a pause is on, or the address and the password
+     * do not fit.
+     */
+    public SessionStart signIn(String typedEmail, String password) {
         String email = EmailAddress.normalize(typedEmail);
-        // Counted for an address without an account too: the answer must not tell whether the account exists.
+        // Counted before the password is looked at: for an address without an account too, so the answer tells
+        // nothing about the account, and for a password of any length, so no attempt passes by the count or a pause.
         Optional<Duration> pause = attemptCounter.tryAttempt(AttemptKind.SIGN_IN, email);
         if (pause.isPresent()) {
             EVENTS.refusal(SIGN_IN, ErrorCode.TOO_MANY_ATTEMPTS, null);
             throw new RefusalException(ErrorCode.TOO_MANY_ATTEMPTS, pause.get());
+        }
+        // Longer than any password the application accepts: it cannot fit, and it is not worth a slow check.
+        if (password.codePointCount(0, password.length()) > PasswordRules.MAX_LENGTH) {
+            throw new InvalidInputException(List.of(new Violation("password", PasswordFault.SIZE.getCode())));
         }
         Optional<AppUser> user = accounts.findByEmail(email);
         // The check takes as long for an unknown address as for a wrong password: the time tells nothing either.
@@ -73,14 +77,31 @@ public class SignInService {
         attemptCounter.forget(AttemptKind.SIGN_IN, email);
         // A hash made with weaker settings than the current ones is replaced while the password is at hand.
         if (passwordEncoder.upgradeEncoding(hash)) {
-            accounts.replacePasswordHash(email, passwordEncoder.encode(password));
+            hash = upgrade(user.get().getId(), password, hash);
         }
         // The day is the first day of the month after the 18th birthday; the person does not have to ask for it.
         LocalDate adultFrom = user.get().getAdultFrom();
         if (adultFrom != null && !LocalDate.now(clock).isBefore(adultFrom)) {
-            accounts.moveToAdults(email, clock.instant());
+            accounts.moveToAdults(user.get().getId());
         }
         EVENTS.event(SIGN_IN, user.get().getId());
-        return SignedInUsers.of(user.get());
+        return SignedInUsers.start(user.get(), hash);
+    }
+
+    // Returns the hash the session is let in by: the stronger one, or the one another request has saved meanwhile.
+    private String upgrade(Long userId, String password, String checkedHash) {
+        String stronger = passwordEncoder.encode(password);
+        // Refused when the hash was replaced during the check: neither the old password nor a weaker hash comes back.
+        if (accounts.replacePasswordHash(userId, checkedHash, stronger).isPresent()) {
+            return stronger;
+        }
+        // Another sign-in may have saved its own stronger hash of the same password: then this sign-in fits it too.
+        // An account removed in the meantime is checked against the hash nobody knows: it fits no password.
+        String now = accounts.findById(userId).map(AppUser::getPasswordHash).orElse(hashForAnUnknownAddress);
+        if (!passwordEncoder.matches(password, now)) {
+            EVENTS.refusal(SIGN_IN, ErrorCode.INVALID_CREDENTIALS, userId);
+            throw new RefusalException(ErrorCode.INVALID_CREDENTIALS);
+        }
+        return now;
     }
 }

@@ -23,6 +23,11 @@ public final class CapturedLog implements AutoCloseable {
         return new CapturedLog((Logger) LoggerFactory.getLogger(owner));
     }
 
+    /** What every class of one package writes: for a check of several classes at once. */
+    public static CapturedLog ofThePackageOf(Class<?> owner) {
+        return new CapturedLog((Logger) LoggerFactory.getLogger(owner.getPackageName()));
+    }
+
     /** Every line as "LEVEL text". */
     public List<String> lines() {
         return records.list.stream()
@@ -32,7 +37,12 @@ public final class CapturedLog implements AutoCloseable {
 
     /** The named fields of a line, as "name=value": they go to the log as fields of their own on the hosting. */
     public List<String> fieldsOf(int line) {
-        return records.list.get(line).getKeyValuePairs().stream()
+        ILoggingEvent record = records.list.get(line);
+        // A line written without named fields has none: the logger gives no list for it at all.
+        if (record.getKeyValuePairs() == null) {
+            return List.of();
+        }
+        return record.getKeyValuePairs().stream()
                 .map(pair -> pair.key + "=" + pair.value)
                 .toList();
     }

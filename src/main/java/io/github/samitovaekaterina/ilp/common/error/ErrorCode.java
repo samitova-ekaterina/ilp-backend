@@ -17,6 +17,13 @@ public enum ErrorCode {
             "The method is not supported for this address."),
     CONFLICT(HttpStatus.CONFLICT, "common.conflict", "The request contradicts the current state."),
     EMAIL_TAKEN(HttpStatus.CONFLICT, "user.email-taken", "An account with this e-mail address already exists."),
+    EMAIL_ALREADY_CONFIRMED(
+            HttpStatus.CONFLICT, "user.email-already-confirmed", "The e-mail address is already confirmed."),
+    LINK_EXPIRED(HttpStatus.CONFLICT, "auth.link-expired", "The time of the link from the letter has passed."),
+    LINK_USED(
+            HttpStatus.CONFLICT,
+            "auth.link-used",
+            "The link from the letter was already used or a newer letter has replaced it."),
     UNSUPPORTED_MEDIA_TYPE(
             HttpStatus.UNSUPPORTED_MEDIA_TYPE,
             "common.unsupported-media-type",

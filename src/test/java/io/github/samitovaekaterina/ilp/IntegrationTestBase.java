@@ -26,6 +26,8 @@ public abstract class IntegrationTestBase {
         registry.add("spring.datasource.url", started::jdbcUrl);
         registry.add("spring.datasource.password", () -> applicationPassword);
         registry.add("spring.liquibase.password", started::ownerPassword);
+        // Without the address of the front end the letters with a link would not be written at all.
+        registry.add("ilp.links.screen-address", () -> "https://ilp.test");
     }
 
     /** For a test that prepares reference data: the account of the application may not change it. */

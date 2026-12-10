@@ -11,6 +11,8 @@ public final class TestClock extends Clock {
 
     private Instant now;
 
+    private Runnable atEachReading = () -> {};
+
     public TestClock(Instant start) {
         this.now = start;
     }
@@ -19,8 +21,14 @@ public final class TestClock extends Clock {
         now = now.plus(time);
     }
 
+    /** Set by a test of the order of steps: what the test notes each time the time is read. */
+    public void onEachReading(Runnable note) {
+        atEachReading = note;
+    }
+
     @Override
     public Instant instant() {
+        atEachReading.run();
         return now;
     }
 

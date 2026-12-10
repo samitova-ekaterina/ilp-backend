@@ -17,6 +17,33 @@
         "required" : [ "code", "consentAge", "name" ],
         "type" : "object"
       },
+      "EmailConfirmationRequest" : {
+        "properties" : {
+          "value" : {
+            "maxLength" : 100,
+            "minLength" : 0,
+            "type" : "string"
+          }
+        },
+        "required" : [ "value" ],
+        "type" : "object"
+      },
+      "EmailCorrectionRequest" : {
+        "properties" : {
+          "currentPassword" : {
+            "minLength" : 1,
+            "type" : "string"
+          },
+          "email" : {
+            "format" : "email",
+            "maxLength" : 254,
+            "minLength" : 0,
+            "type" : "string"
+          }
+        },
+        "required" : [ "currentPassword", "email" ],
+        "type" : "object"
+      },
       "LanguageResponse" : {
         "properties" : {
           "code" : {
@@ -50,6 +77,10 @@
             },
             "type" : "array"
           },
+          "statisticsConsent" : {
+            "description" : "Whether the consent to statistics is in force now.",
+            "type" : "boolean"
+          },
           "statisticsConsentQuestionPending" : {
             "type" : "boolean"
           },
@@ -57,7 +88,48 @@
             "type" : "string"
           }
         },
-        "required" : [ "displayName", "email", "emailConfirmed", "interfaceLanguage", "roles", "statisticsConsentQuestionPending", "timeZone" ],
+        "required" : [ "displayName", "email", "emailConfirmed", "interfaceLanguage", "roles", "statisticsConsent", "statisticsConsentQuestionPending", "timeZone" ],
+        "type" : "object"
+      },
+      "PasswordChangeRequest" : {
+        "properties" : {
+          "currentPassword" : {
+            "minLength" : 1,
+            "type" : "string"
+          },
+          "password" : {
+            "minLength" : 1,
+            "type" : "string"
+          }
+        },
+        "required" : [ "currentPassword", "password" ],
+        "type" : "object"
+      },
+      "PasswordResetLetterRequest" : {
+        "properties" : {
+          "email" : {
+            "format" : "email",
+            "maxLength" : 254,
+            "minLength" : 0,
+            "type" : "string"
+          }
+        },
+        "required" : [ "email" ],
+        "type" : "object"
+      },
+      "PasswordResetRequest" : {
+        "properties" : {
+          "password" : {
+            "minLength" : 1,
+            "type" : "string"
+          },
+          "value" : {
+            "maxLength" : 100,
+            "minLength" : 0,
+            "type" : "string"
+          }
+        },
+        "required" : [ "password", "value" ],
         "type" : "object"
       },
       "PolicyVersionResponse" : {
@@ -119,6 +191,23 @@
           }
         },
         "required" : [ "code", "detail", "requestId", "status", "title" ],
+        "type" : "object"
+      },
+      "ProfileChangeRequest" : {
+        "properties" : {
+          "displayName" : {
+            "description" : "The name other users see: not empty and not longer than 100 characters.",
+            "type" : "string"
+          },
+          "interfaceLanguage" : {
+            "description" : "The code of a language from the list of languages.",
+            "type" : "string"
+          },
+          "timeZone" : {
+            "description" : "The name of a time zone, such as Europe/Vilnius.",
+            "type" : "string"
+          }
+        },
         "type" : "object"
       },
       "RegistrationRequest" : {
@@ -185,6 +274,15 @@
         },
         "required" : [ "email", "password" ],
         "type" : "object"
+      },
+      "StatisticsConsentRequest" : {
+        "properties" : {
+          "given" : {
+            "type" : "boolean"
+          }
+        },
+        "required" : [ "given" ],
+        "type" : "object"
       }
     }
   },
@@ -244,6 +342,169 @@
         "tags" : [ "country-controller" ]
       }
     },
+    "/api/v1/email-confirmation-letters" : {
+      "post" : {
+        "operationId" : "sendConfirmationLetterAgain",
+        "parameters" : [ {
+          "description" : "The anti-forgery token: the value of the XSRF-TOKEN cookie that the server has given.",
+          "in" : "header",
+          "name" : "X-XSRF-TOKEN",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "204" : {
+            "description" : "No Content",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request. The log lines of the request carry it too.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "401" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "auth.unauthenticated: Sign in to continue.",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request. The log lines of the request carry it too.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "403" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "auth.forbidden: This action is not allowed for the account. auth.csrf: The request has no valid anti-forgery token.",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request. The log lines of the request carry it too.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any error. The body is the same for every status.",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request. The log lines of the request carry it too.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          }
+        },
+        "tags" : [ "email-confirmation-controller" ]
+      }
+    },
+    "/api/v1/email-confirmations" : {
+      "post" : {
+        "operationId" : "confirmEmail",
+        "parameters" : [ {
+          "description" : "The anti-forgery token: the value of the XSRF-TOKEN cookie that the server has given.",
+          "in" : "header",
+          "name" : "X-XSRF-TOKEN",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/EmailConfirmationRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "204" : {
+            "description" : "No Content",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request. The log lines of the request carry it too.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "403" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "auth.csrf: The request has no valid anti-forgery token.",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request. The log lines of the request carry it too.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any error. The body is the same for every status.",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request. The log lines of the request carry it too.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          }
+        },
+        "tags" : [ "email-confirmation-controller" ]
+      }
+    },
     "/api/v1/languages" : {
       "get" : {
         "operationId" : "findAll",
@@ -291,6 +552,160 @@
           }
         },
         "tags" : [ "language-controller" ]
+      }
+    },
+    "/api/v1/password-reset-letters" : {
+      "post" : {
+        "operationId" : "sendPasswordResetLetter",
+        "parameters" : [ {
+          "description" : "The anti-forgery token: the value of the XSRF-TOKEN cookie that the server has given.",
+          "in" : "header",
+          "name" : "X-XSRF-TOKEN",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/PasswordResetLetterRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "204" : {
+            "description" : "No Content",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request. The log lines of the request carry it too.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "403" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "auth.csrf: The request has no valid anti-forgery token.",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request. The log lines of the request carry it too.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any error. The body is the same for every status.",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request. The log lines of the request carry it too.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          }
+        },
+        "tags" : [ "password-reset-controller" ]
+      }
+    },
+    "/api/v1/password-resets" : {
+      "post" : {
+        "operationId" : "setNewPassword",
+        "parameters" : [ {
+          "description" : "The anti-forgery token: the value of the XSRF-TOKEN cookie that the server has given.",
+          "in" : "header",
+          "name" : "X-XSRF-TOKEN",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/PasswordResetRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "204" : {
+            "description" : "No Content",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request. The log lines of the request carry it too.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "403" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "auth.csrf: The request has no valid anti-forgery token.",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request. The log lines of the request carry it too.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any error. The body is the same for every status.",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request. The log lines of the request carry it too.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          }
+        },
+        "tags" : [ "password-reset-controller" ]
       }
     },
     "/api/v1/policy-versions/current" : {
@@ -661,6 +1076,474 @@
           }
         },
         "tags" : [ "user-controller" ]
+      },
+      "patch" : {
+        "operationId" : "changeProfile",
+        "parameters" : [ {
+          "description" : "The anti-forgery token: the value of the XSRF-TOKEN cookie that the server has given.",
+          "in" : "header",
+          "name" : "X-XSRF-TOKEN",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/ProfileChangeRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "204" : {
+            "description" : "No Content",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request. The log lines of the request carry it too.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "401" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "auth.unauthenticated: Sign in to continue.",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request. The log lines of the request carry it too.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "403" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "auth.forbidden: This action is not allowed for the account. auth.csrf: The request has no valid anti-forgery token.",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request. The log lines of the request carry it too.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any error. The body is the same for every status.",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request. The log lines of the request carry it too.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          }
+        },
+        "tags" : [ "account-settings-controller" ]
+      }
+    },
+    "/api/v1/users/me/email" : {
+      "put" : {
+        "operationId" : "correctEmail",
+        "parameters" : [ {
+          "description" : "The anti-forgery token: the value of the XSRF-TOKEN cookie that the server has given.",
+          "in" : "header",
+          "name" : "X-XSRF-TOKEN",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/EmailCorrectionRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "204" : {
+            "description" : "No Content",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request. The log lines of the request carry it too.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "401" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "auth.unauthenticated: Sign in to continue.",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request. The log lines of the request carry it too.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "403" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "auth.forbidden: This action is not allowed for the account. auth.csrf: The request has no valid anti-forgery token.",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request. The log lines of the request carry it too.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any error. The body is the same for every status.",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request. The log lines of the request carry it too.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          }
+        },
+        "tags" : [ "account-settings-controller" ]
+      }
+    },
+    "/api/v1/users/me/password" : {
+      "put" : {
+        "operationId" : "changePassword",
+        "parameters" : [ {
+          "description" : "The anti-forgery token: the value of the XSRF-TOKEN cookie that the server has given.",
+          "in" : "header",
+          "name" : "X-XSRF-TOKEN",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/PasswordChangeRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "204" : {
+            "description" : "No Content",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request. The log lines of the request carry it too.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "401" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "auth.unauthenticated: Sign in to continue.",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request. The log lines of the request carry it too.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "403" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "auth.forbidden: This action is not allowed for the account. auth.csrf: The request has no valid anti-forgery token.",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request. The log lines of the request carry it too.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any error. The body is the same for every status.",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request. The log lines of the request carry it too.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          }
+        },
+        "tags" : [ "account-settings-controller" ]
+      }
+    },
+    "/api/v1/users/me/statistics-consent" : {
+      "put" : {
+        "operationId" : "answerAboutStatistics",
+        "parameters" : [ {
+          "description" : "The anti-forgery token: the value of the XSRF-TOKEN cookie that the server has given.",
+          "in" : "header",
+          "name" : "X-XSRF-TOKEN",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/StatisticsConsentRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "204" : {
+            "description" : "No Content",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request. The log lines of the request carry it too.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "401" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "auth.unauthenticated: Sign in to continue.",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request. The log lines of the request carry it too.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "403" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "auth.forbidden: This action is not allowed for the account. auth.csrf: The request has no valid anti-forgery token.",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request. The log lines of the request carry it too.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any error. The body is the same for every status.",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request. The log lines of the request carry it too.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          }
+        },
+        "tags" : [ "account-settings-controller" ]
+      }
+    },
+    "/api/v1/users/me/teaching" : {
+      "put" : {
+        "operationId" : "startTeaching",
+        "parameters" : [ {
+          "description" : "The anti-forgery token: the value of the XSRF-TOKEN cookie that the server has given.",
+          "in" : "header",
+          "name" : "X-XSRF-TOKEN",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "204" : {
+            "description" : "No Content",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request. The log lines of the request carry it too.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "401" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "auth.unauthenticated: Sign in to continue.",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request. The log lines of the request carry it too.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "403" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "auth.forbidden: This action is not allowed for the account. auth.csrf: The request has no valid anti-forgery token.",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request. The log lines of the request carry it too.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any error. The body is the same for every status.",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request. The log lines of the request carry it too.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          }
+        },
+        "tags" : [ "account-settings-controller" ]
       }
     }
   }

@@ -22,3 +22,6 @@ services:
         sync: false
       - key: ILP_MAIL_SENDER_ADDRESS
         sync: false
+      # Not a secret, but another address in another environment: typed in the Render Dashboard as well.
+      - key: ILP_SCREEN_ADDRESS
+        sync: false

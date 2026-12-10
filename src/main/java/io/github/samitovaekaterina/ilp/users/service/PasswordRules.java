@@ -1,5 +1,6 @@
 package io.github.samitovaekaterina.ilp.users.service;
 
+import io.github.samitovaekaterina.ilp.common.error.InvalidInputException.Violation;
 import java.util.Optional;
 import org.springframework.stereotype.Service;
 
@@ -11,6 +12,9 @@ public class PasswordRules {
 
     static final int MAX_LENGTH = 128;
 
+    /** The field of a form that carries a new password: one name in every form. */
+    public static final String FIELD = "password";
+
     private final LeakedPasswordFile leakedPasswordFile;
 
     private final LeakedPasswordService leakedPasswordService;
@@ -18,6 +22,11 @@ public class PasswordRules {
     public PasswordRules(LeakedPasswordFile leakedPasswordFile, LeakedPasswordService leakedPasswordService) {
         this.leakedPasswordFile = leakedPasswordFile;
         this.leakedPasswordService = leakedPasswordService;
+    }
+
+    /** The fault as the answer to a form names it: the field and the reason; empty when the password is accepted. */
+    public Optional<Violation> violationOf(String password) {
+        return faultOf(password).map(fault -> new Violation(FIELD, fault.getCode()));
     }
 
     /** Tells why the password is refused; empty when it is accepted. */

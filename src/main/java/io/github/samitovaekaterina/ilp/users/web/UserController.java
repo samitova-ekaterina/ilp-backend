@@ -1,6 +1,7 @@
 package io.github.samitovaekaterina.ilp.users.web;
 
 import io.github.samitovaekaterina.ilp.common.security.SessionSignIn;
+import io.github.samitovaekaterina.ilp.common.security.SessionStart;
 import io.github.samitovaekaterina.ilp.common.security.SignedInUser;
 import io.github.samitovaekaterina.ilp.common.web.FormFaults;
 import io.github.samitovaekaterina.ilp.users.service.ProfileService;
@@ -48,9 +49,9 @@ public class UserController {
             HttpServletRequest request,
             HttpServletResponse response) {
         // The faults of the form are not answered at once: the service adds its rules, and one answer names all.
-        SignedInUser user = registrationService.register(body.toCommand(), FormFaults.of(checkOfTheForm));
+        SessionStart start = registrationService.register(body.toCommand(), FormFaults.of(checkOfTheForm));
         // The person works at once after registration, without a separate sign-in.
-        sessionSignIn.signIn(user, request, response);
+        sessionSignIn.signIn(start, request, response);
         return ResponseEntity.created(URI.create(ADDRESS_OF_ME)).build();
     }
 

@@ -6,9 +6,11 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import io.github.samitovaekaterina.ilp.common.error.InvalidInputException;
 import io.github.samitovaekaterina.ilp.common.error.InvalidInputException.Violation;
 import io.github.samitovaekaterina.ilp.common.security.Role;
+import io.github.samitovaekaterina.ilp.common.security.SessionMarks;
 import io.github.samitovaekaterina.ilp.common.security.SessionSignIn;
 import io.github.samitovaekaterina.ilp.common.security.SignedInUser;
 import io.github.samitovaekaterina.ilp.users.TestRegistration;
+import io.github.samitovaekaterina.ilp.users.service.SessionAccounts;
 import java.net.URI;
 import java.util.List;
 import java.util.Set;
@@ -58,6 +60,19 @@ class UserControllerTest {
                 .getAttribute(HttpSessionSecurityContextRepository.SPRING_SECURITY_CONTEXT_KEY);
         assertThat(remembered.getAuthentication().getName())
                 .isEqualTo(String.valueOf(TestRegistration.ID_OF_THE_NEW_USER));
+    }
+
+    @Test
+    void theSessionOfARegisteredPersonKeepsTheMarkOfThePasswordOfTheNewAccount() {
+        RegistrationRequest form = form("a quiet walk before breakfast");
+
+        controller.register(form, checked(form), request, response);
+
+        assertThat(SessionMarks.keptBy(request.getSession(false)))
+                .isEqualTo(new SessionAccounts(registration.accounts())
+                        .current(TestRegistration.ID_OF_THE_NEW_USER)
+                        .orElseThrow()
+                        .signInMark());
     }
 
     @Test
@@ -155,6 +170,7 @@ class UserControllerTest {
                         List.of("teacher", "learner"),
                         "ru",
                         "Europe/Vilnius",
+                        false,
                         false,
                         false));
     }

@@ -18,6 +18,8 @@ class SessionSignInTest {
 
     private final SignedInUser user = new SignedInUser(42L, "anna@example.com", Set.of(Role.LEARNER));
 
+    private final SessionStart start = new SessionStart(user, "the-mark-of-the-password");
+
     private final SessionSignIn signIn = new SessionSignIn(CookieCsrfTokenRepository.withHttpOnlyFalse());
 
     private final MockHttpServletRequest request = new MockHttpServletRequest();
@@ -32,7 +34,7 @@ class SessionSignInTest {
 
     @Test
     void theSessionRemembersWhoIsSignedInUnderTheNumberOfTheUser() {
-        signIn.signIn(user, request, response);
+        signIn.signIn(start, request, response);
 
         SecurityContext remembered = (SecurityContext) request.getSession(false)
                 .getAttribute(HttpSessionSecurityContextRepository.SPRING_SECURITY_CONTEXT_KEY);
@@ -46,7 +48,7 @@ class SessionSignInTest {
 
     @Test
     void theRestOfTheSameRequestAlreadyKnowsTheUser() {
-        signIn.signIn(user, request, response);
+        signIn.signIn(start, request, response);
 
         assertThat(SecurityContextHolder.getContext().getAuthentication().getPrincipal())
                 .isEqualTo(user);
@@ -57,7 +59,7 @@ class SessionSignInTest {
         MockHttpSession earlier = (MockHttpSession) request.getSession(true);
         earlier.setAttribute("kept-by-the-earlier-session", "anything");
 
-        signIn.signIn(user, request, response);
+        signIn.signIn(start, request, response);
 
         assertThat(earlier.isInvalid()).isTrue();
         assertThat(request.getSession(false).getId()).isNotEqualTo(earlier.getId());
@@ -66,10 +68,88 @@ class SessionSignInTest {
     }
 
     @Test
+    void changedDataOfTheUserAreRememberedByTheSameSession() {
+        signIn.signIn(start, request, response);
+        String idOfTheSession = request.getSession(false).getId();
+        SignedInUser withANewAddress = new SignedInUser(42L, "anna.new@example.com", Set.of(Role.LEARNER));
+
+        signIn.refresh(withANewAddress, request, response);
+
+        assertThat(request.getSession(false).getId()).isEqualTo(idOfTheSession);
+        SecurityContext remembered = (SecurityContext) request.getSession(false)
+                .getAttribute(HttpSessionSecurityContextRepository.SPRING_SECURITY_CONTEXT_KEY);
+        SignedInUser rememberedUser =
+                (SignedInUser) remembered.getAuthentication().getPrincipal();
+        assertThat(rememberedUser.email()).isEqualTo("anna.new@example.com");
+        assertThat(remembered.getAuthentication().getName()).isEqualTo("42");
+        assertThat(SecurityContextHolder.getContext().getAuthentication().getPrincipal())
+                .isSameAs(withANewAddress);
+    }
+
+    @Test
+    void theSessionKeepsTheMarkOfThePasswordThePersonWasLetInBy() {
+        signIn.signIn(start, request, response);
+
+        assertThat(request.getSession(false).getAttribute(SessionCheckFilter.SESSION_ATTRIBUTE))
+                .isEqualTo("the-mark-of-the-password");
+    }
+
+    @Test
+    void refreshingTheDataOfTheUserLeavesTheMarkOfThePasswordAsItWas() {
+        signIn.signIn(start, request, response);
+
+        signIn.refresh(new SignedInUser(42L, "anna.new@example.com", Set.of(Role.LEARNER)), request, response);
+
+        assertThat(request.getSession(false).getAttribute(SessionCheckFilter.SESSION_ATTRIBUTE))
+                .isEqualTo("the-mark-of-the-password");
+    }
+
+    @Test
+    void afterAChangeOfTheSignInDataTheSameSessionGoesOnWithTheNewDataAndTheNewMark() {
+        signIn.signIn(start, request, response);
+        String idOfTheSession = request.getSession(false).getId();
+        SignedInUser withANewAddress = new SignedInUser(42L, "anna.new@example.com", Set.of(Role.LEARNER));
+        MockHttpServletResponse answerOfTheNextRequest = new MockHttpServletResponse();
+
+        signIn.continueWith(
+                new SessionStart(withANewAddress, "the-mark-of-the-new-data"), request, answerOfTheNextRequest);
+
+        assertThat(request.getSession(false).getId()).isEqualTo(idOfTheSession);
+        assertThat(request.getSession(false).getAttribute(SessionCheckFilter.SESSION_ATTRIBUTE))
+                .isEqualTo("the-mark-of-the-new-data");
+        SecurityContext remembered = (SecurityContext) request.getSession(false)
+                .getAttribute(HttpSessionSecurityContextRepository.SPRING_SECURITY_CONTEXT_KEY);
+        assertThat(remembered.getAuthentication().getPrincipal()).isEqualTo(withANewAddress);
+        // The session goes on, so the anti-forgery token stays as it was.
+        assertThat(answerOfTheNextRequest.getHeaders("Set-Cookie")).isEmpty();
+    }
+
+    @Test
+    void theSessionOfARequestIsNamedByItsIdAndByTheMarkItKeepsNow() {
+        signIn.signIn(start, request, response);
+        String idOfTheSession = request.getSession(false).getId();
+        assertThat(signIn.sessionOf(request)).isEqualTo(new RequestSession(idOfTheSession, "the-mark-of-the-password"));
+
+        signIn.continueWith(new SessionStart(user, "the-mark-of-the-new-data"), request, response);
+
+        assertThat(signIn.sessionOf(request)).isEqualTo(new RequestSession(idOfTheSession, "the-mark-of-the-new-data"));
+    }
+
+    @Test
+    void refreshingTheDataDoesNotTouchTheAntiForgeryToken() {
+        signIn.signIn(start, request, response);
+        MockHttpServletResponse answerOfTheNextRequest = new MockHttpServletResponse();
+
+        signIn.refresh(user, request, answerOfTheNextRequest);
+
+        assertThat(answerOfTheNextRequest.getHeaders("Set-Cookie")).isEmpty();
+    }
+
+    @Test
     void theAntiForgeryTokenOfTheVisitorIsDropped() {
         request.setCookies(new Cookie("XSRF-TOKEN", "the-token-of-the-visitor"));
 
-        signIn.signIn(user, request, response);
+        signIn.signIn(start, request, response);
 
         assertThat(response.getHeaders("Set-Cookie"))
                 .anySatisfy(
@@ -78,7 +158,7 @@ class SessionSignInTest {
 
     @Test
     void aVisitorWithoutATokenGetsNoTokenCookieFromTheSignIn() {
-        signIn.signIn(user, request, response);
+        signIn.signIn(start, request, response);
 
         assertThat(response.getHeaders("Set-Cookie")).noneMatch(cookie -> cookie.startsWith("XSRF-TOKEN"));
     }

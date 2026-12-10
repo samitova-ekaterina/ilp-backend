@@ -8,6 +8,8 @@ import io.github.samitovaekaterina.ilp.users.model.AttemptKind;
 import io.github.samitovaekaterina.ilp.users.model.FailedAttempt;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.springframework.test.util.ReflectionTestUtils;
 
@@ -151,6 +153,19 @@ class AttemptCounterTest {
         assertThat(attempts.rows.get(0).getFailures()).isEqualTo(4);
         assertThat(attempts.rows.get(0).getPausedUntil())
                 .isEqualTo(clock.instant().plusSeconds(120));
+    }
+
+    @Test
+    void theClockIsReadOnlyAfterTheRowIsReadUnderItsLock() {
+        // The locked readings there were each time the clock was asked: a moment read before the wait would be stale.
+        List<Integer> readingsAtEachClockReading = new ArrayList<>();
+        clock.onEachReading(() -> readingsAtEachClockReading.add(attempts.lockedReads));
+
+        attempt(3);
+        // The fourth attempt is told to wait: the time it is told is read after the wait as well.
+        counter.tryAttempt(AttemptKind.SIGN_IN, ADDRESS);
+
+        assertThat(readingsAtEachClockReading).containsExactly(1, 2, 3, 4);
     }
 
     private void attempt(int times) {

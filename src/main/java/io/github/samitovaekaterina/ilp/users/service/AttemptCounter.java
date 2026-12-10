@@ -51,8 +51,9 @@ public class AttemptCounter {
     }
 
     private Optional<Duration> attempt(AttemptKind kind, String hash) {
-        Instant now = clock.instant();
         Optional<FailedAttempt> found = failedAttemptRepository.findByKindAndSubjectHash(kind, hash);
+        // Read after the wait for the row: a request that has waited is judged by the time it is counted at.
+        Instant now = clock.instant();
         // The border of the clean-up: a count does not depend on whether the clean-up has run since it grew old.
         found.ifPresent(row -> row.startAnewIfLastFailureBefore(now.minus(settings.forgetAfter())));
         if (found.isPresent() && found.get().isPausedAt(now)) {

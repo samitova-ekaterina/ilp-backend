@@ -57,8 +57,9 @@ Together with Git this gives two views of the same history: Git answers who wrot
 | `0047`-`0050` | Retention of materials after an erasure and access after the end of lessons |
 | `0051` | Tables for the sessions of signed-in users, kept by the library Spring Session |
 | `0052`-`0054` | Registration and sign-in: the moment of e-mail confirmation, the mark of a teacher and the month of coming of age of a user; one-time links from letters; the count of failed attempts; the mark of the repeated question about the statistics consent; the removal of sessions at an erasure |
+| `0055` | E-mail, password and settings: two more kinds of counted attempts, a request for a letter and a wrong current password in the settings |
 
-In total there are 54 migration files with 140 changesets, of which 8 are test data.
+In total there are 55 migration files with 141 changesets, of which 8 are test data.
 
 ## How to check it
 

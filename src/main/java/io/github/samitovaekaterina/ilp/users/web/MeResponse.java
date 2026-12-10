@@ -19,7 +19,10 @@ public record MeResponse(
         String interfaceLanguage,
         String timeZone,
         boolean emailConfirmed,
-        boolean statisticsConsentQuestionPending) {
+        boolean statisticsConsentQuestionPending,
+
+        @Schema(description = "Whether the consent to statistics is in force now.")
+        boolean statisticsConsent) {
 
     static MeResponse from(Profile profile, Set<Role> roles) {
         return new MeResponse(
@@ -29,6 +32,7 @@ public record MeResponse(
                 profile.interfaceLanguage(),
                 profile.timeZone(),
                 profile.emailConfirmed(),
-                profile.statisticsConsentQuestionPending());
+                profile.statisticsConsentQuestionPending(),
+                profile.statisticsConsent());
     }
 }

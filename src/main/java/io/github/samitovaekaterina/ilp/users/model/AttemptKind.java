@@ -4,7 +4,9 @@ import jakarta.persistence.EnumeratedValue;
 
 public enum AttemptKind {
     SIGN_IN("sign_in"),
-    REGISTRATION("registration");
+    REGISTRATION("registration"),
+    LETTER_REQUEST("letter_request"),
+    PASSWORD_CHECK("password_check");
 
     @EnumeratedValue
     private final String word;

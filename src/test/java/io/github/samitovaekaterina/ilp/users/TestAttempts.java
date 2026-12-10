@@ -25,6 +25,9 @@ public final class TestAttempts {
 
     public final List<FailedAttempt> rows = new ArrayList<>();
 
+    /** How many times a row was read under its lock: once by every attempt that is counted or told to wait. */
+    public int lockedReads;
+
     /** Set by a test: a row another request adds at the moment this one adds its first row for the address. */
     public FailedAttempt rowOfAnotherRequest;
 
@@ -52,6 +55,7 @@ public final class TestAttempts {
 
         @Override
         public Optional<FailedAttempt> findByKindAndSubjectHash(AttemptKind kind, String subjectHash) {
+            lockedReads++;
             return rows.stream()
                     .filter(row -> field(row, "kind") == kind && subjectHash.equals(field(row, "subjectHash")))
                     .findFirst();

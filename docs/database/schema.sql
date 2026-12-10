@@ -1938,7 +1938,7 @@ CREATE TABLE core.failed_attempt (
     failures integer NOT NULL,
     paused_until timestamp with time zone,
     last_failure_at timestamp with time zone NOT NULL,
-    CONSTRAINT ck_failed_attempt__attempt_kind CHECK ((attempt_kind = ANY (ARRAY['sign_in'::text, 'registration'::text]))),
+    CONSTRAINT ck_failed_attempt__attempt_kind CHECK ((attempt_kind = ANY (ARRAY['sign_in'::text, 'registration'::text, 'letter_request'::text, 'password_check'::text]))),
     CONSTRAINT ck_failed_attempt__failures_positive CHECK ((failures > 0)),
     CONSTRAINT ck_failed_attempt__subject_hash_format CHECK ((subject_hash ~ '^[0-9a-f]{64}$'::text))
 );
@@ -1948,7 +1948,7 @@ CREATE TABLE core.failed_attempt (
 -- Name: TABLE failed_attempt; Type: COMMENT; Schema: core; Owner: -
 --
 
-COMMENT ON TABLE core.failed_attempt IS 'Count of failed attempts in a row for one address: wrong passwords at sign-in or registrations with an address that is taken. Kept also for an address nobody has registered.';
+COMMENT ON TABLE core.failed_attempt IS 'Count of attempts in a row for one address: wrong passwords at sign-in, registrations with an address that is taken, requests for a letter and wrong current passwords in the settings. Kept also for an address nobody has registered.';
 
 
 --
@@ -1962,7 +1962,7 @@ COMMENT ON COLUMN core.failed_attempt.id IS 'Surrogate key.';
 -- Name: COLUMN failed_attempt.attempt_kind; Type: COMMENT; Schema: core; Owner: -
 --
 
-COMMENT ON COLUMN core.failed_attempt.attempt_kind IS 'What is counted: sign_in or registration.';
+COMMENT ON COLUMN core.failed_attempt.attempt_kind IS 'What is counted: sign_in, registration, letter_request or password_check.';
 
 
 --

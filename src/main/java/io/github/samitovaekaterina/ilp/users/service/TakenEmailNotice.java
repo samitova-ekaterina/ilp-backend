@@ -29,11 +29,7 @@ public class TakenEmailNotice {
     }
 
     public void sendTo(AppUser owner) {
-        // In the language of the screen of the owner; a language without texts of its own gets the English ones.
-        Locale language = languageService
-                .findCodeById(owner.getInterfaceLanguageId())
-                .map(Locale::forLanguageTag)
-                .orElse(Locale.ENGLISH);
+        Locale language = LetterLanguage.of(owner, languageService);
         String subject = messages.getMessage(SUBJECT, null, language);
         String text = messages.getMessage(TEXT, null, language);
         // A letter that could not be sent does not change the answer: the mail service has written it to the log.

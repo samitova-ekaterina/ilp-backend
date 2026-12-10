@@ -85,6 +85,11 @@ public class AppUser extends BaseEntity {
         return email;
     }
 
+    /** For an address that is not confirmed yet: a mistyped one is replaced by the right one. */
+    public void correctEmail(String email) {
+        this.email = email;
+    }
+
     public String getPasswordHash() {
         return passwordHash;
     }
@@ -121,12 +126,39 @@ public class AppUser extends BaseEntity {
         return timeZone;
     }
 
+    /** The name other users see. */
+    public void rename(String displayName) {
+        this.displayName = displayName;
+    }
+
+    public void changeInterfaceLanguage(Long interfaceLanguageId) {
+        this.interfaceLanguageId = interfaceLanguageId;
+    }
+
+    public void changeTimeZone(String timeZone) {
+        this.timeZone = timeZone;
+    }
+
+    /** The person begins to teach. Only an adult may: the service checks it, and so does the database. */
+    public void startTeaching() {
+        teaches = true;
+    }
+
     public boolean isEmailConfirmed() {
         return emailConfirmedAt != null;
     }
 
+    public void confirmEmail(Instant moment) {
+        emailConfirmedAt = moment;
+    }
+
     public boolean isStatisticsConsentQuestionPending() {
         return statisticsConsentQuestionPending;
+    }
+
+    /** The repeated question about the statistics consent has got its answer, whatever the answer is. */
+    public void answerTheStatisticsQuestion() {
+        statisticsConsentQuestionPending = false;
     }
 
     /** The person has come of age: the day is erased, and the statistics consent is to be asked anew. */

@@ -32,6 +32,19 @@ class SignedInUserTest {
     }
 
     @Test
+    void springSecurityKeepsTheUserAsSignedInWithTheRolesAsRightsAndWithoutAPassword() {
+        Authentication kept = user.toAuthentication();
+
+        assertThat(kept.getPrincipal()).isSameAs(user);
+        assertThat(kept.isAuthenticated()).isTrue();
+        assertThat(kept.getCredentials()).isNull();
+        assertThat(kept.getName()).isEqualTo("42");
+        assertThat(kept.getAuthorities())
+                .extracting(GrantedAuthority::getAuthority)
+                .containsExactly("ROLE_TEACHER", "ROLE_LEARNER");
+    }
+
+    @Test
     void theTextForTheLogHasNoEmail() {
         assertThat(user.toString()).contains("42").doesNotContain("anna@example.com");
     }

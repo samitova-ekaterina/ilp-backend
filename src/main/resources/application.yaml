@@ -63,6 +63,12 @@ ilp:
       forget-after: 24h
       # Once an hour, like the clean-up of sessions.
       cleanup-cron: "0 0 * * * *"
+  links:
+    # Where the front end is opened: the links in the letters lead there. Empty: letters with a link are not sent.
+    screen-address: ${ILP_SCREEN_ADDRESS:}
+    # The letters name these times in words: who changes a time here changes the texts of the letters too.
+    email-confirmation-lifetime: 24h
+    password-reset-lifetime: 1h
   mail:
     sender-address: ${ILP_MAIL_SENDER_ADDRESS:}
     sender-name: ILP

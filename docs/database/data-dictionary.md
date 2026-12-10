@@ -1,6 +1,6 @@
 # Data dictionary
 
-This file is generated from the database catalogue after all migrations (`0001`-`0054`). Table and column descriptions are the comments stored in the database itself (`COMMENT ON`), so the dictionary and the database cannot drift apart: when a migration changes a comment, the dictionary is regenerated.
+This file is generated from the database catalogue after all migrations (`0001`-`0055`). Table and column descriptions are the comments stored in the database itself (`COMMENT ON`), so the dictionary and the database cannot drift apart: when a migration changes a comment, the dictionary is regenerated.
 
 The database has 61 tables in two schemas: `core` (60 tables: operational data and the two service tables of the session library) and `stats` (1 table, anonymous statistics). Views, functions and procedures are described in [database-objects.md](database-objects.md).
 
@@ -630,12 +630,12 @@ Indexes besides those behind the constraints:
 
 ### core.failed_attempt
 
-Count of failed attempts in a row for one address: wrong passwords at sign-in or registrations with an address that is taken. Kept also for an address nobody has registered.
+Count of attempts in a row for one address: wrong passwords at sign-in, registrations with an address that is taken, requests for a letter and wrong current passwords in the settings. Kept also for an address nobody has registered.
 
 | Column | Type | Null | Key | Description |
 |---|---|---|---|---|
 | `id` | bigint, identity | no | PK | Surrogate key. |
-| `attempt_kind` | text | no |  | What is counted: sign_in or registration. |
+| `attempt_kind` | text | no |  | What is counted: sign_in, registration, letter_request or password_check. |
 | `subject_hash` | text | no |  | SHA-256 hash of the e-mail address in lower case, as hex. The address itself is not stored: the table also counts attempts for addresses of people who never registered. |
 | `failures` | integer | no |  | Number of failed attempts in a row. |
 | `paused_until` | timestamp with time zone | yes |  | Moment until which further attempts are refused. NULL while no pause was set. |
@@ -645,7 +645,7 @@ Constraints:
 
 - `pk_failed_attempt`: `PRIMARY KEY (id)`
 - `uq_failed_attempt__kind_subject`: `UNIQUE (attempt_kind, subject_hash)`
-- `ck_failed_attempt__attempt_kind`: `CHECK ((attempt_kind = ANY (ARRAY['sign_in'::text, 'registration'::text])))`
+- `ck_failed_attempt__attempt_kind`: `CHECK ((attempt_kind = ANY (ARRAY['sign_in'::text, 'registration'::text, 'letter_request'::text, 'password_check'::text])))`
 - `ck_failed_attempt__failures_positive`: `CHECK ((failures > 0))`
 - `ck_failed_attempt__subject_hash_format`: `CHECK ((subject_hash ~ '^[0-9a-f]{64}$'::text))`
 
