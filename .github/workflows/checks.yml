@@ -335,13 +335,12 @@ jobs:
             if grep -q -i -e 'denied' -e 'unauthorized' -e 'forbidden' "$RUNNER_TEMP/lookup.log"; then refused=$((refused + 1)); fi
             if [ "$attempt" -lt 3 ]; then sleep 30; fi
           done
-          # A run that may not read the package may not write to it either, so a push after three refusals replaces nothing.
+          # A refusal does not prove that the image is missing, so a push after it could replace a published image.
           if [ "$refused" -eq 3 ]; then
-            echo "The registry keeps refusing to show the image; the push decides whether this run may write to it."
-            echo "found=false" >> "$GITHUB_OUTPUT"
-            exit 0
+            echo "The registry refused three times to show the image of this commit; nothing is published."
+          else
+            echo "The registry did not answer whether the image of this commit exists; nothing is published."
           fi
-          echo "The registry did not answer whether the image of this commit exists; nothing is published."
           exit 1
       - name: Take the image built by this run
         if: ${{ github.ref_type == 'branch' && steps.lookup.outputs.found == 'false' }}
