@@ -220,11 +220,60 @@ jobs:
           CRITICAL: ${{ steps.trivy.outputs.critical }}
         run: java .github/scripts/RunSummary.java libraries >> "$GITHUB_STEP_SUMMARY"
 
+  image:
+    name: Container image
+    needs: build
+    runs-on: ubuntu-latest
+    env:
+      IMAGE: ghcr.io/${{ github.repository }}
+    steps:
+      - name: Check out the code
+        uses: actions/checkout@v6
+      - name: Set up Java 25
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '25'
+      - name: Build the image
+        id: build
+        # The label links the image to this repository in the registry; the time of the build goes to the summary.
+        run: |
+          set -o pipefail
+          for attempt in 1 2 3; do
+            start=$(date +%s)
+            if docker build --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" --tag "$IMAGE:$GITHUB_SHA" . 2>&1 | tee "$RUNNER_TEMP/build.log"; then
+              echo "seconds=$(( $(date +%s) - start ))" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            # Only a download refused for too many requests is worth another try; any other error is in the recipe or the code.
+            if [ "$attempt" -eq 3 ] || ! grep -q -i -e 'code 429' -e 'code: 429' -e 'toomanyrequests' -e 'too many requests' "$RUNNER_TEMP/build.log"; then
+              exit 1
+            fi
+            echo "Attempt $attempt of 3: a download was refused for too many requests; the next attempt starts in a minute."
+            sleep 60
+          done
+      - name: Save the image for the job that publishes it
+        if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/develop' }}
+        run: docker save --output image.tar "$IMAGE:$GITHUB_SHA"
+      - name: Keep the image until the checks are over
+        if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/develop' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: image
+          path: image.tar
+          retention-days: 1
+      - name: Write the results to the summary of the run
+        if: always()
+        env:
+          BUILD: ${{ steps.build.outcome }}
+          BUILD_SECONDS: ${{ steps.build.outputs.seconds }}
+        run: java .github/scripts/RunSummary.java image >> "$GITHUB_STEP_SUMMARY"
+
   all-checks:
     name: All checks
     # The one job a branch rule looks at: it runs also when another job has failed or was skipped.
     if: always()
-    needs: [style, build, tests, mutation, libraries]
+    needs: [style, build, tests, mutation, libraries, image]
     runs-on: ubuntu-latest
     steps:
       - name: Fail when any other job is not green
@@ -233,3 +282,112 @@ jobs:
         run: |
           echo "$RESULTS" | jq -r 'to_entries[] | "\(.key): \(.value.result)"'
           echo "$RESULTS" | jq -e 'all(.[]; .result == "success")' > /dev/null
+
+  publish:
+    name: Publish the image
+    # After the final check: only a commit whose checks are all green reaches the registry.
+    needs: all-checks
+    if: ${{ github.event_name == 'push' && (github.ref == 'refs/heads/develop' || startsWith(github.ref, 'refs/tags/v')) }}
+    runs-on: ubuntu-latest
+    # The only job that may write to the registry of GitHub.
+    permissions:
+      contents: read
+      packages: write
+    env:
+      IMAGE: ghcr.io/${{ github.repository }}
+    steps:
+      - name: Check out the code
+        uses: actions/checkout@v6
+      - name: Set up Java 25
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '25'
+      - name: Check the name of the version
+        if: ${{ github.ref_type == 'tag' }}
+        # A Docker tag cannot hold every character of a Git tag, so only versions like v0.1.0 are published.
+        run: |
+          if [[ ! "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "The tag $GITHUB_REF_NAME is not a version like v0.1.0; nothing is published."
+            exit 1
+          fi
+      - name: Look for the image of this commit in the registry
+        id: lookup
+        # The key of this run is given only to this step and to the publishing step; GitHub creates it for every run, nothing is stored.
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          echo "$TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          # The login is removed when the step ends, also after an error.
+          trap 'docker logout ghcr.io > /dev/null || true' EXIT
+          refused=0
+          for attempt in 1 2 3; do
+            if docker buildx imagetools inspect "$IMAGE:$GITHUB_SHA" > "$RUNNER_TEMP/lookup.log" 2>&1; then
+              echo "found=true" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            cat "$RUNNER_TEMP/lookup.log"
+            # Only the answer that the tag does not exist means that there is no image; any other failure is asked again.
+            if grep -q -i -e ': not found' -e 'manifest unknown' -e 'name unknown' "$RUNNER_TEMP/lookup.log"; then
+              echo "found=false" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            if grep -q -i -e 'denied' -e 'unauthorized' -e 'forbidden' "$RUNNER_TEMP/lookup.log"; then refused=$((refused + 1)); fi
+            if [ "$attempt" -lt 3 ]; then sleep 30; fi
+          done
+          # A refusal does not prove that the image is missing, so a push after it could replace a published image.
+          if [ "$refused" -eq 3 ]; then
+            echo "The registry refused three times to show the image of this commit; nothing is published."
+          else
+            echo "The registry did not answer whether the image of this commit exists; nothing is published."
+          fi
+          exit 1
+      - name: Take the image built by this run
+        if: ${{ github.ref_type == 'branch' && steps.lookup.outputs.found == 'false' }}
+        uses: actions/download-artifact@v8
+        with:
+          name: image
+      - name: Publish the image
+        id: publish
+        # The key of this run is given only to this step and to the step that looks for the image.
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          FOUND: ${{ steps.lookup.outputs.found }}
+        run: |
+          echo "$TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          # The login is removed when the step ends, also after an error.
+          trap 'docker logout ghcr.io > /dev/null || true' EXIT
+          if [ "$FOUND" = true ]; then
+            # The image of this commit is already published: a rerun or a version keeps its checksum.
+            echo "again=true" >> "$GITHUB_OUTPUT"
+          elif [ "$GITHUB_REF_TYPE" = tag ]; then
+            echo "The image of this commit is not in the registry; a version is set only on a commit of develop whose image is published."
+            exit 1
+          else
+            docker load --input image.tar
+            docker push "$IMAGE:$GITHUB_SHA"
+          fi
+          # The checksum is read from the registry, so the address names the image that is stored there.
+          address="$IMAGE@$(docker buildx imagetools inspect "$IMAGE:$GITHUB_SHA" | awk '/^Digest:/ {print $2; exit}')"
+          if [[ ! "$address" =~ @sha256:[0-9a-f]{64}$ ]]; then
+            echo "The checksum of the image was not read; the address is '$address'."
+            exit 1
+          fi
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            # Without this option the command would wrap the image into a new list with another checksum.
+            docker buildx imagetools create --prefer-index=false --tag "$IMAGE:$GITHUB_REF_NAME" "$address"
+            version="$IMAGE@$(docker buildx imagetools inspect "$IMAGE:$GITHUB_REF_NAME" | awk '/^Digest:/ {print $2; exit}')"
+            if [ "$version" != "$address" ]; then
+              echo "The version $GITHUB_REF_NAME does not name the image of the commit: '$version'."
+              exit 1
+            fi
+          fi
+          echo "The image in the registry: $address"
+          echo "address=$address" >> "$GITHUB_OUTPUT"
+      - name: Write the results to the summary of the run
+        if: always()
+        env:
+          PUBLISH: ${{ steps.publish.outcome }}
+          ADDRESS: ${{ steps.publish.outputs.address }}
+          AGAIN: ${{ steps.publish.outputs.again }}
+        run: java .github/scripts/RunSummary.java publish >> "$GITHUB_STEP_SUMMARY"
