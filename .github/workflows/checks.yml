@@ -33,11 +33,13 @@ jobs:
       - name: Check the code format
         id: format
         run: ./gradlew spotlessCheck
-      - name: Write the results to the summary of the run
+      - name: Write the results to the summary of the run and to the log
         if: always()
+        # bash with pipefail: tee must not hide a failure of the script
+        shell: bash
         env:
           FORMAT: ${{ steps.format.outcome }}
-        run: java .github/scripts/RunSummary.java style >> "$GITHUB_STEP_SUMMARY"
+        run: java .github/scripts/RunSummary.java style | tee -a "$GITHUB_STEP_SUMMARY"
 
   build:
     name: Build
@@ -123,12 +125,14 @@ jobs:
             build/reports/tests
             build/reports/jacoco
             build/test-results
-      - name: Write the results to the summary of the run
+      - name: Write the results to the summary of the run and to the log
         if: always()
+        # bash with pipefail: tee must not hide a failure of the script
+        shell: bash
         env:
           ANALYSIS: ${{ steps.analysis.outcome }}
           FROM_FORK: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository }}
-        run: java .github/scripts/RunSummary.java tests >> "$GITHUB_STEP_SUMMARY"
+        run: java .github/scripts/RunSummary.java tests | tee -a "$GITHUB_STEP_SUMMARY"
 
   mutation:
     name: Mutation tests
@@ -159,9 +163,11 @@ jobs:
         with:
           name: mutation-report
           path: build/reports/pitest
-      - name: Write the results to the summary of the run
+      - name: Write the results to the summary of the run and to the log
         if: always()
-        run: java .github/scripts/RunSummary.java mutation >> "$GITHUB_STEP_SUMMARY"
+        # bash with pipefail: tee must not hide a failure of the script
+        shell: bash
+        run: java .github/scripts/RunSummary.java mutation | tee -a "$GITHUB_STEP_SUMMARY"
 
   libraries:
     name: 'Libraries: licences and vulnerabilities'
@@ -212,13 +218,15 @@ jobs:
           path: |
             build/reports/dependency-license
             build/trivy
-      - name: Write the results to the summary of the run
+      - name: Write the results to the summary of the run and to the log
         if: always()
+        # bash with pipefail: tee must not hide a failure of the script
+        shell: bash
         env:
           LICENCES: ${{ steps.licences.outcome }}
           LIBRARIES: ${{ steps.trivy.outputs.libraries }}
           CRITICAL: ${{ steps.trivy.outputs.critical }}
-        run: java .github/scripts/RunSummary.java libraries >> "$GITHUB_STEP_SUMMARY"
+        run: java .github/scripts/RunSummary.java libraries | tee -a "$GITHUB_STEP_SUMMARY"
 
   image:
     name: Container image
@@ -262,12 +270,14 @@ jobs:
           name: image
           path: image.tar
           retention-days: 1
-      - name: Write the results to the summary of the run
+      - name: Write the results to the summary of the run and to the log
         if: always()
+        # bash with pipefail: tee must not hide a failure of the script
+        shell: bash
         env:
           BUILD: ${{ steps.build.outcome }}
           BUILD_SECONDS: ${{ steps.build.outputs.seconds }}
-        run: java .github/scripts/RunSummary.java image >> "$GITHUB_STEP_SUMMARY"
+        run: java .github/scripts/RunSummary.java image | tee -a "$GITHUB_STEP_SUMMARY"
 
   all-checks:
     name: All checks
@@ -384,10 +394,12 @@ jobs:
           fi
           echo "The image in the registry: $address"
           echo "address=$address" >> "$GITHUB_OUTPUT"
-      - name: Write the results to the summary of the run
+      - name: Write the results to the summary of the run and to the log
         if: always()
+        # bash with pipefail: tee must not hide a failure of the script
+        shell: bash
         env:
           PUBLISH: ${{ steps.publish.outcome }}
           ADDRESS: ${{ steps.publish.outputs.address }}
           AGAIN: ${{ steps.publish.outputs.again }}
-        run: java .github/scripts/RunSummary.java publish >> "$GITHUB_STEP_SUMMARY"
+        run: java .github/scripts/RunSummary.java publish | tee -a "$GITHUB_STEP_SUMMARY"
