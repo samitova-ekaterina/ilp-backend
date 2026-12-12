@@ -2,6 +2,7 @@ package io.github.samitovaekaterina.ilp.users.model;
 
 import jakarta.persistence.EnumeratedValue;
 
+/** The kinds of attempts counted for pauses; the word is its value in the database. */
 public enum AttemptKind {
     SIGN_IN("sign_in"),
     REGISTRATION("registration"),

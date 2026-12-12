@@ -7,6 +7,7 @@ import java.time.LocalDate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+/** The versions of the policy a person consents to, read only. */
 @Service
 @Transactional(readOnly = true)
 public class PolicyVersionService {
@@ -19,7 +20,7 @@ public class PolicyVersionService {
         this.clock = clock;
     }
 
-    /** The version a new user consents to: the latest one already in force. */
+    /** The latest version in force on the present day by UTC. */
     public PolicyVersion findCurrent() {
         return policyVersionRepository
                 .findFirstByEffectiveFromLessThanEqualOrderByEffectiveFromDescIdDesc(LocalDate.now(clock))
@@ -27,7 +28,7 @@ public class PolicyVersionService {
                 .orElseThrow(() -> new IllegalStateException("No policy version is in force"));
     }
 
-    /** For another module: the row number and the version number of the current policy. */
+    /** The same version as {@link #findCurrent()}: the latest in force on the present day by UTC. */
     public PolicyInfo findCurrentInfo() {
         PolicyVersion current = findCurrent();
         return new PolicyInfo(current.getId(), current.getVersionNumber());

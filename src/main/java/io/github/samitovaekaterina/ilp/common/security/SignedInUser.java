@@ -19,7 +19,7 @@ public record SignedInUser(Long id, String email, Set<Role> roles) implements Au
         roles = Set.copyOf(roles);
     }
 
-    /** Who a request of a signed-in user comes from: what the sign-in has put into the session. */
+    /** Only for the authentication the sign-in of the application has put into the session. */
     public static SignedInUser from(Authentication authentication) {
         return (SignedInUser) authentication.getPrincipal();
     }
@@ -29,12 +29,11 @@ public record SignedInUser(Long id, String email, Set<Role> roles) implements Au
         return nameOf(id);
     }
 
-    /** The name the session store files the sessions of a user under: the number of the user, not the e-mail. */
+    // The session store files the sessions of a user under this name: the number of the user, not the e-mail.
     public static String nameOf(Long id) {
         return String.valueOf(id);
     }
 
-    /** The form in which Spring Security keeps a signed-in user: without a password, the roles as rights. */
     public Authentication toAuthentication() {
         return UsernamePasswordAuthenticationToken.authenticated(this, null, authorities());
     }

@@ -5,6 +5,7 @@ import java.util.List;
 import java.util.Optional;
 import org.springframework.data.repository.Repository;
 
+/** The languages in the database. */
 public interface LanguageRepository extends Repository<Language, Long> {
 
     List<Language> findAllByOrderByNameAsc();

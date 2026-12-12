@@ -7,6 +7,7 @@ import java.util.Optional;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+/** The countries a person may come from, read only. */
 @Service
 @Transactional(readOnly = true)
 public class CountryService {
@@ -21,7 +22,6 @@ public class CountryService {
         return countryRepository.findAllByOrderByNameAsc();
     }
 
-    /** For another module: it gets no table class, only what it needs to know about the country. */
     public Optional<CountryInfo> findByCode(String code) {
         return countryRepository
                 .findByCode(code)

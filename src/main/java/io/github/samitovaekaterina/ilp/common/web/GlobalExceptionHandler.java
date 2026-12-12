@@ -28,6 +28,7 @@ import org.springframework.web.method.annotation.HandlerMethodValidationExceptio
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import org.springframework.web.servlet.mvc.method.annotation.ResponseEntityExceptionHandler;
 
+/** Gives every error and every refusal the same body of the answer. */
 @RestControllerAdvice
 public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
 
@@ -50,7 +51,7 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
         return respond(ex, ErrorCode.BAD_REQUEST, request);
     }
 
-    // A refusal by a rule of the application; one that passes with time tells the client how long to wait.
+    /** A refusal that passes with time gets the header Retry-After: the wait in whole seconds, rounded up. */
     @ExceptionHandler(RefusalException.class)
     public ResponseEntity<Object> handleRefusal(RefusalException ex, WebRequest request) {
         HttpHeaders headers = new HttpHeaders();

@@ -40,7 +40,7 @@ public final class OpenAddresses {
                 : ALWAYS;
     }
 
-    /** Tells whether the address is open on the hosting platform. */
+    /** Open on the hosting platform: an address open only on a developer computer counts as closed. */
     public static boolean isOpen(HttpMethod method, String path) {
         PathContainer container = PathContainer.parsePath(path);
         return ALWAYS.stream()
@@ -50,5 +50,6 @@ public final class OpenAddresses {
                                 .matches(container));
     }
 
+    /** An address that answers without sign-in: the method and the pattern of the path. */
     public record Address(HttpMethod method, String pattern) {}
 }

@@ -6,6 +6,7 @@ import io.swagger.v3.oas.annotations.media.Schema;
 import java.util.List;
 import java.util.Set;
 
+/** What a signed-in person sees about the own account. */
 // Neither the number of the row nor the hash of the password: the screen needs neither.
 public record MeResponse(
         String email,
@@ -15,10 +16,20 @@ public record MeResponse(
                 description = "Null until the person has entered a name.")
         String displayName,
 
+        @Schema(description = "The words learner and teacher.")
         List<String> roles,
+
+        @Schema(description = "The code of a language from the list of languages.")
         String interfaceLanguage,
+
+        @Schema(description = "The name of a time zone, such as Europe/Vilnius.")
         String timeZone,
+
         boolean emailConfirmed,
+
+        @Schema(
+                description = "true: the person has come of age, and the question about the consent to statistics is "
+                        + "asked anew.")
         boolean statisticsConsentQuestionPending,
 
         @Schema(description = "Whether the consent to statistics is in force now.")

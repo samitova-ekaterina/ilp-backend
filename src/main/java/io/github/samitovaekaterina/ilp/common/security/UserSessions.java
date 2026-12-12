@@ -18,7 +18,6 @@ public class UserSessions {
         this.sessions = sessions;
     }
 
-    /** Closes every session of the user: the next request from any device is not signed in. */
     public void closeAll(Long userId) {
         for (String sessionId :
                 sessions.findByPrincipalName(SignedInUser.nameOf(userId)).keySet()) {
@@ -26,7 +25,6 @@ public class UserSessions {
         }
     }
 
-    /** Closes the sessions of the user on the other devices; the session with this id goes on. */
     public void closeOthers(Long userId, String sessionToKeep) {
         for (String sessionId :
                 sessions.findByPrincipalName(SignedInUser.nameOf(userId)).keySet()) {
@@ -36,10 +34,7 @@ public class UserSessions {
         }
     }
 
-    /**
-     * Puts changed data of the user, such as a new role, into the sessions on the other devices: their next request
-     * already sees it. The session of the request itself is refreshed by the sign-in of the application.
-     */
+    /** The session of the request is left as it is. */
     public void refreshOthers(SignedInUser user, String sessionOfTheRequest) {
         refreshOthers(sessions, user, sessionOfTheRequest);
     }

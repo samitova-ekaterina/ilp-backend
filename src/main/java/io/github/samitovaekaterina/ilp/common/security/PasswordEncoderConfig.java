@@ -6,6 +6,7 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.security.crypto.argon2.Argon2PasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 
+/** The encoder that turns a password into its Argon2id hash and checks a password against a hash. */
 @Configuration
 @EnableConfigurationProperties(PasswordHashSettings.class)
 public class PasswordEncoderConfig {

@@ -7,6 +7,7 @@ import jakarta.persistence.Table;
 import java.time.LocalDate;
 import org.hibernate.annotations.Immutable;
 
+/** A version of the policy: its number, its first day in force and its text. */
 @Entity
 @Immutable
 @Table(schema = "core", name = "policy_version")

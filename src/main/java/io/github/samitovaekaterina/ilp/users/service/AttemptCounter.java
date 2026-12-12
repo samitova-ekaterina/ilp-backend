@@ -37,8 +37,8 @@ public class AttemptCounter {
     }
 
     /**
-     * Counts one more attempt, or tells how long to wait when a pause is on. The attempt is counted before it is
-     * checked: requests that come at once cannot all be checked before the first of them is counted.
+     * To be called before the attempt is checked: requests that come at once cannot all be checked before the first of
+     * them is counted. While a pause is on, the answer is the time left to wait, and the attempt is not counted.
      */
     public Optional<Duration> tryAttempt(AttemptKind kind, String address) {
         String hash = Sha256.hex(address);
@@ -65,13 +65,15 @@ public class AttemptCounter {
         return Optional.empty();
     }
 
-    /** Forgets the attempts for the address: after a success the count starts anew. */
     public void forget(AttemptKind kind, String address) {
         String hash = Sha256.hex(address);
         transaction.executeWithoutResult(status -> failedAttemptRepository.deleteByKindAndSubjectHash(kind, hash));
     }
 
-    /** Removes the rows without failures for the time from the settings: the count for such an address starts anew. */
+    /**
+     * Runs on the schedule from the settings and removes the counts whose last failure is older than the time from the
+     * settings.
+     */
     @Scheduled(cron = "${ilp.security.failed-attempts.cleanup-cron}")
     public void forgetOld() {
         Instant border = clock.instant().minus(settings.forgetAfter());

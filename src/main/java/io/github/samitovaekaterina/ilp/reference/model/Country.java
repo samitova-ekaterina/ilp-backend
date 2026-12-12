@@ -6,6 +6,7 @@ import jakarta.persistence.Entity;
 import jakarta.persistence.Table;
 import org.hibernate.annotations.Immutable;
 
+/** A country a person may come from, with its age of consent. */
 @Entity
 @Immutable
 @Table(schema = "core", name = "country")

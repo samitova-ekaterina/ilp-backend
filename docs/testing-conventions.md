@@ -44,6 +44,8 @@ The prepared answers of both services are written in the test that uses them, ne
 
 Fast tests of a service that needs tables use stand-ins held in memory instead of the database. `TestRegistration`, `TestSignIn` and `TestAttempts` assemble the real service on such stand-ins; `TestClock` is a clock that stands still until the test moves it; `CapturedLog` gives the lines a class writes to the log, as lines and not as the text of the console.
 
+Mockito, which comes with the test starters of Spring Boot, is used in one place only: `SecurityConfigTest` gives the method of the configuration a stand-in `HttpSecurity`, a class of Spring Security that only a context of Spring assembles.
+
 ## Running
 
 Each project has one command that runs all its tests:
@@ -80,6 +82,7 @@ On the back end the command runs the check of the code format, the fast tests, t
 
 - The description of the API that is generated from the code is kept as a file: [`api/openapi.json`](api/openapi.json). The test `ApiDescriptionIT` compares the current description with this file and fails on any difference, so the API cannot change by accident.
 - When the API is changed on purpose, the test fails and writes the new description to `build/api/openapi.json`. Copy that file over `docs/api/openapi.json` and commit it together with the change: the pull request then shows the change of the API as a change of this file.
+- The same test fails on an address without a summary, a description or a group of its own, such as the group `user-controller` that springdoc names after a class: every address gets `@Operation` with a summary and a description, and its controller gets `@Tag` with a readable name. The check is the method `ApiDescriptionFaults.faultsOf`; the fast test `ApiDescriptionFaultsTest` shows that it finds each of these faults on its own.
 
 ## The saved structure of the database
 

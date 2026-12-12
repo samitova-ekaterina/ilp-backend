@@ -8,6 +8,7 @@ import java.util.Set;
 import java.util.stream.Collectors;
 import org.springframework.context.MessageSourceResolvable;
 
+/** A fault of one field in the answer: the field and the permanent name of the reason. */
 public record FieldViolation(String field, String code) {
 
     // The names the standard checks give to a field that is not filled in.

@@ -9,6 +9,8 @@ import io.github.samitovaekaterina.ilp.users.service.PasswordChange;
 import io.github.samitovaekaterina.ilp.users.service.ProfileService;
 import io.github.samitovaekaterina.ilp.users.service.StatisticsConsent;
 import io.github.samitovaekaterina.ilp.users.service.Teaching;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
@@ -22,8 +24,10 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
-// What a signed-in person changes in the own account. The session of the request goes on after every change here.
+/** What a signed-in person changes in the own account. */
+// The session of the request goes on after every change here.
 @RestController
+@Tag(name = "Account settings")
 @RequestMapping("/api/v1/users/me")
 public class AccountSettingsController {
 
@@ -57,6 +61,10 @@ public class AccountSettingsController {
     // Only what is sent changes, so the method is PATCH; the changed data are read at the address of "me".
     @PatchMapping
     @ResponseStatus(HttpStatus.NO_CONTENT)
+    @Operation(
+            summary = "Change the name, the language or the time zone",
+            description = "Only what is sent changes: a field left out stays as it was. A wrong value is answered "
+                    + "with the reason of its field.")
     public void changeProfile(
             @RequestBody ProfileChangeRequest body, Authentication authentication, HttpServletRequest request) {
         profileService.change(
@@ -69,6 +77,11 @@ public class AccountSettingsController {
 
     @PutMapping("/password")
     @ResponseStatus(HttpStatus.NO_CONTENT)
+    @Operation(
+            summary = "Change the password",
+            description = "The new password follows the rules of registration; wrong current passwords in a row are "
+                    + "answered 429. The session of the request goes on and the other sessions end; the owner gets a "
+                    + "letter that the password was changed, and the event is written to the log.")
     public void changePassword(
             @Valid @RequestBody PasswordChangeRequest body,
             BindingResult checkOfTheForm,
@@ -88,6 +101,13 @@ public class AccountSettingsController {
 
     @PutMapping("/email")
     @ResponseStatus(HttpStatus.NO_CONTENT)
+    @Operation(
+            summary = "Correct an unconfirmed e-mail address",
+            description = "Works only while the address is not confirmed, otherwise 409 user.email-already-confirmed; "
+                    + "a wrong current password is the reason incorrect of the field currentPassword, a taken address "
+                    + "is answered 409 user.email-taken, repeated requests 429. A confirmation letter goes to the new "
+                    + "address and the earlier links stop working; the other sessions of the person end while the "
+                    + "session of the request goes on, and the event is written to the log.")
     public void correctEmail(
             @Valid @RequestBody EmailCorrectionRequest body,
             BindingResult checkOfTheForm,
@@ -108,6 +128,11 @@ public class AccountSettingsController {
     // Without a body: the mark is only switched on. A second request changes nothing.
     @PutMapping("/teaching")
     @ResponseStatus(HttpStatus.NO_CONTENT)
+    @Operation(
+            summary = "Start teaching",
+            description = "Gives an adult the role of a teacher; a person from the group 14-17 is answered 403 "
+                    + "auth.forbidden, and a second request changes nothing in the account. The other sessions of the "
+                    + "person get the role at their next request; the event is written to the log.")
     public void startTeaching(Authentication authentication, HttpServletRequest request, HttpServletResponse response) {
         SignedInUser teacher = teaching.start(SignedInUser.from(authentication).id(), sessionSignIn.sessionOf(request));
         // The session of this request gets the new role at once, the other sessions of the person got it above.
@@ -117,6 +142,11 @@ public class AccountSettingsController {
     // One address for the switch in the settings and for the question asked anew when a person comes of age.
     @PutMapping("/statistics-consent")
     @ResponseStatus(HttpStatus.NO_CONTENT)
+    @Operation(
+            summary = "Give or withdraw the statistics consent",
+            description = "The answer true gives the consent to the policy version in force now unless a consent is "
+                    + "in force already: that one stays as it is. Either answer closes the question asked anew when a "
+                    + "person comes of age.")
     public void answerAboutStatistics(
             @Valid @RequestBody StatisticsConsentRequest body,
             Authentication authentication,

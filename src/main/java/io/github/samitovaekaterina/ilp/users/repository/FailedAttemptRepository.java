@@ -11,6 +11,7 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.Repository;
 import org.springframework.data.repository.query.Param;
 
+/** The counts of failed attempts in the database. */
 public interface FailedAttemptRepository extends Repository<FailedAttempt, Long> {
 
     // The row is locked until the end of the operation: requests that come at once count one after another.
