@@ -647,6 +647,7 @@ CREATE TABLE core.app_user (
     teaches boolean DEFAULT false NOT NULL,
     adult_from date,
     statistics_consent_question_pending boolean DEFAULT false NOT NULL,
+    learns boolean DEFAULT false NOT NULL,
     CONSTRAINT ck_app_user__adult_from_first_day CHECK ((EXTRACT(day FROM adult_from) = (1)::numeric)),
     CONSTRAINT ck_app_user__adult_from_only_minor CHECK (((adult_from IS NULL) OR (age_group = '14-17'::text))),
     CONSTRAINT ck_app_user__age_group CHECK ((age_group = ANY (ARRAY['14-17'::text, 'adult'::text]))),
@@ -802,6 +803,13 @@ COMMENT ON COLUMN core.app_user.adult_from IS 'Personal data. First day of the m
 --
 
 COMMENT ON COLUMN core.app_user.statistics_consent_question_pending IS 'True from the moment the user is moved to the adult group until the user answers the question about the statistics consent anew.';
+
+
+--
+-- Name: COLUMN app_user.learns; Type: COMMENT; Schema: core; Owner: -
+--
+
+COMMENT ON COLUMN core.app_user.learns IS 'Whether the user acts as a learner: true from registration for the role learner, or switched on later by joining a group or in the settings. It is not switched off.';
 
 
 --
@@ -1938,7 +1946,7 @@ CREATE TABLE core.failed_attempt (
     failures integer NOT NULL,
     paused_until timestamp with time zone,
     last_failure_at timestamp with time zone NOT NULL,
-    CONSTRAINT ck_failed_attempt__attempt_kind CHECK ((attempt_kind = ANY (ARRAY['sign_in'::text, 'registration'::text, 'letter_request'::text, 'password_check'::text]))),
+    CONSTRAINT ck_failed_attempt__attempt_kind CHECK ((attempt_kind = ANY (ARRAY['sign_in'::text, 'registration'::text, 'letter_request'::text, 'password_check'::text, 'invitation_code'::text]))),
     CONSTRAINT ck_failed_attempt__failures_positive CHECK ((failures > 0)),
     CONSTRAINT ck_failed_attempt__subject_hash_format CHECK ((subject_hash ~ '^[0-9a-f]{64}$'::text))
 );
@@ -1948,7 +1956,7 @@ CREATE TABLE core.failed_attempt (
 -- Name: TABLE failed_attempt; Type: COMMENT; Schema: core; Owner: -
 --
 
-COMMENT ON TABLE core.failed_attempt IS 'Count of attempts in a row for one address: wrong passwords at sign-in, registrations with an address that is taken, requests for a letter and wrong current passwords in the settings. Kept also for an address nobody has registered.';
+COMMENT ON TABLE core.failed_attempt IS 'Count of attempts in a row for one address: wrong passwords at sign-in, registrations with an address that is taken, requests for a letter, wrong current passwords in the settings and codes of invitations sent by a signed-in user. Kept also for an address nobody has registered.';
 
 
 --
@@ -1962,7 +1970,7 @@ COMMENT ON COLUMN core.failed_attempt.id IS 'Surrogate key.';
 -- Name: COLUMN failed_attempt.attempt_kind; Type: COMMENT; Schema: core; Owner: -
 --
 
-COMMENT ON COLUMN core.failed_attempt.attempt_kind IS 'What is counted: sign_in, registration, letter_request or password_check.';
+COMMENT ON COLUMN core.failed_attempt.attempt_kind IS 'What is counted: sign_in, registration, letter_request, password_check or invitation_code.';
 
 
 --
@@ -2789,7 +2797,7 @@ COMMENT ON COLUMN core.invitation.study_group_id IS 'Group the invitation leads 
 -- Name: COLUMN invitation.code; Type: COMMENT; Schema: core; Owner: -
 --
 
-COMMENT ON COLUMN core.invitation.code IS 'Random value from which the link address is built.';
+COMMENT ON COLUMN core.invitation.code IS 'Code of the invitation, typed by a learner or carried by the link: eight characters from the digits 2-9 and the capital letters except I, L and O, stored without the hyphen it is shown with.';
 
 
 --
@@ -2897,6 +2905,7 @@ CREATE TABLE core.learning_link (
     new_material_share numeric(3,2) DEFAULT 0.10 NOT NULL,
     failures_before_deferral integer DEFAULT 8 NOT NULL,
     access_until date,
+    public_code text NOT NULL,
     CONSTRAINT ck_learning_link__access_after_end CHECK (((access_until IS NULL) OR ((link_kind = 'with_teacher'::text) AND (ended_at IS NOT NULL) AND (access_until >= ((ended_at AT TIME ZONE 'UTC'::text))::date) AND (access_until <= (((ended_at AT TIME ZONE 'UTC'::text))::date + 365))))),
     CONSTRAINT ck_learning_link__adaptation_decision_mode CHECK ((adaptation_decision_mode = ANY (ARRAY['self'::text, 'system'::text]))),
     CONSTRAINT ck_learning_link__ended_after_started CHECK ((ended_at >= started_at)),
@@ -2905,6 +2914,7 @@ CREATE TABLE core.learning_link (
     CONSTRAINT ck_learning_link__level_decision_mode CHECK ((level_decision_mode = ANY (ARRAY['self'::text, 'system'::text]))),
     CONSTRAINT ck_learning_link__link_kind CHECK ((link_kind = ANY (ARRAY['with_teacher'::text, 'self_directed'::text]))),
     CONSTRAINT ck_learning_link__new_material_share_range CHECK (((new_material_share >= (0)::numeric) AND (new_material_share <= (1)::numeric))),
+    CONSTRAINT ck_learning_link__public_code CHECK ((public_code ~ '^[2-9A-HJKMNP-Z]{10}$'::text)),
     CONSTRAINT ck_learning_link__queue_decision_mode CHECK ((queue_decision_mode = ANY (ARRAY['self'::text, 'system'::text]))),
     CONSTRAINT ck_learning_link__teacher_present CHECK (((link_kind <> 'with_teacher'::text) OR (teacher_user_id IS NOT NULL) OR (ended_at IS NOT NULL))),
     CONSTRAINT ck_learning_link__total_course_hours_positive CHECK ((total_course_hours > 0))
@@ -3042,6 +3052,13 @@ COMMENT ON COLUMN core.learning_link.failures_before_deferral IS 'Number of fail
 --
 
 COMMENT ON COLUMN core.learning_link.access_until IS 'Last day the learner may go on revising the exercises of a closed link with a teacher, at most 365 days after the end. NULL when no such access is left.';
+
+
+--
+-- Name: COLUMN learning_link.public_code; Type: COMMENT; Schema: core; Owner: -
+--
+
+COMMENT ON COLUMN core.learning_link.public_code IS 'Short random value that names the learning link in addresses and answers of the API instead of id: ten characters from the digits 2-9 and the capital letters except I, L and O. Given by the application when the link is created.';
 
 
 --
@@ -4526,7 +4543,9 @@ CREATE TABLE core.study_group (
     name text NOT NULL,
     teacher_user_id bigint NOT NULL,
     created_at timestamp with time zone NOT NULL,
-    study_language_id bigint NOT NULL
+    study_language_id bigint NOT NULL,
+    public_code text NOT NULL,
+    CONSTRAINT ck_study_group__public_code CHECK ((public_code ~ '^[2-9A-HJKMNP-Z]{10}$'::text))
 );
 
 
@@ -4570,6 +4589,13 @@ COMMENT ON COLUMN core.study_group.created_at IS 'Moment of creation.';
 --
 
 COMMENT ON COLUMN core.study_group.study_language_id IS 'Language the group studies.';
+
+
+--
+-- Name: COLUMN study_group.public_code; Type: COMMENT; Schema: core; Owner: -
+--
+
+COMMENT ON COLUMN core.study_group.public_code IS 'Short random value that names the group in addresses and answers of the API instead of id: ten characters from the digits 2-9 and the capital letters except I, L and O. Given by the application when the group is created.';
 
 
 --
@@ -6093,6 +6119,14 @@ ALTER TABLE ONLY core.learning_link
 
 
 --
+-- Name: learning_link uq_learning_link__public_code; Type: CONSTRAINT; Schema: core; Owner: -
+--
+
+ALTER TABLE ONLY core.learning_link
+    ADD CONSTRAINT uq_learning_link__public_code UNIQUE (public_code);
+
+
+--
 -- Name: learning_link_pseudonym uq_learning_link_pseudonym__code; Type: CONSTRAINT; Schema: core; Owner: -
 --
 
@@ -6202,6 +6236,14 @@ ALTER TABLE ONLY core.scale_level
 
 ALTER TABLE ONLY core.spring_session
     ADD CONSTRAINT uq_spring_session__session_id UNIQUE (session_id);
+
+
+--
+-- Name: study_group uq_study_group__public_code; Type: CONSTRAINT; Schema: core; Owner: -
+--
+
+ALTER TABLE ONLY core.study_group
+    ADD CONSTRAINT uq_study_group__public_code UNIQUE (public_code);
 
 
 --
@@ -6793,6 +6835,20 @@ CREATE UNIQUE INDEX uq_consent__active ON core.consent USING btree (app_user_id,
 --
 
 CREATE UNIQUE INDEX uq_group_membership__active ON core.group_membership USING btree (learning_link_id, study_group_id) WHERE (left_at IS NULL);
+
+
+--
+-- Name: uq_invitation__not_revoked; Type: INDEX; Schema: core; Owner: -
+--
+
+CREATE UNIQUE INDEX uq_invitation__not_revoked ON core.invitation USING btree (study_group_id) WHERE (revoked_at IS NULL);
+
+
+--
+-- Name: INDEX uq_invitation__not_revoked; Type: COMMENT; Schema: core; Owner: -
+--
+
+COMMENT ON INDEX core.uq_invitation__not_revoked IS 'At most one invitation of a group is not revoked; revoked ones are kept in any number.';
 
 
 --
@@ -8009,6 +8065,13 @@ GRANT SELECT(email_confirmed_at) ON TABLE core.app_user TO ilp_read;
 --
 
 GRANT SELECT(teaches) ON TABLE core.app_user TO ilp_read;
+
+
+--
+-- Name: COLUMN app_user.learns; Type: ACL; Schema: core; Owner: -
+--
+
+GRANT SELECT(learns) ON TABLE core.app_user TO ilp_read;
 
 
 --

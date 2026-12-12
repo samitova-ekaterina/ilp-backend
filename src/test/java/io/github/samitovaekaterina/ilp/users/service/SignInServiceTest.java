@@ -69,8 +69,20 @@ class SignInServiceTest {
     void whoRegisteredAsATeacherIsSignedInAsATeacherOnly() {
         ReflectionTestUtils.setField(owner, "registrationRole", RegistrationRole.TEACHER);
         ReflectionTestUtils.setField(owner, "teaches", true);
+        ReflectionTestUtils.setField(owner, "learns", false);
 
         assertThat(service.signIn(EMAIL, PASSWORD).user().roles()).containsExactly(Role.TEACHER);
+    }
+
+    @Test
+    void aTeacherWhoHasBegunToLearnIsSignedInWithBothRoles() {
+        // The roles follow the marks of the account, not the role chosen at registration.
+        ReflectionTestUtils.setField(owner, "registrationRole", RegistrationRole.TEACHER);
+        ReflectionTestUtils.setField(owner, "teaches", true);
+        ReflectionTestUtils.setField(owner, "learns", true);
+
+        assertThat(service.signIn(EMAIL, PASSWORD).user().roles())
+                .containsExactlyInAnyOrder(Role.TEACHER, Role.LEARNER);
     }
 
     @Test

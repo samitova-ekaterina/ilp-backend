@@ -105,7 +105,8 @@ public class PasswordReset {
         }
         // Before the operation with the database: hashing is slow on purpose.
         String hash = passwordEncoder.encode(password);
-        AppUser user = oneTimeLinks.use(value, LinkPurpose.PASSWORD_RESET, owner -> owner.changePasswordHash(hash));
+        AppUser user = oneTimeLinks.use(
+                value, LinkPurpose.PASSWORD_RESET, owner -> accounts.setPasswordByLink(owner.getId(), hash));
         EVENTS.event(PASSWORD_RESET, user.getId());
         // Whoever was signed in with the old password, on any device, is not signed in any more.
         userSessions.closeAll(user.getId());

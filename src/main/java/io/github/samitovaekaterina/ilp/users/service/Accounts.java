@@ -163,6 +163,31 @@ public class Accounts {
         return user;
     }
 
+    /**
+     * For a link from a letter, in the operation that uses the link up. An address confirmed earlier keeps the moment
+     * of its first confirmation; an account that is gone is left alone.
+     */
+    @Transactional
+    void confirmEmail(Long userId) {
+        Optional<AppUser> user = appUserRepository.lockById(userId);
+        if (user.isPresent() && !user.get().isEmailConfirmed()) {
+            // Read after the wait, as the moments of the other changes are.
+            user.get().confirmEmail(clock.instant());
+        }
+    }
+
+    /**
+     * For a link from a letter, in the operation that uses the link up: the link lets the change in, so no session and
+     * no earlier hash is compared. An account that is gone is left alone.
+     */
+    @Transactional
+    void setPasswordByLink(Long userId, String passwordHash) {
+        Optional<AppUser> user = appUserRepository.lockById(userId);
+        if (user.isPresent()) {
+            user.get().changePasswordHash(passwordHash);
+        }
+    }
+
     // A session may outlive its account or the data it was let in by, for a moment: such a person is not signed in
     // any more. Compared under the lock, so a change another device has just saved is seen.
     private AppUser signedIn(Long userId, String sessionMark) {

@@ -6,7 +6,6 @@ import io.github.samitovaekaterina.ilp.common.log.EventLog;
 import io.github.samitovaekaterina.ilp.users.model.AppUser;
 import io.github.samitovaekaterina.ilp.users.model.AttemptKind;
 import io.github.samitovaekaterina.ilp.users.model.LinkPurpose;
-import java.time.Clock;
 import java.time.Duration;
 import java.util.Optional;
 import org.springframework.stereotype.Service;
@@ -36,19 +35,12 @@ public class EmailConfirmation {
 
     private final AttemptCounter attemptCounter;
 
-    private final Clock clock;
-
     public EmailConfirmation(
-            LinkLetters linkLetters,
-            OneTimeLinks oneTimeLinks,
-            Accounts accounts,
-            AttemptCounter attemptCounter,
-            Clock clock) {
+            LinkLetters linkLetters, OneTimeLinks oneTimeLinks, Accounts accounts, AttemptCounter attemptCounter) {
         this.linkLetters = linkLetters;
         this.oneTimeLinks = oneTimeLinks;
         this.accounts = accounts;
         this.attemptCounter = attemptCounter;
-        this.clock = clock;
     }
 
     /**
@@ -74,9 +66,7 @@ public class EmailConfirmation {
     public void confirm(String value) {
         AppUser user = oneTimeLinks.use(value, LinkPurpose.EMAIL_CONFIRMATION);
         // The first moment stays: the address was confirmed then, and a link used later tells nothing new about it.
-        if (!user.isEmailConfirmed()) {
-            user.confirmEmail(clock.instant());
-        }
+        accounts.confirmEmail(user.getId());
         EVENTS.event(EMAIL_CONFIRMATION, user.getId());
     }
 

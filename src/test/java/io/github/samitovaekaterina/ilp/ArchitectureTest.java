@@ -3,17 +3,27 @@ package io.github.samitovaekaterina.ilp;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.methods;
 import static com.tngtech.archunit.library.Architectures.layeredArchitecture;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.tngtech.archunit.core.domain.Dependency;
 import com.tngtech.archunit.core.domain.JavaClass;
 import com.tngtech.archunit.core.domain.JavaClasses;
 import com.tngtech.archunit.core.domain.JavaMethod;
+import com.tngtech.archunit.core.domain.JavaMethodCall;
 import com.tngtech.archunit.core.importer.ClassFileImporter;
 import com.tngtech.archunit.core.importer.ImportOption;
 import com.tngtech.archunit.lang.ArchCondition;
+import com.tngtech.archunit.lang.ArchRule;
 import com.tngtech.archunit.lang.ConditionEvents;
 import com.tngtech.archunit.lang.SimpleConditionEvent;
+import io.github.samitovaekaterina.ilp.oneplaceexample.ChangePastTheOnePlace;
+import io.github.samitovaekaterina.ilp.oneplaceexample.ExampleOnePlace;
+import io.github.samitovaekaterina.ilp.oneplaceexample.ExampleRow;
+import io.github.samitovaekaterina.ilp.users.model.AppUser;
+import io.github.samitovaekaterina.ilp.users.service.Accounts;
 import jakarta.persistence.Entity;
+import java.util.HashSet;
+import java.util.Set;
 import org.junit.jupiter.api.Test;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -24,6 +34,15 @@ class ArchitectureTest {
     private static final JavaClasses CODE = new ClassFileImporter()
             .withImportOption(ImportOption.Predefined.DO_NOT_INCLUDE_TESTS)
             .importPackages(ROOT);
+
+    // The names of the methods that only read a row: the other public methods of its class change it.
+    private static final String READING = "(get|is)[A-Z].*";
+
+    private static final String LOCK = "lockById";
+
+    // A row class, its one place and a class that breaks the rule on purpose; they lie with the tests.
+    private static final JavaClasses EXAMPLE =
+            new ClassFileImporter().importPackages(ExampleRow.class.getPackageName());
 
     @Test
     void layersDependOnlyDownwards() {
@@ -65,6 +84,91 @@ class ArchitectureTest {
                 .areAnnotatedWith(RestController.class)
                 .should(notReturnTableClasses())
                 .check(CODE);
+    }
+
+    @Test
+    void anAccountIsChangedOnlyByAccountsAndUnderTheLockOfItsRow() {
+        changedOnlyBy(Accounts.class, AppUser.class).check(CODE);
+        changesOnlyUnderTheLock(Accounts.class, AppUser.class).check(CODE);
+    }
+
+    @Test
+    void theRuleOfOnePlaceNamesAClassThatChangesARowPastThatPlace() {
+        ArchRule rule = changedOnlyBy(ExampleOnePlace.class, ExampleRow.class);
+
+        // Only the change is named: the same class reads the row too, and reading is free.
+        assertThatThrownBy(() -> rule.check(EXAMPLE))
+                .isInstanceOf(AssertionError.class)
+                .hasMessageContaining(ChangePastTheOnePlace.class.getSimpleName())
+                .hasMessageContaining("changeName")
+                .hasMessageNotContaining("getName")
+                .hasMessageNotContaining("isNamed");
+    }
+
+    @Test
+    void theRuleOfOnePlaceNamesAChangeMadeWithoutTheLockAndNotTheOneMadeUnderIt() {
+        ArchRule rule = changesOnlyUnderTheLock(ExampleOnePlace.class, ExampleRow.class);
+
+        assertThatThrownBy(() -> rule.check(EXAMPLE))
+                .isInstanceOf(AssertionError.class)
+                .hasMessageContaining("changeWithoutTheLock")
+                .hasMessageNotContaining("changeUnderTheLock");
+    }
+
+    // The first half of the rule: nobody but the one place calls a method that changes the row.
+    private static ArchRule changedOnlyBy(Class<?> onePlace, Class<?> row) {
+        return methods()
+                .that()
+                .areDeclaredIn(row)
+                .and()
+                .arePublic()
+                .and()
+                .haveNameNotMatching(READING)
+                .should()
+                .onlyBeCalled()
+                .byClassesThat()
+                .belongToAnyOf(onePlace, row);
+    }
+
+    // The second half: a method of the one place that changes the row locks it, itself or through its own class.
+    private static ArchRule changesOnlyUnderTheLock(Class<?> onePlace, Class<?> row) {
+        return methods().that().areDeclaredIn(onePlace).should(lockTheRowItChanges(row));
+    }
+
+    private static ArchCondition<JavaMethod> lockTheRowItChanges(Class<?> row) {
+        return new ArchCondition<>("lock the row they change") {
+            @Override
+            public void check(JavaMethod method, ConditionEvents events) {
+                boolean changes = method.getMethodCallsFromSelf().stream()
+                        .anyMatch(call -> call.getTargetOwner().isEquivalentTo(row)
+                                && !call.getTarget().getName().matches(READING));
+                if (changes && !reachesTheLock(method, new HashSet<>())) {
+                    events.add(SimpleConditionEvent.violated(
+                            method, method.getFullName() + " changes the row without locking it"));
+                }
+            }
+        };
+    }
+
+    // Which row is locked the rule cannot see: that is checked by the tests with the database.
+    private static boolean reachesTheLock(JavaMethod method, Set<JavaMethod> seen) {
+        if (!seen.add(method)) {
+            return false;
+        }
+        for (JavaMethodCall call : method.getMethodCallsFromSelf()) {
+            String called = call.getTarget().getName();
+            if (called.equals(LOCK)) {
+                return true;
+            }
+            if (call.getTargetOwner().equals(method.getOwner())) {
+                for (JavaMethod own : method.getOwner().getMethods()) {
+                    if (own.getName().equals(called) && reachesTheLock(own, seen)) {
+                        return true;
+                    }
+                }
+            }
+        }
+        return false;
     }
 
     private static String moduleOf(JavaClass javaClass) {

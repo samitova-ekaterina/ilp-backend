@@ -4,7 +4,6 @@ import io.github.samitovaekaterina.ilp.common.security.Role;
 import io.github.samitovaekaterina.ilp.common.security.SessionStart;
 import io.github.samitovaekaterina.ilp.common.security.SignedInUser;
 import io.github.samitovaekaterina.ilp.users.model.AppUser;
-import io.github.samitovaekaterina.ilp.users.model.RegistrationRole;
 import java.util.EnumSet;
 import java.util.Set;
 
@@ -18,8 +17,8 @@ final class SignedInUsers {
 
     static SignedInUser of(AppUser user) {
         Set<Role> roles = EnumSet.noneOf(Role.class);
-        // Who registered as a learner stays one after beginning to teach: one account holds both roles.
-        if (user.getRegistrationRole() == RegistrationRole.LEARNER) {
+        // By the marks of the account, not by the role chosen at registration: one account may hold both roles.
+        if (user.isLearns()) {
             roles.add(Role.LEARNER);
         }
         if (user.isTeaches()) {

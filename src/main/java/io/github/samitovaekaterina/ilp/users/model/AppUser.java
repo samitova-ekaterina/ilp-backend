@@ -48,6 +48,9 @@ public class AppUser extends BaseEntity {
     @Column(nullable = false)
     private boolean teaches;
 
+    @Column(nullable = false)
+    private boolean learns;
+
     @Column(name = "adult_from")
     private LocalDate adultFrom;
 
@@ -79,6 +82,8 @@ public class AppUser extends BaseEntity {
         this.timeZone = timeZone;
         // Who registers as a teacher teaches from the first day.
         this.teaches = registrationRole == RegistrationRole.TEACHER;
+        // Who registers as a learner learns from the first day.
+        this.learns = registrationRole == RegistrationRole.LEARNER;
         this.adultFrom = adultFrom;
     }
 
@@ -113,6 +118,10 @@ public class AppUser extends BaseEntity {
 
     public boolean isTeaches() {
         return teaches;
+    }
+
+    public boolean isLearns() {
+        return learns;
     }
 
     public LocalDate getAdultFrom() {

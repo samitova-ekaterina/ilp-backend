@@ -50,6 +50,7 @@ class RegistrationServiceTest {
         assertThat(user.getAgeGroup()).isEqualTo(AgeGroup.ADULT);
         assertThat(user.getRegistrationRole()).isEqualTo(RegistrationRole.LEARNER);
         assertThat(user.isTeaches()).isFalse();
+        assertThat(user.isLearns()).isTrue();
         assertThat(user.getAdultFrom()).isNull();
         assertThat(field(user, "passwordHash")).isEqualTo("hashed:" + TestRegistration.GOOD_PASSWORD);
         assertThat(field(user, "countryId")).isEqualTo(TestRegistration.ID_OF_LITHUANIA);
@@ -103,6 +104,7 @@ class RegistrationServiceTest {
                 service.register(form.toCommand(), NO_FAULTS_OF_THE_FORM).user();
 
         assertThat(registration.savedUsers.get(0).isTeaches()).isTrue();
+        assertThat(registration.savedUsers.get(0).isLearns()).isFalse();
         assertThat(registration.savedUsers.get(0).getRegistrationRole()).isEqualTo(RegistrationRole.TEACHER);
         assertThat(signedIn.roles()).containsExactly(Role.TEACHER);
     }

@@ -148,8 +148,57 @@ class AccountsTest {
         accounts.changePassword(id, SignInMark.of(owner), "another-hash");
         accounts.replacePasswordHash(id, owner.getPasswordHash(), "a-stronger-hash");
         accounts.moveToAdults(id);
+        accounts.confirmEmail(id);
+        accounts.setPasswordByLink(id, "a-hash-set-by-a-link");
 
-        assertThat(registration.lockedUsers).containsExactly(id, id, id, id, id, id, id);
+        assertThat(registration.lockedUsers).containsExactly(id, id, id, id, id, id, id, id, id);
+    }
+
+    @Test
+    void anAddressIsConfirmedAtTheMomentReadAfterItsRowIsLocked() {
+        List<Integer> locksAtEachReading = new ArrayList<>();
+        clock.onEachReading(() -> locksAtEachReading.add(registration.lockedUsers.size()));
+        clock.advance(Duration.ofMinutes(10));
+
+        accounts.confirmEmail(TestRegistration.ID_OF_THE_OWNER);
+
+        assertThat(ReflectionTestUtils.getField(owner, "emailConfirmedAt"))
+                .isEqualTo(TestRegistration.NOW.plus(Duration.ofMinutes(10)));
+        assertThat(locksAtEachReading).containsExactly(1);
+    }
+
+    @Test
+    void anAddressConfirmedEarlierKeepsTheMomentOfItsFirstConfirmation() {
+        owner.confirmEmail(TestRegistration.NOW);
+        clock.advance(Duration.ofHours(1));
+
+        accounts.confirmEmail(TestRegistration.ID_OF_THE_OWNER);
+
+        assertThat(ReflectionTestUtils.getField(owner, "emailConfirmedAt")).isEqualTo(TestRegistration.NOW);
+    }
+
+    @Test
+    void aLinkFromALetterSetsThePasswordWithoutASessionOrAnEarlierHash() {
+        AppUser other = registration.anotherAccount("boris@example.com");
+        String hashOfTheOther = other.getPasswordHash();
+
+        accounts.setPasswordByLink(TestRegistration.ID_OF_THE_OWNER, "a-hash-set-by-a-link");
+
+        assertThat(owner.getPasswordHash()).isEqualTo("a-hash-set-by-a-link");
+        assertThat(other.getPasswordHash()).isEqualTo(hashOfTheOther);
+        assertThat(registration.lockedUsers).containsExactly(TestRegistration.ID_OF_THE_OWNER);
+    }
+
+    @Test
+    void aLinkOfAnAccountThatIsGoneChangesNothingAndIsNotAnError() {
+        String hashNow = owner.getPasswordHash();
+
+        accounts.confirmEmail(999L);
+        accounts.setPasswordByLink(999L, "a-hash-for-nobody");
+
+        assertThat(owner.isEmailConfirmed()).isFalse();
+        assertThat(owner.getPasswordHash()).isEqualTo(hashNow);
+        assertThat(registration.lockedUsers).containsExactly(999L, 999L);
     }
 
     @Test

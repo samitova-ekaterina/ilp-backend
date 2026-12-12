@@ -163,7 +163,7 @@ public final class TestRegistration {
 
     public EmailConfirmation emailConfirmation(Clock clock, LinkSettings settings) {
         return new EmailConfirmation(
-                linkLetters(clock, settings), links.links(clock), accounts(clock), attempts.counter(clock), clock);
+                linkLetters(clock, settings), links.links(clock), accounts(clock), attempts.counter(clock));
     }
 
     /** The letters with a link on the same stand-ins: what is handed over lies in the queued letters. */

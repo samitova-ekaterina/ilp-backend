@@ -1,0 +1,163 @@
+package io.github.samitovaekaterina.ilp;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import java.util.List;
+import javax.sql.DataSource;
+import liquibase.exception.LiquibaseException;
+import liquibase.integration.spring.SpringLiquibase;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Tag;
+import org.junit.jupiter.api.Test;
+import org.springframework.core.io.DefaultResourceLoader;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.jdbc.core.JdbcTemplate;
+
+@Tag("integration")
+class GroupTablesIT {
+
+    private static final String FORM_OF_A_PUBLIC_CODE = "[2-9A-HJKMNP-Z]{10}";
+
+    private static final String THE_FIRST_GROUP = "(SELECT min(id) FROM core.study_group)";
+
+    private static final String THE_FIRST_LINK = "(SELECT min(id) FROM core.learning_link)";
+
+    private static final String THE_LAST_LINK = "(SELECT max(id) FROM core.learning_link)";
+
+    private static JdbcTemplate owner;
+
+    @BeforeAll
+    static void buildADatabaseWithTheTestData() throws LiquibaseException {
+        // Its own database: the one the other tests share has no test data, and the migration under test fills the
+        // rows that existed before it.
+        DataSource database = TestDatabase.start().ownerDataSource();
+        SpringLiquibase liquibase = new SpringLiquibase();
+        liquibase.setDataSource(database);
+        liquibase.setChangeLog("classpath:db/changelog/db.changelog-master.yaml");
+        // No context is named, so the change sets with test data are applied too.
+        liquibase.setContexts("");
+        liquibase.setResourceLoader(new DefaultResourceLoader());
+        liquibase.afterPropertiesSet();
+        owner = new JdbcTemplate(database);
+    }
+
+    @Test
+    void everyGroupAndEveryLearningLinkThatExistedHasAPublicCodeOfItsOwn() {
+        List<String> ofGroups = owner.queryForList("SELECT public_code FROM core.study_group", String.class);
+        List<String> ofLinks = owner.queryForList("SELECT public_code FROM core.learning_link", String.class);
+
+        assertThat(ofGroups).hasSize(1).allMatch(code -> code.matches(FORM_OF_A_PUBLIC_CODE));
+        assertThat(ofLinks).hasSize(7).doesNotHaveDuplicates().allMatch(code -> code.matches(FORM_OF_A_PUBLIC_CODE));
+    }
+
+    @Test
+    void aPublicCodeOfAnotherFormIsRejected() {
+        // The capital letter O and the digit 1 are not in the alphabet; eight characters are a code of an invitation.
+        assertRejected(
+                "UPDATE core.study_group SET public_code = 'K7WQM2XR1O' WHERE id = " + THE_FIRST_GROUP,
+                "ck_study_group__public_code");
+        assertRejected(
+                "UPDATE core.study_group SET public_code = 'K7WQM2XR' WHERE id = " + THE_FIRST_GROUP,
+                "ck_study_group__public_code");
+        assertRejected(
+                "UPDATE core.learning_link SET public_code = 'k7wqm2xr23' WHERE id = " + THE_FIRST_LINK,
+                "ck_learning_link__public_code");
+    }
+
+    @Test
+    void twoRowsCannotShareAPublicCode() {
+        assertRejected("""
+                INSERT INTO core.study_group (name, teacher_user_id, created_at, study_language_id, public_code)
+                SELECT 'A group with a taken code', teacher_user_id, now(), study_language_id, public_code
+                  FROM core.study_group WHERE id = %s
+                """.formatted(THE_FIRST_GROUP), "uq_study_group__public_code");
+        assertRejected("""
+                UPDATE core.learning_link
+                   SET public_code = (SELECT public_code FROM core.learning_link WHERE id = %s)
+                 WHERE id = %s
+                """.formatted(THE_FIRST_LINK, THE_LAST_LINK), "uq_learning_link__public_code");
+    }
+
+    @Test
+    void aRowWithoutAPublicCodeIsRejected() {
+        assertRejected("UPDATE core.study_group SET public_code = NULL WHERE id = " + THE_FIRST_GROUP, "public_code");
+        assertRejected("UPDATE core.learning_link SET public_code = NULL WHERE id = " + THE_FIRST_LINK, "public_code");
+    }
+
+    @Test
+    void whoRegisteredAsALearnerOrLearnsByALinkIsMarkedAsLearningAndWhoOnlyTeachesIsNot() {
+        assertThat(learns("ben.learner@example.com")).isTrue();
+        assertThat(learns("carla.learner@example.com")).isTrue();
+        assertThat(learns("dan.learner@example.com")).isTrue();
+        // Registered as a teacher and learns Russian on her own.
+        assertThat(learns("eva.teacher@example.com")).isTrue();
+        assertThat(learns("anna.teacher@example.com")).isFalse();
+    }
+
+    @Test
+    void aUserAddedWithoutTheMarkDoesNotLearnAndTheReadingRoleSeesTheMark() {
+        owner.update("""
+                INSERT INTO core.app_user (email, password_hash, country_id, age_group, registration_role,
+                                           interface_language_id, registered_at, time_zone)
+                VALUES ('by-default@group-tables.test', 'not-a-hash',
+                        (SELECT id FROM core.country WHERE code = 'LT'), 'adult', 'teacher',
+                        (SELECT id FROM core.language WHERE code = 'en'), now(), 'Europe/Vilnius')
+                """);
+        try {
+            assertThat(learns("by-default@group-tables.test")).isFalse();
+        } finally {
+            owner.update("DELETE FROM core.app_user WHERE email = 'by-default@group-tables.test'");
+        }
+        assertThat(owner.queryForObject(
+                        "SELECT has_column_privilege('ilp_read', 'core.app_user', 'learns', 'SELECT')", Boolean.class))
+                .isTrue();
+    }
+
+    @Test
+    void theCodesOfInvitationsAreCountedAsAKindOfAttempt() {
+        owner.update("""
+                INSERT INTO core.failed_attempt (attempt_kind, subject_hash, failures, last_failure_at)
+                VALUES ('invitation_code', '5ffed2e1bd56b37e3a974a269a1c26a9af87f6854ca60448473a729256ee040f', 1, now())
+                """);
+        try {
+            Integer counted = owner.queryForObject(
+                    "SELECT count(*) FROM core.failed_attempt WHERE attempt_kind = 'invitation_code'", Integer.class);
+            assertThat(counted).isEqualTo(1);
+        } finally {
+            owner.update("DELETE FROM core.failed_attempt WHERE attempt_kind = 'invitation_code'");
+        }
+    }
+
+    @Test
+    void aGroupHasOneInvitationThatIsNotRevokedAndAnyNumberOfRevokedOnes() {
+        // The test data hold one invitation of the group that is not revoked and one that is.
+        assertRejected("""
+                INSERT INTO core.invitation (study_group_id, code, valid_until)
+                VALUES (%s, 'GROUP-TABLES-SECOND', now() + interval '14 days')
+                """.formatted(THE_FIRST_GROUP), "uq_invitation__not_revoked");
+
+        owner.update("""
+                INSERT INTO core.invitation (study_group_id, code, valid_until, revoked_at) VALUES
+                    (%1$s, 'GROUP-TABLES-REVOKED-1', now() + interval '14 days', now()),
+                    (%1$s, 'GROUP-TABLES-REVOKED-2', now() + interval '14 days', now())
+                """.formatted(THE_FIRST_GROUP));
+        try {
+            Integer revoked = owner.queryForObject(
+                    "SELECT count(*) FROM core.invitation WHERE revoked_at IS NOT NULL", Integer.class);
+            assertThat(revoked).isEqualTo(3);
+        } finally {
+            owner.update("DELETE FROM core.invitation WHERE code LIKE 'GROUP-TABLES-%'");
+        }
+    }
+
+    private static void assertRejected(String statement, String nameInTheRefusal) {
+        assertThatThrownBy(() -> owner.update(statement))
+                .isInstanceOf(DataIntegrityViolationException.class)
+                .hasMessageContaining(nameInTheRefusal);
+    }
+
+    private static Boolean learns(String email) {
+        return owner.queryForObject("SELECT learns FROM core.app_user WHERE email = ?", Boolean.class, email);
+    }
+}

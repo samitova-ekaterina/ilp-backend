@@ -67,6 +67,7 @@ class TeachingTest {
     void whoRegisteredAsATeacherStaysATeacherOnly() {
         ReflectionTestUtils.setField(anna, "registrationRole", RegistrationRole.TEACHER);
         ReflectionTestUtils.setField(anna, "teaches", true);
+        ReflectionTestUtils.setField(anna, "learns", false);
 
         assertThat(teaching.start(ANNA, sessionOfTheRequest).roles()).containsExactly(Role.TEACHER);
     }
