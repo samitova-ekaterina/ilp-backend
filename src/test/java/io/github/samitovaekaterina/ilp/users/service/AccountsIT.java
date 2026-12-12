@@ -23,6 +23,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.transaction.IllegalTransactionStateException;
 
 class AccountsIT extends IntegrationTestBase {
 
@@ -148,6 +149,20 @@ class AccountsIT extends IntegrationTestBase {
                         .queryForObject(
                                 "SELECT display_name FROM core.app_user WHERE id = ?", String.class, carla.getId()))
                 .isEqualTo("Carla");
+    }
+
+    // Saved alone, the name could stay while the group it was sent with is refused.
+    @Test
+    void theNameIsSavedOnlyInsideAnOperationOfTheCaller() {
+        AppUser carla = accounts.create(aLearnerUnder18(), List.of(ConsentKind.MAIN), idOfThePolicy(), MOMENT);
+
+        assertThatThrownBy(() -> accounts.displayNameAfter(carla.getId(), SignInMark.of(carla), "Carla"))
+                .isInstanceOf(IllegalTransactionStateException.class);
+
+        assertThat(asOwner()
+                        .queryForObject(
+                                "SELECT display_name FROM core.app_user WHERE id = ?", String.class, carla.getId()))
+                .isNull();
     }
 
     @Test

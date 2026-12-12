@@ -15,6 +15,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.function.Consumer;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
@@ -136,6 +137,21 @@ public class Accounts {
         if (timeZone != null) {
             user.changeTimeZone(timeZone);
         }
+    }
+
+    /**
+     * Only inside an operation of the caller, so the name is kept or dropped together with what that operation saves.
+     * A name, checked by the rule of DisplayName, replaces the one the account has, and null leaves it; the answer is
+     * the name the account has now, null when it has none. A session whose sign-in data the account no longer has is
+     * refused and written to the event log.
+     */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public String displayNameAfter(Long userId, String sessionMark, String displayName) {
+        AppUser user = signedIn(userId, sessionMark);
+        if (displayName != null) {
+            user.changeDisplayName(displayName);
+        }
+        return user.getDisplayName();
     }
 
     /**

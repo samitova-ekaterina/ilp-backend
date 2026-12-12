@@ -3,6 +3,7 @@ package io.github.samitovaekaterina.ilp.common.security;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.head;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
@@ -14,6 +15,8 @@ import io.github.samitovaekaterina.ilp.common.time.ClockConfig;
 import jakarta.servlet.http.Cookie;
 import java.util.Optional;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
@@ -71,6 +74,26 @@ class SecurityRulesTest {
     @Test
     void aSignedInUserReadsAClosedAddressWithoutTheToken() throws Exception {
         mockMvc.perform(get("/probe/closed").with(user("1"))).andExpect(status().isOk());
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+            strings = {
+                "/api/v1/groups",
+                "/api/v1/groups/x",
+                "/api/v1/groups/x/invitations",
+                "/api/v1/groups/x/invitations/current"
+            })
+    void anAddressOfATeacherRefusesWhoDoesNotTeachAndLetsATeacherIn(String path) throws Exception {
+        mockMvc.perform(get(path))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("auth.unauthenticated"));
+        mockMvc.perform(get(path).with(user("1")))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("auth.forbidden"));
+        // Spring MVC answers HEAD with the method of GET: the role is checked for it all the same.
+        mockMvc.perform(head(path).with(user("1"))).andExpect(status().isForbidden());
+        mockMvc.perform(get(path).with(user("1").roles(Role.TEACHER.name()))).andExpect(status().isOk());
     }
 
     @Test
@@ -163,9 +186,19 @@ class SecurityRulesTest {
         }
     }
 
-    // Exists only in this test: one address from the open list and one outside it.
+    // Exists only in this test: one address from the open list, one outside it and the addresses of a teacher.
     @RestController
     static class ProbeController {
+
+        @GetMapping({
+            "/api/v1/groups",
+            "/api/v1/groups/{id}",
+            "/api/v1/groups/{id}/invitations",
+            "/api/v1/groups/{id}/invitations/current"
+        })
+        String forATeacher() {
+            return "for a teacher";
+        }
 
         @GetMapping("/api/v1/languages")
         String open() {

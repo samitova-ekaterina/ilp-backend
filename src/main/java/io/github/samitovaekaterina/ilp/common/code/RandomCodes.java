@@ -35,7 +35,6 @@ public class RandomCodes {
         return code(INVITATION_CODE_LENGTH);
     }
 
-    /** The value that stands for a row in addresses and answers instead of its number. */
     public String publicCode() {
         return code(PUBLIC_CODE_LENGTH);
     }

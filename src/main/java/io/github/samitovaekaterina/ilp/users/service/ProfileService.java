@@ -17,11 +17,7 @@ import org.springframework.stereotype.Service;
 @Service
 public class ProfileService {
 
-    static final int MAX_NAME_LENGTH = 100;
-
-    // The names of the reasons are the ones the check of a form gives: the front end has one text for each.
-    static final String NOT_BLANK = "not-blank";
-    static final String SIZE = "size";
+    // The name of the reason is the one the check of a form gives: the front end has one text for each.
     static final String UNKNOWN = "unknown";
 
     private final Accounts accounts;
@@ -56,14 +52,7 @@ public class ProfileService {
     public void change(
             Long userId, RequestSession session, String displayName, String interfaceLanguage, String timeZone) {
         List<Violation> faults = new ArrayList<>();
-        String name = displayName == null ? null : displayName.strip();
-        if (name != null && name.isEmpty()) {
-            faults.add(new Violation("displayName", NOT_BLANK));
-        }
-        // Counted in characters as a person sees them, not in the units Java stores a string in.
-        if (name != null && name.codePointCount(0, name.length()) > MAX_NAME_LENGTH) {
-            faults.add(new Violation("displayName", SIZE));
-        }
+        String name = displayName == null ? null : DisplayName.checked("displayName", displayName, faults);
         Optional<Long> languageId =
                 interfaceLanguage == null ? Optional.empty() : languageService.findIdByCode(interfaceLanguage);
         if (interfaceLanguage != null && languageId.isEmpty()) {
