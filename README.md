@@ -125,6 +125,16 @@ At start-up the application applies the migrations as `ilp_owner` and then conne
 - On GitHub the same checks run on every push, and the reports of a run are attached to it as files: [Checks](https://github.com/samitova-ekaterina/ilp-backend/actions/workflows/checks.yml?query=branch%3Adevelop).
 - The rules of the tests, the other commands and the mutation tests are described in [`docs/testing-conventions.md`](docs/testing-conventions.md).
 
+### What the tests do not cover
+
+| What | Why |
+|---|---|
+| The real mail service Brevo | No test sends a letter: the integration tests put `RecordingMailService` in its place, and `BrevoMailServiceTest` answers the requests of the client with `MockRestServiceServer` |
+| The real service Have I Been Pwned | The integration tests use a stand-in to which no password is known, and `HibpLeakedPasswordServiceTest` starts WireMock in its place |
+| The server on Render | The tests do not run against it. After a deploy Render only checks that the new version answers at `/actuator/health/liveness`; the load is measured separately, see [`docs/load-testing.md`](docs/load-testing.md) |
+| Changes that only an integration test would notice | The mutation tests run the fast tests only, so the report counts such a change as not noticed |
+| One change of the mutation tests in `SecurityConfig.securityFilterChain` | Without the chain of filters the application does not start. Only the integration tests notice it, and the mutation tests do not run them |
+
 ## Where the Back-end criterion is implemented
 
 The rows follow the requirements of the Back-end rubric of the course. "Planned" means that the work is in the plan of the project and is not written yet.

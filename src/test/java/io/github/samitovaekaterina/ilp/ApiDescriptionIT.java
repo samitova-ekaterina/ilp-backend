@@ -55,6 +55,15 @@ class ApiDescriptionIT extends IntegrationTestBase {
         }
     }
 
+    @Test
+    void everyAddressHasANameADescriptionAndAGroup() throws Exception {
+        List<String> faults = ApiDescriptionFaults.faultsOf(JSON.readTree(currentDescription()));
+
+        assertThat(faults)
+                .as("Addresses without a name, a description or a group of their own")
+                .isEmpty();
+    }
+
     private String currentDescription() throws Exception {
         String body = mockMvc.perform(get("/v3/api-docs"))
                 .andExpect(status().isOk())

@@ -1,6 +1,8 @@
 package io.github.samitovaekaterina.ilp.reference.web;
 
 import io.github.samitovaekaterina.ilp.reference.service.CountryService;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import java.util.List;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -8,6 +10,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 /** The list of countries a person chooses from at registration. */
 @RestController
+@Tag(name = "Countries")
 @RequestMapping("/api/v1/countries")
 public class CountryController {
 
@@ -19,6 +22,7 @@ public class CountryController {
 
     // Not "findAll": the API description names an operation by its method, and that name belongs to the languages.
     @GetMapping
+    @Operation(summary = "List the countries", description = "The countries a person chooses from at registration.")
     public List<CountryResponse> findAllCountries() {
         return countryService.findAll().stream().map(CountryResponse::from).toList();
     }

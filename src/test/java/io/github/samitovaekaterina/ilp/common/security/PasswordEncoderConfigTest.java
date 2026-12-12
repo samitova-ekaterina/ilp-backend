@@ -21,6 +21,9 @@ class PasswordEncoderConfigTest {
     @Autowired
     private PasswordEncoder encoder;
 
+    @Autowired
+    private PasswordHashSettings settings;
+
     @Test
     void aNewHashHasTheFormDescribedInTheDatabaseDocumentation() {
         String hash = encoder.encode(PASSWORD);
@@ -59,5 +62,14 @@ class PasswordEncoderConfigTest {
     @Test
     void aHashMadeWithTheCurrentSettingsIsKept() {
         assertThat(encoder.upgradeEncoding(HASH_OF_THE_TEST_USERS)).isFalse();
+    }
+
+    @Test
+    void theMethodOfTheConfigurationMakesTheEncoderFromTheSettings() {
+        // Called directly: the context of the tests is made once and would not call a changed method again.
+        PasswordEncoder made = new PasswordEncoderConfig().passwordEncoder(settings);
+
+        assertThat(made.encode(PASSWORD))
+                .matches("\\$argon2id\\$v=19\\$m=19456,t=2,p=1\\$[A-Za-z0-9+/]{22}\\$[A-Za-z0-9+/]{43}");
     }
 }

@@ -6,6 +6,8 @@ import io.github.samitovaekaterina.ilp.common.security.SignedInUser;
 import io.github.samitovaekaterina.ilp.common.web.FormFaults;
 import io.github.samitovaekaterina.ilp.users.service.ProfileService;
 import io.github.samitovaekaterina.ilp.users.service.RegistrationService;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
@@ -23,6 +25,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 /** Registration and what a signed-in person sees about the own account. */
 @RestController
+@Tag(name = "Users")
 @RequestMapping("/api/v1/users")
 public class UserController {
 
@@ -44,6 +47,12 @@ public class UserController {
     // The annotation tells the API description the code of the answer; the answer itself is built below.
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
+    @Operation(
+            summary = "Register",
+            description = "Creates the account with its consents and signs the person in at once; a letter with the "
+                    + "confirmation link follows. A taken address is answered 409 user.email-taken and its owner gets "
+                    + "a letter about the attempt, repeated attempts with it are answered 429 with Retry-After in "
+                    + "seconds; the registration and the refusals are written to the event log.")
     public ResponseEntity<Void> register(
             @Valid @RequestBody RegistrationRequest body,
             BindingResult checkOfTheForm,
@@ -58,6 +67,10 @@ public class UserController {
 
     // The roles are the ones collected at sign-in and kept in the session; the rest is read from the database.
     @GetMapping("/me")
+    @Operation(
+            summary = "Show the signed-in person",
+            description = "What the person of the session sees about the own account: the address and whether it is "
+                    + "confirmed, the name, the roles and the settings.")
     public MeResponse findMe(Authentication authentication) {
         SignedInUser signedIn = SignedInUser.from(authentication);
         return MeResponse.from(profileService.findProfile(signedIn.id()), signedIn.roles());

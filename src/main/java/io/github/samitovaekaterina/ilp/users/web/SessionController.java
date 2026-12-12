@@ -4,6 +4,8 @@ import io.github.samitovaekaterina.ilp.common.security.SessionSignIn;
 import io.github.samitovaekaterina.ilp.common.security.SessionSignOut;
 import io.github.samitovaekaterina.ilp.common.security.SessionStart;
 import io.github.samitovaekaterina.ilp.users.service.SignInService;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
@@ -20,6 +22,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 /** Sign-in and sign-out: a session begins and ends. */
 @RestController
+@Tag(name = "Sessions")
 @RequestMapping("/api/v1/sessions")
 public class SessionController {
 
@@ -40,6 +43,12 @@ public class SessionController {
     // A sign-in creates a session, so the answer is "created" with the address of the session and without a body.
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
+    @Operation(
+            summary = "Sign in",
+            description = "A wrong address and a wrong password get one answer, 401 auth.invalid-credentials; after "
+                    + "failures in a row the answer is 429 with Retry-After in seconds. A person who has come of age "
+                    + "is moved to the adults at sign-in: the statistics consent given before is withdrawn and asked "
+                    + "anew; the sign-in and the refusals are written to the event log.")
     public ResponseEntity<Void> signIn(
             @Valid @RequestBody SignInRequest body, HttpServletRequest request, HttpServletResponse response) {
         SessionStart start = signInService.signIn(body.email(), body.password());
@@ -51,6 +60,9 @@ public class SessionController {
     // Only the session of this request is closed; the answer has no body and sends the browser nowhere.
     @DeleteMapping("/current")
     @ResponseStatus(HttpStatus.NO_CONTENT)
+    @Operation(
+            summary = "Sign out",
+            description = "Only the session of this request is closed; the other devices stay signed in.")
     public void signOut(HttpServletRequest request, HttpServletResponse response, Authentication authentication) {
         sessionSignOut.signOut(request, response, authentication);
     }
