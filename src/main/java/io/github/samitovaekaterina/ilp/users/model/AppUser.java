@@ -9,6 +9,7 @@ import jakarta.persistence.Table;
 import java.time.Instant;
 import java.time.LocalDate;
 
+/** An account: the person, the sign-in data and the settings. */
 // Only the columns the code works with; the others keep the default values the database gives them.
 @Entity
 @Table(schema = "core", name = "app_user")
@@ -85,7 +86,7 @@ public class AppUser extends BaseEntity {
         return email;
     }
 
-    /** For an address that is not confirmed yet: a mistyped one is replaced by the right one. */
+    /** Only while the address is not confirmed. */
     public void correctEmail(String email) {
         this.email = email;
     }
@@ -126,8 +127,7 @@ public class AppUser extends BaseEntity {
         return timeZone;
     }
 
-    /** The name other users see. */
-    public void rename(String displayName) {
+    public void changeDisplayName(String displayName) {
         this.displayName = displayName;
     }
 
@@ -139,7 +139,7 @@ public class AppUser extends BaseEntity {
         this.timeZone = timeZone;
     }
 
-    /** The person begins to teach. Only an adult may: the service checks it, and so does the database. */
+    /** Only for an adult: the database refuses it for a person from the 14-17 group. */
     public void startTeaching() {
         teaches = true;
     }
@@ -156,12 +156,11 @@ public class AppUser extends BaseEntity {
         return statisticsConsentQuestionPending;
     }
 
-    /** The repeated question about the statistics consent has got its answer, whatever the answer is. */
     public void answerTheStatisticsQuestion() {
         statisticsConsentQuestionPending = false;
     }
 
-    /** The person has come of age: the day is erased, and the statistics consent is to be asked anew. */
+    /** Also erases the day of coming of age and asks the statistics consent anew. */
     public void becomeAdult() {
         ageGroup = AgeGroup.ADULT;
         adultFrom = null;

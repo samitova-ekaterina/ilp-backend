@@ -24,12 +24,18 @@ public class PasswordRules {
         this.leakedPasswordService = leakedPasswordService;
     }
 
-    /** The fault as the answer to a form names it: the field and the reason; empty when the password is accepted. */
+    /**
+     * Asks the service Have I Been Pwned when the length fits and the list kept in the project does not have the
+     * password.
+     */
     public Optional<Violation> violationOf(String password) {
         return faultOf(password).map(fault -> new Violation(FIELD, fault.getCode()));
     }
 
-    /** Tells why the password is refused; empty when it is accepted. */
+    /**
+     * Asks the service Have I Been Pwned when the length fits and the list kept in the project does not have the
+     * password.
+     */
     public Optional<PasswordFault> faultOf(String password) {
         // Counted in characters as a person sees them, not in the units Java stores a string in.
         int length = password.codePointCount(0, password.length());

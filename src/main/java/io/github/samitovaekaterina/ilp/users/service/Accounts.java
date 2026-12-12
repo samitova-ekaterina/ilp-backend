@@ -43,7 +43,6 @@ public class Accounts {
         this.clock = clock;
     }
 
-    /** A new account: the user and the consents. */
     @Transactional
     public AppUser create(AppUser user, List<ConsentKind> consents, Long policyVersionId, Instant moment) {
         AppUser saved = appUserRepository.save(user);
@@ -65,8 +64,7 @@ public class Accounts {
     }
 
     /**
-     * Moves a person who has come of age to the adult group. The statistics consent given before is withdrawn: it is
-     * asked anew. The row is read again inside the operation, so a second request with the same aim changes nothing.
+     * Also withdraws the statistics consent given before, so that it is asked anew. An adult already is left unchanged.
      */
     @Transactional
     public void moveToAdults(Long userId) {
@@ -79,9 +77,9 @@ public class Accounts {
     }
 
     /**
-     * Replaces the address of an account while it is not confirmed; the address is expected in the form it is
-     * stored in. The row is read again inside the operation: an address confirmed in the meantime is not replaced.
-     * What is handed over is done in the same operation, before the address is replaced: both are done or neither.
+     * Refuses when the address is confirmed already or the new one belongs to another account; a session whose sign-in
+     * data the account no longer has is refused and written to the event log. The new address is expected in the stored
+     * form, and the given work is done in the same operation before the address is replaced.
      */
     @Transactional
     public AppUser correctEmail(Long userId, String sessionMark, String email, Consumer<AppUser> inTheSameOperation) {
@@ -98,15 +96,15 @@ public class Accounts {
         return user;
     }
 
-    /** Tells whether the statistics consent of the user is in force now. */
     @Transactional(readOnly = true)
     public boolean hasStatisticsConsent(AppUser user) {
         return consentRepository.existsByAppUserAndConsentKindAndWithdrawnAtIsNull(user, ConsentKind.STATISTICS);
     }
 
     /**
-     * Records the answer about the statistics consent: "yes" gives it unless it is in force already, "no" withdraws
-     * the one in force and keeps its row as history. Either answer closes the repeated question.
+     * The answer true gives the consent to the given version unless one is in force, false withdraws the one in force
+     * and keeps its row; either answer closes the repeated question. A session whose sign-in data the account no longer
+     * has is refused and written to the event log.
      */
     @Transactional
     public void answerAboutStatistics(Long userId, String sessionMark, boolean given, Long policyVersionId) {
@@ -121,13 +119,16 @@ public class Accounts {
         user.answerTheStatisticsQuestion();
     }
 
-    /** Changes the name, the language of the screen and the time zone; what is null stays as it is. */
+    /**
+     * A null value leaves its field as it is. A session whose sign-in data the account no longer has is refused and
+     * written to the event log.
+     */
     @Transactional
     public void changeProfile(
             Long userId, String sessionMark, String displayName, Long interfaceLanguageId, String timeZone) {
         AppUser user = signedIn(userId, sessionMark);
         if (displayName != null) {
-            user.rename(displayName);
+            user.changeDisplayName(displayName);
         }
         if (interfaceLanguageId != null) {
             user.changeInterfaceLanguage(interfaceLanguageId);
@@ -137,7 +138,10 @@ public class Accounts {
         }
     }
 
-    /** Marks an adult as teaching; a person from the 14-17 group may not teach. */
+    /**
+     * Refuses a person from the 14-17 group. A session whose sign-in data the account no longer has is refused and
+     * written to the event log.
+     */
     @Transactional
     public AppUser startTeaching(Long userId, String sessionMark) {
         AppUser user = signedIn(userId, sessionMark);
@@ -148,7 +152,10 @@ public class Accounts {
         return user;
     }
 
-    /** Replaces the password of the person of the session; the other sessions are the business of the caller. */
+    /**
+     * The other sessions of the person are not closed here. A session whose sign-in data the account no longer has is
+     * refused and written to the event log.
+     */
     @Transactional
     public AppUser changePassword(Long userId, String sessionMark, String passwordHash) {
         AppUser user = signedIn(userId, sessionMark);
@@ -168,11 +175,10 @@ public class Accounts {
     }
 
     /**
-     * Replaces the hash of the password at a sign-in when the account still has the hash the typed password was
-     * checked against, and returns the account as it is now; empty when it has not: a password set in the meantime is
-     * not written over. The account is named by its number, not by its address: an address can be corrected, and then
-     * it may belong to someone else.
+     * Replaces the hash only while the account still has the one the typed password was checked against; otherwise, as
+     * for an account that is gone, the answer is empty.
      */
+    // By the number, not by the address: a corrected address may then belong to someone else.
     @Transactional
     public Optional<AppUser> replacePasswordHash(Long userId, String checkedHash, String passwordHash) {
         Optional<AppUser> user = appUserRepository.lockById(userId);

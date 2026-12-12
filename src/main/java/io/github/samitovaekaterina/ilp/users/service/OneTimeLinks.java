@@ -50,9 +50,8 @@ public class OneTimeLinks {
     }
 
     /**
-     * A new link of the user; the earlier unused links for the same purpose stop working. Returns the value with the
-     * account as it is now: its address may have been corrected since the given object was read. Refused for an
-     * account removed since then, and a link to confirm the address once the address is confirmed.
+     * The earlier unused links of the user for this purpose stop working. Refuses an account removed in the meantime
+     * and, for a link to confirm the address, an address confirmed already.
      */
     @Transactional
     public IssuedLink issue(AppUser user, LinkPurpose purpose, Duration lifetime) {
@@ -76,8 +75,8 @@ public class OneTimeLinks {
     }
 
     /**
-     * Uses the link with this value and returns the user it was sent to; refuses a link that was used or replaced,
-     * and one whose time has passed; a value that stands in no link for this purpose is a fault of its field.
+     * Refuses a link used or replaced and one whose time has passed; a value that stands in no link for this purpose is
+     * a fault of its field.
      */
     @Transactional
     public AppUser use(String value, LinkPurpose purpose) {
@@ -92,7 +91,10 @@ public class OneTimeLinks {
         return link.getAppUser();
     }
 
-    /** Uses the link and changes its user in the same operation: both are done or neither. */
+    /**
+     * Refuses as {@link #use(String, LinkPurpose)} does; the change is made in the same operation as the use, so both
+     * are done or neither.
+     */
     @Transactional
     public AppUser use(String value, LinkPurpose purpose, Consumer<AppUser> change) {
         AppUser user = use(value, purpose);
@@ -101,8 +103,8 @@ public class OneTimeLinks {
     }
 
     /**
-     * Closes the unused links of the user for this purpose. Meant for an operation that changes the user and has
-     * locked the account already: the links stop working together with that change.
+     * To be called in an operation that has locked the account already: the links stop working together with its
+     * change.
      */
     @Transactional
     public void closeUnused(AppUser user, LinkPurpose purpose) {

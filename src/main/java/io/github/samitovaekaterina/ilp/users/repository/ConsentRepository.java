@@ -9,6 +9,7 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.Repository;
 import org.springframework.data.repository.query.Param;
 
+/** The consents in the database: a withdrawn one stays as history. */
 public interface ConsentRepository extends Repository<Consent, Long> {
 
     Consent save(Consent consent);

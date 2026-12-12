@@ -1,7 +1,7 @@
 package io.github.samitovaekaterina.ilp.mail.service;
 
+/** Hands letters over to the mail service; a failure is answered with false, never with an error. */
 public interface MailService {
 
-    /** Returns false when the letter was not handed over to the mail service; a failure never throws. */
     boolean send(Mail mail);
 }

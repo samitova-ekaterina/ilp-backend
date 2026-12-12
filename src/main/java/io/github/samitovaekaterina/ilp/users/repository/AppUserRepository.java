@@ -8,6 +8,7 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.Repository;
 import org.springframework.data.repository.query.Param;
 
+/** The accounts in the database. */
 public interface AppUserRepository extends Repository<AppUser, Long> {
 
     AppUser save(AppUser user);

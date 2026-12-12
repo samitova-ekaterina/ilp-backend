@@ -5,6 +5,7 @@ import java.util.List;
 import java.util.Optional;
 import org.springframework.data.repository.Repository;
 
+/** The countries in the database. */
 public interface CountryRepository extends Repository<Country, Long> {
 
     List<Country> findAllByOrderByNameAsc();

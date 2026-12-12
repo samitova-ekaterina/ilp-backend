@@ -7,6 +7,7 @@
             "type" : "string"
           },
           "consentAge" : {
+            "description" : "In years: the age from which a person of this country may register.",
             "format" : "int32",
             "type" : "integer"
           },
@@ -20,6 +21,7 @@
       "EmailConfirmationRequest" : {
         "properties" : {
           "value" : {
+            "description" : "The value from the link of the letter.",
             "maxLength" : 100,
             "minLength" : 0,
             "type" : "string"
@@ -69,9 +71,11 @@
             "type" : "boolean"
           },
           "interfaceLanguage" : {
+            "description" : "The code of a language from the list of languages.",
             "type" : "string"
           },
           "roles" : {
+            "description" : "The words learner and teacher.",
             "items" : {
               "type" : "string"
             },
@@ -82,9 +86,11 @@
             "type" : "boolean"
           },
           "statisticsConsentQuestionPending" : {
+            "description" : "true: the person has come of age, and the question about the consent to statistics is asked anew.",
             "type" : "boolean"
           },
           "timeZone" : {
+            "description" : "The name of a time zone, such as Europe/Vilnius.",
             "type" : "string"
           }
         },
@@ -98,6 +104,7 @@
             "type" : "string"
           },
           "password" : {
+            "description" : "From 15 to 128 characters; a password from known leaks is refused.",
             "minLength" : 1,
             "type" : "string"
           }
@@ -120,10 +127,12 @@
       "PasswordResetRequest" : {
         "properties" : {
           "password" : {
+            "description" : "From 15 to 128 characters; a password from known leaks is refused.",
             "minLength" : 1,
             "type" : "string"
           },
           "value" : {
+            "description" : "The value from the link of the letter.",
             "maxLength" : 100,
             "minLength" : 0,
             "type" : "string"
@@ -135,6 +144,7 @@
       "PolicyVersionResponse" : {
         "properties" : {
           "effectiveFrom" : {
+            "description" : "The first day in force, by UTC.",
             "format" : "date",
             "type" : "string"
           },
@@ -142,6 +152,7 @@
             "type" : "string"
           },
           "versionNumber" : {
+            "description" : "Sent at registration as acceptedPolicyVersion.",
             "type" : "string"
           }
         },
@@ -213,22 +224,27 @@
       "RegistrationRequest" : {
         "properties" : {
           "acceptedPolicyVersion" : {
+            "description" : "The number of the policy version in force; an outdated number is refused.",
             "minLength" : 1,
             "type" : "string"
           },
           "ageGroup" : {
+            "description" : "14-17 or adult; the value below-consent-age is refused with a reason of the same name.",
             "minLength" : 1,
             "type" : "string"
           },
           "birthMonth" : {
+            "description" : "Needed only for the group 14-17; for adults it is not read.",
             "format" : "int32",
             "type" : "integer"
           },
           "birthYear" : {
+            "description" : "Needed only for the group 14-17; for adults it is not read.",
             "format" : "int32",
             "type" : "integer"
           },
           "countryCode" : {
+            "description" : "The code of a country from the list of countries.",
             "minLength" : 1,
             "type" : "string"
           },
@@ -239,14 +255,17 @@
             "type" : "string"
           },
           "interfaceLanguage" : {
+            "description" : "The code of a language from the list of languages.",
             "minLength" : 1,
             "type" : "string"
           },
           "password" : {
+            "description" : "From 15 to 128 characters; a password from known leaks is refused.",
             "minLength" : 1,
             "type" : "string"
           },
           "role" : {
+            "description" : "learner or teacher; a person from the group 14-17 does not register as a teacher.",
             "minLength" : 1,
             "type" : "string"
           },
@@ -254,6 +273,7 @@
             "type" : "boolean"
           },
           "timeZone" : {
+            "description" : "The name of a time zone, such as Europe/Vilnius; an offset such as +02:00 is not accepted.",
             "minLength" : 1,
             "type" : "string"
           }
@@ -278,6 +298,7 @@
       "StatisticsConsentRequest" : {
         "properties" : {
           "given" : {
+            "description" : "true gives the consent, false withdraws it.",
             "type" : "boolean"
           }
         },
@@ -295,6 +316,7 @@
   "paths" : {
     "/api/v1/countries" : {
       "get" : {
+        "description" : "The countries a person chooses from at registration.",
         "operationId" : "findAllCountries",
         "responses" : {
           "200" : {
@@ -339,11 +361,13 @@
             }
           }
         },
-        "tags" : [ "country-controller" ]
+        "summary" : "List the countries",
+        "tags" : [ "Countries" ]
       }
     },
     "/api/v1/email-confirmation-letters" : {
       "post" : {
+        "description" : "A new letter for a signed-in person whose address is not confirmed; the earlier links stop working. A confirmed address is answered 409 user.email-already-confirmed, repeated requests 429.",
         "operationId" : "sendConfirmationLetterAgain",
         "parameters" : [ {
           "description" : "The anti-forgery token: the value of the XSRF-TOKEN cookie that the server has given.",
@@ -425,11 +449,13 @@
             }
           }
         },
-        "tags" : [ "email-confirmation-controller" ]
+        "summary" : "Send the confirmation letter again",
+        "tags" : [ "E-mail confirmation" ]
       }
     },
     "/api/v1/email-confirmations" : {
       "post" : {
+        "description" : "By the value from the link of the letter; a link works once. A used or replaced link is answered 409 auth.link-used, an expired one 409 auth.link-expired, and a value from no letter gets the reason unknown of the field value; the confirmation is written to the event log.",
         "operationId" : "confirmEmail",
         "parameters" : [ {
           "description" : "The anti-forgery token: the value of the XSRF-TOKEN cookie that the server has given.",
@@ -502,11 +528,13 @@
             }
           }
         },
-        "tags" : [ "email-confirmation-controller" ]
+        "summary" : "Confirm the e-mail address",
+        "tags" : [ "E-mail confirmation" ]
       }
     },
     "/api/v1/languages" : {
       "get" : {
+        "description" : "The languages from which the language of the screen is chosen at registration and in the settings.",
         "operationId" : "findAll",
         "responses" : {
           "200" : {
@@ -551,11 +579,13 @@
             }
           }
         },
-        "tags" : [ "language-controller" ]
+        "summary" : "List the languages",
+        "tags" : [ "Languages" ]
       }
     },
     "/api/v1/password-reset-letters" : {
       "post" : {
+        "description" : "The answer is the same for any address and does not tell whether an account has it; the letter goes only to a confirmed address of an account and is prepared in the background, so the answer does not wait for it. Repeated requests for an address are answered 429.",
         "operationId" : "sendPasswordResetLetter",
         "parameters" : [ {
           "description" : "The anti-forgery token: the value of the XSRF-TOKEN cookie that the server has given.",
@@ -628,11 +658,13 @@
             }
           }
         },
-        "tags" : [ "password-reset-controller" ]
+        "summary" : "Ask for a letter to reset a forgotten password",
+        "tags" : [ "Password reset" ]
       }
     },
     "/api/v1/password-resets" : {
       "post" : {
+        "description" : "A link works once: a used or replaced one is answered 409 auth.link-used, an expired one 409 auth.link-expired; the password follows the rules of registration. Every session of the person ends, the pause of sign-in is lifted, the owner gets a letter that the password was changed, and the event is written to the log.",
         "operationId" : "setNewPassword",
         "parameters" : [ {
           "description" : "The anti-forgery token: the value of the XSRF-TOKEN cookie that the server has given.",
@@ -705,11 +737,13 @@
             }
           }
         },
-        "tags" : [ "password-reset-controller" ]
+        "summary" : "Set a new password by the link from the letter",
+        "tags" : [ "Password reset" ]
       }
     },
     "/api/v1/policy-versions/current" : {
       "get" : {
+        "description" : "The version in force on the present day by UTC. Its number is sent at registration as acceptedPolicyVersion.",
         "operationId" : "findCurrent",
         "responses" : {
           "200" : {
@@ -751,11 +785,13 @@
             }
           }
         },
-        "tags" : [ "policy-version-controller" ]
+        "summary" : "Show the policy version in force",
+        "tags" : [ "Policy versions" ]
       }
     },
     "/api/v1/sessions" : {
       "post" : {
+        "description" : "During a pause every sign-in is answered 429 with Retry-After in seconds; otherwise a password longer than 128 characters gets 400 with the reason size of the field password, and a wrong address or password gets one answer, 401 auth.invalid-credentials; such failures in a row bring the pause. A person who has come of age is moved to the adults at sign-in: the statistics consent given before is withdrawn and asked anew; the sign-in and the refusals 401 and 429 are written to the event log.",
         "operationId" : "signIn",
         "parameters" : [ {
           "description" : "The anti-forgery token: the value of the XSRF-TOKEN cookie that the server has given.",
@@ -828,11 +864,13 @@
             }
           }
         },
-        "tags" : [ "session-controller" ]
+        "summary" : "Sign in",
+        "tags" : [ "Sessions" ]
       }
     },
     "/api/v1/sessions/current" : {
       "delete" : {
+        "description" : "Only the session of this request is closed; the other devices stay signed in.",
         "operationId" : "signOut",
         "parameters" : [ {
           "description" : "The anti-forgery token: the value of the XSRF-TOKEN cookie that the server has given.",
@@ -914,11 +952,13 @@
             }
           }
         },
-        "tags" : [ "session-controller" ]
+        "summary" : "Sign out",
+        "tags" : [ "Sessions" ]
       }
     },
     "/api/v1/users" : {
       "post" : {
+        "description" : "Creates the account with its consents and signs the person in at once; a letter with the confirmation link follows. A taken address is answered 409 user.email-taken and its owner gets a letter about the attempt, repeated attempts with it are answered 429 with Retry-After in seconds; the registration and the refusals 409 and 429 are written to the event log.",
         "operationId" : "register",
         "parameters" : [ {
           "description" : "The anti-forgery token: the value of the XSRF-TOKEN cookie that the server has given.",
@@ -991,11 +1031,13 @@
             }
           }
         },
-        "tags" : [ "user-controller" ]
+        "summary" : "Register",
+        "tags" : [ "Users" ]
       }
     },
     "/api/v1/users/me" : {
       "get" : {
+        "description" : "What the person of the session sees about the own account: the address and whether it is confirmed, the name, the roles and the settings.",
         "operationId" : "findMe",
         "responses" : {
           "200" : {
@@ -1075,9 +1117,11 @@
             }
           }
         },
-        "tags" : [ "user-controller" ]
+        "summary" : "Show the signed-in person",
+        "tags" : [ "Users" ]
       },
       "patch" : {
+        "description" : "Only what is sent changes: a field left out stays as it was. A wrong value is answered with the reason of its field.",
         "operationId" : "changeProfile",
         "parameters" : [ {
           "description" : "The anti-forgery token: the value of the XSRF-TOKEN cookie that the server has given.",
@@ -1169,11 +1213,13 @@
             }
           }
         },
-        "tags" : [ "account-settings-controller" ]
+        "summary" : "Change the name, the language or the time zone",
+        "tags" : [ "Account settings" ]
       }
     },
     "/api/v1/users/me/email" : {
       "put" : {
+        "description" : "Works only while the address is not confirmed, otherwise 409 user.email-already-confirmed; a wrong current password is the reason incorrect of the field currentPassword, a taken address is answered 409 user.email-taken, repeated requests 429. A confirmation letter goes to the new address and the earlier links stop working; the other sessions of the person end while the session of the request goes on, and the event is written to the log.",
         "operationId" : "correctEmail",
         "parameters" : [ {
           "description" : "The anti-forgery token: the value of the XSRF-TOKEN cookie that the server has given.",
@@ -1265,11 +1311,13 @@
             }
           }
         },
-        "tags" : [ "account-settings-controller" ]
+        "summary" : "Correct an unconfirmed e-mail address",
+        "tags" : [ "Account settings" ]
       }
     },
     "/api/v1/users/me/password" : {
       "put" : {
+        "description" : "The new password follows the rules of registration; wrong current passwords in a row are answered 429. The session of the request goes on and the other sessions end; the owner gets a letter that the password was changed, and the event is written to the log.",
         "operationId" : "changePassword",
         "parameters" : [ {
           "description" : "The anti-forgery token: the value of the XSRF-TOKEN cookie that the server has given.",
@@ -1361,11 +1409,13 @@
             }
           }
         },
-        "tags" : [ "account-settings-controller" ]
+        "summary" : "Change the password",
+        "tags" : [ "Account settings" ]
       }
     },
     "/api/v1/users/me/statistics-consent" : {
       "put" : {
+        "description" : "The answer true gives the consent to the policy version in force now unless a consent is in force already: that one stays as it is. Either answer closes the question asked anew when a person comes of age.",
         "operationId" : "answerAboutStatistics",
         "parameters" : [ {
           "description" : "The anti-forgery token: the value of the XSRF-TOKEN cookie that the server has given.",
@@ -1457,11 +1507,13 @@
             }
           }
         },
-        "tags" : [ "account-settings-controller" ]
+        "summary" : "Give or withdraw the statistics consent",
+        "tags" : [ "Account settings" ]
       }
     },
     "/api/v1/users/me/teaching" : {
       "put" : {
+        "description" : "Gives an adult the role of a teacher; a person from the group 14-17 is answered 403 auth.forbidden, and a second request changes nothing in the account. The other sessions of the person get the role at their next request; the event is written to the log.",
         "operationId" : "startTeaching",
         "parameters" : [ {
           "description" : "The anti-forgery token: the value of the XSRF-TOKEN cookie that the server has given.",
@@ -1543,7 +1595,8 @@
             }
           }
         },
-        "tags" : [ "account-settings-controller" ]
+        "summary" : "Start teaching",
+        "tags" : [ "Account settings" ]
       }
     }
   }
