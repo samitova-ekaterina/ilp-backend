@@ -404,7 +404,7 @@ jobs:
           echo "$TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
           # The login is removed when the step ends, also after an error.
           trap 'docker logout ghcr.io > /dev/null || true' EXIT
-          # A push only after the answer that the image is missing; the job Pipeline steps tests the script.
+          # A push only after the answer that the image is missing; then the tag develop moves to the image of the newest commit. The job Pipeline steps tests the script.
           bash .github/scripts/publish-image.sh
       - name: Write the results to the summary of the run and to the log
         if: always()
@@ -417,4 +417,5 @@ jobs:
           PUBLISH: ${{ steps.publish.outcome }}
           ADDRESS: ${{ steps.publish.outputs.address }}
           AGAIN: ${{ steps.publish.outputs.again }}
+          DEVELOP: ${{ steps.publish.outputs.develop }}
         run: java .github/scripts/RunSummary.java publish | tee -a "$GITHUB_STEP_SUMMARY"

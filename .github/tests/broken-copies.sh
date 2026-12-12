@@ -56,6 +56,14 @@ breaks "a version on a missing image is built and pushed" publish-image.sh "$tes
   'elif [ "$GITHUB_REF_TYPE" = tag ]; then' 'elif false; then'
 breaks "the version is not compared with the checksum" publish-image.sh "$tests/publish-image.bats" \
   'if [ "$version" != "$address" ]; then' 'if false; then'
+breaks "a rerun of an older commit moves the tag develop back" publish-image.sh "$tests/publish-image.bats" \
+  'if [ "$head" = "$GITHUB_SHA" ]; then' 'if true; then'
+breaks "the tag develop is not compared with the checksum" publish-image.sh "$tests/publish-image.bats" \
+  'if [ "$moving" != "$address" ]; then' 'if false; then'
+breaks "a version moves the tag develop" publish-image.sh "$tests/publish-image.bats" \
+  'elif [ "$GITHUB_REF_NAME" = develop ]; then' $'fi\nif true; then'
+breaks "an unknown newest commit of develop is accepted" publish-image.sh "$tests/publish-image.bats" \
+  'if [[ ! "$head" =~ ^[0-9a-f]{40}$ ]]; then' 'if false; then'
 
 echo "Broken copies caught by the tests: $caught of $copies."
 if [ -n "${GITHUB_OUTPUT:-}" ]; then

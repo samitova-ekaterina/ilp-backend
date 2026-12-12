@@ -37,6 +37,17 @@ use_fake_docker() {
   chmod +x "$FAKE_DOCKER/bin/docker"
 }
 
+# The fake git answers the question about the newest commit of develop: by default it is the commit of the run.
+use_fake_git() {
+  echo "$GITHUB_SHA" > "$FAKE_DOCKER/git-head"
+  touch "$FAKE_DOCKER/git-calls"
+  # shellcheck disable=SC2016 # the lines of the fake command keep their $ signs
+  printf '%s\n' '#!/usr/bin/env bash' 'echo "$*" >> "$FAKE_DOCKER/git-calls"' \
+    'if [ -f "$FAKE_DOCKER/git.code" ]; then exit "$(cat "$FAKE_DOCKER/git.code")"; fi' \
+    'printf "%s\trefs/heads/develop\n" "$(cat "$FAKE_DOCKER/git-head")"' > "$FAKE_DOCKER/bin/git"
+  chmod +x "$FAKE_DOCKER/bin/git"
+}
+
 # answer <call number> <exit code> <text>: what the fake docker says to that call of imagetools inspect.
 answer() {
   printf '%s' "$3" > "$FAKE_DOCKER/inspect/$1.out"
@@ -54,4 +65,5 @@ status_error() {
 }
 
 calls_of() { grep -c -e "$1" "$FAKE_DOCKER/calls" || true; }
+git_calls() { grep -c -e "$1" "$FAKE_DOCKER/git-calls" || true; }
 step_output() { cat "$GITHUB_OUTPUT"; }

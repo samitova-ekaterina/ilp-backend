@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Pushes the image of this commit unless the registry has it, adds a version tag and writes the address with the checksum.
+# Pushes the image of this commit unless the registry has it, adds a version tag or moves the tag develop,
+# and writes the address with the checksum.
 # Tested by the job Pipeline steps: .github/tests/publish-image.bats.
 set -eu
 
@@ -30,6 +31,26 @@ if [ "$GITHUB_REF_TYPE" = tag ]; then
   if [ "$version" != "$address" ]; then
     echo "The version $GITHUB_REF_NAME does not name the image of the commit: '$version'."
     exit 1
+  fi
+elif [ "$GITHUB_REF_NAME" = develop ]; then
+  # The tag develop follows the newest commit of develop; a rerun of an older commit must not move it back.
+  head=$(git ls-remote origin refs/heads/develop | cut -f 1)
+  if [[ ! "$head" =~ ^[0-9a-f]{40}$ ]]; then
+    echo "The newest commit of develop was not learned; the tag develop is not moved."
+    exit 1
+  fi
+  if [ "$head" = "$GITHUB_SHA" ]; then
+    docker buildx imagetools create --prefer-index=false --tag "$IMAGE:develop" "$address"
+    moving="$IMAGE@$(docker buildx imagetools inspect "$IMAGE:develop" | awk '/^Digest:/ {print $2; exit}')"
+    if [ "$moving" != "$address" ]; then
+      echo "The tag develop does not name the image of the commit: '$moving'."
+      exit 1
+    fi
+    echo "The tag develop names the image of this commit."
+    echo "develop=moved" >> "$GITHUB_OUTPUT"
+  else
+    echo "The branch develop has a newer commit, $head; the tag develop is not moved."
+    echo "develop=kept" >> "$GITHUB_OUTPUT"
   fi
 fi
 echo "The image in the registry: $address"

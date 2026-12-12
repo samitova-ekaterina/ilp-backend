@@ -37,7 +37,12 @@ public class RunSummary {
                             new Row("Libraries read by Trivy", number("LIBRARIES")),
                             new Row("Critical vulnerabilities", number("CRITICAL")));
                     case "image" -> List.of(new Row("Image build", imageBuild()));
-                    case "publish" -> List.of(new Row("Image in the registry", publish()));
+                    case "publish" ->
+                        "tag".equals(System.getenv("GITHUB_REF_TYPE"))
+                                ? List.of(new Row("Image in the registry", publish()))
+                                : List.of(
+                                        new Row("Image in the registry", publish()),
+                                        new Row("Tag develop", developTag()));
                     case "pipeline-steps" -> List.of(
                             new Row(
                                     "Tests of the steps with a fake docker command",
@@ -100,6 +105,15 @@ public class RunSummary {
         return "true".equals(System.getenv("AGAIN"))
                 ? "already published, kept: " + address
                 : address + ", tagged with the commit `" + System.getenv("GITHUB_SHA") + "`";
+    }
+
+    /** The tag develop follows the newest commit of develop; a rerun of an older commit leaves it where it is. */
+    private static String developTag() {
+        return switch (String.valueOf(System.getenv("DEVELOP"))) {
+            case "moved" -> "moved to this image";
+            case "kept" -> "not moved: develop has a newer commit";
+            default -> "failure".equals(System.getenv("PUBLISH")) ? "not confirmed: the step failed" : "not moved";
+        };
     }
 
     /** When a step before the publishing one fails, the publishing step is skipped; the summary names the reason. */
