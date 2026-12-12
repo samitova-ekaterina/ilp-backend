@@ -7,3 +7,7 @@ services:
       url: ghcr.io/samitova-ekaterina/ilp-backend:8ac32d21ea905a7d476d309ddc6b039cb1b222c6
     plan: free
     region: frankfurt
+    # A setting without effect: it only makes Render compare the service with this file again.
+    envVars:
+      - key: TRIAL_NOTE
+        value: second-pass
