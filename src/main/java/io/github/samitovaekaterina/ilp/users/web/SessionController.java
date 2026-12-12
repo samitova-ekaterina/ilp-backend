@@ -45,10 +45,12 @@ public class SessionController {
     @ResponseStatus(HttpStatus.CREATED)
     @Operation(
             summary = "Sign in",
-            description = "A wrong address and a wrong password get one answer, 401 auth.invalid-credentials; after "
-                    + "failures in a row the answer is 429 with Retry-After in seconds. A person who has come of age "
-                    + "is moved to the adults at sign-in: the statistics consent given before is withdrawn and asked "
-                    + "anew; the sign-in and the refusals are written to the event log.")
+            description = "During a pause every sign-in is answered 429 with Retry-After in seconds; otherwise a "
+                    + "password longer than 128 characters gets 400 with the reason size of the field password, and a "
+                    + "wrong address or password gets one answer, 401 auth.invalid-credentials; such failures in a "
+                    + "row bring the pause. A person who has come of age is moved to the adults at sign-in: the "
+                    + "statistics consent given before is withdrawn and asked anew; the sign-in and the refusals 401 "
+                    + "and 429 are written to the event log.")
     public ResponseEntity<Void> signIn(
             @Valid @RequestBody SignInRequest body, HttpServletRequest request, HttpServletResponse response) {
         SessionStart start = signInService.signIn(body.email(), body.password());

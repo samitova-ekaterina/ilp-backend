@@ -52,8 +52,8 @@ public class EmailConfirmation {
     }
 
     /**
-     * The earlier links stop working, and the letter goes after the answer. An address confirmed in the meantime gets
-     * no letter and no refusal; an account removed in the meantime is refused.
+     * The earlier links stop working, and the letter is sent in the background. An address confirmed in the meantime
+     * gets no letter and no refusal; an account removed in the meantime is refused.
      */
     public void sendLetterTo(AppUser user) {
         try {
@@ -82,7 +82,7 @@ public class EmailConfirmation {
 
     /**
      * Refuses when the address is confirmed already or the account is gone, and every try during a pause. The earlier
-     * links stop working, and the letter goes after the answer.
+     * links stop working, and the letter is sent in the background.
      */
     public void sendAgain(Long userId) {
         // A session may outlive its account by a moment; such a person is not signed in any more.

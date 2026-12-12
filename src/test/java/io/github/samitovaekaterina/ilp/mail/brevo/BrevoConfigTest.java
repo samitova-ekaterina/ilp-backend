@@ -50,10 +50,11 @@ class BrevoConfigTest {
         assertThat(Duration.between(start, Instant.now())).isLessThan(Duration.ofMillis(2500));
     }
 
+    // The limit for connecting stays long: a slow answer can be cut only by the limit for waiting for it.
     private static RestClient clientWithin(Duration limit) {
         String address = brevo.getRuntimeInfo().getHttpBaseUrl() + "/v3";
         MailSettings settings =
-                new MailSettings("sender@example.com", "ILP", new MailSettings.Brevo("key", address, limit, limit));
+                new MailSettings("sender@example.com", "ILP", new MailSettings.Brevo("key", address, LIMIT, limit));
         return new BrevoConfig().brevoClient(RestClient.builder(), settings);
     }
 }

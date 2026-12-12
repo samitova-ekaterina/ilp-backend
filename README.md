@@ -131,9 +131,9 @@ At start-up the application applies the migrations as `ilp_owner` and then conne
 |---|---|
 | The real mail service Brevo | No test sends a letter: the integration tests put `RecordingMailService` in its place, and `BrevoMailServiceTest` answers the requests of the client with `MockRestServiceServer` |
 | The real service Have I Been Pwned | The integration tests use a stand-in to which no password is known, and `HibpLeakedPasswordServiceTest` starts WireMock in its place |
+| The limits for connecting to Brevo and to Have I Been Pwned | `BrevoConfigTest` and `HibpLeakedPasswordServiceTest` check only the limit for waiting for an answer. A server that keeps silent when a connection is opened cannot be imitated reliably: such an address may as well refuse at once |
 | The server on Render | The tests do not run against it. After a deploy Render only checks that the new version answers at `/actuator/health/liveness`; the load is measured separately, see [`docs/load-testing.md`](docs/load-testing.md) |
 | Changes that only an integration test would notice | The mutation tests run the fast tests only, so the report counts such a change as not noticed |
-| One change of the mutation tests in `SecurityConfig.securityFilterChain` | Without the chain of filters the application does not start. Only the integration tests notice it, and the mutation tests do not run them |
 
 ## Where the Back-end criterion is implemented
 

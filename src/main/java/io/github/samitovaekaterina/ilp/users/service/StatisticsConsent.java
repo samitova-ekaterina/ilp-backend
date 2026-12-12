@@ -22,8 +22,8 @@ public class StatisticsConsent {
     }
 
     /**
-     * The answer true gives the consent to the policy version in force now, false withdraws it. A session whose sign-in
-     * data the account no longer has is refused and written to the event log.
+     * The answer true gives the consent to the policy version in force now unless a consent is in force already, false
+     * withdraws it. A session whose sign-in data the account no longer has is refused and written to the event log.
      */
     public void answer(Long userId, RequestSession session, boolean given) {
         Long policyVersionId = policyVersionService.findCurrentInfo().id();

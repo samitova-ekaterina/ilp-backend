@@ -28,8 +28,8 @@ public class PasswordResetController {
     @Operation(
             summary = "Ask for a letter to reset a forgotten password",
             description = "The answer is the same for any address and does not tell whether an account has it; the "
-                    + "letter goes only to a confirmed address of an account and is prepared after the answer. "
-                    + "Repeated requests for an address are answered 429.")
+                    + "letter goes only to a confirmed address of an account and is prepared in the background, so "
+                    + "the answer does not wait for it. Repeated requests for an address are answered 429.")
     public void sendPasswordResetLetter(@Valid @RequestBody PasswordResetLetterRequest body) {
         passwordReset.sendLetterTo(body.email());
     }

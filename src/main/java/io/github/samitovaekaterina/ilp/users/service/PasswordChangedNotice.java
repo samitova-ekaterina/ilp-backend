@@ -27,12 +27,12 @@ public class PasswordChangedNotice {
         this.mailQueue = mailQueue;
     }
 
-    /** The letter is sent after the answer, apart from it. */
+    /** The letter is sent in the background: the answer does not wait for it. */
     public void sendTo(AppUser owner) {
         Locale language = LetterLanguage.of(owner, languageService);
         String subject = messages.getMessage(SUBJECT, null, language);
         String text = messages.getMessage(TEXT, null, language);
-        // Sent after the answer and apart from it: a letter that could not be sent does not undo the change.
+        // Sent in the background and apart from the change: a letter that could not be sent does not undo it.
         mailQueue.sendLater(new Mail(owner.getEmail(), subject, text));
     }
 }

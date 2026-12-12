@@ -8,6 +8,7 @@ public record ComingOfAge(YearMonth birthMonth) {
 
     private static final int ADULT_AGE = 18;
 
+    /** The first day of the month after the 18th birthday. */
     public LocalDate adultFrom() {
         return birthMonth.plusYears(ADULT_AGE).plusMonths(1).atDay(1);
     }

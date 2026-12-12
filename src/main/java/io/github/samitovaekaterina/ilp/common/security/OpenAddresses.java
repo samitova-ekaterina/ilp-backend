@@ -40,6 +40,7 @@ public final class OpenAddresses {
                 : ALWAYS;
     }
 
+    /** Open on the hosting platform: an address open only on a developer computer counts as closed. */
     public static boolean isOpen(HttpMethod method, String path) {
         PathContainer container = PathContainer.parsePath(path);
         return ALWAYS.stream()

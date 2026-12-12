@@ -144,8 +144,9 @@ public class AccountSettingsController {
     @ResponseStatus(HttpStatus.NO_CONTENT)
     @Operation(
             summary = "Give or withdraw the statistics consent",
-            description = "The consent is given to the policy version in force now. Either answer closes the question "
-                    + "asked anew when a person comes of age.")
+            description = "The answer true gives the consent to the policy version in force now unless a consent is "
+                    + "in force already: that one stays as it is. Either answer closes the question asked anew when a "
+                    + "person comes of age.")
     public void answerAboutStatistics(
             @Valid @RequestBody StatisticsConsentRequest body,
             Authentication authentication,

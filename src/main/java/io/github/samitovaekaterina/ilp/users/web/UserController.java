@@ -52,7 +52,7 @@ public class UserController {
             description = "Creates the account with its consents and signs the person in at once; a letter with the "
                     + "confirmation link follows. A taken address is answered 409 user.email-taken and its owner gets "
                     + "a letter about the attempt, repeated attempts with it are answered 429 with Retry-After in "
-                    + "seconds; the registration and the refusals are written to the event log.")
+                    + "seconds; the registration and the refusals 409 and 429 are written to the event log.")
     public ResponseEntity<Void> register(
             @Valid @RequestBody RegistrationRequest body,
             BindingResult checkOfTheForm,

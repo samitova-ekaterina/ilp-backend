@@ -10,7 +10,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.context.MessageSource;
 import org.springframework.stereotype.Service;
 
-/** Writes the letters with a link that works once and hands them over to be sent after the answer. */
+/** Writes the letters with a link that works once and hands them over to be sent in the background. */
 @Service
 public class LinkLetters {
 
@@ -40,7 +40,7 @@ public class LinkLetters {
     }
 
     /**
-     * The earlier links of this kind stop working, and the letter goes after the answer; without the address of the
+     * The earlier links of this kind stop working, and the letter is sent in the background; without the address of the
      * front end nothing is sent. Refuses what {@link OneTimeLinks#issue} refuses.
      */
     public void send(AppUser user, LinkLetter letter) {

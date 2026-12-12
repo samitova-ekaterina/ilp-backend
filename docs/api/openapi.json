@@ -585,7 +585,7 @@
     },
     "/api/v1/password-reset-letters" : {
       "post" : {
-        "description" : "The answer is the same for any address and does not tell whether an account has it; the letter goes only to a confirmed address of an account and is prepared after the answer. Repeated requests for an address are answered 429.",
+        "description" : "The answer is the same for any address and does not tell whether an account has it; the letter goes only to a confirmed address of an account and is prepared in the background, so the answer does not wait for it. Repeated requests for an address are answered 429.",
         "operationId" : "sendPasswordResetLetter",
         "parameters" : [ {
           "description" : "The anti-forgery token: the value of the XSRF-TOKEN cookie that the server has given.",
@@ -791,7 +791,7 @@
     },
     "/api/v1/sessions" : {
       "post" : {
-        "description" : "A wrong address and a wrong password get one answer, 401 auth.invalid-credentials; after failures in a row the answer is 429 with Retry-After in seconds. A person who has come of age is moved to the adults at sign-in: the statistics consent given before is withdrawn and asked anew; the sign-in and the refusals are written to the event log.",
+        "description" : "During a pause every sign-in is answered 429 with Retry-After in seconds; otherwise a password longer than 128 characters gets 400 with the reason size of the field password, and a wrong address or password gets one answer, 401 auth.invalid-credentials; such failures in a row bring the pause. A person who has come of age is moved to the adults at sign-in: the statistics consent given before is withdrawn and asked anew; the sign-in and the refusals 401 and 429 are written to the event log.",
         "operationId" : "signIn",
         "parameters" : [ {
           "description" : "The anti-forgery token: the value of the XSRF-TOKEN cookie that the server has given.",
@@ -958,7 +958,7 @@
     },
     "/api/v1/users" : {
       "post" : {
-        "description" : "Creates the account with its consents and signs the person in at once; a letter with the confirmation link follows. A taken address is answered 409 user.email-taken and its owner gets a letter about the attempt, repeated attempts with it are answered 429 with Retry-After in seconds; the registration and the refusals are written to the event log.",
+        "description" : "Creates the account with its consents and signs the person in at once; a letter with the confirmation link follows. A taken address is answered 409 user.email-taken and its owner gets a letter about the attempt, repeated attempts with it are answered 429 with Retry-After in seconds; the registration and the refusals 409 and 429 are written to the event log.",
         "operationId" : "register",
         "parameters" : [ {
           "description" : "The anti-forgery token: the value of the XSRF-TOKEN cookie that the server has given.",
@@ -1415,7 +1415,7 @@
     },
     "/api/v1/users/me/statistics-consent" : {
       "put" : {
-        "description" : "The consent is given to the policy version in force now. Either answer closes the question asked anew when a person comes of age.",
+        "description" : "The answer true gives the consent to the policy version in force now unless a consent is in force already: that one stays as it is. Either answer closes the question asked anew when a person comes of age.",
         "operationId" : "answerAboutStatistics",
         "parameters" : [ {
           "description" : "The anti-forgery token: the value of the XSRF-TOKEN cookie that the server has given.",

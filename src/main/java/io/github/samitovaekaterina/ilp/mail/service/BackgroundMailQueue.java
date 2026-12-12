@@ -67,7 +67,10 @@ public class BackgroundMailQueue implements MailQueue, DisposableBean {
         }
     }
 
-    /** Waits at most {@code WAIT_AT_SHUTDOWN} for the letters already taken to be sent; the rest are not sent. */
+    /**
+     * Waits at most {@code WAIT_AT_SHUTDOWN} for the letters already taken to be sent; a letter still waiting then may
+     * be lost.
+     */
     @Override
     public void destroy() {
         sender.shutdown();

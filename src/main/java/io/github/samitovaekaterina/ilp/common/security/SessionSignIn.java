@@ -44,6 +44,7 @@ public class SessionSignIn {
         remember(user.toAuthentication(), request, response);
     }
 
+    /** Also replaces the mark by which the check of sessions lets this session in; {@link #refresh} keeps it. */
     public void continueWith(SessionStart start, HttpServletRequest request, HttpServletResponse response) {
         remember(start.user().toAuthentication(), request, response);
         request.getSession().setAttribute(SessionCheckFilter.SESSION_ATTRIBUTE, start.signInMark());

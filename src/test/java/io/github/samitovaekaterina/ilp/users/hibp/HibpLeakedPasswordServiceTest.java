@@ -102,7 +102,8 @@ class HibpLeakedPasswordServiceTest {
 
     // The same way the application builds the service, only with the address and the limits of the test.
     private static HibpLeakedPasswordService serviceAt(String baseUrl, Duration limit) {
-        HibpSettings settings = new HibpSettings(baseUrl, limit, limit);
+        // The limit for connecting stays long: a slow answer can be cut only by the limit for waiting for it.
+        HibpSettings settings = new HibpSettings(baseUrl, LIMIT, limit);
         return new HibpLeakedPasswordService(new HibpConfig().hibpClient(RestClient.builder(), settings));
     }
 

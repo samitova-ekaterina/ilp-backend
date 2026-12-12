@@ -73,7 +73,7 @@ public class PasswordReset {
 
     /**
      * Refuses repeated requests for the address during a pause. The letter goes only to a confirmed address of an
-     * account and is prepared after the answer, so the answer is the same for any address.
+     * account and is prepared in the background, so the answer is the same for any address.
      */
     public void sendLetterTo(String typedEmail) {
         String email = EmailAddress.normalize(typedEmail);
@@ -82,7 +82,7 @@ public class PasswordReset {
         if (pause.isPresent()) {
             throw new RefusalException(ErrorCode.TOO_MANY_ATTEMPTS, pause.get());
         }
-        // After the answer, the search for the account included: the answer takes the same time for any address.
+        // In the background, the search for the account included: the answer takes the same time for any address.
         mailQueue.prepareLater(() -> writeTheLetterFor(email));
     }
 
@@ -94,7 +94,7 @@ public class PasswordReset {
     /**
      * Refuses a link used, replaced or out of time, a value from no letter and a password against the rules. Ends every
      * session of the person, lifts the pause of sign-in, writes the event to the log and sends the owner a letter about
-     * the change after the answer.
+     * the change in the background.
      */
     public void setNewPassword(String value, String password) {
         // First and only by reading: a value from no letter costs neither the check of the password nor a hash.

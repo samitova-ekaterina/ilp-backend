@@ -6,6 +6,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.regex.Pattern;
 
 /** What an API description lacks: an address without a name, a description or a group, or a group by class. */
 final class ApiDescriptionFaults {
@@ -19,8 +20,11 @@ final class ApiDescriptionFaults {
     private static final Set<String> METHODS =
             Set.of("get", "put", "post", "delete", "options", "head", "patch", "trace");
 
-    // The group springdoc gives a class that has no group of its own, such as "user-controller".
-    private static final String CLASS_ENDING = "-controller";
+    // The ending of a group named after a class, such as "user-controller" of springdoc or "UserController".
+    private static final String CLASS_ENDING = "controller";
+
+    // Only the letters of a group count: "user-controller", "UserController" and "User Controller" are one name.
+    private static final Pattern NOT_A_LETTER = Pattern.compile("[^\\p{L}]");
 
     private ApiDescriptionFaults() {}
 
@@ -55,10 +59,17 @@ final class ApiDescriptionFaults {
         if (groups.isEmpty()) {
             faults.add(address + ": " + NO_GROUP);
         }
-        if (groups.stream().anyMatch(group -> group.toLowerCase(Locale.ROOT).endsWith(CLASS_ENDING))) {
+        if (groups.stream().anyMatch(ApiDescriptionFaults::isNamedAfterAClass)) {
             faults.add(address + ": " + GROUP_NAMED_AFTER_A_CLASS);
         }
         return faults;
+    }
+
+    private static boolean isNamedAfterAClass(String group) {
+        return NOT_A_LETTER
+                .matcher(group.toLowerCase(Locale.ROOT))
+                .replaceAll("")
+                .endsWith(CLASS_ENDING);
     }
 
     // A missing field, an empty text and a text of spaces all mean that there is no text.

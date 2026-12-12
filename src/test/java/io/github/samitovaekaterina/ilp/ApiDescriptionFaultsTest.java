@@ -24,7 +24,7 @@ class ApiDescriptionFaultsTest {
 
     @Test
     void everyFaultIsFoundOnItsOwn() throws Exception {
-        // Every address lacks one thing only, so one fault cannot hide another; "no text" comes in three forms.
+        // One fault per address, so one cannot hide another; "no text" and a group by class come in three forms each.
         JsonNode description = JSON.readTree("""
                 {"paths": {
                   "/a": {"get": {"description": "D", "tags": ["A"]}},
@@ -32,7 +32,9 @@ class ApiDescriptionFaultsTest {
                   "/c": {"put": {"summary": "S", "description": "   ", "tags": ["A"]}},
                   "/d": {"delete": {"summary": "S", "description": "D"}},
                   "/e": {"patch": {"summary": "S", "description": "D", "tags": []}},
-                  "/f": {"get": {"summary": "S", "description": "D", "tags": ["User-Controller"]}}}}
+                  "/f": {"get": {"summary": "S", "description": "D", "tags": ["User-Controller"]}},
+                  "/g": {"get": {"summary": "S", "description": "D", "tags": ["UserController"]}},
+                  "/h": {"post": {"summary": "S", "description": "D", "tags": ["User Controller"]}}}}
                 """);
 
         assertThat(ApiDescriptionFaults.faultsOf(description))
@@ -42,6 +44,8 @@ class ApiDescriptionFaultsTest {
                         "PUT /c: " + ApiDescriptionFaults.NO_DESCRIPTION,
                         "DELETE /d: " + ApiDescriptionFaults.NO_GROUP,
                         "PATCH /e: " + ApiDescriptionFaults.NO_GROUP,
-                        "GET /f: " + ApiDescriptionFaults.GROUP_NAMED_AFTER_A_CLASS);
+                        "GET /f: " + ApiDescriptionFaults.GROUP_NAMED_AFTER_A_CLASS,
+                        "GET /g: " + ApiDescriptionFaults.GROUP_NAMED_AFTER_A_CLASS,
+                        "POST /h: " + ApiDescriptionFaults.GROUP_NAMED_AFTER_A_CLASS);
     }
 }

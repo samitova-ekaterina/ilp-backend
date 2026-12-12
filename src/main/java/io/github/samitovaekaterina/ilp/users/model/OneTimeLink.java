@@ -54,6 +54,7 @@ public class OneTimeLink extends BaseEntity {
         return purpose;
     }
 
+    /** Also true for a link that a newer one has replaced: such a link opens nothing either. */
     public boolean isUsed() {
         return usedAt != null;
     }

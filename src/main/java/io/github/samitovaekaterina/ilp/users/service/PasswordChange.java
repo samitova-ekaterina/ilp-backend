@@ -54,7 +54,7 @@ public class PasswordChange {
     /**
      * Refuses a wrong current password and a new password against the rules, in one list with the faults of the form,
      * and every try during a pause. Ends the other sessions of the person, writes the event to the log and sends the
-     * owner a letter about the change after the answer.
+     * owner a letter about the change in the background.
      */
     public SessionStart change(
             Long userId,
