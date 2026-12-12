@@ -38,9 +38,17 @@ public class RunSummary {
                             new Row("Critical vulnerabilities", number("CRITICAL")));
                     case "image" -> List.of(new Row("Image build", imageBuild()));
                     case "publish" -> List.of(new Row("Image in the registry", publish()));
+                    case "pipeline-steps" -> List.of(
+                            new Row(
+                                    "Tests of the steps with a fake docker command",
+                                    tests(Path.of("build/pipeline-tests/fake-docker"))),
+                            new Row(
+                                    "Tests of the lookup with a fake registry",
+                                    tests(Path.of("build/pipeline-tests/fake-registry"))),
+                            new Row("Broken copies of the steps caught by the tests", caught()));
                     default -> throw new IllegalArgumentException(
-                            "Unknown part of the summary: style, tests, mutation, libraries, image or publish "
-                                    + "is expected.");
+                            "Unknown part of the summary: style, tests, mutation, libraries, image, publish "
+                                    + "or pipeline-steps is expected.");
                 };
         System.out.println("| Check | Result |");
         System.out.println("| --- | --- |");
@@ -83,7 +91,7 @@ public class RunSummary {
     /** The address with the checksum names exactly one image; a version is added to the image of its commit. */
     private static String publish() {
         if (!SUCCESS.equals(System.getenv("PUBLISH"))) {
-            return outcome("PUBLISH");
+            return notPublished();
         }
         String address = "`" + number("ADDRESS") + "`";
         if ("tag".equals(System.getenv("GITHUB_REF_TYPE"))) {
@@ -94,12 +102,35 @@ public class RunSummary {
                 : address + ", tagged with the commit `" + System.getenv("GITHUB_SHA") + "`";
     }
 
+    /** When a step before the publishing one fails, the publishing step is skipped; the summary names the reason. */
+    private static String notPublished() {
+        if ("failure".equals(System.getenv("VERSION_NAME"))) {
+            return "not published: the tag is not a version like v0.1.0";
+        }
+        if ("failure".equals(System.getenv("LOOKUP"))) {
+            return "not published: the registry did not say whether the image of this commit exists";
+        }
+        if ("failure".equals(System.getenv("TAKE"))) {
+            return "not published: the image built by this run was not taken";
+        }
+        return outcome("PUBLISH");
+    }
+
+    /** Every broken copy of a step must make the tests fail; a copy they miss fails the job. */
+    private static String caught() {
+        String copies = System.getenv("COPIES");
+        String caught = System.getenv("CAUGHT");
+        return copies == null || copies.isBlank() || caught == null || caught.isBlank()
+                ? NO_REPORT
+                : caught + " of " + copies;
+    }
+
     private static String number(String variable) {
         String value = System.getenv(variable);
         return value == null || value.isBlank() ? NO_REPORT : value;
     }
 
-    /** Every test class has a report file of its own; the numbers stand in the attributes of its first element. */
+    /** The numbers stand in each element testsuite: Gradle writes one per test class, bats one per test file. */
     private static String tests(Path folder) throws IOException, XMLStreamException {
         if (!Files.isDirectory(folder)) {
             return NO_REPORT;
@@ -118,10 +149,14 @@ public class RunSummary {
         for (Path report : reports) {
             try (InputStream input = Files.newInputStream(report)) {
                 XMLStreamReader xml = reader(input);
-                xml.nextTag();
-                all += attribute(xml, "tests");
-                failed += attribute(xml, "failures") + attribute(xml, "errors");
-                skipped += attribute(xml, "skipped");
+                while (xml.hasNext()) {
+                    if (xml.next() == XMLStreamConstants.START_ELEMENT
+                            && xml.getLocalName().equals("testsuite")) {
+                        all += attribute(xml, "tests");
+                        failed += attribute(xml, "failures") + attribute(xml, "errors");
+                        skipped += attribute(xml, "skipped");
+                    }
+                }
             }
         }
         return (all - failed - skipped) + " passed, " + failed + " failed, " + skipped + " skipped";

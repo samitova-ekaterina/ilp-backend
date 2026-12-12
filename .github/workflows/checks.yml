@@ -279,11 +279,66 @@ jobs:
           BUILD_SECONDS: ${{ steps.build.outputs.seconds }}
         run: java .github/scripts/RunSummary.java image | tee -a "$GITHUB_STEP_SUMMARY"
 
+  pipeline-steps:
+    name: Pipeline steps
+    # Tests the scripts of the job Publish the image without the registry of GitHub and without a key; it needs no build.
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out the code
+        uses: actions/checkout@v6
+      - name: Set up Java 25
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '25'
+      - name: Install bats-core and its helpers
+        # Fixed versions: a version once published on npm cannot be replaced.
+        run: |
+          npm install --no-save --no-package-lock --no-audit --no-fund --prefix "$RUNNER_TEMP/bats" bats@1.13.0 bats-support@0.3.0 bats-assert@2.2.4
+          echo "$RUNNER_TEMP/bats/node_modules/.bin" >> "$GITHUB_PATH"
+          echo "BATS_LIB_PATH=$RUNNER_TEMP/bats/node_modules" >> "$GITHUB_ENV"
+      - name: Download WireMock
+        # The version that the tests of the server use; the file is checked against the checksum published next to it.
+        run: |
+          version=$(sed -n "s/.*'org\.wiremock:wiremock-standalone:\([0-9.]*\)'.*/\1/p" build.gradle)
+          if [ -z "$version" ]; then echo "The version of WireMock is not found in build.gradle."; exit 1; fi
+          url="https://repo1.maven.org/maven2/org/wiremock/wiremock-standalone/$version/wiremock-standalone-$version.jar"
+          jar="$RUNNER_TEMP/wiremock-standalone-$version.jar"
+          # A timeout or the answers 408, 429, 500, 502, 503 and 504 are tried again, up to four times.
+          curl --fail --silent --show-error --location --retry 4 --retry-connrefused --output "$jar" "$url"
+          sum=$(curl --fail --silent --show-error --location --retry 4 --retry-connrefused "$url.sha1" | grep -o -m 1 -E '^[0-9a-f]{40}')
+          echo "$sum  $jar" | sha1sum --check --strict
+          echo "WIREMOCK_JAR=$jar" >> "$GITHUB_ENV"
+      - name: Test the steps with a fake docker command
+        id: fake-docker
+        run: |
+          mkdir -p build/pipeline-tests/fake-docker
+          bats --print-output-on-failure --report-formatter junit --output build/pipeline-tests/fake-docker .github/tests/find-image.bats .github/tests/publish-image.bats
+      - name: Test the lookup with the real docker buildx and a fake registry
+        id: fake-registry
+        if: ${{ !cancelled() }}
+        # The version of the tool goes to the log: these tests check its real messages.
+        run: |
+          docker buildx version
+          mkdir -p build/pipeline-tests/fake-registry
+          bats --print-output-on-failure --report-formatter junit --output build/pipeline-tests/fake-registry .github/tests/registry-answers.bats
+      - name: Check that the tests fail on broken copies of the steps
+        id: broken-copies
+        run: bash .github/tests/broken-copies.sh
+      - name: Write the results to the summary of the run and to the log
+        if: always()
+        # bash with pipefail: tee must not hide a failure of the script
+        shell: bash
+        env:
+          COPIES: ${{ steps.broken-copies.outputs.copies }}
+          CAUGHT: ${{ steps.broken-copies.outputs.caught }}
+        run: java .github/scripts/RunSummary.java pipeline-steps | tee -a "$GITHUB_STEP_SUMMARY"
+
   all-checks:
     name: All checks
     # The one job a branch rule looks at: it runs also when another job has failed or was skipped.
     if: always()
-    needs: [style, build, tests, mutation, libraries, image]
+    needs: [style, build, tests, mutation, libraries, image, pipeline-steps]
     runs-on: ubuntu-latest
     steps:
       - name: Fail when any other job is not green
@@ -314,6 +369,7 @@ jobs:
           distribution: temurin
           java-version: '25'
       - name: Check the name of the version
+        id: version-name
         if: ${{ github.ref_type == 'tag' }}
         # A Docker tag cannot hold every character of a Git tag, so only versions like v0.1.0 are published.
         run: |
@@ -330,29 +386,10 @@ jobs:
           echo "$TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
           # The login is removed when the step ends, also after an error.
           trap 'docker logout ghcr.io > /dev/null || true' EXIT
-          refused=0
-          for attempt in 1 2 3; do
-            if docker buildx imagetools inspect "$IMAGE:$GITHUB_SHA" > "$RUNNER_TEMP/lookup.log" 2>&1; then
-              echo "found=true" >> "$GITHUB_OUTPUT"
-              exit 0
-            fi
-            cat "$RUNNER_TEMP/lookup.log"
-            # Only the answer that the tag does not exist means that there is no image; any other failure is asked again.
-            if grep -q -i -e ': not found' -e 'manifest unknown' -e 'name unknown' "$RUNNER_TEMP/lookup.log"; then
-              echo "found=false" >> "$GITHUB_OUTPUT"
-              exit 0
-            fi
-            if grep -q -i -e 'denied' -e 'unauthorized' -e 'forbidden' "$RUNNER_TEMP/lookup.log"; then refused=$((refused + 1)); fi
-            if [ "$attempt" -lt 3 ]; then sleep 30; fi
-          done
-          # A refusal does not prove that the image is missing, so a push after it could replace a published image.
-          if [ "$refused" -eq 3 ]; then
-            echo "The registry refused three times to show the image of this commit; nothing is published."
-          else
-            echo "The registry did not answer whether the image of this commit exists; nothing is published."
-          fi
-          exit 1
+          # Only the line "not found" for the address of this commit means that there is no image; the job Pipeline steps tests the script.
+          bash .github/scripts/find-image.sh
       - name: Take the image built by this run
+        id: take
         if: ${{ github.ref_type == 'branch' && steps.lookup.outputs.found == 'false' }}
         uses: actions/download-artifact@v8
         with:
@@ -367,38 +404,16 @@ jobs:
           echo "$TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
           # The login is removed when the step ends, also after an error.
           trap 'docker logout ghcr.io > /dev/null || true' EXIT
-          if [ "$FOUND" = true ]; then
-            # The image of this commit is already published: a rerun or a version keeps its checksum.
-            echo "again=true" >> "$GITHUB_OUTPUT"
-          elif [ "$GITHUB_REF_TYPE" = tag ]; then
-            echo "The image of this commit is not in the registry; a version is set only on a commit of develop whose image is published."
-            exit 1
-          else
-            docker load --input image.tar
-            docker push "$IMAGE:$GITHUB_SHA"
-          fi
-          # The checksum is read from the registry, so the address names the image that is stored there.
-          address="$IMAGE@$(docker buildx imagetools inspect "$IMAGE:$GITHUB_SHA" | awk '/^Digest:/ {print $2; exit}')"
-          if [[ ! "$address" =~ @sha256:[0-9a-f]{64}$ ]]; then
-            echo "The checksum of the image was not read; the address is '$address'."
-            exit 1
-          fi
-          if [ "$GITHUB_REF_TYPE" = tag ]; then
-            # Without this option the command would wrap the image into a new list with another checksum.
-            docker buildx imagetools create --prefer-index=false --tag "$IMAGE:$GITHUB_REF_NAME" "$address"
-            version="$IMAGE@$(docker buildx imagetools inspect "$IMAGE:$GITHUB_REF_NAME" | awk '/^Digest:/ {print $2; exit}')"
-            if [ "$version" != "$address" ]; then
-              echo "The version $GITHUB_REF_NAME does not name the image of the commit: '$version'."
-              exit 1
-            fi
-          fi
-          echo "The image in the registry: $address"
-          echo "address=$address" >> "$GITHUB_OUTPUT"
+          # A push only after the answer that the image is missing; the job Pipeline steps tests the script.
+          bash .github/scripts/publish-image.sh
       - name: Write the results to the summary of the run and to the log
         if: always()
         # bash with pipefail: tee must not hide a failure of the script
         shell: bash
         env:
+          VERSION_NAME: ${{ steps.version-name.outcome }}
+          LOOKUP: ${{ steps.lookup.outcome }}
+          TAKE: ${{ steps.take.outcome }}
           PUBLISH: ${{ steps.publish.outcome }}
           ADDRESS: ${{ steps.publish.outputs.address }}
           AGAIN: ${{ steps.publish.outputs.again }}
