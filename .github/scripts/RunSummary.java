@@ -47,9 +47,7 @@ public class RunSummary {
                             new Row(
                                     "Tests of the steps with a fake docker command",
                                     tests(Path.of("build/pipeline-tests/fake-docker"))),
-                            new Row(
-                                    "Tests of the lookup with a fake registry",
-                                    tests(Path.of("build/pipeline-tests/fake-registry"))),
+                            new Row("Tests of the lookup with a fake registry", lookupTests()),
                             new Row("Broken copies of the steps caught by the tests", caught()));
                     default -> throw new IllegalArgumentException(
                             "Unknown part of the summary: style, tests, mutation, libraries, image, publish "
@@ -137,6 +135,14 @@ public class RunSummary {
         return copies == null || copies.isBlank() || caught == null || caught.isBlank()
                 ? NO_REPORT
                 : caught + " of " + copies;
+    }
+
+    /** These tests need WireMock: when it was not downloaded, they do not run, and the row says why. */
+    private static String lookupTests() throws IOException, XMLStreamException {
+        String jar = System.getenv("WIREMOCK_JAR");
+        return jar == null || jar.isBlank()
+                ? "not run: WireMock was not downloaded"
+                : tests(Path.of("build/pipeline-tests/fake-registry"));
     }
 
     private static String number(String variable) {

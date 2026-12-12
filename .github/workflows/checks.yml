@@ -283,6 +283,11 @@ jobs:
     name: Pipeline steps
     # Tests the scripts of the job Publish the image without the registry of GitHub and without a key; it needs no build.
     runs-on: ubuntu-latest
+    env:
+      # Fixed versions: a version once published on npm cannot be replaced.
+      BATS_VERSION: 1.13.0
+      BATS_SUPPORT_VERSION: 0.3.0
+      BATS_ASSERT_VERSION: 2.2.4
     steps:
       - name: Check out the code
         uses: actions/checkout@v6
@@ -291,32 +296,57 @@ jobs:
         with:
           distribution: temurin
           java-version: '25'
-      - name: Install bats-core and its helpers
-        # Fixed versions: a version once published on npm cannot be replaced.
-        run: |
-          npm install --no-save --no-package-lock --no-audit --no-fund --prefix "$RUNNER_TEMP/bats" bats@1.13.0 bats-support@0.3.0 bats-assert@2.2.4
-          echo "$RUNNER_TEMP/bats/node_modules/.bin" >> "$GITHUB_PATH"
-          echo "BATS_LIB_PATH=$RUNNER_TEMP/bats/node_modules" >> "$GITHUB_ENV"
-      - name: Download WireMock
-        # The version that the tests of the server use; the file is checked against the checksum published next to it.
+      - name: Read the version of WireMock
+        # The version that the tests of the server use.
         run: |
           version=$(sed -n "s/.*'org\.wiremock:wiremock-standalone:\([0-9.]*\)'.*/\1/p" build.gradle)
           if [ -z "$version" ]; then echo "The version of WireMock is not found in build.gradle."; exit 1; fi
-          url="https://repo1.maven.org/maven2/org/wiremock/wiremock-standalone/$version/wiremock-standalone-$version.jar"
-          jar="$RUNNER_TEMP/wiremock-standalone-$version.jar"
-          # A timeout or the answers 408, 429, 500, 502, 503 and 504 are tried again, up to four times.
-          curl --fail --silent --show-error --location --retry 4 --retry-connrefused --output "$jar" "$url"
-          sum=$(curl --fail --silent --show-error --location --retry 4 --retry-connrefused "$url.sha1" | grep -o -m 1 -E '^[0-9a-f]{40}')
-          echo "$sum  $jar" | sha1sum --check --strict
-          echo "WIREMOCK_JAR=$jar" >> "$GITHUB_ENV"
+          echo "WIREMOCK_VERSION=$version" >> "$GITHUB_ENV"
+      - name: Take bats-core and WireMock from the cache
+        id: tools
+        # npm and Maven Central are asked only when the cache has no copy for these versions.
+        uses: actions/cache@v6
+        with:
+          path: ${{ runner.temp }}/pipeline-tools
+          key: pipeline-tools-bats-${{ env.BATS_VERSION }}-${{ env.BATS_SUPPORT_VERSION }}-${{ env.BATS_ASSERT_VERSION }}-wiremock-${{ env.WIREMOCK_VERSION }}
+      - name: Install bats-core and its helpers
+        env:
+          FROM_CACHE: ${{ steps.tools.outputs.cache-hit }}
+        run: |
+          if [ "$FROM_CACHE" = true ]; then
+            echo "bats-core and its helpers are taken from the cache."
+          else
+            npm install --no-save --no-package-lock --no-audit --no-fund --prefix "$RUNNER_TEMP/pipeline-tools/bats" "bats@$BATS_VERSION" "bats-support@$BATS_SUPPORT_VERSION" "bats-assert@$BATS_ASSERT_VERSION"
+          fi
+          echo "$RUNNER_TEMP/pipeline-tools/bats/node_modules/.bin" >> "$GITHUB_PATH"
+          echo "BATS_LIB_PATH=$RUNNER_TEMP/pipeline-tools/bats/node_modules" >> "$GITHUB_ENV"
       - name: Test the steps with a fake docker command
         id: fake-docker
+        # These tests need no WireMock, so they run before it is downloaded.
         run: |
           mkdir -p build/pipeline-tests/fake-docker
           bats --print-output-on-failure --report-formatter junit --output build/pipeline-tests/fake-docker .github/tests/find-image.bats .github/tests/publish-image.bats
+      - name: Download WireMock
+        id: wiremock
+        if: ${{ !cancelled() && env.WIREMOCK_VERSION != '' }}
+        env:
+          FROM_CACHE: ${{ steps.tools.outputs.cache-hit }}
+        # The file is checked against the checksum published next to it; WIREMOCK_JAR is set only for a checked file.
+        run: |
+          jar="$RUNNER_TEMP/pipeline-tools/wiremock-standalone-$WIREMOCK_VERSION.jar"
+          if [ "$FROM_CACHE" = true ]; then
+            echo "WireMock $WIREMOCK_VERSION is taken from the cache."
+          else
+            url="https://repo1.maven.org/maven2/org/wiremock/wiremock-standalone/$WIREMOCK_VERSION/wiremock-standalone-$WIREMOCK_VERSION.jar"
+            # Any failure, an answer 404 included, is tried again up to four times, 15 seconds apart.
+            curl --fail --silent --show-error --location --retry 4 --retry-all-errors --retry-delay 15 --output "$jar" "$url"
+            sum=$(curl --fail --silent --show-error --location --retry 4 --retry-all-errors --retry-delay 15 "$url.sha1" | grep -o -m 1 -E '^[0-9a-f]{40}')
+            echo "$sum  $jar" | sha1sum --check --strict
+          fi
+          echo "WIREMOCK_JAR=$jar" >> "$GITHUB_ENV"
       - name: Test the lookup with the real docker buildx and a fake registry
         id: fake-registry
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && env.WIREMOCK_JAR != '' }}
         # The version of the tool goes to the log: these tests check its real messages.
         run: |
           docker buildx version
