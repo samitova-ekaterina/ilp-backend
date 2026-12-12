@@ -22,7 +22,8 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
-// What a signed-in person changes in the own account. The session of the request goes on after every change here.
+/** What a signed-in person changes in the own account. */
+// The session of the request goes on after every change here.
 @RestController
 @RequestMapping("/api/v1/users/me")
 public class AccountSettingsController {

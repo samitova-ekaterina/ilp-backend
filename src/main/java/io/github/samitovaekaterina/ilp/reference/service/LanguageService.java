@@ -7,6 +7,7 @@ import java.util.Optional;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+/** The languages of the application, read only. */
 @Service
 @Transactional(readOnly = true)
 public class LanguageService {
@@ -21,12 +22,10 @@ public class LanguageService {
         return languageRepository.findAllByOrderByNameAsc();
     }
 
-    /** For another module: the number of the row of the language with this code. */
     public Optional<Long> findIdByCode(String code) {
         return languageRepository.findByCode(code).map(Language::getId);
     }
 
-    /** For another module: the code of the language in the row with this number. */
     public Optional<String> findCodeById(Long id) {
         return languageRepository.findById(id).map(Language::getCode);
     }

@@ -52,9 +52,9 @@ public class PasswordChange {
     }
 
     /**
-     * Changes the password; the session the request came with goes on, the other sessions of the person end. Names
-     * every broken rule in one list with the faults the check of the form has found. Returns what the session that
-     * goes on holds from now on: it is let in by the new password.
+     * Refuses a wrong current password and a new password against the rules, in one list with the faults of the form,
+     * and every try during a pause. Ends the other sessions of the person, writes the event to the log and sends the
+     * owner a letter about the change after the answer.
      */
     public SessionStart change(
             Long userId,

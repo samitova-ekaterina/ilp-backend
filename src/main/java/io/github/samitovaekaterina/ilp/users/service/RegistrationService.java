@@ -97,8 +97,9 @@ public class RegistrationService {
     }
 
     /**
-     * Creates the account and returns who is now signed in; names every broken rule with its field, in one list with
-     * the faults the check of the form has found; refuses an address that is taken.
+     * Every broken rule comes in one list with the faults of the form; a taken address is refused, its owner gets a
+     * letter, and repeated attempts are paused. The registration is written to the event log, and the confirmation
+     * letter goes after the answer.
      */
     public SessionStart register(RegistrationCommand command, List<Violation> faultsOfTheForm) {
         List<Violation> violations = new ArrayList<>(faultsOfTheForm);

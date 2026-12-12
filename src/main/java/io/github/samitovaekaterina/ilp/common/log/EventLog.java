@@ -18,7 +18,6 @@ public final class EventLog {
         return new EventLog(LoggerFactory.getLogger(owner));
     }
 
-    /** Something a person has done. */
     public void event(String action, Long userId) {
         log.atInfo()
                 .addKeyValue("event.action", action)
@@ -27,7 +26,7 @@ public final class EventLog {
                 .log("{}: user {}", action, userId);
     }
 
-    /** Something the application has refused, by the name of the refusal; the user is given when one is known. */
+    /** The number of the user is null when the user is not known. */
     public void refusal(String action, ErrorCode reason, Long userId) {
         LoggingEventBuilder line = log.atWarn()
                 .addKeyValue("event.action", action)

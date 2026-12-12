@@ -36,7 +36,10 @@ public class CurrentPassword {
         this.passwordEncoder = passwordEncoder;
     }
 
-    /** Tells whether this is the password of the account; wrong ones in a row are paused, as at sign-in. */
+    /**
+     * Wrong passwords in a row bring a pause, during which every check is refused; a right password clears the count. A
+     * wrong password and a refusal are written to the event log.
+     */
     public boolean fits(AppUser user, String typed) {
         // Counted before it is checked: a session in the wrong hands must not serve to guess the password.
         Optional<Duration> pause = attemptCounter.tryAttempt(AttemptKind.PASSWORD_CHECK, user.getEmail());

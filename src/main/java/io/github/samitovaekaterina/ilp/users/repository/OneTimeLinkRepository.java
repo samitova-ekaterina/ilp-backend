@@ -12,6 +12,7 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.Repository;
 import org.springframework.data.repository.query.Param;
 
+/** The links from letters in the database. */
 public interface OneTimeLinkRepository extends Repository<OneTimeLink, Long> {
 
     OneTimeLink save(OneTimeLink link);

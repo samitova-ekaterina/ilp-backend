@@ -52,9 +52,8 @@ public class EmailConfirmation {
     }
 
     /**
-     * The letter that follows a saved change, a registration or a correction of the address: a new link, and the
-     * links sent to the user before stop working. An address confirmed in the meantime needs no letter: nothing is
-     * sent, and the change that has been saved stays a success.
+     * The earlier links stop working, and the letter goes after the answer. An address confirmed in the meantime gets
+     * no letter and no refusal; an account removed in the meantime is refused.
      */
     public void sendLetterTo(AppUser user) {
         try {
@@ -67,7 +66,10 @@ public class EmailConfirmation {
         }
     }
 
-    /** The value from the letter confirms the address; the link is used up in the same operation. */
+    /**
+     * Refuses a link used or replaced and one whose time has passed; a value from no letter is a fault of its field.
+     * The link is used up in the same operation, and the confirmation is written to the event log.
+     */
     @Transactional
     public void confirm(String value) {
         AppUser user = oneTimeLinks.use(value, LinkPurpose.EMAIL_CONFIRMATION);
@@ -78,7 +80,10 @@ public class EmailConfirmation {
         EVENTS.event(EMAIL_CONFIRMATION, user.getId());
     }
 
-    /** One more letter for a signed-in person whose address is not confirmed yet; repeated requests are paused. */
+    /**
+     * Refuses when the address is confirmed already or the account is gone, and every try during a pause. The earlier
+     * links stop working, and the letter goes after the answer.
+     */
     public void sendAgain(Long userId) {
         // A session may outlive its account by a moment; such a person is not signed in any more.
         AppUser user = accounts.findById(userId).orElseThrow(() -> new RefusalException(ErrorCode.UNAUTHENTICATED));

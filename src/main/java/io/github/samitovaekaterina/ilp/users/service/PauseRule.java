@@ -16,7 +16,10 @@ public final class PauseRule {
 
     private PauseRule() {}
 
-    // The first two failures pass freely; the third brings a minute, every next one twice as long, up to the limit.
+    /**
+     * The number counts the failures in a row, this one included: the first two bring no pause, the third a minute,
+     * every next one twice as long, up to the limit.
+     */
     public static Duration after(int failuresInARow) {
         if (failuresInARow < FAILURES_BEFORE_THE_FIRST_PAUSE) {
             return Duration.ZERO;

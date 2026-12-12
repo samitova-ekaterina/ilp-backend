@@ -56,9 +56,10 @@ public class EmailCorrection {
     }
 
     /**
-     * Replaces the address and sends a confirmation letter to the new one; the links sent to the earlier address
-     * stop working. Returns what the session of the request holds from now on: it is let in by the new address. A
-     * wrong current password is named in one list with the faults the check of the form has found.
+     * Refuses when the address is confirmed already or the new one is taken, and every try during a pause; a wrong
+     * current password comes in one list with the faults of the form. Closes the links sent to the earlier address and
+     * the other sessions of the person, writes the event to the log and sends the confirmation letter to the new
+     * address after the answer.
      */
     public SessionStart correct(
             Long userId,

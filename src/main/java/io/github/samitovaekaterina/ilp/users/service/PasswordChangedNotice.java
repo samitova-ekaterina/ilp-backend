@@ -27,6 +27,7 @@ public class PasswordChangedNotice {
         this.mailQueue = mailQueue;
     }
 
+    /** The letter is sent after the answer, apart from it. */
     public void sendTo(AppUser owner) {
         Locale language = LetterLanguage.of(owner, languageService);
         String subject = messages.getMessage(SUBJECT, null, language);

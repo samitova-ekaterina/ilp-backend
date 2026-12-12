@@ -10,7 +10,7 @@ public final class FormFaults {
 
     private FormFaults() {}
 
-    /** Every fault with its field and with the same name of the reason as in a form refused at once. */
+    /** The check must have found no fault of the whole form, only faults of fields. */
     public static List<Violation> of(Errors checkOfTheForm) {
         // Dropped silently, such a fault would let the form through.
         Assert.state(!checkOfTheForm.hasGlobalErrors(), "A fault of the whole form has no field to be named with");

@@ -6,6 +6,7 @@ import jakarta.persistence.Entity;
 import jakarta.persistence.Table;
 import org.hibernate.annotations.Immutable;
 
+/** A language of the application: its code and its name. */
 @Entity
 @Immutable
 @Table(schema = "core", name = "language")

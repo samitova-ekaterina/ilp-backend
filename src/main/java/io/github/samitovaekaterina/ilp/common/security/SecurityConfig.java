@@ -17,6 +17,7 @@ import org.springframework.security.web.csrf.CookieCsrfTokenRepository;
 import org.springframework.security.web.csrf.CsrfTokenRepository;
 import org.springframework.security.web.savedrequest.NullRequestCache;
 
+/** The rules of access: which addresses are open, how sessions are checked and how forged requests are refused. */
 @Configuration
 @EnableWebSecurity
 @EnableConfigurationProperties(SessionSettings.class)

@@ -46,8 +46,9 @@ public class SignInService {
     }
 
     /**
-     * Returns what the session of the person begins with, or refuses: a pause is on, or the address and the password
-     * do not fit.
+     * Refuses during a pause and when the address and the password do not fit, with one answer for both; a password
+     * longer than any accepted is a fault of its field. Also moves a person who has come of age by the day in UTC to
+     * the adults, replaces a hash made with weaker settings and writes the sign-in to the event log.
      */
     public SessionStart signIn(String typedEmail, String password) {
         String email = EmailAddress.normalize(typedEmail);

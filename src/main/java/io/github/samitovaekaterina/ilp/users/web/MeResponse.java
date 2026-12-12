@@ -6,6 +6,7 @@ import io.swagger.v3.oas.annotations.media.Schema;
 import java.util.List;
 import java.util.Set;
 
+/** What a signed-in person sees about the own account. */
 // Neither the number of the row nor the hash of the password: the screen needs neither.
 public record MeResponse(
         String email,

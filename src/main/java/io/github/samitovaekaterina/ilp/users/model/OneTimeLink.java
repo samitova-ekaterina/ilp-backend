@@ -58,12 +58,10 @@ public class OneTimeLink extends BaseEntity {
         return usedAt != null;
     }
 
-    /** The link works before this moment of its lifetime and no longer at it. */
     public boolean isExpiredAt(Instant moment) {
         return !moment.isBefore(expiresAt);
     }
 
-    /** The link has done its work, or a newer one has taken its place: it opens nothing any more. */
     public void use(Instant moment) {
         usedAt = moment;
     }

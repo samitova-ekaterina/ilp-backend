@@ -6,6 +6,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
+/** The list of countries a person chooses from at registration. */
 @RestController
 @RequestMapping("/api/v1/countries")
 public class CountryController {

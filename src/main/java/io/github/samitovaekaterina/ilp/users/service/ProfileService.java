@@ -33,6 +33,7 @@ public class ProfileService {
         this.languageService = languageService;
     }
 
+    /** Refuses a session whose account is gone. */
     public Profile findProfile(Long userId) {
         // A session may outlive its account by a moment; such a person is not signed in any more.
         AppUser user = accounts.findById(userId).orElseThrow(() -> new RefusalException(ErrorCode.UNAUTHENTICATED));
@@ -49,8 +50,8 @@ public class ProfileService {
     }
 
     /**
-     * Changes the name, the language of the screen and the time zone of the own account. What is null was not sent
-     * and stays as it is. One answer names every fault of what was sent.
+     * A null value was not sent and stays as it is; every fault of what was sent comes in one answer. A session whose
+     * sign-in data the account no longer has is refused and written to the event log.
      */
     public void change(
             Long userId, RequestSession session, String displayName, String interfaceLanguage, String timeZone) {

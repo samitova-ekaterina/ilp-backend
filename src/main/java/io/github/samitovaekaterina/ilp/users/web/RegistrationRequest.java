@@ -6,6 +6,7 @@ import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 
+/** The form of registration as the screen sends it. */
 public record RegistrationRequest(
         @NotBlank @Email @Size(max = 254) String email,
         @NotBlank String password,

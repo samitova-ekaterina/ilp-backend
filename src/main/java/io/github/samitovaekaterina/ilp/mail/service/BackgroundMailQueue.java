@@ -37,6 +37,7 @@ public class BackgroundMailQueue implements MailQueue, DisposableBean {
         this.sender = sender;
     }
 
+    /** While the application stops, the letter is sent at once: the caller waits for it. */
     @Override
     public void sendLater(Mail mail) {
         try {
@@ -66,7 +67,7 @@ public class BackgroundMailQueue implements MailQueue, DisposableBean {
         }
     }
 
-    /** The letters already taken are sent before the application stops. */
+    /** Waits at most {@code WAIT_AT_SHUTDOWN} for the letters already taken to be sent; the rest are not sent. */
     @Override
     public void destroy() {
         sender.shutdown();

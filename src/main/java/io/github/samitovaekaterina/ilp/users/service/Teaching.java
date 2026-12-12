@@ -23,7 +23,10 @@ public class Teaching {
         this.userSessions = userSessions;
     }
 
-    /** Returns what the session of the request has to remember now: the person with the role of a teacher. */
+    /**
+     * Refuses a person from the 14-17 group and a session whose sign-in data the account no longer has. Writes the
+     * event to the log; the other sessions of the person get the role at their next request.
+     */
     public SignedInUser start(Long userId, RequestSession session) {
         SignedInUser teacher = SignedInUsers.of(accounts.startTeaching(userId, session.signInMark()));
         EVENTS.event(TEACHING_START, userId);

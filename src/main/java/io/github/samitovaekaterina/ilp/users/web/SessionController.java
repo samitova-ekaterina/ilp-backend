@@ -18,6 +18,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
+/** Sign-in and sign-out: a session begins and ends. */
 @RestController
 @RequestMapping("/api/v1/sessions")
 public class SessionController {
