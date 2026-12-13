@@ -6,12 +6,12 @@ The rule behind this database is that a wrong row should be impossible to store,
 
 | Kind of rule | How many | What it protects | Example |
 |---|---|---|---|
-| Primary key | 61, one per table | Every row can be addressed | `pk_answer` |
-| Foreign key | 121 | A row cannot point to something that does not exist | `fk_answer__task`: an answer always belongs to an existing task |
-| `NOT NULL` | 282 of 404 columns | A value that must be known is known | `answer.answered_at` |
-| Unique constraint | 48 | What is unique by meaning stays unique | `uq_app_user__email` |
-| Partial unique index | 6 | Uniqueness that holds only for some rows | `uq_group_membership__active`: one open membership per learner and group |
-| Check constraint | 105 | Values and combinations of values make sense | `ck_homework__due_after_assigned` |
+| Primary key | 62, one per table | Every row can be addressed | `pk_answer` |
+| Foreign key | 122 | A row cannot point to something that does not exist | `fk_answer__task`: an answer always belongs to an existing task |
+| `NOT NULL` | 289 of 411 columns | A value that must be known is known | `answer.answered_at` |
+| Unique constraint | 50 | What is unique by meaning stays unique | `uq_app_user__email` |
+| Partial unique index | 7 | Uniqueness that holds only for some rows | `uq_group_membership__active`: one open membership per learner and group |
+| Check constraint | 108 | Values and combinations of values make sense | `ck_homework__due_after_assigned` |
 
 ### Empty values have a meaning
 
@@ -47,6 +47,7 @@ Some rules cannot be written as an ordinary unique constraint, because they hold
 |---|---|
 | `uq_consent__active` | A user has one consent in force of each kind; withdrawn consents stay as history |
 | `uq_group_membership__active` | A learner has one open membership in a group, but may leave and come back |
+| `uq_invitation__not_revoked` | A group has one invitation that is not revoked; revoked invitations stay as history in any number |
 | `uq_learning_link__open_triple` | One open link per learner, teacher and language |
 | `uq_learning_link__open_self_directed` | A self-directed learner has one open course per language. The previous index does not cover this, because the teacher is empty in such a link and empty values never collide |
 | `uq_material__folder_part` | Parts of a book are numbered without repetition inside a folder |
@@ -60,7 +61,7 @@ Every foreign key states what happens when the row it points to is deleted. Ther
 
 | Action | How many | When it is used | Example |
 |---|---|---|---|
-| `CASCADE` | 68 | The child has no meaning without the parent | Tasks go with their exercise, answers with their learning link |
+| `CASCADE` | 69 | The child has no meaning without the parent | Tasks go with their exercise, answers with their learning link |
 | `RESTRICT` | 37 | The parent must not disappear while it is in use | A reference value, a word used by a task, a folder with subfolders |
 | `SET NULL` | 16 | The child keeps its meaning without the parent | An answer stays when its homework assignment is removed; a closed link stays when the teacher erases the account |
 
@@ -88,9 +89,10 @@ A constraint protects one row or one relationship. A transaction protects a chan
 | A migration | A structure changed halfway cannot be repaired by hand reliably | PostgreSQL runs data definition statements inside transactions, and Liquibase applies each changeset in its own transaction. A failed changeset leaves nothing behind |
 | A change of an account: the password, the address, the profile, the mark of a teacher, the answer about statistics | Two requests at once must not write over each other: a copy of the row read before a new password was saved would bring the earlier password back | The application locks the row of the user (`SELECT ... FOR UPDATE`) at the start of every such operation and reads the row under the lock. The operations with one-time links lock the user first and the link after it, always in this order, so two of them never wait for each other. A change asked for in a session is written only when the row under the lock still holds the password and the address the session was let in by: a password set in the meantime by a letter, or an address corrected on another device, is not written over, and the request is refused. A link to confirm an address is given only when the row under the lock holds no confirmation yet. The moment of a change of an account, of a link and of a counted attempt is read after the locks the operation waits for, so the stored history keeps the order the changes were saved in: a consent is never withdrawn before it was given, a link is never closed at a moment before it was made |
 | A correction of an e-mail address that is not confirmed and the closing of the links sent to the earlier address | A link sent to the earlier address must not confirm the new one | The application writes both in one transaction |
+| Joining a group by its invitation, leaving a group and removing a learner from it | Two requests at once must not give a learner two memberships of one group or two open links with one teacher in one language, must not let a learner in by an invitation revoked in the meantime, and must neither leave a learning link open after its last group nor close it while it is still in a group | The application locks the rows always in one order: the account first, then the group, then the learning link; leaving and removing lock the group and then the link. The invitation is read under the lock of its group, so a revocation and a joining wait for each other, and the moment of the change is read after the locks. One class of the application changes the learning links and the memberships, and one class changes the accounts, each only under the lock of the row it changes: a test of the architecture (`ArchitectureTest`) fails when other code changes them or a change is made without the lock |
 | Refreshing the statistics summary | Readers must not see an empty or half-built summary | `REFRESH MATERIALIZED VIEW CONCURRENTLY` replaces the content in one step without blocking readers |
 
-The default isolation level of PostgreSQL, read committed, is sufficient for these cases. Two rules that could be broken by simultaneous sessions, one open link and one open membership, are enforced by unique indexes, which hold under any isolation level: the second session receives an error instead of creating a duplicate.
+The default isolation level of PostgreSQL, read committed, is sufficient for these cases. Three rules that could be broken by simultaneous sessions, one open link, one open membership and one invitation of a group that is not revoked, are also enforced by unique indexes, which hold under any isolation level: if the application ever failed to take its locks, the second session would receive an error instead of creating a duplicate.
 
 ## How the rules were checked
 

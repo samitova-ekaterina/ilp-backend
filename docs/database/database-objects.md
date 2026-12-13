@@ -8,6 +8,7 @@ Most of the logic of ILP lives in the application. A small part was placed in th
 | `core.v_app_user_masked` | View | `0042` | Users with masked e-mail address and name |
 | `core.v_note_masked` | View | `0042` | Notes without their text |
 | `core.v_material_expiring` | View | `0048` | What a learner is about to lose after a teacher erased the account |
+| `core.v_answer_outside_breaks` | View | `0057` | The answers of a learning link given while it went on, without its breaks |
 | `stats.mv_statistics_summary` | Materialized view | `0046` | Anonymous statistics by month, exercise type, scale and level |
 | `core.next_revision` | Function | `0043` | The next interval and ease factor of spaced repetition |
 | `core.log_level_change` with `trg_scale_level__log_level_change` | Trigger function and trigger | `0044` | Records every change of a level |
@@ -28,6 +29,12 @@ The view leaves out what must not be offered: records that are deferred, records
 ## The view of expiring materials
 
 When a teacher erases the account, materials that learners worked with are kept for a limited time. `core.v_material_expiring` answers the question the learner would ask: what exactly will disappear and when. For every learning link it gives the material, the last day it is kept and the number of the learner's answers and revision records that will go with it.
+
+## The view of answers outside the breaks
+
+A learner who leaves the last group of a teacher and joins a group of the teacher again later goes on with the same learning link, and the time away is kept as a break in `core.learning_link_break`. What the learner did meanwhile is not the work of the group. `core.v_answer_outside_breaks` gives the answers without those given within a break of their link and without those given after the end of a closed link, so a screen of the teacher that reads the answers through it does not show work done away from the group. A break includes its first moment and not its last: an answer given at the moment the learner came back belongs to the link.
+
+The view is created with `security_invoker`: it is read with the rights of the one who asks and not of its owner, so reading through it gives no more than reading `core.answer` itself.
 
 ## The statistics summary
 
@@ -76,7 +83,7 @@ When a whole account is erased, the procedure also deletes the sessions of the u
 
 | Object | `ilp_read` | `ilp_write` | `ilp_admin` |
 |---|---|---|---|
-| `v_revision_queue`, `v_material_expiring`, `mv_statistics_summary` | Read | Read | All |
+| `v_revision_queue`, `v_material_expiring`, `v_answer_outside_breaks`, `mv_statistics_summary` | Read | Read | All |
 | `v_app_user_masked`, `v_note_masked` | Read | — (reads the tables themselves) | All |
 | `next_revision` | Execute | Execute | Execute |
 | `erase_personal_data`, `purge_retained_materials`, `refresh_statistics_summary` | — | Execute | Execute |
@@ -94,3 +101,4 @@ Each object was tested on a database with test data, every test inside a transac
 | Erasure | An unconfirmed request is refused; one link is erased while the others stay; a learner with a private topic and a teacher with open links and nested folders are erased, although a plain `DELETE` fails for both; a failure injected at the last step leaves every row in place |
 | Retention | Without a choice the material is kept seven days; with 0 it is erased at once; with 90 and 365 it is kept that long; 366 is refused; after the period the clean-up removes the material and the answers, and the levels remain |
 | Summary | A new event appears after the refresh; the reading role may read and may not refresh |
+| Answers outside the breaks | An answer at the first moment of a break and one within it are left out, one at its last moment is shown; after the end of a closed link the answers are left out and come back when the link goes on; both roles may read the view. A test does this on every run of the checks: `GroupTablesIT` |

@@ -12,17 +12,18 @@ The project is a diploma project at the European Humanities University, academic
 
 | Path | What it is |
 |---|---|
-| [`src/main/resources/db/changelog/migrations/`](src/main/resources/db/changelog/migrations/) | 55 Liquibase migrations in plain SQL: structure, reference data, roles, test data, indexes, views, functions and procedures |
+| [`src/main/resources/db/changelog/migrations/`](src/main/resources/db/changelog/migrations/) | 57 Liquibase migrations in plain SQL: structure, reference data, roles, test data, indexes, views, functions and procedures |
 | [`src/main/resources/db/changelog/db.changelog-master.yaml`](src/main/resources/db/changelog/db.changelog-master.yaml) | The order in which the migrations are applied |
 | [`docs/database/`](docs/database/) | The documentation of the database; start with its [README](docs/database/README.md) |
 | [`docs/database/data-dictionary.md`](docs/database/data-dictionary.md) | The data dictionary: every table and column |
 | [`docs/database/schema.md`](docs/database/schema.md) | The logical schema in nine colour-coded blocks |
 | [`docs/database/schema.sql`](docs/database/schema.sql) | The whole structure as one SQL script |
+| [`tools/database-docs/`](tools/database-docs/README.md) | The program that draws the schema and writes the data dictionary from a database built by the migrations: `./gradlew databaseDocs` |
 | `liquibase.properties` | The name of the migration account and the location of the migrations; no address and no password |
 
 ## The database at a glance
 
-PostgreSQL 17, two schemas: `core` for operational data and `stats` for anonymous statistics. 61 tables, 121 foreign keys, 105 check constraints, 4 views and a materialized view, a trigger, 2 functions and 3 procedures.
+PostgreSQL 17, two schemas: `core` for operational data and `stats` for anonymous statistics. 62 tables, 122 foreign keys, 108 check constraints, 5 views and a materialized view, a trigger, 2 functions and 3 procedures.
 
 ## Roles
 
@@ -51,7 +52,7 @@ The steps assume PostgreSQL 17 and Liquibase 5 are installed. Neither the addres
    liquibase update
    ```
 
-   On an empty database the expected summary is `Run: 141, Previously run: 0`.
+   On an empty database the expected summary is `Run: 148, Previously run: 0`.
 
 3. To deploy without the test data, exclude the changesets marked with the context `test`:
 
@@ -59,7 +60,7 @@ The steps assume PostgreSQL 17 and Liquibase 5 are installed. Neither the addres
    liquibase update --context-filter="!test"
    ```
 
-   The expected summary is `Run: 133` and `Filtered out: 8`.
+   The expected summary is `Run: 140` and `Filtered out: 8`.
 
 4. Create the account of the application outside the repository and give it the writing role only:
 

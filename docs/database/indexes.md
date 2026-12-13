@@ -16,12 +16,12 @@ No index was added "just in case" on text, dates or flags.
 
 | What | How many |
 |---|---|
-| Foreign keys in the database | 121 |
+| Foreign keys in the database | 122 |
 | Already served by the index of a primary key or a unique constraint whose first column is the foreign key | 23 |
-| Indexed by an `ix_` index | 67 |
+| Indexed by an `ix_` index | 68 |
 | Left without an index on purpose: references to reference tables | 31 |
 | Indexes for queries | 8 |
-| All `ix_` indexes | 74 |
+| All `ix_` indexes | 75 |
 
 A check against the catalogue confirms that no foreign key to a working table is left without an index and that no `ix_` index repeats an index that already exists.
 
@@ -92,6 +92,7 @@ Indexes are the part of a database most worth revisiting with real data. When th
 | `core.invitation` | `ix_invitation__study_group` | `study_group_id` | `core.study_group` |
 | `core.learning_link` | `ix_learning_link__learner_user` | `learner_user_id` | `core.app_user` |
 | `core.learning_link` | `ix_learning_link__teacher_user` | `teacher_user_id` | `core.app_user` |
+| `core.learning_link_break` | `ix_learning_link_break__learning_link` | `learning_link_id` | `core.learning_link` |
 | `core.lesson` | `ix_lesson__learning_link` | `learning_link_id` | `core.learning_link` |
 | `core.lesson` | `ix_lesson__study_group` | `study_group_id` | `core.study_group` |
 | `core.lesson_exercise` | `ix_lesson_exercise__exercise` | `exercise_id` | `core.exercise` |

@@ -1,8 +1,8 @@
 # Data dictionary
 
-This file is generated from the database catalogue after all migrations (`0001`-`0055`). Table and column descriptions are the comments stored in the database itself (`COMMENT ON`), so the dictionary and the database cannot drift apart: when a migration changes a comment, the dictionary is regenerated.
+This file is generated from the database catalogue after all migrations (`0001`-`0057`) by the program in [`tools/database-docs`](../../tools/database-docs/README.md): it writes the sections of the tables, while the text above them and the introductions of the blocks are written by hand. Table and column descriptions are the comments stored in the database itself (`COMMENT ON`), so the dictionary and the database cannot drift apart: when a migration changes a comment, the dictionary is regenerated with `./gradlew databaseDocs`.
 
-The database has 61 tables in two schemas: `core` (60 tables: operational data and the two service tables of the session library) and `stats` (1 table, anonymous statistics). Views, functions and procedures are described in [database-objects.md](database-objects.md).
+The database has 62 tables in two schemas: `core` (61 tables: operational data and the two service tables of the session library) and `stats` (1 table, anonymous statistics). Views, functions and procedures are described in [database-objects.md](database-objects.md).
 
 ## How to read it
 
@@ -18,7 +18,7 @@ The database has 61 tables in two schemas: `core` (60 tables: operational data a
 | Block | Tables |
 |---|---|
 | [Reference data](#reference-data) | `country`, `language`, `cefr_level`, `scale`, `exercise_type`, `exercise_type_compatibility`, `flag_reason`, `error_type`, `policy_version`, `visual_style`, `pronunciation_variant` |
-| [Users and access](#users-and-access) | `app_user`, `consent`, `course`, `study_group`, `learning_link`, `group_membership`, `invitation`, `erasure_request`, `export_request`, `summary_link`, `feature_toggle`, `shown_tooltip`, `pronunciation_choice`, `learning_link_pseudonym`, `one_time_link`, `failed_attempt` |
+| [Users and access](#users-and-access) | `app_user`, `consent`, `course`, `study_group`, `learning_link`, `group_membership`, `invitation`, `erasure_request`, `export_request`, `summary_link`, `feature_toggle`, `shown_tooltip`, `pronunciation_choice`, `learning_link_pseudonym`, `one_time_link`, `failed_attempt`, `learning_link_break` |
 | [Materials and parsing](#materials-and-parsing) | `folder`, `material`, `parsing_run`, `topic`, `exercise`, `task`, `exercise_dependency`, `flag`, `image`, `presentation_item`, `word`, `word_pronunciation`, `task_target_word`, `exercise_target_word` |
 | [Lessons and homework](#lessons-and-homework) | `lesson`, `lesson_exercise`, `homework`, `homework_assignment`, `homework_exercise`, `homework_task` |
 | [Practice and revision](#practice-and-revision) | `answer`, `revision_record`, `topic_priority` |
@@ -262,6 +262,7 @@ User account. One account can combine the roles of teacher, learner and self-dir
 | `teaches` | boolean, default `false` | no |  | Whether the user acts as a teacher: true from registration for the role teacher, or switched on later in the settings. Only an adult may teach. |
 | `adult_from` | date | yes |  | Personal data. First day of the month after the 18th birthday: from this day the user is moved to the age group adult and the value is erased. NULL for an adult. The date of birth is not stored. |
 | `statistics_consent_question_pending` | boolean, default `false` | no |  | True from the moment the user is moved to the adult group until the user answers the question about the statistics consent anew. |
+| `learns` | boolean, default `false` | no |  | Whether the user acts as a learner: true from registration for the role learner, or switched on later by joining a group or in the settings. It is not switched off. |
 
 Constraints:
 
@@ -335,12 +336,15 @@ Group of learners of one teacher. A group studies one language.
 | `teacher_user_id` | bigint | no | FK → `core.app_user`, on delete CASCADE | Teacher who leads the group. |
 | `created_at` | timestamp with time zone | no |  | Moment of creation. |
 | `study_language_id` | bigint | no | FK → `core.language`, on delete RESTRICT | Language the group studies. |
+| `public_code` | text | no | UQ | Short random value that names the group in addresses and answers of the API instead of id: ten characters from the digits 2-9 and the capital letters except I, L and O. Given by the application when the group is created. |
 
 Constraints:
 
 - `pk_study_group`: `PRIMARY KEY (id)`
+- `uq_study_group__public_code`: `UNIQUE (public_code)`
 - `fk_study_group__study_language`: `FOREIGN KEY (study_language_id) REFERENCES core.language(id) ON DELETE RESTRICT`
 - `fk_study_group__teacher_user`: `FOREIGN KEY (teacher_user_id) REFERENCES core.app_user(id) ON DELETE CASCADE`
+- `ck_study_group__public_code`: `CHECK ((public_code ~ '^[2-9A-HJKMNP-Z]{10}$'::text))`
 
 Indexes besides those behind the constraints:
 
@@ -370,11 +374,13 @@ Learning link: a learner with a teacher, or a learner with an own course. Histor
 | `new_material_share` | numeric(3,2), default `0.10` | no |  | Share of new material in the daily queue, from 0 to 1. The learner can change it. |
 | `failures_before_deferral` | integer, default `8` | no |  | Number of failed attempts after which a task is deferred instead of being repeated. |
 | `access_until` | date | yes |  | Last day the learner may go on revising the exercises of a closed link with a teacher, at most 365 days after the end. NULL when no such access is left. |
+| `public_code` | text | no | UQ | Short random value that names the learning link in addresses and answers of the API instead of id: ten characters from the digits 2-9 and the capital letters except I, L and O. Given by the application when the link is created. |
 
 Constraints:
 
 - `pk_learning_link`: `PRIMARY KEY (id)`
 - `uq_learning_link__course`: `UNIQUE (course_id)`
+- `uq_learning_link__public_code`: `UNIQUE (public_code)`
 - `fk_learning_link__course`: `FOREIGN KEY (course_id) REFERENCES core.course(id) ON DELETE CASCADE`
 - `fk_learning_link__learner_user`: `FOREIGN KEY (learner_user_id) REFERENCES core.app_user(id) ON DELETE CASCADE`
 - `fk_learning_link__study_language`: `FOREIGN KEY (study_language_id) REFERENCES core.language(id) ON DELETE RESTRICT`
@@ -388,6 +394,7 @@ Constraints:
 - `ck_learning_link__level_decision_mode`: `CHECK ((level_decision_mode = ANY (ARRAY['self'::text, 'system'::text])))`
 - `ck_learning_link__link_kind`: `CHECK ((link_kind = ANY (ARRAY['with_teacher'::text, 'self_directed'::text])))`
 - `ck_learning_link__new_material_share_range`: `CHECK (((new_material_share >= (0)::numeric) AND (new_material_share <= (1)::numeric)))`
+- `ck_learning_link__public_code`: `CHECK ((public_code ~ '^[2-9A-HJKMNP-Z]{10}$'::text))`
 - `ck_learning_link__queue_decision_mode`: `CHECK ((queue_decision_mode = ANY (ARRAY['self'::text, 'system'::text])))`
 - `ck_learning_link__teacher_present`: `CHECK (((link_kind <> 'with_teacher'::text) OR (teacher_user_id IS NOT NULL) OR (ended_at IS NOT NULL)))`
 - `ck_learning_link__total_course_hours_positive`: `CHECK ((total_course_hours > 0))`
@@ -432,7 +439,7 @@ Invitation to join a group by a link.
 |---|---|---|---|---|
 | `id` | bigint, identity | no | PK | Surrogate key. |
 | `study_group_id` | bigint | no | FK → `core.study_group`, on delete CASCADE | Group the invitation leads to. |
-| `code` | text | no | UQ | Random value from which the link address is built. |
+| `code` | text | no | UQ | Code of the invitation, typed by a learner or carried by the link: eight characters from the digits 2-9 and the capital letters except I, L and O, stored without the hyphen it is shown with. |
 | `valid_until` | timestamp with time zone | no |  | Moment until which the invitation is valid. |
 | `revoked_at` | timestamp with time zone | yes |  | Moment the invitation was revoked. NULL while not revoked. |
 
@@ -445,6 +452,7 @@ Constraints:
 Indexes besides those behind the constraints:
 
 - `ix_invitation__study_group`: `(study_group_id)`
+- `uq_invitation__not_revoked` (unique): `(study_group_id) WHERE (revoked_at IS NULL)`
 
 ### core.erasure_request
 
@@ -630,12 +638,12 @@ Indexes besides those behind the constraints:
 
 ### core.failed_attempt
 
-Count of attempts in a row for one address: wrong passwords at sign-in, registrations with an address that is taken, requests for a letter and wrong current passwords in the settings. Kept also for an address nobody has registered.
+Count of attempts in a row for one address: wrong passwords at sign-in, registrations with an address that is taken, requests for a letter, wrong current passwords in the settings and codes of invitations sent by a signed-in user. Kept also for an address nobody has registered.
 
 | Column | Type | Null | Key | Description |
 |---|---|---|---|---|
 | `id` | bigint, identity | no | PK | Surrogate key. |
-| `attempt_kind` | text | no |  | What is counted: sign_in, registration, letter_request or password_check. |
+| `attempt_kind` | text | no |  | What is counted: sign_in, registration, letter_request, password_check or invitation_code. |
 | `subject_hash` | text | no |  | SHA-256 hash of the e-mail address in lower case, as hex. The address itself is not stored: the table also counts attempts for addresses of people who never registered. |
 | `failures` | integer | no |  | Number of failed attempts in a row. |
 | `paused_until` | timestamp with time zone | yes |  | Moment until which further attempts are refused. NULL while no pause was set. |
@@ -645,13 +653,34 @@ Constraints:
 
 - `pk_failed_attempt`: `PRIMARY KEY (id)`
 - `uq_failed_attempt__kind_subject`: `UNIQUE (attempt_kind, subject_hash)`
-- `ck_failed_attempt__attempt_kind`: `CHECK ((attempt_kind = ANY (ARRAY['sign_in'::text, 'registration'::text, 'letter_request'::text, 'password_check'::text])))`
+- `ck_failed_attempt__attempt_kind`: `CHECK ((attempt_kind = ANY (ARRAY['sign_in'::text, 'registration'::text, 'letter_request'::text, 'password_check'::text, 'invitation_code'::text])))`
 - `ck_failed_attempt__failures_positive`: `CHECK ((failures > 0))`
 - `ck_failed_attempt__subject_hash_format`: `CHECK ((subject_hash ~ '^[0-9a-f]{64}$'::text))`
 
 Indexes besides those behind the constraints:
 
 - `ix_failed_attempt__last_failure_at`: `(last_failure_at)`
+
+### core.learning_link_break
+
+Break of a learning link with a teacher: from the end of the link, when the learner left the last group of the teacher in its language, to the moment the learner joined a group of the teacher again and the link went on.
+
+| Column | Type | Null | Key | Description |
+|---|---|---|---|---|
+| `id` | bigint, identity | no | PK | Surrogate key. |
+| `learning_link_id` | bigint | no | FK → `core.learning_link`, on delete CASCADE | The learning link that had the break. |
+| `started_at` | timestamp with time zone | no |  | The moment the link ended: the learner left the last group of the teacher or was removed from it. |
+| `ended_at` | timestamp with time zone | no |  | The moment the learner joined a group of the teacher again and the link went on. |
+
+Constraints:
+
+- `pk_learning_link_break`: `PRIMARY KEY (id)`
+- `fk_learning_link_break__learning_link`: `FOREIGN KEY (learning_link_id) REFERENCES core.learning_link(id) ON DELETE CASCADE`
+- `ck_learning_link_break__ended_after_started`: `CHECK ((ended_at > started_at))`
+
+Indexes besides those behind the constraints:
+
+- `ix_learning_link_break__learning_link`: `(learning_link_id)`
 
 ## Materials and parsing
 
