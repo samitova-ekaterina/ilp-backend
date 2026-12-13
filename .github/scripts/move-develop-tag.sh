@@ -60,11 +60,21 @@ if [[ "$before" = "$address" ]]; then
   echo "The tag develop already names the image of $target; nothing is written."
   echo "develop=kept" >> "$GITHUB_OUTPUT"
 else
+  # From here on a failure may leave the tag on the image before or on the new one: the summary then says the move is not confirmed.
+  echo "attempt=$target" >> "$GITHUB_OUTPUT"
   # Without this option the command would wrap the image into a new list with another checksum.
-  docker buildx imagetools create --prefer-index=false --tag "$IMAGE:develop" "$address"
-  moving="$IMAGE@$(docker buildx imagetools inspect "$IMAGE:develop" | awk '/^Digest:/ {print $2; exit}')"
+  if ! docker buildx imagetools create --prefer-index=false --tag "$IMAGE:develop" "$address"; then
+    echo "The write of the tag develop failed; whether it moved to the image of $target is not known."
+    exit 1
+  fi
+  if ! docker buildx imagetools inspect "$IMAGE:develop" > "$log" 2>&1; then
+    cat "$log"
+    echo "The tag develop was written, but the registry did not show it afterwards; whether it names the image of $target is not known."
+    exit 1
+  fi
+  moving="$IMAGE@$(awk '/^Digest:/ {print $2; exit}' "$log")"
   if [[ "$moving" != "$address" ]]; then
-    echo "The tag develop does not name the image of $target: '$moving'."
+    echo "The tag develop does not name the image of $target after the write: '$moving'."
     exit 1
   fi
   echo "The tag develop names the image of $target now."

@@ -490,6 +490,7 @@ jobs:
         shell: bash
         env:
           TAG: ${{ steps.tag.outcome }}
+          ATTEMPT: ${{ steps.tag.outputs.attempt }}
           DEVELOP: ${{ steps.tag.outputs.develop }}
           COMMIT: ${{ steps.tag.outputs.commit }}
           ADDRESS: ${{ steps.tag.outputs.address }}

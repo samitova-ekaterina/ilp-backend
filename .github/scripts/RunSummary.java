@@ -103,18 +103,30 @@ public class RunSummary {
 
     /** The tag develop names the image of the newest commit of develop whose image is published, not always this commit. */
     private static String developTag() {
+        String state = String.valueOf(System.getenv("TAG"));
+        if (!SUCCESS.equals(state)) {
+            return stoppedTag(state);
+        }
         String commit = System.getenv("COMMIT");
         String address = System.getenv("ADDRESS");
-        if (!SUCCESS.equals(System.getenv("TAG"))
-                || commit == null
-                || commit.isBlank()
-                || address == null
-                || address.isBlank()) {
-            return "failure".equals(System.getenv("TAG")) ? "not moved: the step failed, the log says why" : "not moved";
+        if (commit == null || commit.isBlank() || address == null || address.isBlank()) {
+            return NO_REPORT;
         }
         String which = commit.equals(System.getenv("GITHUB_SHA")) ? "this commit" : "a newer commit of develop";
-        String state = "moved".equals(System.getenv("DEVELOP")) ? "moved to" : "already names";
-        return state + " the image of " + which + " `" + commit + "`: `" + address + "`";
+        String done = "moved".equals(System.getenv("DEVELOP")) ? "moved to" : "already names";
+        return done + " the image of " + which + " `" + commit + "`: `" + address + "`";
+    }
+
+    /** After the write has begun, a stopped step may leave the tag on the image before or on the new one. */
+    private static String stoppedTag(String state) {
+        if (!"failure".equals(state) && !"cancelled".equals(state)) {
+            return "not moved";
+        }
+        String attempt = System.getenv("ATTEMPT");
+        return attempt == null || attempt.isBlank()
+                ? "not moved: the step stopped before the write, the log says why"
+                : "not confirmed: the step stopped after it began to write the tag to the image of the commit `"
+                        + attempt + "`; the log says why";
     }
 
     /** When a step before the publishing one fails, the publishing step is skipped; the summary names the reason. */

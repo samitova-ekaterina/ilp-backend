@@ -82,6 +82,12 @@ breaks "a tag that already names the image is written again" move-develop-tag.sh
   'if [[ "$before" = "$address" ]]; then' 'if false; then'
 breaks "the tag develop is not compared with the checksum after the write" move-develop-tag.sh "$tests/move-develop-tag.bats" \
   'if [[ "$moving" != "$address" ]]; then' 'if false; then'
+breaks "the start of the write is not marked in the step output" move-develop-tag.sh "$tests/move-develop-tag.bats" \
+  'echo "attempt=$target" >> "$GITHUB_OUTPUT"' ':'
+breaks "a failed write of the tag is passed over" move-develop-tag.sh "$tests/move-develop-tag.bats" \
+  'if ! docker buildx imagetools create --prefer-index=false --tag "$IMAGE:develop" "$address"; then' 'if ! docker buildx imagetools create --prefer-index=false --tag "$IMAGE:develop" "$address" && false; then'
+breaks "a failed read after the write is taken for a tag on another image" move-develop-tag.sh "$tests/move-develop-tag.bats" \
+  'if ! docker buildx imagetools inspect "$IMAGE:develop" > "$log" 2>&1; then' 'if false; then'
 
 echo "Broken copies caught by the tests: $caught of $copies."
 if [[ -n "${GITHUB_OUTPUT:-}" ]]; then

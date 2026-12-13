@@ -28,7 +28,7 @@ OLDER=2222222222222222222222222222222222222222
   assert_equal "$(calls_of "^buildx imagetools create --prefer-index=false --tag $IMAGE:develop $IMAGE@$DIGEST_A\$")" 1
   assert_equal "$(calls_of 'imagetools create')" 1
   assert_equal "$(calls_of 'imagetools inspect')" 4
-  assert_equal "$(step_output)" $'develop=moved\ncommit='"$GITHUB_SHA"$'\naddress='"$IMAGE@$DIGEST_A"
+  assert_equal "$(step_output)" $'attempt='"$GITHUB_SHA"$'\ndevelop=moved\ncommit='"$GITHUB_SHA"$'\naddress='"$IMAGE@$DIGEST_A"
 }
 
 @test "a newer commit without an image, whose checks are red, does not keep the tag on an older image" {
@@ -41,7 +41,7 @@ OLDER=2222222222222222222222222222222222222222
   run bash "$MOVE_DEVELOP_TAG"
   assert_success
   assert_equal "$(calls_of "^buildx imagetools create --prefer-index=false --tag $IMAGE:develop $IMAGE@$DIGEST_A\$")" 1
-  assert_equal "$(step_output)" $'develop=moved\ncommit='"$GITHUB_SHA"$'\naddress='"$IMAGE@$DIGEST_A"
+  assert_equal "$(step_output)" $'attempt='"$GITHUB_SHA"$'\ndevelop=moved\ncommit='"$GITHUB_SHA"$'\naddress='"$IMAGE@$DIGEST_A"
 }
 
 @test "a run of an older commit that ends late sets the tag on the newest commit with an image, not on its own" {
@@ -55,7 +55,7 @@ OLDER=2222222222222222222222222222222222222222
   assert_output --partial "The tag follows the newest commit of develop with an image, not the commit of this run, $GITHUB_SHA."
   assert_equal "$(calls_of "^buildx imagetools create --prefer-index=false --tag $IMAGE:develop $IMAGE@$DIGEST_B\$")" 1
   assert_equal "$(calls_of 'imagetools create')" 1
-  assert_equal "$(step_output)" $'develop=moved\ncommit='"$NEWER"$'\naddress='"$IMAGE@$DIGEST_B"
+  assert_equal "$(step_output)" $'attempt='"$NEWER"$'\ndevelop=moved\ncommit='"$NEWER"$'\naddress='"$IMAGE@$DIGEST_B"
 }
 
 @test "a tag that already names the image of the newest commit is not written again" {
@@ -77,7 +77,7 @@ OLDER=2222222222222222222222222222222222222222
   run bash "$MOVE_DEVELOP_TAG"
   assert_success
   assert_equal "$(calls_of "^buildx imagetools create --prefer-index=false --tag $IMAGE:develop $IMAGE@$DIGEST_A\$")" 1
-  assert_equal "$(step_output)" $'develop=moved\ncommit='"$GITHUB_SHA"$'\naddress='"$IMAGE@$DIGEST_A"
+  assert_equal "$(step_output)" $'attempt='"$GITHUB_SHA"$'\ndevelop=moved\ncommit='"$GITHUB_SHA"$'\naddress='"$IMAGE@$DIGEST_A"
 }
 
 @test "a refusal of the registry on the way is not taken for a commit without an image and leaves the tag" {
@@ -122,8 +122,8 @@ OLDER=2222222222222222222222222222222222222222
   answer 4 0 "$(description "$DIGEST_B" "$IMAGE:develop")" "$IMAGE:develop"
   run bash "$MOVE_DEVELOP_TAG"
   assert_failure
-  assert_output --partial "The tag develop does not name the image of $GITHUB_SHA"
-  assert_equal "$(step_output)" ""
+  assert_output --partial "The tag develop does not name the image of $GITHUB_SHA after the write"
+  assert_equal "$(step_output)" "attempt=$GITHUB_SHA"
 }
 
 @test "a checksum of the image that is not read fails the step without moving the tag" {
@@ -152,4 +152,29 @@ OLDER=2222222222222222222222222222222222222222
   assert_equal "$(git_calls '^rev-list ')" 0
   assert_equal "$(calls_of 'imagetools')" 0
   assert_equal "$(step_output)" ""
+}
+
+@test "a failed read of the tag after the write says that the move is not known and marks the start of the write" {
+  answer 1 0 "$(description "$DIGEST_A")" "$IMAGE:$GITHUB_SHA"
+  answer 2 0 "$(description "$DIGEST_A")" "$IMAGE:$GITHUB_SHA"
+  answer 3 0 "$(description "$DIGEST_B" "$IMAGE:develop")" "$IMAGE:develop"
+  answer 4 1 "$(status_error '503 Service Unavailable')" "$IMAGE:develop"
+  run bash "$MOVE_DEVELOP_TAG"
+  assert_failure
+  assert_output --partial "The tag develop was written, but the registry did not show it afterwards; whether it names the image of $GITHUB_SHA is not known."
+  refute_output --partial "does not name the image"
+  assert_equal "$(calls_of 'imagetools create')" 1
+  assert_equal "$(step_output)" "attempt=$GITHUB_SHA"
+}
+
+@test "a failed write of the tag says that the move is not known and marks the start of the write" {
+  echo 1 > "$FAKE_DOCKER/create.code"
+  answer 1 0 "$(description "$DIGEST_A")" "$IMAGE:$GITHUB_SHA"
+  answer 2 0 "$(description "$DIGEST_A")" "$IMAGE:$GITHUB_SHA"
+  answer 3 0 "$(description "$DIGEST_B" "$IMAGE:develop")" "$IMAGE:develop"
+  run bash "$MOVE_DEVELOP_TAG"
+  assert_failure
+  assert_output --partial "The write of the tag develop failed; whether it moved to the image of $GITHUB_SHA is not known."
+  assert_equal "$(calls_of 'imagetools inspect')" 3
+  assert_equal "$(step_output)" "attempt=$GITHUB_SHA"
 }
