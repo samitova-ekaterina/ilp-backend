@@ -2,11 +2,19 @@ package io.github.samitovaekaterina.ilp.groups;
 
 import io.github.samitovaekaterina.ilp.common.code.RandomCodes;
 import io.github.samitovaekaterina.ilp.common.time.TestClock;
+import io.github.samitovaekaterina.ilp.groups.model.GroupMembership;
 import io.github.samitovaekaterina.ilp.groups.model.Invitation;
+import io.github.samitovaekaterina.ilp.groups.model.LearningLink;
+import io.github.samitovaekaterina.ilp.groups.model.LearningLinkBreak;
 import io.github.samitovaekaterina.ilp.groups.model.StudyGroup;
+import io.github.samitovaekaterina.ilp.groups.repository.GroupMembershipRepository;
 import io.github.samitovaekaterina.ilp.groups.repository.InvitationRepository;
+import io.github.samitovaekaterina.ilp.groups.repository.LearningLinkBreakRepository;
+import io.github.samitovaekaterina.ilp.groups.repository.LearningLinkRepository;
 import io.github.samitovaekaterina.ilp.groups.repository.StudyGroupRepository;
+import io.github.samitovaekaterina.ilp.groups.service.GroupJoining;
 import io.github.samitovaekaterina.ilp.groups.service.GroupSettings;
+import io.github.samitovaekaterina.ilp.groups.service.LearningLinks;
 import io.github.samitovaekaterina.ilp.groups.service.StudyGroups;
 import io.github.samitovaekaterina.ilp.groups.service.TeacherGroups;
 import io.github.samitovaekaterina.ilp.users.TestRegistration;
@@ -37,6 +45,9 @@ public final class TestGroups {
 
     public static final Duration INVITATION_LIFETIME = Duration.ofDays(14);
 
+    // The links that existed before a test began a year before it.
+    private static final Instant NOW_OF_A_LINK = TestRegistration.NOW.minus(Duration.ofDays(365));
+
     public final TestRegistration registration = new TestRegistration();
 
     public final TestClock clock = new TestClock(TestRegistration.NOW);
@@ -48,12 +59,27 @@ public final class TestGroups {
     /** The numbers of the groups whose rows were locked, in the order of the locks. */
     public final List<Long> lockedGroups = new ArrayList<>();
 
+    public final List<LearningLink> savedLinks = new ArrayList<>();
+
+    public final List<GroupMembership> savedMemberships = new ArrayList<>();
+
+    public final List<LearningLinkBreak> savedBreaks = new ArrayList<>();
+
+    /** The numbers of the learning links whose rows were locked, in the order of the locks. */
+    public final List<Long> lockedLinks = new ArrayList<>();
+
     /** Set by a test: the group is gone when its row is to be locked, as when the account of its teacher is removed. */
     public boolean theGroupIsGoneAtTheLock;
 
     private long lastGroupId;
 
     private long lastInvitationId;
+
+    private long lastLinkId;
+
+    private long lastMembershipId;
+
+    private long lastBreakId;
 
     // Gives 0, 1, 2 and so on, so the codes follow the alphabet from its start.
     private final RandomGenerator source = new RandomGenerator() {
@@ -73,6 +99,25 @@ public final class TestGroups {
 
     public TeacherGroups teacherGroups() {
         return new TeacherGroups(studyGroups(), registration.languages());
+    }
+
+    public GroupJoining groupJoining() {
+        return new GroupJoining(
+                learningLinks(), registration.invitationCodeAttempts(clock), registration.learning(clock));
+    }
+
+    public LearningLinks learningLinks() {
+        return new LearningLinks(
+                new Groups(),
+                new Invitations(),
+                new Links(),
+                new Memberships(),
+                new Breaks(),
+                registration.accounts(clock),
+                registration.learning(clock),
+                registration.languages(),
+                new RandomCodes(source),
+                clock);
     }
 
     public StudyGroups studyGroups() {
@@ -99,6 +144,29 @@ public final class TestGroups {
         ReflectionTestUtils.setField(invitation, "id", ++lastInvitationId);
         savedInvitations.add(invitation);
         return invitation;
+    }
+
+    /** A learning link of the learner with the teacher in English that existed before the test; open without an end. */
+    public LearningLink linkOf(long learnerId, long teacherId, String publicCode, Instant endedAt) {
+        LearningLink link = LearningLink.withTeacher(learnerId, teacherId, ID_OF_ENGLISH, publicCode, NOW_OF_A_LINK);
+        ReflectionTestUtils.setField(link, "id", ++lastLinkId);
+        ReflectionTestUtils.setField(link, "endedAt", endedAt);
+        savedLinks.add(link);
+        return link;
+    }
+
+    /** A membership of the link in the group that existed before the test and has not ended. */
+    public GroupMembership membershipOf(LearningLink link, StudyGroup group) {
+        GroupMembership membership = new GroupMembership(link.getId(), group.getId(), NOW_OF_A_LINK);
+        ReflectionTestUtils.setField(membership, "id", ++lastMembershipId);
+        savedMemberships.add(membership);
+        return membership;
+    }
+
+    public List<GroupMembership> membershipsOf(LearningLink link) {
+        return savedMemberships.stream()
+                .filter(membership -> membership.getLearningLinkId().equals(link.getId()))
+                .toList();
     }
 
     public List<Invitation> notRevokedOf(StudyGroup group) {
@@ -129,6 +197,11 @@ public final class TestGroups {
         @Override
         public boolean existsByPublicCode(String publicCode) {
             return savedGroups.stream().anyMatch(group -> group.getPublicCode().equals(publicCode));
+        }
+
+        @Override
+        public Optional<StudyGroup> findById(Long id) {
+            return savedGroup(id);
         }
 
         @Override
@@ -195,9 +268,109 @@ public final class TestGroups {
         }
 
         @Override
+        public Optional<Invitation> findByCode(String code) {
+            return savedInvitations.stream()
+                    .filter(invitation -> invitation.getCode().equals(code))
+                    .findFirst();
+        }
+
+        @Override
+        public Optional<Long> findStudyGroupIdByCode(String code) {
+            return findByCode(code).map(Invitation::getStudyGroupId);
+        }
+
+        @Override
         public void revokeNotRevoked(Long studyGroupId, Instant moment) {
             findByStudyGroupIdAndRevokedAtIsNull(studyGroupId)
                     .ifPresent(invitation -> ReflectionTestUtils.setField(invitation, "revokedAt", moment));
+        }
+    }
+
+    private final class Links implements LearningLinkRepository {
+
+        @Override
+        public LearningLink save(LearningLink link) {
+            // What the database does: of the links of a learner with a teacher in a language one at most is open.
+            boolean anotherIsOpen = savedLinks.stream()
+                    .anyMatch(other -> other.getEndedAt() == null
+                            && other.getLearnerUserId().equals(link.getLearnerUserId())
+                            && link.getTeacherUserId().equals(other.getTeacherUserId())
+                            && other.getStudyLanguageId().equals(link.getStudyLanguageId()));
+            if (anotherIsOpen) {
+                throw new DataIntegrityViolationException("uq_learning_link__open_triple");
+            }
+            ReflectionTestUtils.setField(link, "id", ++lastLinkId);
+            savedLinks.add(link);
+            return link;
+        }
+
+        @Override
+        public boolean existsByPublicCode(String publicCode) {
+            return savedLinks.stream().anyMatch(link -> link.getPublicCode().equals(publicCode));
+        }
+
+        @Override
+        public List<Long> findIdsOf(Long learnerId, Long teacherId, Long languageId) {
+            return savedLinks.stream()
+                    .filter(link -> link.getLearnerUserId().equals(learnerId)
+                            && teacherId.equals(link.getTeacherUserId())
+                            && link.getStudyLanguageId().equals(languageId))
+                    .sorted(Comparator.comparing(
+                                    LearningLink::getEndedAt, Comparator.nullsFirst(Comparator.<Instant>reverseOrder()))
+                            .thenComparing(LearningLink::getId, Comparator.<Long>reverseOrder()))
+                    .map(LearningLink::getId)
+                    .toList();
+        }
+
+        // A stand-in has no rows to lock: it remembers that the lock was asked for.
+        @Override
+        public Optional<LearningLink> lockById(Long id) {
+            lockedLinks.add(id);
+            return Optional.of(savedLink(id));
+        }
+
+        private LearningLink savedLink(Long id) {
+            return savedLinks.stream()
+                    .filter(link -> link.getId().equals(id))
+                    .findFirst()
+                    .orElseThrow();
+        }
+    }
+
+    private final class Memberships implements GroupMembershipRepository {
+
+        @Override
+        public GroupMembership save(GroupMembership membership) {
+            // What the database does: a learning link is in a group once at a time.
+            if (existsByLearningLinkIdAndStudyGroupIdAndLeftAtIsNull(
+                    membership.getLearningLinkId(), membership.getStudyGroupId())) {
+                throw new DataIntegrityViolationException("uq_group_membership__active");
+            }
+            ReflectionTestUtils.setField(membership, "id", ++lastMembershipId);
+            savedMemberships.add(membership);
+            return membership;
+        }
+
+        @Override
+        public boolean existsByLearningLinkIdAndStudyGroupIdAndLeftAtIsNull(Long learningLinkId, Long studyGroupId) {
+            return savedMemberships.stream()
+                    .anyMatch(membership -> membership.getLearningLinkId().equals(learningLinkId)
+                            && membership.getStudyGroupId().equals(studyGroupId)
+                            && membership.getLeftAt() == null);
+        }
+    }
+
+    private final class Breaks implements LearningLinkBreakRepository {
+
+        @Override
+        public LearningLinkBreak save(LearningLinkBreak linkBreak) {
+            // What the database does: a break lasts some time.
+            if (!linkBreak.getEndedAt().isAfter(linkBreak.getStartedAt())) {
+                throw new DataIntegrityViolationException("ck_learning_link_break__ended_after_started");
+            }
+            ReflectionTestUtils.setField(linkBreak, "id", ++lastBreakId);
+            savedBreaks.add(linkBreak);
+            return linkBreak;
         }
     }
 }

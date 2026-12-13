@@ -104,9 +104,12 @@ A refusal by a rule of the application has a name of its own:
 | 409 | `user.email-already-confirmed` | A request for one more confirmation letter when the e-mail address is already confirmed, also when it was confirmed while the request was being answered. A correction of the address in the settings when the address is confirmed before the correction is saved; an address confirmed after that ends the correction as a success, without a letter |
 | 409 | `auth.link-expired` | The value from a letter belongs to a link whose time has passed. A new letter gives a new link |
 | 409 | `auth.link-used` | The value from a letter belongs to a link that was already used or that a newer letter has replaced |
-| 429 | `auth.too-many-attempts` | Too many attempts in a row for one e-mail address: failed sign-ins, registrations with a taken address, requests for a letter or wrong current passwords in the settings. The `Retry-After` header holds the number of seconds until the next attempt is accepted |
+| 409 | `invitation.revoked` | The code belongs to an invitation the teacher has revoked, also when its time has passed as well |
+| 409 | `invitation.expired` | The code belongs to an invitation whose time has passed. The teacher can give a new one |
+| 409 | `invitation.own-group` | The teacher of a group sends the code of its own invitation: a teacher cannot join the own group |
+| 429 | `auth.too-many-attempts` | Too many attempts in a row for one e-mail address: failed sign-ins, registrations with a taken address, requests for a letter, wrong current passwords in the settings or codes of invitations without joining. The `Retry-After` header holds the number of seconds until the next attempt is accepted |
 
-A value that stands in no link is answered as invalid input: the field `value` with the reason `unknown`. A wrong current password in the settings is answered the same way, not as 401: the field `currentPassword` with the reason `incorrect`.
+A value that stands in no link is answered as invalid input: the field `value` with the reason `unknown`; a code that belongs to no invitation, the same way under the field `code`. A wrong current password in the settings is answered the same way, not as 401: the field `currentPassword` with the reason `incorrect`.
 
 The names of errors are kept in one place, the enum `ErrorCode`. The response never contains a stack trace, a class name or the text of a database query: these go to the log only.
 

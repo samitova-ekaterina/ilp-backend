@@ -12,6 +12,7 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.function.Function;
@@ -120,6 +121,11 @@ public final class TestLinks {
         @Override
         public Optional<AppUser> findById(Long id) {
             return Optional.empty();
+        }
+
+        @Override
+        public List<AppUser> findByIdIn(Collection<Long> ids) {
+            return List.of();
         }
 
         @Override

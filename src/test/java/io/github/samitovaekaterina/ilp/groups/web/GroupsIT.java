@@ -14,6 +14,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.github.samitovaekaterina.ilp.IntegrationTestBase;
+import io.github.samitovaekaterina.ilp.TestLocks;
 import io.github.samitovaekaterina.ilp.TestPeople;
 import io.github.samitovaekaterina.ilp.common.log.CapturedLog;
 import io.github.samitovaekaterina.ilp.groups.service.CurrentInvitation;
@@ -26,9 +27,6 @@ import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.AfterEach;
@@ -39,7 +37,6 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.transaction.PlatformTransactionManager;
-import org.springframework.transaction.support.TransactionTemplate;
 
 class GroupsIT extends IntegrationTestBase {
 
@@ -51,9 +48,6 @@ class GroupsIT extends IntegrationTestBase {
 
     private static final ObjectMapper JSON = new ObjectMapper();
 
-    // Only the border of a test that has gone wrong: a test that works goes on as soon as the database tells it to.
-    private static final Duration AT_MOST = Duration.ofSeconds(10);
-
     @Autowired
     private MockMvc mockMvc;
 
@@ -63,11 +57,7 @@ class GroupsIT extends IntegrationTestBase {
     @Autowired
     private PlatformTransactionManager transactionManager;
 
-    private final ExecutorService threads = Executors.newFixedThreadPool(2);
-
-    private final CountDownLatch theFirstHoldsTheRow = new CountDownLatch(1);
-
-    private final CountDownLatch theFirstMayFinish = new CountDownLatch(1);
+    private TestLocks locks;
 
     private TestPeople people;
 
@@ -76,14 +66,13 @@ class GroupsIT extends IntegrationTestBase {
     @BeforeEach
     void aTeacherIsSignedIn() throws Exception {
         people = new TestPeople(mockMvc, "groups.test");
+        locks = new TestLocks(transactionManager);
         anna = people.teacher("anna");
     }
 
     @AfterEach
     void removeThePeopleWithTheirGroupsAndStopTheThreads() {
-        // First of all: a thread left waiting would keep the row locked and the removal below would wait for it.
-        theFirstMayFinish.countDown();
-        threads.shutdownNow();
+        locks.close();
         people.removeAll();
     }
 
@@ -231,23 +220,17 @@ class GroupsIT extends IntegrationTestBase {
     void twoRenewalsAtOnceGoOneAfterTheOtherAndLeaveOneInvitationNotRevoked() throws Exception {
         String id = idOf(create(anna, "Tuesday evening", "en", "Anna Petrova"));
         Long idOfAnna = people.idOf("anna");
-        TransactionTemplate oneOperation = new TransactionTemplate(transactionManager);
         // The first renewal stays open after its work: the row of the group stays locked until the test lets it go.
-        Future<?> first = threads.submit(() -> oneOperation.executeWithoutResult(operation -> {
-            teacherGroups.renewInvitation(idOfAnna, id);
-            waitInTheMiddle();
-        }));
-        assertThat(theFirstHoldsTheRow.await(AT_MOST.toSeconds(), TimeUnit.SECONDS))
-                .isTrue();
+        Future<?> first = locks.holdTheRowAfter(() -> teacherGroups.renewInvitation(idOfAnna, id));
 
-        Future<CurrentInvitation> second = threads.submit(() -> teacherGroups.renewInvitation(idOfAnna, id));
+        Future<CurrentInvitation> second = locks.meanwhile(() -> teacherGroups.renewInvitation(idOfAnna, id));
 
         // The second renewal stands at the locked row: it has not revoked anything yet.
-        waitUntilARequestWaitsForALock();
+        locks.waitUntilWaiting(1);
         assertThat(second).isNotDone();
-        theFirstMayFinish.countDown();
-        first.get(AT_MOST.toSeconds(), TimeUnit.SECONDS);
-        CurrentInvitation last = second.get(AT_MOST.toSeconds(), TimeUnit.SECONDS);
+        locks.letTheFirstFinish();
+        first.get(TestLocks.AT_MOST.toSeconds(), TimeUnit.SECONDS);
+        CurrentInvitation last = second.get(TestLocks.AT_MOST.toSeconds(), TimeUnit.SECONDS);
         assertThat(asOwner()
                         .queryForObject(
                                 "SELECT count(*) || ' invitations, ' || count(*) FILTER (WHERE i.revoked_at IS NULL)"
@@ -336,26 +319,5 @@ class GroupsIT extends IntegrationTestBase {
                                 + " WHERE g.public_code = ? AND i.revoked_at IS NULL",
                         String.class,
                         id);
-    }
-
-    // Tells the test that the row is locked and keeps the operation open until the test lets it finish.
-    private void waitInTheMiddle() {
-        theFirstHoldsTheRow.countDown();
-        try {
-            theFirstMayFinish.await(AT_MOST.toSeconds(), TimeUnit.SECONDS);
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-        }
-    }
-
-    // Asks the database until it shows a lock that a request has asked for and not got: that request waits.
-    private static void waitUntilARequestWaitsForALock() throws InterruptedException {
-        long border = System.nanoTime() + AT_MOST.toNanos();
-        while (asOwner().queryForObject("SELECT count(*) FROM pg_locks WHERE NOT granted", Integer.class) == 0) {
-            if (System.nanoTime() > border) {
-                throw new AssertionError("No request waits for the locked row");
-            }
-            Thread.sleep(10);
-        }
     }
 }

@@ -17,6 +17,12 @@ public interface InvitationRepository extends Repository<Invitation, Long> {
 
     Optional<Invitation> findByStudyGroupIdAndRevokedAtIsNull(Long studyGroupId);
 
+    Optional<Invitation> findByCode(String code);
+
+    // Only the number of the group: the invitation is read after the group is locked, not remembered from here.
+    @Query("select i.studyGroupId from Invitation i where i.code = :code")
+    Optional<Long> findStudyGroupIdByCode(@Param("code") String code);
+
     // A query, not a change of the object: Hibernate would insert the new invitation before revoking this one.
     @Modifying
     @Query("update Invitation i set i.revokedAt = :moment where i.studyGroupId = :studyGroupId and i.revokedAt is null")

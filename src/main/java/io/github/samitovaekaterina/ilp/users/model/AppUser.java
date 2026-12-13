@@ -153,6 +153,10 @@ public class AppUser extends BaseEntity {
         teaches = true;
     }
 
+    public void startLearning() {
+        learns = true;
+    }
+
     public boolean isEmailConfirmed() {
         return emailConfirmedAt != null;
     }

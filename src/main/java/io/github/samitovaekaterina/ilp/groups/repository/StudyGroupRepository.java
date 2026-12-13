@@ -16,6 +16,8 @@ public interface StudyGroupRepository extends Repository<StudyGroup, Long> {
 
     boolean existsByPublicCode(String publicCode);
 
+    Optional<StudyGroup> findById(Long id);
+
     Optional<StudyGroup> findByPublicCodeAndTeacherUserId(String publicCode, Long teacherUserId);
 
     List<StudyGroup> findByTeacherUserIdOrderByCreatedAtAscIdAsc(Long teacherUserId);

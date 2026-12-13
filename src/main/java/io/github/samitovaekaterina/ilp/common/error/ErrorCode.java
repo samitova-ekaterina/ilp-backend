@@ -25,6 +25,9 @@ public enum ErrorCode {
             HttpStatus.CONFLICT,
             "auth.link-used",
             "The link from the letter was already used or a newer letter has replaced it."),
+    INVITATION_EXPIRED(HttpStatus.CONFLICT, "invitation.expired", "The time of the invitation has passed."),
+    INVITATION_REVOKED(HttpStatus.CONFLICT, "invitation.revoked", "The teacher has revoked the invitation."),
+    OWN_GROUP(HttpStatus.CONFLICT, "invitation.own-group", "The teacher of the group cannot join it."),
     UNSUPPORTED_MEDIA_TYPE(
             HttpStatus.UNSUPPORTED_MEDIA_TYPE,
             "common.unsupported-media-type",

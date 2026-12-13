@@ -11,7 +11,10 @@ import io.github.samitovaekaterina.ilp.users.repository.AppUserRepository;
 import io.github.samitovaekaterina.ilp.users.repository.ConsentRepository;
 import java.time.Clock;
 import java.time.Instant;
+import java.util.Collection;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.function.Consumer;
 import org.springframework.stereotype.Service;
@@ -62,6 +65,14 @@ public class Accounts {
     @Transactional(readOnly = true)
     public Optional<AppUser> findById(Long id) {
         return appUserRepository.findById(id);
+    }
+
+    /** The answer has the accounts that exist; one without a name stands with null. */
+    @Transactional(readOnly = true)
+    public Map<Long, String> displayNamesOf(Collection<Long> ids) {
+        Map<Long, String> names = new HashMap<>();
+        appUserRepository.findByIdIn(ids).forEach(user -> names.put(user.getId(), user.getDisplayName()));
+        return names;
     }
 
     /**
@@ -166,6 +177,21 @@ public class Accounts {
         }
         user.startTeaching();
         return user;
+    }
+
+    /**
+     * A part of the operation of the caller inside one, an operation of its own outside. The answer is empty when the
+     * account learns already. A session whose sign-in data the account no longer has is refused and written to the
+     * event log.
+     */
+    @Transactional
+    public Optional<AppUser> startLearning(Long userId, String sessionMark) {
+        AppUser user = signedIn(userId, sessionMark);
+        if (user.isLearns()) {
+            return Optional.empty();
+        }
+        user.startLearning();
+        return Optional.of(user);
     }
 
     /**

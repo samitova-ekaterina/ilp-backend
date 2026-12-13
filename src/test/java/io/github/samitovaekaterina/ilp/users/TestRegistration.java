@@ -28,7 +28,9 @@ import io.github.samitovaekaterina.ilp.users.service.Accounts;
 import io.github.samitovaekaterina.ilp.users.service.CurrentPassword;
 import io.github.samitovaekaterina.ilp.users.service.EmailConfirmation;
 import io.github.samitovaekaterina.ilp.users.service.EmailCorrection;
+import io.github.samitovaekaterina.ilp.users.service.InvitationCodeAttempts;
 import io.github.samitovaekaterina.ilp.users.service.LeakedPasswordFile;
+import io.github.samitovaekaterina.ilp.users.service.Learning;
 import io.github.samitovaekaterina.ilp.users.service.LinkLetters;
 import io.github.samitovaekaterina.ilp.users.service.LinkSettings;
 import io.github.samitovaekaterina.ilp.users.service.PasswordChange;
@@ -46,6 +48,7 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.function.Consumer;
@@ -290,6 +293,16 @@ public final class TestRegistration {
         return new Teaching(accounts(), new UserSessions(sessions));
     }
 
+    /** The role of a learner on the same stand-ins, with the clock the moments of the changes are read from. */
+    public Learning learning(Clock clock) {
+        return new Learning(accounts(clock), new UserSessions(sessions));
+    }
+
+    /** The count of the codes of invitations on the counter of this registration. */
+    public InvitationCodeAttempts invitationCodeAttempts(Clock clock) {
+        return new InvitationCodeAttempts(attempts.counter(clock));
+    }
+
     /**
      * The session a request of the account comes with: one more open session, let in by the sign-in data the account
      * has at this moment. A change of those data later leaves this session behind, as it leaves a real one.
@@ -396,6 +409,13 @@ public final class TestRegistration {
             return Stream.concat(savedUsers.stream(), usersOfOthers.stream())
                     .filter(user -> id.equals(user.getId()))
                     .findFirst();
+        }
+
+        @Override
+        public List<AppUser> findByIdIn(Collection<Long> ids) {
+            return Stream.concat(savedUsers.stream(), usersOfOthers.stream())
+                    .filter(user -> ids.contains(user.getId()))
+                    .toList();
         }
 
         // A stand-in has no rows to lock: it remembers that the lock was asked for.

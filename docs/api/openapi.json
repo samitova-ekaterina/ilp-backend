@@ -119,6 +119,31 @@
         "required" : [ "createdAt", "id", "invitation", "name", "studyLanguage" ],
         "type" : "object"
       },
+      "InvitationPreviewRequest" : {
+        "properties" : {
+          "code" : {
+            "description" : "Eight characters; spaces and hyphens are left out, and small letters count as capitals.",
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "InvitationPreviewResponse" : {
+        "properties" : {
+          "groupName" : {
+            "type" : "string"
+          },
+          "studyLanguage" : {
+            "description" : "The code of a language from the list of languages.",
+            "type" : "string"
+          },
+          "teacherName" : {
+            "type" : "string"
+          }
+        },
+        "required" : [ "groupName", "studyLanguage", "teacherName" ],
+        "type" : "object"
+      },
       "InvitationResponse" : {
         "properties" : {
           "code" : {
@@ -183,6 +208,39 @@
           }
         },
         "required" : [ "displayName", "email", "emailConfirmed", "interfaceLanguage", "roles", "statisticsConsent", "statisticsConsentQuestionPending", "timeZone" ],
+        "type" : "object"
+      },
+      "MembershipRequest" : {
+        "properties" : {
+          "code" : {
+            "description" : "Eight characters; spaces and hyphens are left out, and small letters count as capitals.",
+            "type" : "string"
+          },
+          "displayName" : {
+            "description" : "The name the teacher and the group see: needed while the account has no name; not empty and not longer than 100 characters.",
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "MembershipResponse" : {
+        "properties" : {
+          "groupId" : {
+            "description" : "The short value that stands for the group in addresses.",
+            "type" : "string"
+          },
+          "groupName" : {
+            "type" : "string"
+          },
+          "learningLinkId" : {
+            "description" : "The short value that stands for the learning link in addresses.",
+            "type" : "string"
+          },
+          "teacherName" : {
+            "type" : "string"
+          }
+        },
+        "required" : [ "groupId", "groupName", "learningLinkId", "teacherName" ],
         "type" : "object"
       },
       "PasswordChangeRequest" : {
@@ -1206,6 +1264,111 @@
         "tags" : [ "Groups" ]
       }
     },
+    "/api/v1/invitation-previews" : {
+      "post" : {
+        "description" : "The group, its teacher and its language, by the code of the invitation, before joining. Every request with a code is counted: codes in a row without joining bring a pause, answered 429. A code of no invitation is the reason unknown of the field code; the teacher of the group is answered 409 invitation.own-group, a revoked invitation 409 invitation.revoked and one whose time has passed 409 invitation.expired.",
+        "operationId" : "preview",
+        "parameters" : [ {
+          "description" : "The anti-forgery token: the value of the XSRF-TOKEN cookie that the server has given.",
+          "in" : "header",
+          "name" : "X-XSRF-TOKEN",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/InvitationPreviewRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/InvitationPreviewResponse"
+                }
+              }
+            },
+            "description" : "OK",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request. The log lines of the request carry it too.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "401" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "auth.unauthenticated: Sign in to continue.",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request. The log lines of the request carry it too.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "403" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "auth.forbidden: This action is not allowed for the account. auth.csrf: The request has no valid anti-forgery token.",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request. The log lines of the request carry it too.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any error. The body is the same for every status.",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request. The log lines of the request carry it too.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          }
+        },
+        "summary" : "Show an invitation",
+        "tags" : [ "Joining a group" ]
+      }
+    },
     "/api/v1/languages" : {
       "get" : {
         "description" : "The languages from which the language of the screen is chosen at registration and in the settings.",
@@ -1255,6 +1418,130 @@
         },
         "summary" : "List the languages",
         "tags" : [ "Languages" ]
+      }
+    },
+    "/api/v1/memberships" : {
+      "post" : {
+        "description" : "Joins the group of the invitation: a person who comes back to the teacher goes on with the same learning link, and the time away is kept as a break. The person learns from now on, in this session at once and in the other sessions from their next request. While the account has no name the form must bring one, and a name sent is saved to the account. The refusals of the code are the ones of showing an invitation; joining clears the count of codes and is written to the event log.",
+        "operationId" : "join",
+        "parameters" : [ {
+          "description" : "The anti-forgery token: the value of the XSRF-TOKEN cookie that the server has given.",
+          "in" : "header",
+          "name" : "X-XSRF-TOKEN",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/MembershipRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MembershipResponse"
+                }
+              }
+            },
+            "description" : "The person is in the group already; nothing has changed.",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request. The log lines of the request carry it too.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "201" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MembershipResponse"
+                }
+              }
+            },
+            "description" : "The person has joined the group.",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request. The log lines of the request carry it too.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "401" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "auth.unauthenticated: Sign in to continue.",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request. The log lines of the request carry it too.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "403" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "auth.forbidden: This action is not allowed for the account. auth.csrf: The request has no valid anti-forgery token.",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request. The log lines of the request carry it too.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any error. The body is the same for every status.",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request. The log lines of the request carry it too.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          }
+        },
+        "summary" : "Join a group",
+        "tags" : [ "Joining a group" ]
       }
     },
     "/api/v1/password-reset-letters" : {

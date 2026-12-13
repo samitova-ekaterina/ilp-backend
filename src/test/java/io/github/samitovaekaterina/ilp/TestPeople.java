@@ -35,12 +35,37 @@ public final class TestPeople {
 
     /** An adult learner from Lithuania with the screen in English: the cookie of the session of the registration. */
     public Cookie learner(String name) throws Exception {
+        return registered(name, "learner");
+    }
+
+    /** A learner who has switched on "I teach": the session of the registration has the role from now on. */
+    public Cookie teacher(String name) throws Exception {
+        Cookie session = learner(name);
+        send(put("/api/v1/users/me/teaching"), session, null).andExpect(status().isNoContent());
+        return session;
+    }
+
+    /** An adult who registered as a teacher and does not learn: the cookie of the session of the registration. */
+    public Cookie onlyTeacher(String name) throws Exception {
+        return registered(name, "teacher");
+    }
+
+    /** One more session of a person registered before, as a sign-in on another device begins it. */
+    public Cookie signIn(String name) throws Exception {
+        return send(post("/api/v1/sessions"), null, Map.of("email", emailOf(name), "password", PASSWORD))
+                .andExpect(status().isCreated())
+                .andReturn()
+                .getResponse()
+                .getCookie("SESSION");
+    }
+
+    private Cookie registered(String name, String role) throws Exception {
         Map<String, Object> form = new LinkedHashMap<>();
         form.put("email", emailOf(name));
         form.put("password", PASSWORD);
         form.put("countryCode", "LT");
         form.put("ageGroup", "adult");
-        form.put("role", "learner");
+        form.put("role", role);
         form.put("acceptedPolicyVersion", TestPolicyVersions.inForce(mockMvc));
         form.put("statisticsConsent", false);
         form.put("interfaceLanguage", "en");
@@ -50,13 +75,6 @@ public final class TestPeople {
                 .andReturn()
                 .getResponse()
                 .getCookie("SESSION");
-    }
-
-    /** A learner who has switched on "I teach": the session of the registration has the role from now on. */
-    public Cookie teacher(String name) throws Exception {
-        Cookie session = learner(name);
-        send(put("/api/v1/users/me/teaching"), session, null).andExpect(status().isNoContent());
-        return session;
     }
 
     public String emailOf(String name) {
@@ -82,6 +100,12 @@ public final class TestPeople {
     /** The people of the domain with everything of theirs; the sessions of every test go too. */
     public void removeAll() {
         IntegrationTestBase.asOwner().update("DELETE FROM core.spring_session");
+        // The links first: a teacher removed before a learner would leave an open link without its teacher.
+        IntegrationTestBase.asOwner()
+                .update(
+                        "DELETE FROM core.learning_link WHERE learner_user_id IN (SELECT id FROM core.app_user"
+                                + " WHERE email LIKE ?)",
+                        "%@" + domain);
         IntegrationTestBase.asOwner().update("DELETE FROM core.app_user WHERE email LIKE ?", "%@" + domain);
     }
 }

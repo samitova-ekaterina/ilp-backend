@@ -3062,6 +3062,68 @@ COMMENT ON COLUMN core.learning_link.public_code IS 'Short random value that nam
 
 
 --
+-- Name: learning_link_break; Type: TABLE; Schema: core; Owner: -
+--
+
+CREATE TABLE core.learning_link_break (
+    id bigint NOT NULL,
+    learning_link_id bigint NOT NULL,
+    started_at timestamp with time zone NOT NULL,
+    ended_at timestamp with time zone NOT NULL,
+    CONSTRAINT ck_learning_link_break__ended_after_started CHECK ((ended_at > started_at))
+);
+
+
+--
+-- Name: TABLE learning_link_break; Type: COMMENT; Schema: core; Owner: -
+--
+
+COMMENT ON TABLE core.learning_link_break IS 'Break of a learning link with a teacher: from the end of the link, when the learner left the last group of the teacher in its language, to the moment the learner joined a group of the teacher again and the link went on.';
+
+
+--
+-- Name: COLUMN learning_link_break.id; Type: COMMENT; Schema: core; Owner: -
+--
+
+COMMENT ON COLUMN core.learning_link_break.id IS 'Surrogate key.';
+
+
+--
+-- Name: COLUMN learning_link_break.learning_link_id; Type: COMMENT; Schema: core; Owner: -
+--
+
+COMMENT ON COLUMN core.learning_link_break.learning_link_id IS 'The learning link that had the break.';
+
+
+--
+-- Name: COLUMN learning_link_break.started_at; Type: COMMENT; Schema: core; Owner: -
+--
+
+COMMENT ON COLUMN core.learning_link_break.started_at IS 'The moment the link ended: the learner left the last group of the teacher or was removed from it.';
+
+
+--
+-- Name: COLUMN learning_link_break.ended_at; Type: COMMENT; Schema: core; Owner: -
+--
+
+COMMENT ON COLUMN core.learning_link_break.ended_at IS 'The moment the learner joined a group of the teacher again and the link went on.';
+
+
+--
+-- Name: learning_link_break_id_seq; Type: SEQUENCE; Schema: core; Owner: -
+--
+
+ALTER TABLE core.learning_link_break ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME core.learning_link_break_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
+
+
+--
 -- Name: learning_link_id_seq; Type: SEQUENCE; Schema: core; Owner: -
 --
 
@@ -4939,6 +5001,43 @@ ALTER TABLE core.topic_priority ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY
 
 
 --
+-- Name: v_answer_outside_breaks; Type: VIEW; Schema: core; Owner: -
+--
+
+CREATE VIEW core.v_answer_outside_breaks WITH (security_invoker='true') AS
+ SELECT a.id,
+    a.task_id,
+    a.learning_link_id,
+    a.homework_assignment_id,
+    a.content,
+    a.result,
+    a.attempt_number,
+    a.response_time_ms,
+    a.active_time_ms,
+    a.answered_at,
+    a.answer_change_count,
+    a.answer_rating,
+    a.lesson_exercise_id,
+    a.error_type_id,
+    a.competition_participation_id,
+    a.shown_as_exercise_type_id,
+    a.audio_location,
+    a.reviewed_at
+   FROM (core.answer a
+     JOIN core.learning_link ll ON ((ll.id = a.learning_link_id)))
+  WHERE (((ll.ended_at IS NULL) OR (a.answered_at < ll.ended_at)) AND (NOT (EXISTS ( SELECT 1
+           FROM core.learning_link_break b
+          WHERE ((b.learning_link_id = a.learning_link_id) AND (a.answered_at >= b.started_at) AND (a.answered_at < b.ended_at))))));
+
+
+--
+-- Name: VIEW v_answer_outside_breaks; Type: COMMENT; Schema: core; Owner: -
+--
+
+COMMENT ON VIEW core.v_answer_outside_breaks IS 'Answers given while their learning link went on: an answer within a break of the link and an answer after the end of a closed link are left out, so a teacher does not see the work done away from the group.';
+
+
+--
 -- Name: v_app_user_masked; Type: VIEW; Schema: core; Owner: -
 --
 
@@ -5692,6 +5791,14 @@ ALTER TABLE ONLY core.language
 
 ALTER TABLE ONLY core.learning_link
     ADD CONSTRAINT pk_learning_link PRIMARY KEY (id);
+
+
+--
+-- Name: learning_link_break pk_learning_link_break; Type: CONSTRAINT; Schema: core; Owner: -
+--
+
+ALTER TABLE ONLY core.learning_link_break
+    ADD CONSTRAINT pk_learning_link_break PRIMARY KEY (id);
 
 
 --
@@ -6621,6 +6728,13 @@ CREATE INDEX ix_learning_link__teacher_user ON core.learning_link USING btree (t
 
 
 --
+-- Name: ix_learning_link_break__learning_link; Type: INDEX; Schema: core; Owner: -
+--
+
+CREATE INDEX ix_learning_link_break__learning_link ON core.learning_link_break USING btree (learning_link_id);
+
+
+--
 -- Name: ix_lesson__learning_link; Type: INDEX; Schema: core; Owner: -
 --
 
@@ -7456,6 +7570,14 @@ ALTER TABLE ONLY core.learning_link
 
 ALTER TABLE ONLY core.learning_link
     ADD CONSTRAINT fk_learning_link__teacher_user FOREIGN KEY (teacher_user_id) REFERENCES core.app_user(id) ON DELETE SET NULL;
+
+
+--
+-- Name: learning_link_break fk_learning_link_break__learning_link; Type: FK CONSTRAINT; Schema: core; Owner: -
+--
+
+ALTER TABLE ONLY core.learning_link_break
+    ADD CONSTRAINT fk_learning_link_break__learning_link FOREIGN KEY (learning_link_id) REFERENCES core.learning_link(id) ON DELETE CASCADE;
 
 
 --
@@ -8422,6 +8544,15 @@ GRANT ALL ON TABLE core.learning_link TO ilp_admin;
 
 
 --
+-- Name: TABLE learning_link_break; Type: ACL; Schema: core; Owner: -
+--
+
+GRANT ALL ON TABLE core.learning_link_break TO ilp_admin;
+GRANT SELECT ON TABLE core.learning_link_break TO ilp_read;
+GRANT SELECT,INSERT ON TABLE core.learning_link_break TO ilp_write;
+
+
+--
 -- Name: TABLE learning_link_pseudonym; Type: ACL; Schema: core; Owner: -
 --
 
@@ -8701,6 +8832,15 @@ GRANT ALL ON TABLE core.topic TO ilp_admin;
 GRANT SELECT ON TABLE core.topic_priority TO ilp_read;
 GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE core.topic_priority TO ilp_write;
 GRANT ALL ON TABLE core.topic_priority TO ilp_admin;
+
+
+--
+-- Name: TABLE v_answer_outside_breaks; Type: ACL; Schema: core; Owner: -
+--
+
+GRANT ALL ON TABLE core.v_answer_outside_breaks TO ilp_admin;
+GRANT SELECT ON TABLE core.v_answer_outside_breaks TO ilp_read;
+GRANT SELECT ON TABLE core.v_answer_outside_breaks TO ilp_write;
 
 
 --

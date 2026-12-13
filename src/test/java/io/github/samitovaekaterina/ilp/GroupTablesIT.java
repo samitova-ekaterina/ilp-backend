@@ -151,6 +151,105 @@ class GroupTablesIT {
         }
     }
 
+    @Test
+    void aBreakLastsSomeTimeAndGoesAwayWithItsLink() {
+        Long link = aClosedLinkOfDanWithAnnaInRussian();
+        try {
+            assertRejected(
+                    "INSERT INTO core.learning_link_break (learning_link_id, started_at, ended_at)" + " VALUES (" + link
+                            + ", TIMESTAMPTZ '2026-10-10 10:00Z', TIMESTAMPTZ '2026-10-10 10:00Z')",
+                    "ck_learning_link_break__ended_after_started");
+            addBreak(link, "2026-10-10 10:00Z", "2026-10-20 10:00Z");
+        } finally {
+            owner.update("DELETE FROM core.learning_link WHERE id = ?", link);
+        }
+
+        assertThat(owner.queryForObject(
+                        "SELECT count(*) FROM core.learning_link_break WHERE learning_link_id = ?",
+                        Integer.class,
+                        link))
+                .isZero();
+    }
+
+    @Test
+    void theApplicationAddsAndReadsBreaksChangesNoneAndReadsTheAnswersThroughTheView() {
+        assertThat(mayDo("ilp_write", "core.learning_link_break", "SELECT")).isTrue();
+        assertThat(mayDo("ilp_write", "core.learning_link_break", "INSERT")).isTrue();
+        assertThat(mayDo("ilp_write", "core.learning_link_break", "UPDATE")).isFalse();
+        assertThat(mayDo("ilp_write", "core.learning_link_break", "DELETE")).isFalse();
+        assertThat(mayDo("ilp_read", "core.learning_link_break", "SELECT")).isTrue();
+        assertThat(mayDo("ilp_read", "core.learning_link_break", "INSERT")).isFalse();
+        assertThat(mayDo("ilp_read", "core.v_answer_outside_breaks", "SELECT")).isTrue();
+        assertThat(mayDo("ilp_write", "core.v_answer_outside_breaks", "SELECT")).isTrue();
+    }
+
+    @Test
+    void theViewOfAnswersLeavesOutTheAnswersOfABreakAndThoseAfterTheEndOfTheLink() {
+        Long link = aClosedLinkOfDanWithAnnaInRussian();
+        try {
+            addBreak(link, "2026-10-10 10:00Z", "2026-10-20 10:00Z");
+            for (String moment : List.of(
+                    "2026-10-05 10:00:00Z",
+                    "2026-10-10 10:00:00Z",
+                    "2026-10-20 09:59:59Z",
+                    "2026-10-20 10:00:00Z",
+                    "2026-10-31 09:59:59Z",
+                    "2026-10-31 10:00:00Z")) {
+                owner.update("""
+                        INSERT INTO core.answer (task_id, learning_link_id, content, result, attempt_number,
+                                                 response_time_ms, active_time_ms, answered_at)
+                        VALUES ((SELECT min(id) FROM core.task), ?, '{}', 'correct', 1, 1000, 1000, ?::timestamptz)
+                        """, link, moment);
+            }
+
+            assertThat(answersInTheViewOf(link))
+                    .containsExactly("2026-10-05 10:00:00", "2026-10-20 10:00:00", "2026-10-31 09:59:59");
+
+            owner.update("UPDATE core.learning_link SET ended_at = NULL WHERE id = ?", link);
+            assertThat(answersInTheViewOf(link))
+                    .containsExactly(
+                            "2026-10-05 10:00:00", "2026-10-20 10:00:00", "2026-10-31 09:59:59", "2026-10-31 10:00:00");
+        } finally {
+            owner.update("DELETE FROM core.learning_link WHERE id = ?", link);
+        }
+    }
+
+    // Closed: an open link of the same learner, teacher and language would meet one of the test data.
+    private static Long aClosedLinkOfDanWithAnnaInRussian() {
+        return owner.queryForObject("""
+                INSERT INTO core.learning_link (link_kind, learner_user_id, teacher_user_id, started_at, ended_at,
+                                                study_language_id, level_decision_mode, adaptation_decision_mode,
+                                                queue_decision_mode, public_code)
+                VALUES ('with_teacher',
+                        (SELECT id FROM core.app_user WHERE email = 'dan.learner@example.com'),
+                        (SELECT id FROM core.app_user WHERE email = 'anna.teacher@example.com'),
+                        TIMESTAMPTZ '2026-10-01 10:00Z', TIMESTAMPTZ '2026-10-31 10:00Z',
+                        (SELECT id FROM core.language WHERE code = 'ru'), 'self', 'self', 'self', 'GRPTBVW234')
+                RETURNING id
+                """, Long.class);
+    }
+
+    private static void addBreak(Long link, String startedAt, String endedAt) {
+        owner.update(
+                "INSERT INTO core.learning_link_break (learning_link_id, started_at, ended_at)"
+                        + " VALUES (?, ?::timestamptz, ?::timestamptz)",
+                link,
+                startedAt,
+                endedAt);
+    }
+
+    private static List<String> answersInTheViewOf(Long link) {
+        return owner.queryForList(
+                "SELECT to_char(answered_at AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')"
+                        + " FROM core.v_answer_outside_breaks WHERE learning_link_id = ? ORDER BY answered_at",
+                String.class,
+                link);
+    }
+
+    private static Boolean mayDo(String role, String table, String action) {
+        return owner.queryForObject("SELECT has_table_privilege(?, ?, ?)", Boolean.class, role, table, action);
+    }
+
     private static void assertRejected(String statement, String nameInTheRefusal) {
         assertThatThrownBy(() -> owner.update(statement))
                 .isInstanceOf(DataIntegrityViolationException.class)
