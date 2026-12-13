@@ -3,6 +3,8 @@
 # and writes the address with the checksum. The tag develop is set by the next job: .github/scripts/move-develop-tag.sh.
 # Tested by the job Pipeline steps: .github/tests/publish-image.bats.
 set -eu
+# shellcheck source-path=SCRIPTDIR source=registry.sh
+source "$(dirname "$0")/registry.sh"
 
 if [[ "$FOUND" = true ]]; then
   # The image of this commit is already published: a rerun or a version keeps its checksum.
@@ -16,20 +18,23 @@ elif [[ "$GITHUB_REF_TYPE" = tag ]]; then
   exit 1
 else
   docker load --input image.tar
-  docker push "$IMAGE:$GITHUB_SHA"
+  # From here on a failure may leave the image in the registry or not: the summary then says that the push is not confirmed.
+  echo "attempt=$GITHUB_SHA" >> "$GITHUB_OUTPUT"
+  if ! docker push "$IMAGE:$GITHUB_SHA"; then
+    echo "The push of the image of this commit failed; whether the registry has it is not known."
+    exit 1
+  fi
 fi
 # The checksum is read from the registry, so the address names the image that is stored there.
-address="$IMAGE@$(docker buildx imagetools inspect "$IMAGE:$GITHUB_SHA" | awk '/^Digest:/ {print $2; exit}')"
-if [[ ! "$address" =~ @sha256:[0-9a-f]{64}$ ]]; then
-  echo "The checksum of the image was not read; the address is '$address'."
+status=0
+digest=$(digest_of "$IMAGE:$GITHUB_SHA") || status=$?
+if [[ "$status" -ne 0 ]]; then
+  echo "The checksum of the image was not read; no address is given."
   exit 1
 fi
+address="$IMAGE@$digest"
 if [[ "$GITHUB_REF_TYPE" = tag ]]; then
-  # Without this option the command would wrap the image into a new list with another checksum.
-  docker buildx imagetools create --prefer-index=false --tag "$IMAGE:$GITHUB_REF_NAME" "$address"
-  version="$IMAGE@$(docker buildx imagetools inspect "$IMAGE:$GITHUB_REF_NAME" | awk '/^Digest:/ {print $2; exit}')"
-  if [[ "$version" != "$address" ]]; then
-    echo "The version $GITHUB_REF_NAME does not name the image of the commit: '$version'."
+  if ! write_tag "$IMAGE:$GITHUB_REF_NAME" "$address" "$GITHUB_REF_NAME" "the version $GITHUB_REF_NAME" "the image of the commit"; then
     exit 1
   fi
 fi

@@ -7,6 +7,7 @@ bats_load_library bats-assert
 FIND_IMAGE="${FIND_IMAGE:-$BATS_TEST_DIRNAME/../scripts/find-image.sh}"
 PUBLISH_IMAGE="${PUBLISH_IMAGE:-$BATS_TEST_DIRNAME/../scripts/publish-image.sh}"
 MOVE_DEVELOP_TAG="${MOVE_DEVELOP_TAG:-$BATS_TEST_DIRNAME/../scripts/move-develop-tag.sh}"
+REGISTRY="${REGISTRY:-$BATS_TEST_DIRNAME/../scripts/registry.sh}"
 
 DIGEST_A="sha256:$(printf 'a%.0s' {1..64})"
 DIGEST_B="sha256:$(printf 'b%.0s' {1..64})"
@@ -70,6 +71,9 @@ answer() {
 description() {
   printf 'Name:      %s\nMediaType: application/vnd.oci.image.manifest.v1+json\nDigest:    %s\n' "${2:-$IMAGE:$GITHUB_SHA}" "$1"
 }
+
+# An image shown without a checksum: the real docker buildx has not been seen to answer so, the scripts must not trust it.
+no_checksum() { printf 'Name:      %s\nMediaType: application/vnd.oci.image.manifest.v1+json\n' "$1"; }
 
 # What the real docker buildx prints when the registry has no such tag; the address is the argument.
 missing() { echo "ERROR: $1: not found"; }

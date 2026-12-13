@@ -325,7 +325,7 @@ jobs:
         # These tests need no WireMock, so they run before it is downloaded.
         run: |
           mkdir -p build/pipeline-tests/fake-docker
-          bats --print-output-on-failure --report-formatter junit --output build/pipeline-tests/fake-docker .github/tests/find-image.bats .github/tests/publish-image.bats .github/tests/move-develop-tag.bats
+          bats --print-output-on-failure --report-formatter junit --output build/pipeline-tests/fake-docker .github/tests/registry.bats .github/tests/find-image.bats .github/tests/publish-image.bats .github/tests/move-develop-tag.bats
       - name: Download WireMock
         id: wiremock
         if: ${{ !cancelled() && env.WIREMOCK_VERSION != '' }}
@@ -344,7 +344,7 @@ jobs:
             echo "$sum  $jar" | sha256sum --check --strict
           fi
           echo "WIREMOCK_JAR=$jar" >> "$GITHUB_ENV"
-      - name: Test the lookup with the real docker buildx and a fake registry
+      - name: Test the lookup and the reading of a checksum with the real docker buildx and a fake registry
         id: fake-registry
         if: ${{ !cancelled() && env.WIREMOCK_JAR != '' }}
         # The version of the tool goes to the log: these tests check its real messages.
@@ -445,6 +445,7 @@ jobs:
           LOOKUP: ${{ steps.lookup.outcome }}
           TAKE: ${{ steps.take.outcome }}
           PUBLISH: ${{ steps.publish.outcome }}
+          ATTEMPT: ${{ steps.publish.outputs.attempt }}
           ADDRESS: ${{ steps.publish.outputs.address }}
           AGAIN: ${{ steps.publish.outputs.again }}
         run: java .github/scripts/RunSummary.java publish | tee -a "$GITHUB_STEP_SUMMARY"

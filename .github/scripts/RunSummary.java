@@ -43,7 +43,7 @@ public class RunSummary {
                             new Row(
                                     "Tests of the steps with a fake docker command",
                                     tests(Path.of("build/pipeline-tests/fake-docker"))),
-                            new Row("Tests of the lookup with a fake registry", lookupTests()),
+                            new Row("Tests with the real docker buildx and a fake registry", lookupTests()),
                             new Row("Broken copies of the steps caught by the tests", caught()));
                     default -> throw new IllegalArgumentException(
                             "Unknown part of the summary: style, tests, mutation, libraries, image, publish, "
@@ -129,7 +129,10 @@ public class RunSummary {
                         + attempt + "`; the log says why";
     }
 
-    /** When a step before the publishing one fails, the publishing step is skipped; the summary names the reason. */
+    /**
+     * When a step before the publishing one fails, the publishing step is skipped; the summary names the reason.
+     * When the publishing step stops after it began to write to the registry, the write may have passed: it is not confirmed.
+     */
     private static String notPublished() {
         if ("failure".equals(System.getenv("VERSION_NAME"))) {
             return "not published: the tag is not a version like v0.1.0";
@@ -139,6 +142,15 @@ public class RunSummary {
         }
         if ("failure".equals(System.getenv("TAKE"))) {
             return "not published: the image built by this run was not taken";
+        }
+        String state = String.valueOf(System.getenv("PUBLISH"));
+        String attempt = System.getenv("ATTEMPT");
+        if (("failure".equals(state) || "cancelled".equals(state)) && attempt != null && !attempt.isBlank()) {
+            return "tag".equals(System.getenv("GITHUB_REF_TYPE"))
+                    ? "not confirmed: the step stopped after it began to add the version `" + attempt
+                            + "` to the image of this commit; the log says why"
+                    : "not confirmed: the step stopped after it began to push the image of the commit `" + attempt
+                            + "`; the log says why";
         }
         return outcome("PUBLISH");
     }

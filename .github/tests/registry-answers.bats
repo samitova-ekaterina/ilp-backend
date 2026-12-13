@@ -1,5 +1,6 @@
 #!/usr/bin/env bats
-# The second layer: the step that looks for the image runs the real docker buildx against WireMock playing the registry.
+# The second layer: the step that looks for the image and the shared rule that reads a checksum run the real docker buildx
+# against WireMock playing the registry.
 
 # A request without a prepared answer gets this stub: the unusual code 418, never the 404 that means "no image".
 NO_STUB=0f0f0f0f-0000-4000-8000-000000000418
@@ -55,6 +56,22 @@ manifest_answers() {
 }
 
 error_body() { echo "{\"errors\": [{\"code\": \"$1\", \"message\": \"$2\"}]}"; }
+
+# serve_image: the registry has an image under the address of this commit; prints the checksum of its manifest.
+serve_image() {
+  local config config_digest manifest digest headers
+  config='{"architecture":"amd64","os":"linux","config":{},"rootfs":{"type":"layers","diff_ids":[]}}'
+  config_digest="sha256:$(printf '%s' "$config" | sha256sum | cut -d ' ' -f 1)"
+  manifest="{\"schemaVersion\":2,\"mediaType\":\"application/vnd.oci.image.manifest.v1+json\",\"config\":{\"mediaType\":\"application/vnd.oci.image.config.v1+json\",\"digest\":\"$config_digest\",\"size\":${#config}},\"layers\":[]}"
+  digest="sha256:$(printf '%s' "$manifest" | sha256sum | cut -d ' ' -f 1)"
+  headers="{\"Content-Type\": \"application/vnd.oci.image.manifest.v1+json\", \"Docker-Content-Digest\": \"$digest\"}"
+  manifest_answers 200 "$headers" "$manifest"
+  jq -n --arg url "/v2/ilp-backend/manifests/$digest" --argjson headers "$headers" --arg body "$manifest" \
+    '{request: {method: "ANY", url: $url}, response: {status: 200, headers: $headers, body: $body}}' | stub
+  jq -n --arg url "/v2/ilp-backend/blobs/$config_digest" --arg body "$config" \
+    '{request: {method: "GET", url: $url}, response: {status: 200, body: $body}}' | stub
+  echo "$digest"
+}
 
 # The check after every test: the step asked only what the test prepared.
 assert_no_request_without_stub() {
@@ -168,5 +185,36 @@ silent_message="The registry did not answer whether the image of this commit exi
   assert_equal "$(step_output)" "found=false"
   assert_equal "$(calls_of 'imagetools inspect')" 2
   assert_equal "$(cat "$FAKE_DOCKER/sleeps")" "30"
+  assert_no_request_without_stub
+}
+
+@test "the shared rule reads the checksum from the real answer of docker buildx" {
+  digest=$(serve_image)
+  # shellcheck source=../scripts/registry.sh
+  source "$REGISTRY"
+  run digest_of "$IMAGE:$GITHUB_SHA"
+  assert_success
+  assert_output "$digest"
+  assert_equal "$(calls_of 'imagetools inspect')" 1
+  assert_no_request_without_stub
+}
+
+@test "the shared rule tells the real answer 404 of docker buildx from the other answers" {
+  manifest_answers 404 '{"Content-Type": "application/json"}' "$(error_body MANIFEST_UNKNOWN 'manifest unknown')"
+  # shellcheck source=../scripts/registry.sh
+  source "$REGISTRY"
+  run digest_of "$IMAGE:$GITHUB_SHA"
+  assert_equal "$status" 2
+  assert_output ""
+  assert_no_request_without_stub
+}
+
+@test "the shared rule takes the real answer 503 of docker buildx for an unclear one" {
+  manifest_answers 503
+  # shellcheck source=../scripts/registry.sh
+  source "$REGISTRY"
+  run digest_of "$IMAGE:$GITHUB_SHA"
+  assert_equal "$status" 1
+  assert_output --partial "503 Service Unavailable"
   assert_no_request_without_stub
 }

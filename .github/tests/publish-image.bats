@@ -53,7 +53,7 @@ teardown() {
   assert_equal "$(calls_of "^buildx imagetools create --prefer-index=false --tag $IMAGE:v0.1.0 $IMAGE@$DIGEST_A\$")" 1
   assert_equal "$(calls_of '^push ')" 0
   assert_equal "$(calls_of '^load ')" 0
-  assert_equal "$(step_output)" $'again=true\naddress='"$IMAGE@$DIGEST_A"
+  assert_equal "$(step_output)" $'again=true\nattempt=v0.1.0\naddress='"$IMAGE@$DIGEST_A"
 }
 
 @test "a version that names another checksum fails the step" {
@@ -81,7 +81,8 @@ teardown() {
   answer 1 0 "$(description "$DIGEST_A")" "$IMAGE:$GITHUB_SHA"
   run env FOUND=false bash "$PUBLISH_IMAGE"
   assert_failure
-  assert_equal "$(step_output)" ""
+  assert_output --partial "The push of the image of this commit failed; whether the registry has it is not known."
+  assert_equal "$(step_output)" "attempt=$GITHUB_SHA"
   assert_equal "$(calls_of 'imagetools inspect')" 0
   assert_equal "$(calls_of 'imagetools create')" 0
 }
@@ -114,5 +115,44 @@ teardown() {
   assert_equal "$(calls_of ':develop')" 0
   assert_equal "$(calls_of 'imagetools create')" 0
   assert_equal "$(cat "$FAKE_DOCKER/git-calls")" ""
-  assert_equal "$(step_output)" "address=$IMAGE@$DIGEST_A"
+  assert_equal "$(step_output)" $'attempt='"$GITHUB_SHA"$'\naddress='"$IMAGE@$DIGEST_A"
+}
+
+@test "a checksum that is not read after a push fails the step and keeps the mark of the push" {
+  answer 1 1 "$(status_error '503 Service Unavailable')" "$IMAGE:$GITHUB_SHA"
+  run env FOUND=false bash "$PUBLISH_IMAGE"
+  assert_failure
+  assert_output --partial "The checksum of the image was not read; no address is given."
+  assert_equal "$(calls_of "^push $IMAGE:$GITHUB_SHA\$")" 1
+  assert_equal "$(step_output)" "attempt=$GITHUB_SHA"
+}
+
+@test "a failed write of the version says that it is not known whether the version names the image" {
+  echo 1 > "$FAKE_DOCKER/create.code"
+  answer 1 0 "$(description "$DIGEST_A")" "$IMAGE:$GITHUB_SHA"
+  run env FOUND=true GITHUB_REF_TYPE=tag GITHUB_REF_NAME=v0.1.0 bash "$PUBLISH_IMAGE"
+  assert_failure
+  assert_output --partial "The write of the version v0.1.0 failed; whether it names the image of the commit is not known."
+  assert_equal "$(calls_of 'imagetools inspect')" 1
+  assert_equal "$(step_output)" $'again=true\nattempt=v0.1.0'
+}
+
+@test "a failed read of the version after the write says that it is not known whether the version names the image" {
+  answer 1 0 "$(description "$DIGEST_A")" "$IMAGE:$GITHUB_SHA"
+  answer 2 1 "$(status_error '503 Service Unavailable')" "$IMAGE:v0.1.0"
+  run env FOUND=true GITHUB_REF_TYPE=tag GITHUB_REF_NAME=v0.1.0 bash "$PUBLISH_IMAGE"
+  assert_failure
+  assert_output --partial "The version v0.1.0 was written, but the registry did not show it afterwards; whether it names the image of the commit is not known."
+  refute_output --partial "does not name"
+  assert_equal "$(step_output)" $'again=true\nattempt=v0.1.0'
+}
+
+@test "a version shown without a checksum after the write is not taken for another image" {
+  answer 1 0 "$(description "$DIGEST_A")" "$IMAGE:$GITHUB_SHA"
+  answer 2 0 "$(no_checksum "$IMAGE:v0.1.0")" "$IMAGE:v0.1.0"
+  run env FOUND=true GITHUB_REF_TYPE=tag GITHUB_REF_NAME=v0.1.0 bash "$PUBLISH_IMAGE"
+  assert_failure
+  assert_output --partial "The version v0.1.0 was written, but the registry showed it without a checksum afterwards; whether it names the image of the commit is not known."
+  refute_output --partial "does not name"
+  assert_equal "$(step_output)" $'again=true\nattempt=v0.1.0'
 }

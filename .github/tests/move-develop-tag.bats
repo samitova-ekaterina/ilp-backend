@@ -174,7 +174,30 @@ OLDER=2222222222222222222222222222222222222222
   answer 3 0 "$(description "$DIGEST_B" "$IMAGE:develop")" "$IMAGE:develop"
   run bash "$MOVE_DEVELOP_TAG"
   assert_failure
-  assert_output --partial "The write of the tag develop failed; whether it moved to the image of $GITHUB_SHA is not known."
+  assert_output --partial "The write of the tag develop failed; whether it names the image of $GITHUB_SHA is not known."
   assert_equal "$(calls_of 'imagetools inspect')" 3
+  assert_equal "$(step_output)" "attempt=$GITHUB_SHA"
+}
+
+@test "an answer about the tag develop without a checksum stops the step before the write" {
+  answer 1 0 "$(description "$DIGEST_A")" "$IMAGE:$GITHUB_SHA"
+  answer 2 0 "$(description "$DIGEST_A")" "$IMAGE:$GITHUB_SHA"
+  answer 3 0 "$(no_checksum "$IMAGE:develop")" "$IMAGE:develop"
+  run bash "$MOVE_DEVELOP_TAG"
+  assert_failure
+  assert_output --partial "The registry did not say where the tag develop stands; the tag is not moved."
+  assert_equal "$(calls_of 'imagetools create')" 0
+  assert_equal "$(step_output)" ""
+}
+
+@test "an answer without a checksum after the write says that the move is not known" {
+  answer 1 0 "$(description "$DIGEST_A")" "$IMAGE:$GITHUB_SHA"
+  answer 2 0 "$(description "$DIGEST_A")" "$IMAGE:$GITHUB_SHA"
+  answer 3 0 "$(description "$DIGEST_B" "$IMAGE:develop")" "$IMAGE:develop"
+  answer 4 0 "$(no_checksum "$IMAGE:develop")" "$IMAGE:develop"
+  run bash "$MOVE_DEVELOP_TAG"
+  assert_failure
+  assert_output --partial "The tag develop was written, but the registry showed it without a checksum afterwards; whether it names the image of $GITHUB_SHA is not known."
+  refute_output --partial "does not name"
   assert_equal "$(step_output)" "attempt=$GITHUB_SHA"
 }

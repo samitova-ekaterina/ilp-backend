@@ -5,9 +5,10 @@
 # nor a red newer commit leaves the tag on an older image.
 # Tested by the job Pipeline steps: .github/tests/move-develop-tag.bats.
 set -eu
+# shellcheck source-path=SCRIPTDIR source=registry.sh
+source "$(dirname "$0")/registry.sh"
 
 limit=30
-log="$RUNNER_TEMP/develop-tag.log"
 lookup="$(dirname "$0")/find-image.sh"
 
 # Only the commits of develop itself, newest first: the commits of merged branches have no image of their own.
@@ -40,18 +41,22 @@ if [[ -z "$target" ]]; then
   exit 1
 fi
 # The checksum is read from the registry, so the tag names exactly the image that is stored there.
-address="$IMAGE@$(docker buildx imagetools inspect "$IMAGE:$target" | awk '/^Digest:/ {print $2; exit}')"
-if [[ ! "$address" =~ @sha256:[0-9a-f]{64}$ ]]; then
-  echo "The checksum of the image of $target was not read; the address is '$address'."
+status=0
+digest=$(digest_of "$IMAGE:$target") || status=$?
+if [[ "$status" -ne 0 ]]; then
+  echo "The checksum of the image of $target was not read; the tag develop is not moved."
   exit 1
 fi
+address="$IMAGE@$digest"
 
-# Where the tag stands now: only the line "not found" means that there is no tag develop yet.
-before=""
-if docker buildx imagetools inspect "$IMAGE:develop" > "$log" 2>&1; then
-  before="$IMAGE@$(awk '/^Digest:/ {print $2; exit}' "$log")"
-elif ! grep -q -i -x -F -e "ERROR: $IMAGE:develop: not found" "$log"; then
-  cat "$log"
+# Where the tag stands now: only the answer that there is no such tag means that there is no tag develop yet.
+status=0
+current=$(digest_of "$IMAGE:develop") || status=$?
+if [[ "$status" -eq 0 ]]; then
+  before="$IMAGE@$current"
+elif [[ "$status" -eq 2 ]]; then
+  before=""
+else
   echo "The registry did not say where the tag develop stands; the tag is not moved."
   exit 1
 fi
@@ -60,21 +65,7 @@ if [[ "$before" = "$address" ]]; then
   echo "The tag develop already names the image of $target; nothing is written."
   echo "develop=kept" >> "$GITHUB_OUTPUT"
 else
-  # From here on a failure may leave the tag on the image before or on the new one: the summary then says the move is not confirmed.
-  echo "attempt=$target" >> "$GITHUB_OUTPUT"
-  # Without this option the command would wrap the image into a new list with another checksum.
-  if ! docker buildx imagetools create --prefer-index=false --tag "$IMAGE:develop" "$address"; then
-    echo "The write of the tag develop failed; whether it moved to the image of $target is not known."
-    exit 1
-  fi
-  if ! docker buildx imagetools inspect "$IMAGE:develop" > "$log" 2>&1; then
-    cat "$log"
-    echo "The tag develop was written, but the registry did not show it afterwards; whether it names the image of $target is not known."
-    exit 1
-  fi
-  moving="$IMAGE@$(awk '/^Digest:/ {print $2; exit}' "$log")"
-  if [[ "$moving" != "$address" ]]; then
-    echo "The tag develop does not name the image of $target after the write: '$moving'."
+  if ! write_tag "$IMAGE:develop" "$address" "$target" "the tag develop" "the image of $target"; then
     exit 1
   fi
   echo "The tag develop names the image of $target now."

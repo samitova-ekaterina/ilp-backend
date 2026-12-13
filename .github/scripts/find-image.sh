@@ -2,6 +2,8 @@
 # Asks the registry whether the image of this commit exists and writes found=true or found=false to the step output.
 # Tested by the job Pipeline steps: .github/tests/find-image.bats and .github/tests/registry-answers.bats.
 set -eu
+# shellcheck source-path=SCRIPTDIR source=registry.sh
+source "$(dirname "$0")/registry.sh"
 
 reference="$IMAGE:$GITHUB_SHA"
 log="$RUNNER_TEMP/lookup.log"
@@ -14,8 +16,8 @@ for attempt in 1 2 3; do
     exit 0
   fi
   cat "$log"
-  # Only this whole line means that the tag does not exist; any other message is unclear and is asked again.
-  if grep -q -i -x -F -e "ERROR: $reference: not found" "$log"; then
+  # Only the answer that there is no such tag means that the image is missing; any other message is unclear and is asked again.
+  if says_missing "$reference" "$log"; then
     echo "found=false" >> "$GITHUB_OUTPUT"
     exit 0
   fi
