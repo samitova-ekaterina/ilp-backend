@@ -9,6 +9,7 @@ import io.github.samitovaekaterina.ilp.common.security.SessionMarks;
 import io.github.samitovaekaterina.ilp.common.security.SessionSignIn;
 import io.github.samitovaekaterina.ilp.common.security.SignedInUser;
 import io.github.samitovaekaterina.ilp.groups.TestGroups;
+import io.github.samitovaekaterina.ilp.groups.model.LearningLink;
 import io.github.samitovaekaterina.ilp.groups.model.StudyGroup;
 import io.github.samitovaekaterina.ilp.users.TestRegistration;
 import io.github.samitovaekaterina.ilp.users.model.AppUser;
@@ -16,6 +17,7 @@ import io.github.samitovaekaterina.ilp.users.service.SessionAccounts;
 import java.net.URI;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.List;
 import java.util.Set;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -70,7 +72,8 @@ class GroupControllerTest {
                         "Tuesday evening",
                         "en",
                         NOW,
-                        new InvitationResponse(FIRST_INVITATION_CODE, NOW.plus(Duration.ofDays(14)))));
+                        new InvitationResponse(FIRST_INVITATION_CODE, NOW.plus(Duration.ofDays(14))),
+                        List.of()));
         assertThat(anna.getDisplayName()).isEqualTo("Anna Petrova");
     }
 
@@ -79,7 +82,7 @@ class GroupControllerTest {
         groups.groupOf(ANNA, "AAAAAAAAAA", "Tuesday evening", NOW);
 
         assertThat(controller.ownGroups(signedIn()))
-                .containsExactly(new GroupInListResponse("AAAAAAAAAA", "Tuesday evening", "en"));
+                .containsExactly(new GroupInListResponse("AAAAAAAAAA", "Tuesday evening", "en", 0));
     }
 
     @Test
@@ -93,7 +96,8 @@ class GroupControllerTest {
                         "Tuesday evening",
                         "en",
                         NOW,
-                        new InvitationResponse("KKKKKKKK", NOW.plus(Duration.ofDays(1)))));
+                        new InvitationResponse("KKKKKKKK", NOW.plus(Duration.ofDays(1))),
+                        List.of()));
 
         controller.revokeInvitation("AAAAAAAAAA", signedIn());
 
@@ -122,6 +126,25 @@ class GroupControllerTest {
         assertThat(answer.getBody())
                 .isEqualTo(new InvitationResponse(
                         groups.notRevokedOf(group).getFirst().getCode(), NOW.plus(Duration.ofDays(14))));
+    }
+
+    @Test
+    void theGroupAndTheListShowTheLearnersInItAndALearnerIsRemoved() {
+        StudyGroup group = groups.groupOf(ANNA, "AAAAAAAAAA", "Tuesday evening", NOW);
+        groups.registration.anotherAccount("boris@example.com").changeDisplayName("Boris");
+        LearningLink ofBoris = groups.linkOf(TestRegistration.ID_OF_ANOTHER_ACCOUNT, ANNA, "EEEEEEEEEE", null);
+        groups.membershipOf(ofBoris, group, NOW.minusSeconds(60));
+
+        assertThat(controller.ownGroup("AAAAAAAAAA", signedIn()).members())
+                .containsExactly(new MemberResponse("EEEEEEEEEE", "Boris", NOW.minusSeconds(60)));
+        assertThat(controller.ownGroups(signedIn()))
+                .extracting(GroupInListResponse::memberCount)
+                .containsExactly(1L);
+
+        controller.removeMember("AAAAAAAAAA", "EEEEEEEEEE", signedIn());
+
+        assertThat(controller.ownGroup("AAAAAAAAAA", signedIn()).members()).isEmpty();
+        assertThat(ofBoris.getEndedAt()).isEqualTo(NOW);
     }
 
     private static Authentication signedIn() {

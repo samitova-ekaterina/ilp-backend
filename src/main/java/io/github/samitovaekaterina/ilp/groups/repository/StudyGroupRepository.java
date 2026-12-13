@@ -2,6 +2,7 @@ package io.github.samitovaekaterina.ilp.groups.repository;
 
 import io.github.samitovaekaterina.ilp.groups.model.StudyGroup;
 import jakarta.persistence.LockModeType;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import org.springframework.data.jpa.repository.Lock;
@@ -17,6 +18,10 @@ public interface StudyGroupRepository extends Repository<StudyGroup, Long> {
     boolean existsByPublicCode(String publicCode);
 
     Optional<StudyGroup> findById(Long id);
+
+    Optional<StudyGroup> findByPublicCode(String publicCode);
+
+    List<StudyGroup> findByIdIn(Collection<Long> ids);
 
     Optional<StudyGroup> findByPublicCodeAndTeacherUserId(String publicCode, Long teacherUserId);
 

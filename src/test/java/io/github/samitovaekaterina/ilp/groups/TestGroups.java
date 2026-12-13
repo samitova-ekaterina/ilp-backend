@@ -6,11 +6,13 @@ import io.github.samitovaekaterina.ilp.groups.model.GroupMembership;
 import io.github.samitovaekaterina.ilp.groups.model.Invitation;
 import io.github.samitovaekaterina.ilp.groups.model.LearningLink;
 import io.github.samitovaekaterina.ilp.groups.model.LearningLinkBreak;
+import io.github.samitovaekaterina.ilp.groups.model.LinkKind;
 import io.github.samitovaekaterina.ilp.groups.model.StudyGroup;
 import io.github.samitovaekaterina.ilp.groups.repository.GroupMembershipRepository;
 import io.github.samitovaekaterina.ilp.groups.repository.InvitationRepository;
 import io.github.samitovaekaterina.ilp.groups.repository.LearningLinkBreakRepository;
 import io.github.samitovaekaterina.ilp.groups.repository.LearningLinkRepository;
+import io.github.samitovaekaterina.ilp.groups.repository.MemberCount;
 import io.github.samitovaekaterina.ilp.groups.repository.StudyGroupRepository;
 import io.github.samitovaekaterina.ilp.groups.service.GroupJoining;
 import io.github.samitovaekaterina.ilp.groups.service.GroupSettings;
@@ -21,10 +23,12 @@ import io.github.samitovaekaterina.ilp.users.TestRegistration;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
 import java.util.random.RandomGenerator;
+import java.util.stream.Stream;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.test.util.ReflectionTestUtils;
 
@@ -48,6 +52,9 @@ public final class TestGroups {
     // The links that existed before a test began a year before it.
     private static final Instant NOW_OF_A_LINK = TestRegistration.NOW.minus(Duration.ofDays(365));
 
+    private static final Comparator<GroupMembership> BY_JOINING =
+            Comparator.comparing(GroupMembership::getJoinedAt).thenComparing(GroupMembership::getId);
+
     public final TestRegistration registration = new TestRegistration();
 
     public final TestClock clock = new TestClock(TestRegistration.NOW);
@@ -67,6 +74,9 @@ public final class TestGroups {
 
     /** The numbers of the learning links whose rows were locked, in the order of the locks. */
     public final List<Long> lockedLinks = new ArrayList<>();
+
+    /** The locks of groups and links together, in their order: "group 1", "link 2". */
+    public final List<String> locksInOrder = new ArrayList<>();
 
     /** Set by a test: the group is gone when its row is to be locked, as when the account of its teacher is removed. */
     public boolean theGroupIsGoneAtTheLock;
@@ -98,7 +108,7 @@ public final class TestGroups {
     };
 
     public TeacherGroups teacherGroups() {
-        return new TeacherGroups(studyGroups(), registration.languages());
+        return new TeacherGroups(studyGroups(), learningLinks(), registration.languages());
     }
 
     public GroupJoining groupJoining() {
@@ -155,9 +165,23 @@ public final class TestGroups {
         return link;
     }
 
+    /** A link with an own course that existed before the test: no teacher, in Russian, open. */
+    public LearningLink selfDirectedLinkOf(long learnerId, String publicCode) {
+        LearningLink link = linkOf(learnerId, 0, publicCode, null);
+        ReflectionTestUtils.setField(link, "kind", LinkKind.SELF_DIRECTED);
+        ReflectionTestUtils.setField(link, "teacherUserId", null);
+        ReflectionTestUtils.setField(link, "studyLanguageId", TestRegistration.ID_OF_RUSSIAN);
+        return link;
+    }
+
     /** A membership of the link in the group that existed before the test and has not ended. */
     public GroupMembership membershipOf(LearningLink link, StudyGroup group) {
-        GroupMembership membership = new GroupMembership(link.getId(), group.getId(), NOW_OF_A_LINK);
+        return membershipOf(link, group, NOW_OF_A_LINK);
+    }
+
+    /** The same, with the moment of joining. */
+    public GroupMembership membershipOf(LearningLink link, StudyGroup group, Instant joinedAt) {
+        GroupMembership membership = new GroupMembership(link.getId(), group.getId(), joinedAt);
         ReflectionTestUtils.setField(membership, "id", ++lastMembershipId);
         savedMemberships.add(membership);
         return membership;
@@ -205,6 +229,20 @@ public final class TestGroups {
         }
 
         @Override
+        public Optional<StudyGroup> findByPublicCode(String publicCode) {
+            return savedGroups.stream()
+                    .filter(group -> group.getPublicCode().equals(publicCode))
+                    .findFirst();
+        }
+
+        @Override
+        public List<StudyGroup> findByIdIn(Collection<Long> ids) {
+            return savedGroups.stream()
+                    .filter(group -> ids.contains(group.getId()))
+                    .toList();
+        }
+
+        @Override
         public Optional<StudyGroup> findByPublicCodeAndTeacherUserId(String publicCode, Long teacherUserId) {
             return savedGroups.stream()
                     .filter(group -> group.getPublicCode().equals(publicCode)
@@ -229,6 +267,7 @@ public final class TestGroups {
         @Override
         public Optional<StudyGroup> lockById(Long id) {
             lockedGroups.add(id);
+            locksInOrder.add("group " + id);
             if (theGroupIsGoneAtTheLock) {
                 savedGroups.removeIf(group -> group.getId().equals(id));
             }
@@ -322,10 +361,34 @@ public final class TestGroups {
                     .toList();
         }
 
+        @Override
+        public Optional<Long> findIdByPublicCode(String publicCode) {
+            return savedLinks.stream()
+                    .filter(link -> link.getPublicCode().equals(publicCode))
+                    .map(LearningLink::getId)
+                    .findFirst();
+        }
+
+        @Override
+        public List<LearningLink> findByIdIn(Collection<Long> ids) {
+            return savedLinks.stream()
+                    .filter(link -> ids.contains(link.getId()))
+                    .toList();
+        }
+
+        @Override
+        public List<LearningLink> findByLearnerUserIdAndEndedAtIsNullOrderByStartedAtAscIdAsc(Long learnerUserId) {
+            return savedLinks.stream()
+                    .filter(link -> link.getLearnerUserId().equals(learnerUserId) && link.getEndedAt() == null)
+                    .sorted(Comparator.comparing(LearningLink::getStartedAt).thenComparing(LearningLink::getId))
+                    .toList();
+        }
+
         // A stand-in has no rows to lock: it remembers that the lock was asked for.
         @Override
         public Optional<LearningLink> lockById(Long id) {
             lockedLinks.add(id);
+            locksInOrder.add("link " + id);
             return Optional.of(savedLink(id));
         }
 
@@ -353,10 +416,53 @@ public final class TestGroups {
 
         @Override
         public boolean existsByLearningLinkIdAndStudyGroupIdAndLeftAtIsNull(Long learningLinkId, Long studyGroupId) {
-            return savedMemberships.stream()
-                    .anyMatch(membership -> membership.getLearningLinkId().equals(learningLinkId)
-                            && membership.getStudyGroupId().equals(studyGroupId)
-                            && membership.getLeftAt() == null);
+            return findByLearningLinkIdAndStudyGroupIdAndLeftAtIsNull(learningLinkId, studyGroupId)
+                    .isPresent();
+        }
+
+        @Override
+        public Optional<GroupMembership> findByLearningLinkIdAndStudyGroupIdAndLeftAtIsNull(
+                Long learningLinkId, Long studyGroupId) {
+            return active().filter(membership -> membership.getLearningLinkId().equals(learningLinkId)
+                            && membership.getStudyGroupId().equals(studyGroupId))
+                    .findFirst();
+        }
+
+        @Override
+        public boolean existsByLearningLinkIdAndLeftAtIsNull(Long learningLinkId) {
+            return active().anyMatch(
+                            membership -> membership.getLearningLinkId().equals(learningLinkId));
+        }
+
+        @Override
+        public List<GroupMembership> findByStudyGroupIdAndLeftAtIsNullOrderByJoinedAtAscIdAsc(Long studyGroupId) {
+            return active().filter(membership -> membership.getStudyGroupId().equals(studyGroupId))
+                    .sorted(BY_JOINING)
+                    .toList();
+        }
+
+        @Override
+        public List<GroupMembership> findByLearningLinkIdInAndLeftAtIsNullOrderByJoinedAtAscIdAsc(
+                Collection<Long> learningLinkIds) {
+            return active().filter(membership -> learningLinkIds.contains(membership.getLearningLinkId()))
+                    .sorted(BY_JOINING)
+                    .toList();
+        }
+
+        @Override
+        public List<MemberCount> countMembersOf(Collection<Long> studyGroupIds) {
+            return studyGroupIds.stream()
+                    .map(id -> new MemberCount(
+                            id,
+                            active().filter(membership ->
+                                            membership.getStudyGroupId().equals(id))
+                                    .count()))
+                    .filter(count -> count.members() > 0)
+                    .toList();
+        }
+
+        private Stream<GroupMembership> active() {
+            return savedMemberships.stream().filter(membership -> membership.getLeftAt() == null);
         }
     }
 

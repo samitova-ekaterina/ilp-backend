@@ -3,6 +3,7 @@ package io.github.samitovaekaterina.ilp.groups.web;
 import io.github.samitovaekaterina.ilp.common.security.SessionSignIn;
 import io.github.samitovaekaterina.ilp.common.security.SignedInUser;
 import io.github.samitovaekaterina.ilp.groups.service.GroupJoining;
+import io.github.samitovaekaterina.ilp.groups.service.LearningLinks;
 import io.github.samitovaekaterina.ilp.groups.service.Membership;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
@@ -10,13 +11,17 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.net.URI;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
+import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
-/** Joining a group by the code of its invitation. */
+/** Joining a group by the code of its invitation, and leaving it. */
 @RestController
 @Tag(name = "Joining a group")
 public class JoiningController {
@@ -27,10 +32,13 @@ public class JoiningController {
 
     private final GroupJoining groupJoining;
 
+    private final LearningLinks learningLinks;
+
     private final SessionSignIn sessionSignIn;
 
-    public JoiningController(GroupJoining groupJoining, SessionSignIn sessionSignIn) {
+    public JoiningController(GroupJoining groupJoining, LearningLinks learningLinks, SessionSignIn sessionSignIn) {
         this.groupJoining = groupJoining;
+        this.learningLinks = learningLinks;
         this.sessionSignIn = sessionSignIn;
     }
 
@@ -76,5 +84,16 @@ public class JoiningController {
         }
         return ResponseEntity.created(URI.create(GroupController.ADDRESS + "/" + membership.groupId() + "/membership"))
                 .body(answer);
+    }
+
+    @DeleteMapping(GroupController.ADDRESS + "/{id}/membership")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    @Operation(
+            summary = "Leave a group",
+            description = "The signed-in person leaves the group; when it was the last group of this teacher in this "
+                    + "language, the learning link ends, and the work done in it stays. A group the person is not "
+                    + "in, or one that does not exist, is answered 404 common.not-found.")
+    public void leave(@PathVariable String id, Authentication authentication) {
+        learningLinks.leave(SignedInUser.from(authentication).id(), id);
     }
 }

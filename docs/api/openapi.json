@@ -69,6 +69,11 @@
             "description" : "The short value that stands for the group in addresses.",
             "type" : "string"
           },
+          "memberCount" : {
+            "description" : "How many learners are in the group now.",
+            "format" : "int64",
+            "type" : "integer"
+          },
           "name" : {
             "type" : "string"
           },
@@ -77,7 +82,7 @@
             "type" : "string"
           }
         },
-        "required" : [ "id", "name", "studyLanguage" ],
+        "required" : [ "id", "memberCount", "name", "studyLanguage" ],
         "type" : "object"
       },
       "GroupNameChangeRequest" : {
@@ -108,6 +113,13 @@
             } ],
             "description" : "The invitation that is not revoked, also one whose time has passed; null when it is revoked."
           },
+          "members" : {
+            "description" : "The learners in the group now, by the time they joined.",
+            "items" : {
+              "$ref" : "#/components/schemas/MemberResponse"
+            },
+            "type" : "array"
+          },
           "name" : {
             "type" : "string"
           },
@@ -116,7 +128,7 @@
             "type" : "string"
           }
         },
-        "required" : [ "createdAt", "id", "invitation", "name", "studyLanguage" ],
+        "required" : [ "createdAt", "id", "invitation", "members", "name", "studyLanguage" ],
         "type" : "object"
       },
       "InvitationPreviewRequest" : {
@@ -171,6 +183,53 @@
         "required" : [ "code", "name" ],
         "type" : "object"
       },
+      "LearningLinkResponse" : {
+        "properties" : {
+          "groups" : {
+            "description" : "The groups the link is in now, by the time of joining.",
+            "items" : {
+              "$ref" : "#/components/schemas/LinkGroupResponse"
+            },
+            "type" : "array"
+          },
+          "id" : {
+            "description" : "The short value that stands for the learning link in addresses.",
+            "type" : "string"
+          },
+          "kind" : {
+            "description" : "with_teacher or self_directed.",
+            "type" : "string"
+          },
+          "startedAt" : {
+            "description" : "The moment the link began, in UTC.",
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "studyLanguage" : {
+            "description" : "The code of a language from the list of languages.",
+            "type" : "string"
+          },
+          "teacherName" : {
+            "description" : "Null for a self_directed link.",
+            "type" : [ "string", "null" ]
+          }
+        },
+        "required" : [ "groups", "id", "kind", "startedAt", "studyLanguage", "teacherName" ],
+        "type" : "object"
+      },
+      "LinkGroupResponse" : {
+        "properties" : {
+          "id" : {
+            "description" : "The short value that stands for the group in addresses.",
+            "type" : "string"
+          },
+          "name" : {
+            "type" : "string"
+          }
+        },
+        "required" : [ "id", "name" ],
+        "type" : "object"
+      },
       "MeResponse" : {
         "properties" : {
           "displayName" : {
@@ -208,6 +267,25 @@
           }
         },
         "required" : [ "displayName", "email", "emailConfirmed", "interfaceLanguage", "roles", "statisticsConsent", "statisticsConsentQuestionPending", "timeZone" ],
+        "type" : "object"
+      },
+      "MemberResponse" : {
+        "properties" : {
+          "displayName" : {
+            "description" : "Null while the learner has no name.",
+            "type" : [ "string", "null" ]
+          },
+          "id" : {
+            "description" : "The short value of the learning link: it names the member in the address of removal.",
+            "type" : "string"
+          },
+          "joinedAt" : {
+            "description" : "The moment of joining, in UTC.",
+            "format" : "date-time",
+            "type" : "string"
+          }
+        },
+        "required" : [ "displayName", "id", "joinedAt" ],
         "type" : "object"
       },
       "MembershipRequest" : {
@@ -1264,6 +1342,203 @@
         "tags" : [ "Groups" ]
       }
     },
+    "/api/v1/groups/{id}/members/{memberId}" : {
+      "delete" : {
+        "description" : "The member is named by the short value of the learning link from the list of members. When it was the last group of the teacher in this language for that learner, the learning link ends. A learner who is not in the group is answered 404 common.not-found; a group of another teacher is answered the same, and the attempt is written to the event log.",
+        "operationId" : "removeMember",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "in" : "path",
+          "name" : "memberId",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "description" : "The anti-forgery token: the value of the XSRF-TOKEN cookie that the server has given.",
+          "in" : "header",
+          "name" : "X-XSRF-TOKEN",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "204" : {
+            "description" : "No Content",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request. The log lines of the request carry it too.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "401" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "auth.unauthenticated: Sign in to continue.",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request. The log lines of the request carry it too.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "403" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "auth.forbidden: This action is not allowed for the account. auth.csrf: The request has no valid anti-forgery token.",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request. The log lines of the request carry it too.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any error. The body is the same for every status.",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request. The log lines of the request carry it too.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          }
+        },
+        "summary" : "Remove a learner from a group",
+        "tags" : [ "Groups" ]
+      }
+    },
+    "/api/v1/groups/{id}/membership" : {
+      "delete" : {
+        "description" : "The signed-in person leaves the group; when it was the last group of this teacher in this language, the learning link ends, and the work done in it stays. A group the person is not in, or one that does not exist, is answered 404 common.not-found.",
+        "operationId" : "leave",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "description" : "The anti-forgery token: the value of the XSRF-TOKEN cookie that the server has given.",
+          "in" : "header",
+          "name" : "X-XSRF-TOKEN",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "204" : {
+            "description" : "No Content",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request. The log lines of the request carry it too.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "401" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "auth.unauthenticated: Sign in to continue.",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request. The log lines of the request carry it too.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "403" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "auth.forbidden: This action is not allowed for the account. auth.csrf: The request has no valid anti-forgery token.",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request. The log lines of the request carry it too.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any error. The body is the same for every status.",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request. The log lines of the request carry it too.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          }
+        },
+        "summary" : "Leave a group",
+        "tags" : [ "Joining a group" ]
+      }
+    },
     "/api/v1/invitation-previews" : {
       "post" : {
         "description" : "The group, its teacher and its language, by the code of the invitation, before joining. Every request with a code is counted: codes in a row without joining bring a pause, answered 429. A code of no invitation is the reason unknown of the field code; the teacher of the group is answered 409 invitation.own-group, a revoked invitation 409 invitation.revoked and one whose time has passed 409 invitation.expired.",
@@ -1418,6 +1693,95 @@
         },
         "summary" : "List the languages",
         "tags" : [ "Languages" ]
+      }
+    },
+    "/api/v1/learning-links" : {
+      "get" : {
+        "description" : "The open learning links in which the signed-in person learns, the oldest first, each with its teacher and the groups it is in now; links that have ended are not shown.",
+        "operationId" : "ownLinks",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "items" : {
+                    "$ref" : "#/components/schemas/LearningLinkResponse"
+                  },
+                  "type" : "array"
+                }
+              }
+            },
+            "description" : "OK",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request. The log lines of the request carry it too.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "401" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "auth.unauthenticated: Sign in to continue.",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request. The log lines of the request carry it too.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "403" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "auth.forbidden: This action is not allowed for the account.",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request. The log lines of the request carry it too.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any error. The body is the same for every status.",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request. The log lines of the request carry it too.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          }
+        },
+        "summary" : "Show my learning links",
+        "tags" : [ "Learning links" ]
       }
     },
     "/api/v1/memberships" : {
@@ -2273,6 +2637,94 @@
           }
         },
         "summary" : "Correct an unconfirmed e-mail address",
+        "tags" : [ "Account settings" ]
+      }
+    },
+    "/api/v1/users/me/learning" : {
+      "put" : {
+        "description" : "Gives the role of a learner to any signed-in person, also to one from the group 14-17; a second request changes nothing in the account. The other sessions of the person get the role at their next request; the event is written to the log only when the role is new.",
+        "operationId" : "startLearning",
+        "parameters" : [ {
+          "description" : "The anti-forgery token: the value of the XSRF-TOKEN cookie that the server has given.",
+          "in" : "header",
+          "name" : "X-XSRF-TOKEN",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "204" : {
+            "description" : "No Content",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request. The log lines of the request carry it too.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "401" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "auth.unauthenticated: Sign in to continue.",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request. The log lines of the request carry it too.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "403" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "auth.forbidden: This action is not allowed for the account. auth.csrf: The request has no valid anti-forgery token.",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request. The log lines of the request carry it too.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any error. The body is the same for every status.",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request. The log lines of the request carry it too.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          }
+        },
+        "summary" : "Start learning",
         "tags" : [ "Account settings" ]
       }
     },

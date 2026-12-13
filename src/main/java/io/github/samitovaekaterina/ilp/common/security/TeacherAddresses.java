@@ -10,7 +10,8 @@ public final class TeacherAddresses {
             "/api/v1/groups",
             "/api/v1/groups/*",
             "/api/v1/groups/*/invitations",
-            "/api/v1/groups/*/invitations/current");
+            "/api/v1/groups/*/invitations/current",
+            "/api/v1/groups/*/members/*");
 
     private TeacherAddresses() {}
 

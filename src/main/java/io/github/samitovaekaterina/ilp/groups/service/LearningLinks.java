@@ -23,13 +23,18 @@ import io.github.samitovaekaterina.ilp.users.service.DisplayName;
 import io.github.samitovaekaterina.ilp.users.service.Learning;
 import java.time.Clock;
 import java.time.Instant;
+import java.util.Collection;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.stream.Collectors;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * The learning links of the groups and their memberships in the database: the one place that changes a learning link,
- * always under the lock of its row. Each method is one operation.
+ * The learning links of the groups and their memberships in the database: the one place that changes a learning link
+ * or a membership, always under the locks of their rows. Each method is one operation.
  */
 @Service
 public class LearningLinks {
@@ -148,6 +153,110 @@ public class LearningLinks {
                 newLearner);
     }
 
+    /**
+     * The person is not in the group, or there is no such group: answered as an address that does not exist. When the
+     * last membership of the learning link ends, the link ends at the same moment.
+     */
+    @Transactional
+    public void leave(Long learnerId, String groupCode) {
+        StudyGroup group = groups.findByPublicCode(groupCode).orElseThrow(LearningLinks::notFound);
+        Long linkId = links.findIdsOf(learnerId, group.getTeacherUserId(), group.getStudyLanguageId()).stream()
+                .findFirst()
+                .orElseThrow(LearningLinks::notFound);
+        endMembership(group.getId(), linkId);
+    }
+
+    /**
+     * The group is expected checked to be the teacher's own. A link that is not in the group is answered as an address
+     * that does not exist. When the last membership of the learning link ends, the link ends at the same moment.
+     */
+    @Transactional
+    void remove(Long groupId, String linkCode) {
+        Long linkId = links.findIdByPublicCode(linkCode).orElseThrow(LearningLinks::notFound);
+        endMembership(groupId, linkId);
+    }
+
+    /** The open learning links of the learner, the oldest first, each with the groups it is in now. */
+    @Transactional(readOnly = true)
+    public List<OwnLink> ownLinks(Long learnerId) {
+        List<LearningLink> open = links.findByLearnerUserIdAndEndedAtIsNullOrderByStartedAtAscIdAsc(learnerId);
+        Map<Long, List<GroupMembership>> membershipsOfLinks = memberships
+                .findByLearningLinkIdInAndLeftAtIsNullOrderByJoinedAtAscIdAsc(
+                        open.stream().map(LearningLink::getId).toList())
+                .stream()
+                .collect(Collectors.groupingBy(GroupMembership::getLearningLinkId));
+        Map<Long, StudyGroup> groupsOfLinks = groups
+                .findByIdIn(membershipsOfLinks.values().stream()
+                        .flatMap(List::stream)
+                        .map(GroupMembership::getStudyGroupId)
+                        .toList())
+                .stream()
+                .collect(Collectors.toMap(StudyGroup::getId, group -> group));
+        Map<Long, String> teacherNames = accounts.displayNamesOf(open.stream()
+                .map(LearningLink::getTeacherUserId)
+                .filter(Objects::nonNull)
+                .toList());
+        return open.stream()
+                .map(link -> new OwnLink(
+                        link.getPublicCode(),
+                        link.getKind().getWord(),
+                        languageService.findCodeById(link.getStudyLanguageId()).orElseThrow(),
+                        teacherNames.get(link.getTeacherUserId()),
+                        link.getStartedAt(),
+                        membershipsOfLinks.getOrDefault(link.getId(), List.of()).stream()
+                                .map(membership -> groupsOfLinks.get(membership.getStudyGroupId()))
+                                .map(group -> new LinkGroup(group.getPublicCode(), group.getName()))
+                                .toList()))
+                .toList();
+    }
+
+    /** The learners in the group now, by the time they joined; the group is expected checked. */
+    @Transactional(readOnly = true)
+    List<Member> membersOf(Long groupId) {
+        List<GroupMembership> active = memberships.findByStudyGroupIdAndLeftAtIsNullOrderByJoinedAtAscIdAsc(groupId);
+        Map<Long, LearningLink> linksOfMembers =
+                links
+                        .findByIdIn(active.stream()
+                                .map(GroupMembership::getLearningLinkId)
+                                .toList())
+                        .stream()
+                        .collect(Collectors.toMap(LearningLink::getId, link -> link));
+        Map<Long, String> names = accounts.displayNamesOf(linksOfMembers.values().stream()
+                .map(LearningLink::getLearnerUserId)
+                .toList());
+        return active.stream()
+                .map(membership -> {
+                    LearningLink link = linksOfMembers.get(membership.getLearningLinkId());
+                    return new Member(
+                            link.getPublicCode(), names.get(link.getLearnerUserId()), membership.getJoinedAt());
+                })
+                .toList();
+    }
+
+    /** How many learners each group has now; a group without them stands with 0. */
+    @Transactional(readOnly = true)
+    Map<Long, Long> memberCounts(Collection<Long> groupIds) {
+        Map<Long, Long> counts = new HashMap<>();
+        groupIds.forEach(id -> counts.put(id, 0L));
+        memberships.countMembersOf(groupIds).forEach(count -> counts.put(count.studyGroupId(), count.members()));
+        return counts;
+    }
+
+    // The group first, the link second, as in every operation that changes both; the moment after the locks.
+    private void endMembership(Long groupId, Long linkId) {
+        StudyGroup group = groups.lockById(groupId).orElseThrow(LearningLinks::notFound);
+        LearningLink link = links.lockById(linkId).orElseThrow(LearningLinks::notFound);
+        Instant now = clock.instant();
+        GroupMembership membership = memberships
+                .findByLearningLinkIdAndStudyGroupIdAndLeftAtIsNull(link.getId(), group.getId())
+                .orElseThrow(LearningLinks::notFound);
+        membership.leave(now);
+        // The query sees the membership just ended: the changes are written to the database before it runs.
+        if (!memberships.existsByLearningLinkIdAndLeftAtIsNull(link.getId())) {
+            link.end(now);
+        }
+    }
+
     private String teacherNameOf(StudyGroup group) {
         return accounts.displayNamesOf(List.of(group.getTeacherUserId())).get(group.getTeacherUserId());
     }
@@ -175,5 +284,9 @@ public class LearningLinks {
     // The code of no invitation is a fault of the form, as a code of the wrong form is.
     private static InvalidInputException unknownCode() {
         return new InvalidInputException(List.of(new Violation(CODE, TeacherGroups.UNKNOWN)));
+    }
+
+    private static RefusalException notFound() {
+        return new RefusalException(ErrorCode.NOT_FOUND);
     }
 }

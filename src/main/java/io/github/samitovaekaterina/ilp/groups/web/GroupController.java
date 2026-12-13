@@ -119,4 +119,16 @@ public class GroupController {
     public void revokeInvitation(@PathVariable String id, Authentication authentication) {
         teacherGroups.revokeInvitation(SignedInUser.from(authentication).id(), id);
     }
+
+    @DeleteMapping("/{id}/members/{memberId}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    @Operation(
+            summary = "Remove a learner from a group",
+            description = "The member is named by the short value of the learning link from the list of members. When "
+                    + "it was the last group of the teacher in this language for that learner, the learning link ends. "
+                    + "A learner who is not in the group is answered 404 common.not-found; a group of another teacher "
+                    + "is answered the same, and the attempt is written to the event log.")
+    public void removeMember(@PathVariable String id, @PathVariable String memberId, Authentication authentication) {
+        teacherGroups.removeMember(SignedInUser.from(authentication).id(), id, memberId);
+    }
 }

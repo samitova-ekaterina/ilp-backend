@@ -99,6 +99,16 @@ public class StudyGroups {
     }
 
     /**
+     * The number of the group for an operation of another class that locks it itself. A group of another teacher is
+     * answered as one that does not exist, and the attempt is written to the event log.
+     */
+    @Transactional(readOnly = true)
+    Long ownGroupId(Long teacherId, String publicCode) {
+        return groups.findIdByPublicCodeAndTeacherUserId(publicCode, teacherId)
+                .orElseThrow(() -> notOwn(teacherId, publicCode));
+    }
+
+    /**
      * The name is expected checked by the rule of DisplayName. A group of another teacher is answered as one that does
      * not exist, and the attempt is written to the event log.
      */

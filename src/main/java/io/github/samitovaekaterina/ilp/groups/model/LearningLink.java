@@ -118,4 +118,9 @@ public class LearningLink extends BaseEntity {
         endedAt = null;
         accessUntil = null;
     }
+
+    /** No time of access after the end is given here: a link ends with its last membership. */
+    public void end(Instant moment) {
+        endedAt = moment;
+    }
 }

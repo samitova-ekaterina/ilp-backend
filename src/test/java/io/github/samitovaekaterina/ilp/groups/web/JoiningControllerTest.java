@@ -8,6 +8,7 @@ import io.github.samitovaekaterina.ilp.common.security.SessionMarks;
 import io.github.samitovaekaterina.ilp.common.security.SessionSignIn;
 import io.github.samitovaekaterina.ilp.common.security.SignedInUser;
 import io.github.samitovaekaterina.ilp.groups.TestGroups;
+import io.github.samitovaekaterina.ilp.groups.model.GroupMembership;
 import io.github.samitovaekaterina.ilp.groups.model.StudyGroup;
 import io.github.samitovaekaterina.ilp.users.TestRegistration;
 import io.github.samitovaekaterina.ilp.users.model.AppUser;
@@ -45,7 +46,9 @@ class JoiningControllerTest {
     private final TestGroups groups = new TestGroups();
 
     private final JoiningController controller = new JoiningController(
-            groups.groupJoining(), new SessionSignIn(CookieCsrfTokenRepository.withHttpOnlyFalse()));
+            groups.groupJoining(),
+            groups.learningLinks(),
+            new SessionSignIn(CookieCsrfTokenRepository.withHttpOnlyFalse()));
 
     private final AppUser anna = groups.registration.alreadyRegistered(EMAIL, TestRegistration.ID_OF_RUSSIAN);
 
@@ -126,6 +129,18 @@ class JoiningControllerTest {
         controller.join(new MembershipRequest("KKKKKKKK", null), signedIn(Role.LEARNER), request, response);
 
         assertThat(rememberedByTheSessionOfTheRequest()).isNull();
+    }
+
+    @Test
+    void aPersonLeavesAGroup() {
+        controller.join(new MembershipRequest("KKKKKKKK", null), signedIn(Role.LEARNER), request, response);
+
+        controller.leave("BBBBBBBBBB", signedIn(Role.LEARNER));
+
+        assertThat(groups.savedMemberships)
+                .singleElement()
+                .extracting(GroupMembership::getLeftAt)
+                .isEqualTo(NOW);
     }
 
     @Test

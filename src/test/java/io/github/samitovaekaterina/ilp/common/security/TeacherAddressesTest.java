@@ -16,7 +16,8 @@ class TeacherAddressesTest {
                 "/api/v1/groups",
                 "/api/v1/groups/23456789AB",
                 "/api/v1/groups/23456789AB/invitations",
-                "/api/v1/groups/23456789AB/invitations/current"
+                "/api/v1/groups/23456789AB/invitations/current",
+                "/api/v1/groups/23456789AB/members/CDEFGHJKMN"
             })
     void theAddressesOfTheGroupsOfATeacherAreInTheList(String path) {
         assertThat(inTheList(path)).isTrue();
@@ -26,6 +27,8 @@ class TeacherAddressesTest {
     @ValueSource(
             strings = {
                 "/api/v1/groups/23456789AB/membership",
+                "/api/v1/learning-links",
+                "/api/v1/users/me/learning",
                 "/api/v1/users/me/teaching",
                 "/api/v1/users/me",
                 "/api/v1/languages"

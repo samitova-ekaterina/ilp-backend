@@ -11,9 +11,12 @@ public record GroupInListResponse(
         String name,
 
         @Schema(description = "The code of a language from the list of languages.")
-        String studyLanguage) {
+        String studyLanguage,
+
+        @Schema(description = "How many learners are in the group now.")
+        long memberCount) {
 
     static GroupInListResponse from(OwnGroupInList group) {
-        return new GroupInListResponse(group.id(), group.name(), group.studyLanguage());
+        return new GroupInListResponse(group.id(), group.name(), group.studyLanguage(), group.memberCount());
     }
 }

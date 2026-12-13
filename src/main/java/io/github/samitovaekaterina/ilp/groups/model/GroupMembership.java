@@ -46,4 +46,8 @@ public class GroupMembership extends BaseEntity {
     public Instant getLeftAt() {
         return leftAt;
     }
+
+    public void leave(Instant moment) {
+        leftAt = moment;
+    }
 }

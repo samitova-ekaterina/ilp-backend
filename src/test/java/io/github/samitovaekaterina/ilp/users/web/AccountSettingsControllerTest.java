@@ -30,6 +30,7 @@ import org.springframework.security.core.context.SecurityContext;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.web.context.HttpSessionSecurityContextRepository;
 import org.springframework.security.web.csrf.CookieCsrfTokenRepository;
+import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.validation.BeanPropertyBindingResult;
 import org.springframework.validation.BindingResult;
 import org.springframework.validation.FieldError;
@@ -50,6 +51,7 @@ class AccountSettingsControllerTest {
             registration.passwordChange(clock),
             registration.emailCorrection(clock),
             registration.teaching(),
+            registration.learning(clock),
             registration.statisticsConsent(clock),
             new SessionSignIn(CookieCsrfTokenRepository.withHttpOnlyFalse()));
 
@@ -206,6 +208,30 @@ class AccountSettingsControllerTest {
     }
 
     @Test
+    void aTeacherBeginsToLearnAndTheSessionOfTheRequestGetsTheRoleAtOnce() {
+        ReflectionTestUtils.setField(anna, "teaches", true);
+        ReflectionTestUtils.setField(anna, "learns", false);
+
+        controller.startLearning(signedIn(), request, response);
+
+        assertThat(anna.isLearns()).isTrue();
+        SecurityContext remembered = (SecurityContext) request.getSession(false)
+                .getAttribute(HttpSessionSecurityContextRepository.SPRING_SECURITY_CONTEXT_KEY);
+        assertThat(remembered.getAuthentication().getAuthorities())
+                .extracting(Object::toString)
+                .containsExactly("ROLE_TEACHER", "ROLE_LEARNER");
+    }
+
+    @Test
+    void aPersonWhoLearnsAlreadyKeepsTheSessionOfTheRequestAsItWas() {
+        controller.startLearning(signedIn(), request, response);
+
+        assertThat(request.getSession(false)
+                        .getAttribute(HttpSessionSecurityContextRepository.SPRING_SECURITY_CONTEXT_KEY))
+                .isNull();
+    }
+
+    @Test
     void theAnswerAboutStatisticsIsRecordedForThePersonOfTheSession() {
         controller.answerAboutStatistics(new StatisticsConsentRequest(true), signedIn(), request);
         assertThat(registration.accounts().hasStatisticsConsent(anna)).isTrue();
@@ -216,6 +242,7 @@ class AccountSettingsControllerTest {
 
     @Test
     void everyChangeFromASessionLetInByDataTheAccountNoLongerHasIsAnsweredAsNotSignedInAndChangesNothing() {
+        ReflectionTestUtils.setField(anna, "learns", false);
         SessionMarks.keep(request.getSession(false), "the-mark-of-data-the-account-no-longer-has");
         PasswordChangeRequest password = new PasswordChangeRequest(CURRENT, NEW_PASSWORD);
         EmailCorrectionRequest address = new EmailCorrectionRequest(CURRENT, CORRECTED);
@@ -225,6 +252,7 @@ class AccountSettingsControllerTest {
         assertNotSignedIn(() -> controller.changePassword(password, checked(password), signedIn(), request, response));
         assertNotSignedIn(() -> controller.correctEmail(address, checked(address), signedIn(), request, response));
         assertNotSignedIn(() -> controller.startTeaching(signedIn(), request, response));
+        assertNotSignedIn(() -> controller.startLearning(signedIn(), request, response));
         assertNotSignedIn(
                 () -> controller.answerAboutStatistics(new StatisticsConsentRequest(true), signedIn(), request));
 
@@ -232,6 +260,7 @@ class AccountSettingsControllerTest {
         assertThat(anna.getPasswordHash()).isEqualTo(MarkingEncoder.CURRENT + CURRENT);
         assertThat(anna.getEmail()).isEqualTo(EMAIL);
         assertThat(anna.isTeaches()).isFalse();
+        assertThat(anna.isLearns()).isFalse();
         assertThat(registration.accounts().hasStatisticsConsent(anna)).isFalse();
         assertThat(registration.sessions.open()).hasSize(2);
     }

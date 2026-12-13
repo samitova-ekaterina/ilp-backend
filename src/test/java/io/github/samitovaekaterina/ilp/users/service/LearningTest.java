@@ -98,6 +98,46 @@ class LearningTest {
         assertThat(anna.isLearns()).isFalse();
     }
 
+    @Test
+    void theSwitchBeginsTheRoleWritesTheEventAndTheOtherDevicesGetTheRole() {
+        String onAnotherDevice = registration.sessions.sessionOf(ANNA);
+
+        try (CapturedLog log = CapturedLog.of(Learning.class)) {
+            SignedInUser learner = learning.start(ANNA, sessionOfTheRequest).orElseThrow();
+
+            assertThat(learner).isEqualTo(new SignedInUser(ANNA, EMAIL, Set.of(Role.TEACHER, Role.LEARNER)));
+            assertThat(anna.isLearns()).isTrue();
+            assertThat(log.lines()).containsExactly("INFO learning-start: user " + ANNA);
+            assertThat(rememberedBy(onAnotherDevice).getAuthentication().getPrincipal())
+                    .isEqualTo(learner);
+        }
+    }
+
+    @Test
+    void theSwitchOfAPersonWhoLearnsAlreadyChangesNothingAndWritesNothing() {
+        ReflectionTestUtils.setField(anna, "learns", true);
+        String onAnotherDevice = registration.sessions.sessionOf(ANNA);
+
+        try (CapturedLog log = CapturedLog.of(Learning.class)) {
+            assertThat(learning.start(ANNA, sessionOfTheRequest)).isEmpty();
+
+            assertThat(log.lines()).isEmpty();
+            assertThat(rememberedBy(onAnotherDevice)).isNull();
+        }
+    }
+
+    @Test
+    void theSwitchFromASessionLetInByThePasswordBeforeItWasChangedIsRefused() {
+        anna.changePasswordHash("hashed:the password set on another device");
+
+        try (CapturedLog log = CapturedLog.of(Learning.class)) {
+            assertRefused(() -> learning.start(ANNA, sessionOfTheRequest), ErrorCode.UNAUTHENTICATED);
+
+            assertThat(log.lines()).isEmpty();
+        }
+        assertThat(anna.isLearns()).isFalse();
+    }
+
     private SecurityContext rememberedBy(String sessionId) {
         return registration
                 .sessions

@@ -2,6 +2,7 @@ package io.github.samitovaekaterina.ilp.groups.repository;
 
 import io.github.samitovaekaterina.ilp.groups.model.LearningLink;
 import jakarta.persistence.LockModeType;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import org.springframework.data.jpa.repository.Lock;
@@ -29,6 +30,13 @@ public interface LearningLinkRepository extends Repository<LearningLink, Long> {
             @Param("learnerId") Long learnerId,
             @Param("teacherId") Long teacherId,
             @Param("languageId") Long languageId);
+
+    @Query("select l.id from LearningLink l where l.publicCode = :publicCode")
+    Optional<Long> findIdByPublicCode(@Param("publicCode") String publicCode);
+
+    List<LearningLink> findByIdIn(Collection<Long> ids);
+
+    List<LearningLink> findByLearnerUserIdAndEndedAtIsNullOrderByStartedAtAscIdAsc(Long learnerUserId);
 
     // The row is locked until the end of the operation: whoever changes the link next waits and reads it anew.
     @Lock(LockModeType.PESSIMISTIC_WRITE)

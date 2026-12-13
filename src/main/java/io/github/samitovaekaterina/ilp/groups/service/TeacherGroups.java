@@ -10,6 +10,7 @@ import io.github.samitovaekaterina.ilp.reference.service.LanguageService;
 import io.github.samitovaekaterina.ilp.users.service.DisplayName;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import org.springframework.stereotype.Service;
 
@@ -31,10 +32,13 @@ public class TeacherGroups {
 
     private final StudyGroups studyGroups;
 
+    private final LearningLinks learningLinks;
+
     private final LanguageService languageService;
 
-    public TeacherGroups(StudyGroups studyGroups, LanguageService languageService) {
+    public TeacherGroups(StudyGroups studyGroups, LearningLinks learningLinks, LanguageService languageService) {
         this.studyGroups = studyGroups;
+        this.learningLinks = learningLinks;
         this.languageService = languageService;
     }
 
@@ -55,12 +59,17 @@ public class TeacherGroups {
                 teacherId, session.signInMark(), new NewGroup(groupName, languageId, teacherName), faults);
         // After the operation: a group that was not saved does not get into the log.
         EVENTS.event(GROUP_CREATE, teacherId);
-        return ownGroup(created);
+        // A new group has no members yet, so there is nothing to read.
+        return ownGroup(created, List.of());
     }
 
     public List<OwnGroupInList> ownGroups(Long teacherId) {
-        return studyGroups.ownGroups(teacherId).stream()
-                .map(group -> new OwnGroupInList(group.getPublicCode(), group.getName(), languageCodeOf(group)))
+        List<StudyGroup> groups = studyGroups.ownGroups(teacherId);
+        Map<Long, Long> counts = learningLinks.memberCounts(
+                groups.stream().map(StudyGroup::getId).toList());
+        return groups.stream()
+                .map(group -> new OwnGroupInList(
+                        group.getPublicCode(), group.getName(), languageCodeOf(group), counts.get(group.getId())))
                 .toList();
     }
 
@@ -68,7 +77,17 @@ public class TeacherGroups {
      * A group of another teacher is answered as one that does not exist, and the attempt is written to the event log.
      */
     public OwnGroup ownGroup(Long teacherId, String publicCode) {
-        return ownGroup(studyGroups.ownGroup(teacherId, publicCode));
+        GroupAndInvitation found = studyGroups.ownGroup(teacherId, publicCode);
+        return ownGroup(found, learningLinks.membersOf(found.group().getId()));
+    }
+
+    /**
+     * A learner who is not in the group is answered as an address that does not exist. When it was the last group of
+     * the teacher in this language for that learner, the learning link ends. A group of another teacher is answered as
+     * one that does not exist, and the attempt is written to the event log.
+     */
+    public void removeMember(Long teacherId, String publicCode, String memberId) {
+        learningLinks.remove(studyGroups.ownGroupId(teacherId, publicCode), memberId);
     }
 
     /**
@@ -116,14 +135,15 @@ public class TeacherGroups {
         return languageService.findCodeById(group.getStudyLanguageId()).orElseThrow();
     }
 
-    private OwnGroup ownGroup(GroupAndInvitation found) {
+    private OwnGroup ownGroup(GroupAndInvitation found, List<Member> members) {
         StudyGroup group = found.group();
         return new OwnGroup(
                 group.getPublicCode(),
                 group.getName(),
                 languageCodeOf(group),
                 group.getCreatedAt(),
-                found.invitation() == null ? null : current(found.invitation()));
+                found.invitation() == null ? null : current(found.invitation()),
+                members);
     }
 
     private static CurrentInvitation current(Invitation invitation) {

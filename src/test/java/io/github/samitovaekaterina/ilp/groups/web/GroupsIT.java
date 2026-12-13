@@ -89,7 +89,9 @@ class GroupsIT extends IntegrationTestBase {
         assertThat(code).matches(CODE);
         assertThat(created.getResponse().getHeader("Location")).isEqualTo(GROUPS + "/" + id);
         // The number of the row stays inside the server: no field of the answer carries it.
-        assertThat(fieldsOf(group)).containsExactlyInAnyOrder("id", "name", "studyLanguage", "createdAt", "invitation");
+        assertThat(fieldsOf(group))
+                .containsExactlyInAnyOrder("id", "name", "studyLanguage", "createdAt", "invitation", "members");
+        assertThat(group.path("members").isEmpty()).isTrue();
         assertThat(fieldsOf(group.path("invitation"))).containsExactlyInAnyOrder("code", "validUntil");
         assertThat(group.path("name").asText()).isEqualTo("Tuesday evening");
         assertThat(group.path("studyLanguage").asText()).isEqualTo("en");
@@ -145,6 +147,7 @@ class GroupsIT extends IntegrationTestBase {
                 .andExpect(jsonPath("$[0].id").value(first))
                 .andExpect(jsonPath("$[0].name").value("Tuesday evening"))
                 .andExpect(jsonPath("$[0].studyLanguage").value("en"))
+                .andExpect(jsonPath("$[0].memberCount").value(0))
                 .andExpect(jsonPath("$[1].id").value(second))
                 .andExpect(jsonPath("$[1].name").value("Thursday morning"))
                 .andExpect(jsonPath("$[1].studyLanguage").value("ru"));

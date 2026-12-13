@@ -5,6 +5,7 @@ import io.github.samitovaekaterina.ilp.common.security.SessionStart;
 import io.github.samitovaekaterina.ilp.common.security.SignedInUser;
 import io.github.samitovaekaterina.ilp.common.web.FormFaults;
 import io.github.samitovaekaterina.ilp.users.service.EmailCorrection;
+import io.github.samitovaekaterina.ilp.users.service.Learning;
 import io.github.samitovaekaterina.ilp.users.service.PasswordChange;
 import io.github.samitovaekaterina.ilp.users.service.ProfileService;
 import io.github.samitovaekaterina.ilp.users.service.StatisticsConsent;
@@ -39,6 +40,8 @@ public class AccountSettingsController {
 
     private final Teaching teaching;
 
+    private final Learning learning;
+
     private final StatisticsConsent statisticsConsent;
 
     private final SessionSignIn sessionSignIn;
@@ -48,12 +51,14 @@ public class AccountSettingsController {
             PasswordChange passwordChange,
             EmailCorrection emailCorrection,
             Teaching teaching,
+            Learning learning,
             StatisticsConsent statisticsConsent,
             SessionSignIn sessionSignIn) {
         this.profileService = profileService;
         this.passwordChange = passwordChange;
         this.emailCorrection = emailCorrection;
         this.teaching = teaching;
+        this.learning = learning;
         this.statisticsConsent = statisticsConsent;
         this.sessionSignIn = sessionSignIn;
     }
@@ -137,6 +142,20 @@ public class AccountSettingsController {
         SignedInUser teacher = teaching.start(SignedInUser.from(authentication).id(), sessionSignIn.sessionOf(request));
         // The session of this request gets the new role at once, the other sessions of the person got it above.
         sessionSignIn.refresh(teacher, request, response);
+    }
+
+    // Without a body, as the switch "I teach": a second request changes nothing.
+    @PutMapping("/learning")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    @Operation(
+            summary = "Start learning",
+            description = "Gives the role of a learner to any signed-in person, also to one from the group 14-17; a "
+                    + "second request changes nothing in the account. The other sessions of the person get the role at "
+                    + "their next request; the event is written to the log only when the role is new.")
+    public void startLearning(Authentication authentication, HttpServletRequest request, HttpServletResponse response) {
+        // This session gets the new role at once; the other sessions of the person got it in the service.
+        learning.start(SignedInUser.from(authentication).id(), sessionSignIn.sessionOf(request))
+                .ifPresent(learner -> sessionSignIn.refresh(learner, request, response));
     }
 
     // One address for the switch in the settings and for the question asked anew when a person comes of age.

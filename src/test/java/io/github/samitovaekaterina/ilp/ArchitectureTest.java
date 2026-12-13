@@ -16,6 +16,7 @@ import com.tngtech.archunit.lang.ArchCondition;
 import com.tngtech.archunit.lang.ArchRule;
 import com.tngtech.archunit.lang.ConditionEvents;
 import com.tngtech.archunit.lang.SimpleConditionEvent;
+import io.github.samitovaekaterina.ilp.groups.model.GroupMembership;
 import io.github.samitovaekaterina.ilp.groups.model.LearningLink;
 import io.github.samitovaekaterina.ilp.groups.service.LearningLinks;
 import io.github.samitovaekaterina.ilp.oneplaceexample.ChangePastTheOnePlace;
@@ -98,6 +99,12 @@ class ArchitectureTest {
     void aLearningLinkIsChangedOnlyByLearningLinksAndUnderTheLockOfItsRow() {
         changedOnlyBy(LearningLinks.class, LearningLink.class).check(CODE);
         changesOnlyUnderTheLock(LearningLinks.class, LearningLink.class).check(CODE);
+    }
+
+    @Test
+    void aMembershipIsChangedOnlyByLearningLinksAndUnderTheLocksOfItsGroupAndItsLink() {
+        changedOnlyBy(LearningLinks.class, GroupMembership.class).check(CODE);
+        changesOnlyUnderTheLock(LearningLinks.class, GroupMembership.class).check(CODE);
     }
 
     @Test

@@ -13,7 +13,9 @@ import io.github.samitovaekaterina.ilp.common.error.RefusalException;
 import io.github.samitovaekaterina.ilp.common.log.CapturedLog;
 import io.github.samitovaekaterina.ilp.common.security.RequestSession;
 import io.github.samitovaekaterina.ilp.groups.TestGroups;
+import io.github.samitovaekaterina.ilp.groups.model.GroupMembership;
 import io.github.samitovaekaterina.ilp.groups.model.Invitation;
+import io.github.samitovaekaterina.ilp.groups.model.LearningLink;
 import io.github.samitovaekaterina.ilp.groups.model.StudyGroup;
 import io.github.samitovaekaterina.ilp.users.TestRegistration;
 import io.github.samitovaekaterina.ilp.users.model.AppUser;
@@ -22,12 +24,15 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import org.junit.jupiter.api.Test;
+import org.springframework.test.util.ReflectionTestUtils;
 
 class TeacherGroupsTest {
 
     private static final long ANNA = TestRegistration.ID_OF_THE_OWNER;
 
     private static final long BORIS = TestRegistration.ID_OF_ANOTHER_ACCOUNT;
+
+    private static final long CARL = 9;
 
     private static final Instant NOW = TestRegistration.NOW;
 
@@ -54,7 +59,8 @@ class TeacherGroupsTest {
                         "Tuesday evening",
                         "en",
                         NOW,
-                        new CurrentInvitation(FIRST_INVITATION_CODE, NOW.plus(FOURTEEN_DAYS))));
+                        new CurrentInvitation(FIRST_INVITATION_CODE, NOW.plus(FOURTEEN_DAYS)),
+                        List.of()));
         StudyGroup saved = groups.savedGroups.getFirst();
         assertThat(groups.savedGroups).containsExactly(saved);
         assertThat(saved.getTeacherUserId()).isEqualTo(ANNA);
@@ -215,8 +221,8 @@ class TeacherGroupsTest {
 
         assertThat(teacherGroups.ownGroups(ANNA))
                 .containsExactly(
-                        new OwnGroupInList("AAAAAAAAAA", "Earlier", "en"),
-                        new OwnGroupInList("BBBBBBBBBB", "Later", "en"));
+                        new OwnGroupInList("AAAAAAAAAA", "Earlier", "en", 0),
+                        new OwnGroupInList("BBBBBBBBBB", "Later", "en", 0));
         assertThat(teacherGroups.ownGroups(TestRegistration.ID_OF_THE_NEW_USER)).isEmpty();
     }
 
@@ -231,7 +237,8 @@ class TeacherGroupsTest {
                         "Tuesday",
                         "en",
                         NOW.minus(Duration.ofDays(30)),
-                        new CurrentInvitation("KKKKKKKK", NOW.minus(Duration.ofDays(16)))));
+                        new CurrentInvitation("KKKKKKKK", NOW.minus(Duration.ofDays(16))),
+                        List.of()));
     }
 
     @Test
@@ -249,14 +256,18 @@ class TeacherGroupsTest {
         StudyGroup ofBoris = groups.groupOf(BORIS, "BBBBBBBBBB", "Of Boris", NOW);
         Invitation invitation = groups.invitationOf(ofBoris, "KKKKKKKK", NOW.plus(Duration.ofDays(3)));
 
+        LearningLink ofALearner = groups.linkOf(TestRegistration.ID_OF_THE_NEW_USER, BORIS, "EEEEEEEEEE", null);
+        GroupMembership membership = groups.membershipOf(ofALearner, ofBoris);
+
         try (CapturedLog log = CapturedLog.of(StudyGroups.class)) {
             assertRefused(() -> teacherGroups.ownGroup(ANNA, "BBBBBBBBBB"), ErrorCode.NOT_FOUND);
             assertRefused(() -> teacherGroups.rename(ANNA, "BBBBBBBBBB", "Mine now"), ErrorCode.NOT_FOUND);
             assertRefused(() -> teacherGroups.renewInvitation(ANNA, "BBBBBBBBBB"), ErrorCode.NOT_FOUND);
             assertRefused(() -> teacherGroups.revokeInvitation(ANNA, "BBBBBBBBBB"), ErrorCode.NOT_FOUND);
+            assertRefused(() -> teacherGroups.removeMember(ANNA, "BBBBBBBBBB", "EEEEEEEEEE"), ErrorCode.NOT_FOUND);
 
             String line = "WARN group-access refused: auth.forbidden, user " + ANNA;
-            assertThat(log.lines()).containsExactly(line, line, line, line);
+            assertThat(log.lines()).containsExactly(line, line, line, line, line);
             assertThat(log.fieldsOf(0))
                     .containsExactly(
                             "event.action=group-access",
@@ -268,6 +279,7 @@ class TeacherGroupsTest {
         assertThat(ofBoris.getName()).isEqualTo("Of Boris");
         assertThat(invitation.getRevokedAt()).isNull();
         assertThat(groups.savedInvitations).containsExactly(invitation);
+        assertThat(membership.getLeftAt()).isNull();
         assertThat(groups.lockedGroups).isEmpty();
     }
 
@@ -278,9 +290,82 @@ class TeacherGroupsTest {
             assertRefused(() -> teacherGroups.rename(ANNA, "NNNNNNNNNN", "A name"), ErrorCode.NOT_FOUND);
             assertRefused(() -> teacherGroups.renewInvitation(ANNA, "NNNNNNNNNN"), ErrorCode.NOT_FOUND);
             assertRefused(() -> teacherGroups.revokeInvitation(ANNA, "NNNNNNNNNN"), ErrorCode.NOT_FOUND);
+            assertRefused(() -> teacherGroups.removeMember(ANNA, "NNNNNNNNNN", "EEEEEEEEEE"), ErrorCode.NOT_FOUND);
 
             assertThat(log.lines()).isEmpty();
         }
+    }
+
+    @Test
+    void aGroupShowsTheLearnersInItNowByTheTimeOfJoiningWithoutTheirAddresses() {
+        StudyGroup group = groups.groupOf(ANNA, "AAAAAAAAAA", "Tuesday", NOW.minus(Duration.ofDays(30)));
+        AppUser boris = groups.registration.anotherAccount("boris@example.com");
+        boris.changeDisplayName("Boris");
+        AppUser carl = groups.registration.alreadyRegistered("carl@example.com", TestRegistration.ID_OF_RUSSIAN);
+        ReflectionTestUtils.setField(carl, "id", CARL);
+        LearningLink ofBoris = groups.linkOf(BORIS, ANNA, "EEEEEEEEEE", null);
+        LearningLink ofCarl = groups.linkOf(CARL, ANNA, "FFFFFFFFFF", null);
+        LearningLink ofOneWhoLeft = groups.linkOf(TestRegistration.ID_OF_THE_NEW_USER, ANNA, "GGGGGGGGGG", null);
+        groups.membershipOf(ofBoris, group, NOW.minus(Duration.ofDays(2)));
+        groups.membershipOf(ofCarl, group, NOW.minus(Duration.ofDays(9)));
+        groups.membershipOf(ofOneWhoLeft, group, NOW.minus(Duration.ofDays(20))).leave(NOW.minus(Duration.ofDays(1)));
+
+        assertThat(teacherGroups.ownGroup(ANNA, "AAAAAAAAAA").members())
+                .containsExactly(
+                        new Member("FFFFFFFFFF", null, NOW.minus(Duration.ofDays(9))),
+                        new Member("EEEEEEEEEE", "Boris", NOW.minus(Duration.ofDays(2))));
+    }
+
+    @Test
+    void theListOfGroupsCountsTheLearnersInEachGroupNow() {
+        StudyGroup tuesday = groups.groupOf(ANNA, "AAAAAAAAAA", "Tuesday", NOW.minus(Duration.ofDays(30)));
+        groups.groupOf(ANNA, "CCCCCCCCCC", "Thursday", NOW.minus(Duration.ofDays(20)));
+        groups.membershipOf(groups.linkOf(BORIS, ANNA, "EEEEEEEEEE", null), tuesday);
+        groups.membershipOf(groups.linkOf(CARL, ANNA, "FFFFFFFFFF", null), tuesday);
+        groups.membershipOf(groups.linkOf(TestRegistration.ID_OF_THE_NEW_USER, ANNA, "GGGGGGGGGG", null), tuesday)
+                .leave(NOW.minus(Duration.ofDays(1)));
+
+        assertThat(teacherGroups.ownGroups(ANNA))
+                .extracting(OwnGroupInList::memberCount)
+                .containsExactly(2L, 0L);
+    }
+
+    @Test
+    void aTeacherRemovesALearnerAndTheLinkEndsWhenItWasTheLastGroupOfTheTeacherInTheLanguage() {
+        StudyGroup tuesday = groups.groupOf(ANNA, "AAAAAAAAAA", "Tuesday", NOW.minus(Duration.ofDays(30)));
+        StudyGroup thursday = groups.groupOf(ANNA, "CCCCCCCCCC", "Thursday", NOW.minus(Duration.ofDays(20)));
+        LearningLink ofBoris = groups.linkOf(BORIS, ANNA, "EEEEEEEEEE", null);
+        GroupMembership inTuesday = groups.membershipOf(ofBoris, tuesday);
+        GroupMembership inThursday = groups.membershipOf(ofBoris, thursday);
+
+        teacherGroups.removeMember(ANNA, "AAAAAAAAAA", "EEEEEEEEEE");
+
+        assertThat(inTuesday.getLeftAt()).isEqualTo(NOW);
+        assertThat(ofBoris.getEndedAt()).isNull();
+
+        teacherGroups.removeMember(ANNA, "CCCCCCCCCC", "EEEEEEEEEE");
+
+        assertThat(inThursday.getLeftAt()).isEqualTo(NOW);
+        assertThat(ofBoris.getEndedAt()).isEqualTo(NOW);
+        assertThat(groups.locksInOrder)
+                .containsExactly(
+                        "group " + tuesday.getId(),
+                        "link " + ofBoris.getId(),
+                        "group " + thursday.getId(),
+                        "link " + ofBoris.getId());
+    }
+
+    @Test
+    void aLearnerWhoIsNotInTheGroupIsNotFoundAndNothingChanges() {
+        StudyGroup tuesday = groups.groupOf(ANNA, "AAAAAAAAAA", "Tuesday", NOW.minus(Duration.ofDays(30)));
+        StudyGroup thursday = groups.groupOf(ANNA, "CCCCCCCCCC", "Thursday", NOW.minus(Duration.ofDays(20)));
+        GroupMembership inThursday = groups.membershipOf(groups.linkOf(BORIS, ANNA, "EEEEEEEEEE", null), thursday);
+
+        assertRefused(() -> teacherGroups.removeMember(ANNA, "AAAAAAAAAA", "EEEEEEEEEE"), ErrorCode.NOT_FOUND);
+        assertRefused(() -> teacherGroups.removeMember(ANNA, "AAAAAAAAAA", "NNNNNNNNNN"), ErrorCode.NOT_FOUND);
+
+        assertThat(inThursday.getLeftAt()).isNull();
+        assertThat(groups.lockedGroups).containsExactly(tuesday.getId());
     }
 
     @Test

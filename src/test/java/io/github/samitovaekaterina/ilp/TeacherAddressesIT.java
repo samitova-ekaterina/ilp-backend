@@ -81,13 +81,15 @@ class TeacherAddressesIT extends IntegrationTestBase {
                         "/api/v1/groups",
                         "/api/v1/groups/x",
                         "/api/v1/groups/x/invitations",
-                        "/api/v1/groups/x/invitations/current");
+                        "/api/v1/groups/x/invitations/current",
+                        "/api/v1/groups/x/members/x");
 
         List<String> outsideTheList = ofGroups.stream()
                 .filter(path -> TeacherAddresses.paths().stream().noneMatch(pattern -> matches(pattern, path)))
                 .toList();
 
-        assertThat(outsideTheList).isEmpty();
+        // Leaving a group is for anyone signed in: the one address of the groups outside the list.
+        assertThat(outsideTheList).containsExactly("/api/v1/groups/x/membership");
     }
 
     // The anti-forgery token is sent, so that a refusal can only be about the sign-in or the role.

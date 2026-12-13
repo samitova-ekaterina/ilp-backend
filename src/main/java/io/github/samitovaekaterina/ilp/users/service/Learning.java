@@ -44,4 +44,16 @@ public class Learning {
         EVENTS.event(LEARNING_START, learner.id());
         userSessions.refreshOthers(learner, session.id());
     }
+
+    /**
+     * The switch "I learn": an operation of its own, then the announcement. The answer is the person with the role of a
+     * learner, and empty when the account learns already: then nothing is written to the log. A session whose sign-in
+     * data the account no longer has is refused and written to the event log.
+     */
+    public Optional<SignedInUser> start(Long userId, RequestSession session) {
+        Optional<SignedInUser> learner =
+                accounts.startLearning(userId, session.signInMark()).map(SignedInUsers::of);
+        learner.ifPresent(newLearner -> announce(newLearner, session));
+        return learner;
+    }
 }

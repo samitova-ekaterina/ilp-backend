@@ -3,6 +3,7 @@ package io.github.samitovaekaterina.ilp.groups.web;
 import io.github.samitovaekaterina.ilp.groups.service.OwnGroup;
 import io.swagger.v3.oas.annotations.media.Schema;
 import java.time.Instant;
+import java.util.List;
 
 /** What a teacher sees about one own group. */
 // The short value, not the number of the row: numbers of rows would tell how many groups there are.
@@ -22,7 +23,10 @@ public record GroupResponse(
                 types = {"object", "null"},
                 description = "The invitation that is not revoked, also one whose time has passed; null when it is "
                         + "revoked.")
-        InvitationResponse invitation) {
+        InvitationResponse invitation,
+
+        @Schema(description = "The learners in the group now, by the time they joined.")
+        List<MemberResponse> members) {
 
     static GroupResponse from(OwnGroup group) {
         return new GroupResponse(
@@ -30,6 +34,7 @@ public record GroupResponse(
                 group.name(),
                 group.studyLanguage(),
                 group.createdAt(),
-                group.invitation() == null ? null : InvitationResponse.from(group.invitation()));
+                group.invitation() == null ? null : InvitationResponse.from(group.invitation()),
+                group.members().stream().map(MemberResponse::from).toList());
     }
 }
