@@ -18,18 +18,18 @@ breaks() {
   copy="$work/$copies-$script"
   content=$(cat "$scripts/$script")
   # The text must stand in the script exactly once, otherwise the copy would not be the broken one that is meant.
-  if [ "$(grep -c -F -e "$old" "$scripts/$script")" -ne 1 ]; then
+  if [[ "$(grep -c -F -e "$old" "$scripts/$script")" -ne 1 ]]; then
     echo "Broken copy '$name': the text to break is not found exactly once in $script; the script has changed, update this copy."
     return
   fi
   printf '%s\n' "${content/"$old"/"$new"}" > "$copy"
   local variable=FIND_IMAGE
-  if [ "$script" = publish-image.sh ]; then variable=PUBLISH_IMAGE; fi
+  if [[ "$script" = publish-image.sh ]]; then variable=PUBLISH_IMAGE; fi
   # shellcheck disable=SC2086 # the list of test files is split into words on purpose
   out=$(env "$variable=$copy" bats --formatter tap $files 2>&1) || true
   # A failure to start a whole test file is not a catch: only the failures of the tests themselves count.
   failed=$(grep '^not ok ' <<< "$out" | grep -c -v -e 'setup_file failed' -e 'teardown_file failed' || true)
-  if [ "$failed" -gt 0 ]; then
+  if [[ "$failed" -gt 0 ]]; then
     caught=$((caught + 1))
     echo "Broken copy '$name': caught. Tests that failed on it: $failed"
     grep '^not ok ' <<< "$out" | sed 's/^not ok [0-9]* /  - /'
@@ -51,23 +51,23 @@ breaks "no pause between the questions" find-image.sh "$tests/find-image.bats" \
 breaks "another line is waited for instead of the real answer 404 of docker buildx" find-image.sh "$tests/registry-answers.bats" \
   '"ERROR: $reference: not found"' '"ERROR: $reference: manifest unknown"'
 breaks "a push without an answer of the lookup" publish-image.sh "$tests/publish-image.bats" \
-  'elif [ "$FOUND" != false ]; then' 'elif false; then'
+  'elif [[ "$FOUND" != false ]]; then' 'elif false; then'
 breaks "a version on a missing image is built and pushed" publish-image.sh "$tests/publish-image.bats" \
-  'elif [ "$GITHUB_REF_TYPE" = tag ]; then' 'elif false; then'
+  'elif [[ "$GITHUB_REF_TYPE" = tag ]]; then' 'elif false; then'
 breaks "the version is not compared with the checksum" publish-image.sh "$tests/publish-image.bats" \
-  'if [ "$version" != "$address" ]; then' 'if false; then'
+  'if [[ "$version" != "$address" ]]; then' 'if false; then'
 breaks "a rerun of an older commit moves the tag develop back" publish-image.sh "$tests/publish-image.bats" \
-  'if [ "$head" = "$GITHUB_SHA" ]; then' 'if true; then'
+  'if [[ "$head" = "$GITHUB_SHA" ]]; then' 'if true; then'
 breaks "the tag develop is not compared with the checksum" publish-image.sh "$tests/publish-image.bats" \
-  'if [ "$moving" != "$address" ]; then' 'if false; then'
+  'if [[ "$moving" != "$address" ]]; then' 'if false; then'
 breaks "a version moves the tag develop" publish-image.sh "$tests/publish-image.bats" \
-  'elif [ "$GITHUB_REF_NAME" = develop ]; then' $'fi\nif true; then'
+  'elif [[ "$GITHUB_REF_NAME" = develop ]]; then' $'fi\nif true; then'
 breaks "an unknown newest commit of develop is accepted" publish-image.sh "$tests/publish-image.bats" \
   'if [[ ! "$head" =~ ^[0-9a-f]{40}$ ]]; then' 'if false; then'
 
 echo "Broken copies caught by the tests: $caught of $copies."
-if [ -n "${GITHUB_OUTPUT:-}" ]; then
+if [[ -n "${GITHUB_OUTPUT:-}" ]]; then
   echo "copies=$copies" >> "$GITHUB_OUTPUT"
   echo "caught=$caught" >> "$GITHUB_OUTPUT"
 fi
-test "$caught" -eq "$copies"
+[[ "$caught" -eq "$copies" ]]

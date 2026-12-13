@@ -20,10 +20,10 @@ for attempt in 1 2 3; do
     exit 0
   fi
   if grep -q -i -e 'denied' -e 'unauthorized' -e 'forbidden' "$log"; then refused=$((refused + 1)); fi
-  if [ "$attempt" -lt 3 ]; then sleep 30; fi
+  if [[ "$attempt" -lt 3 ]]; then sleep 30; fi
 done
 # A refusal does not prove that the image is missing, so a push after it could replace a published image.
-if [ "$refused" -eq 3 ]; then
+if [[ "$refused" -eq 3 ]]; then
   echo "The registry refused three times to show the image of this commit; nothing is published."
 else
   echo "The registry did not answer whether the image of this commit exists; nothing is published."

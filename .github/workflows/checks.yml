@@ -331,17 +331,17 @@ jobs:
         if: ${{ !cancelled() && env.WIREMOCK_VERSION != '' }}
         env:
           FROM_CACHE: ${{ steps.tools.outputs.cache-hit }}
-        # The file is checked against the checksum published next to it; WIREMOCK_JAR is set only for a checked file.
+        # The file is checked against the SHA-256 checksum published next to it; WIREMOCK_JAR is set only for a checked file.
         run: |
           jar="$RUNNER_TEMP/pipeline-tools/wiremock-standalone-$WIREMOCK_VERSION.jar"
           if [ "$FROM_CACHE" = true ]; then
             echo "WireMock $WIREMOCK_VERSION is taken from the cache."
           else
             url="https://repo1.maven.org/maven2/org/wiremock/wiremock-standalone/$WIREMOCK_VERSION/wiremock-standalone-$WIREMOCK_VERSION.jar"
-            # Any failure, an answer 404 included, is tried again up to four times, 15 seconds apart.
-            curl --fail --silent --show-error --location --retry 4 --retry-all-errors --retry-delay 15 --output "$jar" "$url"
-            sum=$(curl --fail --silent --show-error --location --retry 4 --retry-all-errors --retry-delay 15 "$url.sha1" | grep -o -m 1 -E '^[0-9a-f]{40}')
-            echo "$sum  $jar" | sha1sum --check --strict
+            # HTTPS only, also after a redirect; any failure, an answer 404 included, is tried again up to four times, 15 seconds apart.
+            curl --proto '=https' --proto-redir '=https' --fail --silent --show-error --location --retry 4 --retry-all-errors --retry-delay 15 --output "$jar" "$url"
+            sum=$(curl --proto '=https' --proto-redir '=https' --fail --silent --show-error --location --retry 4 --retry-all-errors --retry-delay 15 "$url.sha256" | grep -o -m 1 -E '^[0-9a-f]{64}')
+            echo "$sum  $jar" | sha256sum --check --strict
           fi
           echo "WIREMOCK_JAR=$jar" >> "$GITHUB_ENV"
       - name: Test the lookup with the real docker buildx and a fake registry
