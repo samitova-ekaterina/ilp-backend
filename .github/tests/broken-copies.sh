@@ -10,10 +10,11 @@ work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 copies=0
 caught=0
+unchecked=0
 
 # breaks <name> <script> <tests to run> <text in the script> <text of the broken copy>
 breaks() {
-  local name="$1" script="$2" files="$3" old="$4" new="$5" copy content out failed
+  local name="$1" script="$2" files="$3" old="$4" new="$5" copy content out failed planned ran
   copies=$((copies + 1))
   # Each copy has a folder of its own with the other scripts next to it: the scripts source the shared rules and the lookup.
   mkdir "$work/$copies"
@@ -22,7 +23,8 @@ breaks() {
   content=$(cat "$scripts/$script")
   # The text must stand in the script exactly once, otherwise the copy would not be the broken one that is meant.
   if [[ "$(grep -c -F -e "$old" "$scripts/$script")" -ne 1 ]]; then
-    echo "Broken copy '$name': the text to break is not found exactly once in $script; the script has changed, update this copy."
+    unchecked=$((unchecked + 1))
+    echo "Broken copy '$name': NOT CHECKED, the text to break is not found exactly once in $script; the script has changed, update this copy."
     return
   fi
   printf '%s\n' "${content/"$old"/"$new"}" > "$copy"
@@ -33,12 +35,19 @@ breaks() {
     bats --formatter tap $files 2>&1) || true
   # A failure to start a whole test file is not a catch: only the failures of the tests themselves count.
   failed=$(grep '^not ok ' <<< "$out" | grep -c -v -e 'setup_file failed' -e 'teardown_file failed' || true)
+  # bats announces the number of the tests first; a copy is missed only when every announced test ran and passed.
+  planned=$(sed -n 's/^1\.\.\([0-9][0-9]*\)$/\1/p' <<< "$out" | head -n 1)
+  ran=$(grep -E '^(ok|not ok) ' <<< "$out" | grep -c -v -e 'setup_file failed' -e 'teardown_file failed' || true)
   if [[ "$failed" -gt 0 ]]; then
     caught=$((caught + 1))
     echo "Broken copy '$name': caught. Tests that failed on it: $failed"
     grep '^not ok ' <<< "$out" | sed 's/^not ok [0-9]* /  - /'
-  else
+  elif [[ -n "$planned" && "$planned" -gt 0 && "$ran" -eq "$planned" ]]; then
     echo "Broken copy '$name': NOT CAUGHT, every test passed on it."
+    echo "$out"
+  else
+    unchecked=$((unchecked + 1))
+    echo "Broken copy '$name': NOT CHECKED, its tests did not run to the end: $ran of ${planned:-an unknown number}. The output of bats follows."
     echo "$out"
   fi
 }
@@ -105,9 +114,17 @@ breaks "an unclear answer about the tag develop is taken for no tag" move-develo
 breaks "a tag that already names the image is written again" move-develop-tag.sh "$tests/move-develop-tag.bats" \
   'if [[ "$before" = "$address" ]]; then' 'if false; then'
 
-echo "Broken copies caught by the tests: $caught of $copies."
+# A copy that is not checked is not a success either: the job fails until every copy is caught.
+if [[ "$unchecked" -gt 0 ]]; then
+  echo "Broken copies caught by the tests: $caught of $copies; not checked: $unchecked."
+else
+  echo "Broken copies caught by the tests: $caught of $copies."
+fi
 if [[ -n "${GITHUB_OUTPUT:-}" ]]; then
-  echo "copies=$copies" >> "$GITHUB_OUTPUT"
-  echo "caught=$caught" >> "$GITHUB_OUTPUT"
+  {
+    echo "copies=$copies"
+    echo "caught=$caught"
+    echo "unchecked=$unchecked"
+  } >> "$GITHUB_OUTPUT"
 fi
 [[ "$caught" -eq "$copies" ]]

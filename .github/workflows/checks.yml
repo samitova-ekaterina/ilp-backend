@@ -362,6 +362,7 @@ jobs:
         env:
           COPIES: ${{ steps.broken-copies.outputs.copies }}
           CAUGHT: ${{ steps.broken-copies.outputs.caught }}
+          UNCHECKED: ${{ steps.broken-copies.outputs.unchecked }}
         run: java .github/scripts/RunSummary.java pipeline-steps | tee -a "$GITHUB_STEP_SUMMARY"
 
   all-checks:

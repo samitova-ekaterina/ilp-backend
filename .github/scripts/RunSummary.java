@@ -61,6 +61,7 @@ public class RunSummary {
         return switch (String.valueOf(System.getenv(variable))) {
             case SUCCESS -> "passed";
             case "failure" -> "failed";
+            case "cancelled" -> "cancelled";
             default -> "not run";
         };
     }
@@ -72,6 +73,7 @@ public class RunSummary {
             case SUCCESS ->
                 verdict ? "passed" : "sent, the verdict is on [the page of the project](" + PROJECT_PAGE + ")";
             case "failure" -> verdict ? "failed" : "not sent";
+            case "cancelled" -> "cancelled";
             default ->
                 "true".equals(System.getenv("FROM_FORK"))
                         ? "not run: a pull request from a fork gets no key of the service"
@@ -155,13 +157,20 @@ public class RunSummary {
         return outcome("PUBLISH");
     }
 
-    /** Every broken copy of a step must make the tests fail; a copy they miss fails the job. */
+    /**
+     * Every broken copy of a step must make the tests fail; a copy they miss fails the job. A copy that could not be made,
+     * or whose tests did not run to the end, is not checked: it fails the job too, and the row says how many there are.
+     */
     private static String caught() {
         String copies = System.getenv("COPIES");
         String caught = System.getenv("CAUGHT");
-        return copies == null || copies.isBlank() || caught == null || caught.isBlank()
-                ? NO_REPORT
-                : caught + " of " + copies;
+        if (copies == null || copies.isBlank() || caught == null || caught.isBlank()) {
+            return NO_REPORT;
+        }
+        String unchecked = System.getenv("UNCHECKED");
+        return unchecked == null || unchecked.isBlank() || "0".equals(unchecked)
+                ? caught + " of " + copies
+                : caught + " of " + copies + "; not checked: " + unchecked + ", the log says why";
     }
 
     /** These tests need WireMock: when it was not downloaded, they do not run, and the row says why. */
