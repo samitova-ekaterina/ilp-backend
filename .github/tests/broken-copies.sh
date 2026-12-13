@@ -15,7 +15,10 @@ caught=0
 breaks() {
   local name="$1" script="$2" files="$3" old="$4" new="$5" copy content out failed
   copies=$((copies + 1))
-  copy="$work/$copies-$script"
+  # Each copy has a folder of its own with the other scripts next to it, as the script of the tag develop needs the lookup.
+  mkdir "$work/$copies"
+  cp "$scripts"/*.sh "$work/$copies/"
+  copy="$work/$copies/$script"
   content=$(cat "$scripts/$script")
   # The text must stand in the script exactly once, otherwise the copy would not be the broken one that is meant.
   if [[ "$(grep -c -F -e "$old" "$scripts/$script")" -ne 1 ]]; then
@@ -25,6 +28,7 @@ breaks() {
   printf '%s\n' "${content/"$old"/"$new"}" > "$copy"
   local variable=FIND_IMAGE
   if [[ "$script" = publish-image.sh ]]; then variable=PUBLISH_IMAGE; fi
+  if [[ "$script" = move-develop-tag.sh ]]; then variable=MOVE_DEVELOP_TAG; fi
   # shellcheck disable=SC2086 # the list of test files is split into words on purpose
   out=$(env "$variable=$copy" bats --formatter tap $files 2>&1) || true
   # A failure to start a whole test file is not a catch: only the failures of the tests themselves count.
@@ -56,14 +60,28 @@ breaks "a version on a missing image is built and pushed" publish-image.sh "$tes
   'elif [[ "$GITHUB_REF_TYPE" = tag ]]; then' 'elif false; then'
 breaks "the version is not compared with the checksum" publish-image.sh "$tests/publish-image.bats" \
   'if [[ "$version" != "$address" ]]; then' 'if false; then'
-breaks "a rerun of an older commit moves the tag develop back" publish-image.sh "$tests/publish-image.bats" \
-  'if [[ "$head" = "$GITHUB_SHA" ]]; then' 'if true; then'
-breaks "the tag develop is not compared with the checksum" publish-image.sh "$tests/publish-image.bats" \
+breaks "the checksum is read from another image than the one of the commit" publish-image.sh "$tests/publish-image.bats" \
+  'imagetools inspect "$IMAGE:$GITHUB_SHA"' 'imagetools inspect "$IMAGE:latest"'
+breaks "the version is checked on another image" publish-image.sh "$tests/publish-image.bats" \
+  'imagetools inspect "$IMAGE:$GITHUB_REF_NAME"' 'imagetools inspect "$IMAGE:latest"'
+breaks "the tag develop follows the commit of the run instead of the newest commit with an image" move-develop-tag.sh "$tests/move-develop-tag.bats" \
+  'done <<< "$history"' 'done <<< "$GITHUB_SHA"'
+breaks "the commits of merged branches are walked too" move-develop-tag.sh "$tests/move-develop-tag.bats" \
+  'git rev-list --first-parent --max-count=' 'git rev-list --max-count='
+breaks "a failed fetch of develop is passed over" move-develop-tag.sh "$tests/move-develop-tag.bats" \
+  'git fetch --quiet --no-tags --depth="$limit" origin develop' 'git fetch --quiet --no-tags --depth="$limit" origin develop || true'
+breaks "a line that is not a commit is asked about" move-develop-tag.sh "$tests/move-develop-tag.bats" \
+  'if [[ ! "$commit" =~ ^[0-9a-f]{40}$ ]]; then' 'if false; then'
+breaks "a refusal on the way is taken for a commit without an image" move-develop-tag.sh "$tests/move-develop-tag.bats" \
+  'if ! GITHUB_SHA="$commit" GITHUB_OUTPUT="$answer" bash "$lookup"; then' 'if ! GITHUB_SHA="$commit" GITHUB_OUTPUT="$answer" bash "$lookup" && false; then'
+breaks "the checksum is read from another image than the chosen one" move-develop-tag.sh "$tests/move-develop-tag.bats" \
+  'imagetools inspect "$IMAGE:$target"' 'imagetools inspect "$IMAGE:latest"'
+breaks "an unclear answer about the tag develop is taken for no tag" move-develop-tag.sh "$tests/move-develop-tag.bats" \
+  'elif ! grep -q -i -x -F -e "ERROR: $IMAGE:develop: not found" "$log"; then' 'elif false; then'
+breaks "a tag that already names the image is written again" move-develop-tag.sh "$tests/move-develop-tag.bats" \
+  'if [[ "$before" = "$address" ]]; then' 'if false; then'
+breaks "the tag develop is not compared with the checksum after the write" move-develop-tag.sh "$tests/move-develop-tag.bats" \
   'if [[ "$moving" != "$address" ]]; then' 'if false; then'
-breaks "a version moves the tag develop" publish-image.sh "$tests/publish-image.bats" \
-  'elif [[ "$GITHUB_REF_NAME" = develop ]]; then' $'fi\nif true; then'
-breaks "an unknown newest commit of develop is accepted" publish-image.sh "$tests/publish-image.bats" \
-  'if [[ ! "$head" =~ ^[0-9a-f]{40}$ ]]; then' 'if false; then'
 
 echo "Broken copies caught by the tests: $caught of $copies."
 if [[ -n "${GITHUB_OUTPUT:-}" ]]; then

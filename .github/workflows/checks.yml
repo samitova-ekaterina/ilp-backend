@@ -281,7 +281,7 @@ jobs:
 
   pipeline-steps:
     name: Pipeline steps
-    # Tests the scripts of the job Publish the image without the registry of GitHub and without a key; it needs no build.
+    # Tests the scripts of the jobs Publish the image and Move the tag develop without the registry of GitHub and without a key; it needs no build.
     runs-on: ubuntu-latest
     env:
       # Fixed versions: a version once published on npm cannot be replaced.
@@ -325,7 +325,7 @@ jobs:
         # These tests need no WireMock, so they run before it is downloaded.
         run: |
           mkdir -p build/pipeline-tests/fake-docker
-          bats --print-output-on-failure --report-formatter junit --output build/pipeline-tests/fake-docker .github/tests/find-image.bats .github/tests/publish-image.bats
+          bats --print-output-on-failure --report-formatter junit --output build/pipeline-tests/fake-docker .github/tests/find-image.bats .github/tests/publish-image.bats .github/tests/move-develop-tag.bats
       - name: Download WireMock
         id: wiremock
         if: ${{ !cancelled() && env.WIREMOCK_VERSION != '' }}
@@ -384,7 +384,7 @@ jobs:
     needs: all-checks
     if: ${{ github.event_name == 'push' && (github.ref == 'refs/heads/develop' || startsWith(github.ref, 'refs/tags/v')) }}
     runs-on: ubuntu-latest
-    # The only job that may write to the registry of GitHub.
+    # One of the two jobs that may write to the registry of GitHub: this one writes images, the next one only the tag develop.
     permissions:
       contents: read
       packages: write
@@ -434,7 +434,7 @@ jobs:
           echo "$TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
           # The login is removed when the step ends, also after an error.
           trap 'docker logout ghcr.io > /dev/null || true' EXIT
-          # A push only after the answer that the image is missing; then the tag develop moves to the image of the newest commit. The job Pipeline steps tests the script.
+          # A push only after the answer that the image is missing; the tag develop is set by the next job. The job Pipeline steps tests the script.
           bash .github/scripts/publish-image.sh
       - name: Write the results to the summary of the run and to the log
         if: always()
@@ -447,5 +447,50 @@ jobs:
           PUBLISH: ${{ steps.publish.outcome }}
           ADDRESS: ${{ steps.publish.outputs.address }}
           AGAIN: ${{ steps.publish.outputs.again }}
-          DEVELOP: ${{ steps.publish.outputs.develop }}
         run: java .github/scripts/RunSummary.java publish | tee -a "$GITHUB_STEP_SUMMARY"
+
+  develop-tag:
+    name: Move the tag develop
+    # After a push to develop, one job at a time: GitHub runs the jobs of this group one after another and replaces a waiting job
+    # with a newer one; each job picks the commit anew, so the tag ends on the newest commit of develop whose image is published.
+    needs: publish
+    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/develop' }}
+    concurrency:
+      group: tag-develop
+      cancel-in-progress: false
+    runs-on: ubuntu-latest
+    # Writes only the tag develop in the registry of GitHub.
+    permissions:
+      contents: read
+      packages: write
+    env:
+      IMAGE: ghcr.io/${{ github.repository }}
+    steps:
+      - name: Check out the code
+        uses: actions/checkout@v6
+      - name: Set up Java 25
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '25'
+      - name: Set the tag develop on the image of the newest commit of develop whose checks are green
+        id: tag
+        # The key of this run is given only to this step; GitHub creates it for every run, nothing is stored.
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          echo "$TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          # The login is removed when the step ends, also after an error.
+          trap 'docker logout ghcr.io > /dev/null || true' EXIT
+          # The newest commits of develop are asked about one by one, like the lookup before a push; the job Pipeline steps tests the script.
+          bash .github/scripts/move-develop-tag.sh
+      - name: Write the results to the summary of the run and to the log
+        if: always()
+        # bash with pipefail: tee must not hide a failure of the script
+        shell: bash
+        env:
+          TAG: ${{ steps.tag.outcome }}
+          DEVELOP: ${{ steps.tag.outputs.develop }}
+          COMMIT: ${{ steps.tag.outputs.commit }}
+          ADDRESS: ${{ steps.tag.outputs.address }}
+        run: java .github/scripts/RunSummary.java develop-tag | tee -a "$GITHUB_STEP_SUMMARY"

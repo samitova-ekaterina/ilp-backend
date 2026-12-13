@@ -37,12 +37,8 @@ public class RunSummary {
                             new Row("Libraries read by Trivy", number("LIBRARIES")),
                             new Row("Critical vulnerabilities", number("CRITICAL")));
                     case "image" -> List.of(new Row("Image build", imageBuild()));
-                    case "publish" ->
-                        "tag".equals(System.getenv("GITHUB_REF_TYPE"))
-                                ? List.of(new Row("Image in the registry", publish()))
-                                : List.of(
-                                        new Row("Image in the registry", publish()),
-                                        new Row("Tag develop", developTag()));
+                    case "publish" -> List.of(new Row("Image in the registry", publish()));
+                    case "develop-tag" -> List.of(new Row("Tag develop", developTag()));
                     case "pipeline-steps" -> List.of(
                             new Row(
                                     "Tests of the steps with a fake docker command",
@@ -50,8 +46,8 @@ public class RunSummary {
                             new Row("Tests of the lookup with a fake registry", lookupTests()),
                             new Row("Broken copies of the steps caught by the tests", caught()));
                     default -> throw new IllegalArgumentException(
-                            "Unknown part of the summary: style, tests, mutation, libraries, image, publish "
-                                    + "or pipeline-steps is expected.");
+                            "Unknown part of the summary: style, tests, mutation, libraries, image, publish, "
+                                    + "develop-tag or pipeline-steps is expected.");
                 };
         System.out.println("| Check | Result |");
         System.out.println("| --- | --- |");
@@ -105,13 +101,20 @@ public class RunSummary {
                 : address + ", tagged with the commit `" + System.getenv("GITHUB_SHA") + "`";
     }
 
-    /** The tag develop follows the newest commit of develop; a rerun of an older commit leaves it where it is. */
+    /** The tag develop names the image of the newest commit of develop whose image is published, not always this commit. */
     private static String developTag() {
-        return switch (String.valueOf(System.getenv("DEVELOP"))) {
-            case "moved" -> "moved to this image";
-            case "kept" -> "not moved: develop has a newer commit";
-            default -> "failure".equals(System.getenv("PUBLISH")) ? "not confirmed: the step failed" : "not moved";
-        };
+        String commit = System.getenv("COMMIT");
+        String address = System.getenv("ADDRESS");
+        if (!SUCCESS.equals(System.getenv("TAG"))
+                || commit == null
+                || commit.isBlank()
+                || address == null
+                || address.isBlank()) {
+            return "failure".equals(System.getenv("TAG")) ? "not moved: the step failed, the log says why" : "not moved";
+        }
+        String which = commit.equals(System.getenv("GITHUB_SHA")) ? "this commit" : "a newer commit of develop";
+        String state = "moved".equals(System.getenv("DEVELOP")) ? "moved to" : "already names";
+        return state + " the image of " + which + " `" + commit + "`: `" + address + "`";
     }
 
     /** When a step before the publishing one fails, the publishing step is skipped; the summary names the reason. */
