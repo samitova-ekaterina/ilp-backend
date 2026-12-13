@@ -43,7 +43,7 @@ An error is never returned with the code 200.
 - Field names are written in camel case: `createdAt`.
 - Dates and times are strings in the ISO 8601 format, in UTC: `2026-11-21T12:00:00Z`.
 - A long list is returned in pages: `?page=0&size=20&sort=createdAt,desc`. Reference lists, such as languages, are short and are returned as a whole.
-- A response always holds all its fields: a field without a value is sent as `null`, not left out. The generated description of the API therefore marks every field of a response as required. The error body is the exception: its fields `instance` and `errors` are not always sent.
+- A response always holds all its fields: a field without a value is sent as `null`, not left out. The generated description of the API therefore marks every field of a response as required. The error body is the exception: its fields `instance` and `errors` are not always sent. A field that may be `null` and has a schema of its own, such as the invitation of a group, is described as that schema or `null` (`anyOf`).
 
 ## Request number
 

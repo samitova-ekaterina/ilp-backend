@@ -134,6 +134,7 @@ At start-up the application applies the migrations as `ilp_owner` and then conne
 | The limits for connecting to Brevo and to Have I Been Pwned | `BrevoConfigTest` and `HibpLeakedPasswordServiceTest` check only the limit for waiting for an answer. A server that keeps silent when a connection is opened cannot be imitated reliably: such an address may as well refuse at once |
 | The server on Render | The tests do not run against it. After a deploy Render only checks that the new version answers at `/actuator/health/liveness`; the load is measured separately, see [`docs/load-testing.md`](docs/load-testing.md) |
 | Changes that only an integration test would notice | The mutation tests run the fast tests only, so the report counts such a change as not noticed |
+| One change of the mutation tests in `TeacherGroups.java` | For an empty code of a language the method `languageOf` gives `0` instead of `null`. The empty code is already among the mistakes of the form, and the group is refused before the value is read, so no test can tell them apart |
 
 ## Where the Back-end criterion is implemented
 

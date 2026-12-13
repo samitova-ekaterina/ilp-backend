@@ -46,6 +46,8 @@ public class ApiDescriptionCustomizer implements GlobalOpenApiCustomizer {
                 .forEach((address, path) ->
                         path.readOperationsMap().forEach((method, operation) -> describe(operation, method, address)));
         requireEveryFieldOfTheAnswers(openApi);
+        // Last: the required fields are found through "$ref", which this step replaces with "anyOf".
+        describeNullableReferences(openApi);
     }
 
     private static void describe(Operation operation, PathItem.HttpMethod method, String address) {
@@ -133,6 +135,28 @@ public class ApiDescriptionCustomizer implements GlobalOpenApiCustomizer {
             schema.setRequired(List.copyOf(schema.getProperties().keySet()));
             schema.getProperties().values().forEach(property -> require(property, schemas, done));
         }
+    }
+
+    // A type written beside "$ref" does not let null through: the schema referred to still demands an object.
+    private static void describeNullableReferences(OpenAPI openApi) {
+        for (Schema<?> schema : openApi.getComponents().getSchemas().values()) {
+            if (schema.getProperties() != null) {
+                schema.getProperties().replaceAll((name, field) -> nullableReference(field));
+            }
+        }
+    }
+
+    private static Schema<?> nullableReference(Schema<?> field) {
+        if (field.get$ref() == null
+                || field.getTypes() == null
+                || !field.getTypes().contains("null")) {
+            return field;
+        }
+        Schema<?> either = new Schema<>();
+        either.addAnyOfItem(new Schema<>().$ref(field.get$ref()));
+        either.addAnyOfItem(typed("null"));
+        either.setDescription(field.getDescription());
+        return either;
     }
 
     private static Schema<?> errorSchema() {

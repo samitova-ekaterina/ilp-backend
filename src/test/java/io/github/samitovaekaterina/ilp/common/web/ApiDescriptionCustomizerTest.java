@@ -203,6 +203,50 @@ class ApiDescriptionCustomizerTest {
         assertThat(request.getRequired()).isNull();
     }
 
+    @Test
+    void aFieldThatRefersToAnotherSchemaAndMayBeNullIsThatSchemaOrNull() {
+        OpenAPI description = describing(OPEN, PathItem.HttpMethod.GET);
+        Schema<?> invitation = to("Invitation").description("Null when it is revoked.");
+        invitation.addType("object");
+        invitation.addType("null");
+        Schema<?> group = objectWith("name");
+        group.addProperty("invitation", invitation);
+        description.components(
+                new Components().addSchemas("Group", group).addSchemas("Invitation", objectWith("code")));
+        answers(description, OPEN, PathItem.HttpMethod.GET).get("200").content(json(to("Group")));
+
+        customizer.customise(description);
+
+        Schema<?> field = group.getProperties().get("invitation");
+        assertThat(field.get$ref()).isNull();
+        assertThat(field.getAnyOf())
+                .extracting(Schema::get$ref)
+                .containsExactly("#/components/schemas/Invitation", null);
+        assertThat(field.getAnyOf().get(1).getTypes()).containsExactly("null");
+        assertThat(field.getDescription()).isEqualTo("Null when it is revoked.");
+        assertThat(description.getComponents().getSchemas().get("Invitation").getRequired())
+                .containsExactly("code");
+    }
+
+    @Test
+    void aReferenceThatIsNeverNullAndAFieldThatMayBeNullWithoutAReferenceStayAsTheyAre() {
+        OpenAPI description = describing(OPEN, PathItem.HttpMethod.GET);
+        Schema<?> owner = to("Owner");
+        Schema<?> nickname = new Schema<>();
+        nickname.addType("string");
+        nickname.addType("null");
+        Schema<?> item = objectWith("code");
+        item.addProperty("owner", owner);
+        item.addProperty("nickname", nickname);
+        description.components(new Components().addSchemas("Item", item).addSchemas("Owner", objectWith("name")));
+        answers(description, OPEN, PathItem.HttpMethod.GET).get("200").content(json(to("Item")));
+
+        customizer.customise(description);
+
+        assertThat(item.getProperties().get("owner")).isSameAs(owner);
+        assertThat(item.getProperties().get("nickname")).isSameAs(nickname);
+    }
+
     private static void assertThatItHasTheErrorBody(ApiResponse answer) {
         assertThat(answer.getContent()).containsOnlyKeys("application/problem+json");
         assertThat(answer.getContent()

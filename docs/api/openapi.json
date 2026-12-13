@@ -101,9 +101,12 @@
             "type" : "string"
           },
           "invitation" : {
-            "$ref" : "#/components/schemas/InvitationResponse",
-            "description" : "The invitation that is not revoked, also one whose time has passed; null when it is revoked.",
-            "type" : [ "object", "null" ]
+            "anyOf" : [ {
+              "$ref" : "#/components/schemas/InvitationResponse"
+            }, {
+              "type" : "null"
+            } ],
+            "description" : "The invitation that is not revoked, also one whose time has passed; null when it is revoked."
           },
           "name" : {
             "type" : "string"
