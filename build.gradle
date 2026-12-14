@@ -22,7 +22,12 @@ java {
 }
 
 springBoot {
-	buildInfo()
+	buildInfo {
+		properties {
+			// The commit that the pipeline builds; a build on a computer says local.
+			additional = [commit: providers.environmentVariable('GITHUB_SHA').orElse('local')]
+		}
+	}
 }
 
 sonar {
