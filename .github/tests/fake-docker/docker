@@ -1,0 +1,49 @@
+#!/usr/bin/env bash
+# A fake docker command for the tests of the pipeline scripts: it answers from the folder $FAKE_DOCKER and logs every call.
+set -eu
+
+dir="${FAKE_DOCKER:?the tests set FAKE_DOCKER}"
+echo "$*" >> "$dir/calls"
+# A file <name>.code sets the exit code of a command; without it the command succeeds.
+code_of() { if [[ -f "$dir/$1.code" ]]; then cat "$dir/$1.code"; else echo 0; fi; }
+
+case "$*" in
+  "buildx version")
+    echo "github.com/docker/buildx v0.0.0-fake 0000000"
+    ;;
+  "buildx imagetools inspect "*)
+    n=$(grep -c '^buildx imagetools inspect ' "$dir/calls")
+    # The answers inspect/<n>.out, <n>.code and <n>.ref are numbered by call; after the last one the last answer repeats.
+    while [[ "$n" -gt 1 ]] && [[ ! -f "$dir/inspect/$n.code" ]]; do n=$((n - 1)); done
+    if [[ ! -f "$dir/inspect/$n.code" ]]; then
+      echo "fake docker: the test gave no answer for: docker $*" | tee -a "$dir/unexpected" >&2
+      exit 99
+    fi
+    # Every answer is about one address: a question about another image is a mistake of the script, and the test fails.
+    asked="${*: -1}"
+    expected=$(cat "$dir/inspect/$n.ref")
+    if [[ "$asked" != "$expected" ]]; then
+      echo "fake docker: question $n is about $asked, the test expected $expected" | tee -a "$dir/unexpected" >&2
+      exit 99
+    fi
+    code=$(cat "$dir/inspect/$n.code")
+    # Like the real tool: the description goes to the standard output, an error to the error output.
+    if [[ "$code" -eq 0 ]]; then cat "$dir/inspect/$n.out"; else cat "$dir/inspect/$n.out" >&2; fi
+    exit "$code"
+    ;;
+  "load --input image.tar")
+    echo "Loaded image (fake)"
+    exit "$(code_of load)"
+    ;;
+  "push "*)
+    echo "Pushed (fake)"
+    exit "$(code_of push)"
+    ;;
+  "buildx imagetools create "*)
+    exit "$(code_of create)"
+    ;;
+  *)
+    echo "fake docker: unexpected call: docker $*" | tee -a "$dir/unexpected" >&2
+    exit 99
+    ;;
+esac

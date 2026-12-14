@@ -92,4 +92,4 @@ On the back end the command runs the check of the code format, the fast tests, t
 
 ## Checks on every push
 
-The workflow `.github/workflows/checks.yml` runs on every push to any branch, on every pull request into `develop` or `main`, and by hand. Its jobs go in this order: code format; build; then three jobs side by side: tests and coverage, mutation tests, libraries (licences and known vulnerabilities, see [`library-checks.md`](library-checks.md)). A failed job makes the whole run fail, and a branch with a failed run is not merged. The reports of the tests, the coverage, the mutation tests, the licences and the vulnerabilities are saved with the run.
+The workflow `.github/workflows/checks.yml` runs on every push to any branch, on every pull request into `develop` or `main`, and by hand. A failed job makes the whole run fail, and a branch with a failed run is not merged. The jobs of the workflow, the order in which they run and the reports saved with a run are described in one place, [`pipeline.md`](pipeline.md); the check of the licences and of the known vulnerabilities is described in [`library-checks.md`](library-checks.md).

@@ -33,11 +33,13 @@ jobs:
       - name: Check the code format
         id: format
         run: ./gradlew spotlessCheck
-      - name: Write the results to the summary of the run
+      - name: Write the results to the summary of the run and to the log
         if: always()
+        # bash with pipefail: tee must not hide a failure of the script
+        shell: bash
         env:
           FORMAT: ${{ steps.format.outcome }}
-        run: java .github/scripts/RunSummary.java style >> "$GITHUB_STEP_SUMMARY"
+        run: java .github/scripts/RunSummary.java style | tee -a "$GITHUB_STEP_SUMMARY"
 
   build:
     name: Build
@@ -123,12 +125,14 @@ jobs:
             build/reports/tests
             build/reports/jacoco
             build/test-results
-      - name: Write the results to the summary of the run
+      - name: Write the results to the summary of the run and to the log
         if: always()
+        # bash with pipefail: tee must not hide a failure of the script
+        shell: bash
         env:
           ANALYSIS: ${{ steps.analysis.outcome }}
           FROM_FORK: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository }}
-        run: java .github/scripts/RunSummary.java tests >> "$GITHUB_STEP_SUMMARY"
+        run: java .github/scripts/RunSummary.java tests | tee -a "$GITHUB_STEP_SUMMARY"
 
   mutation:
     name: Mutation tests
@@ -159,9 +163,11 @@ jobs:
         with:
           name: mutation-report
           path: build/reports/pitest
-      - name: Write the results to the summary of the run
+      - name: Write the results to the summary of the run and to the log
         if: always()
-        run: java .github/scripts/RunSummary.java mutation >> "$GITHUB_STEP_SUMMARY"
+        # bash with pipefail: tee must not hide a failure of the script
+        shell: bash
+        run: java .github/scripts/RunSummary.java mutation | tee -a "$GITHUB_STEP_SUMMARY"
 
   libraries:
     name: 'Libraries: licences and vulnerabilities'
@@ -212,13 +218,15 @@ jobs:
           path: |
             build/reports/dependency-license
             build/trivy
-      - name: Write the results to the summary of the run
+      - name: Write the results to the summary of the run and to the log
         if: always()
+        # bash with pipefail: tee must not hide a failure of the script
+        shell: bash
         env:
           LICENCES: ${{ steps.licences.outcome }}
           LIBRARIES: ${{ steps.trivy.outputs.libraries }}
           CRITICAL: ${{ steps.trivy.outputs.critical }}
-        run: java .github/scripts/RunSummary.java libraries >> "$GITHUB_STEP_SUMMARY"
+        run: java .github/scripts/RunSummary.java libraries | tee -a "$GITHUB_STEP_SUMMARY"
 
   image:
     name: Container image
@@ -262,18 +270,106 @@ jobs:
           name: image
           path: image.tar
           retention-days: 1
-      - name: Write the results to the summary of the run
+      - name: Write the results to the summary of the run and to the log
         if: always()
+        # bash with pipefail: tee must not hide a failure of the script
+        shell: bash
         env:
           BUILD: ${{ steps.build.outcome }}
           BUILD_SECONDS: ${{ steps.build.outputs.seconds }}
-        run: java .github/scripts/RunSummary.java image >> "$GITHUB_STEP_SUMMARY"
+        run: java .github/scripts/RunSummary.java image | tee -a "$GITHUB_STEP_SUMMARY"
+
+  pipeline-steps:
+    name: Pipeline steps
+    # Tests the scripts of the jobs Publish the image and Move the tag develop without the registry of GitHub and without a key; it needs no build.
+    runs-on: ubuntu-latest
+    env:
+      # Fixed versions: a version once published on npm cannot be replaced.
+      BATS_VERSION: 1.13.0
+      BATS_SUPPORT_VERSION: 0.3.0
+      BATS_ASSERT_VERSION: 2.2.4
+    steps:
+      - name: Check out the code
+        uses: actions/checkout@v6
+      - name: Set up Java 25
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '25'
+      - name: Read the version of WireMock
+        # The version that the tests of the server use.
+        run: |
+          version=$(sed -n "s/.*'org\.wiremock:wiremock-standalone:\([0-9.]*\)'.*/\1/p" build.gradle)
+          if [ -z "$version" ]; then echo "The version of WireMock is not found in build.gradle."; exit 1; fi
+          echo "WIREMOCK_VERSION=$version" >> "$GITHUB_ENV"
+      - name: Take bats-core and WireMock from the cache
+        id: tools
+        # npm and Maven Central are asked only when the cache has no copy for these versions.
+        uses: actions/cache@v6
+        with:
+          path: ${{ runner.temp }}/pipeline-tools
+          key: pipeline-tools-bats-${{ env.BATS_VERSION }}-${{ env.BATS_SUPPORT_VERSION }}-${{ env.BATS_ASSERT_VERSION }}-wiremock-${{ env.WIREMOCK_VERSION }}
+      - name: Install bats-core and its helpers
+        env:
+          FROM_CACHE: ${{ steps.tools.outputs.cache-hit }}
+        run: |
+          if [ "$FROM_CACHE" = true ]; then
+            echo "bats-core and its helpers are taken from the cache."
+          else
+            npm install --no-save --no-package-lock --no-audit --no-fund --prefix "$RUNNER_TEMP/pipeline-tools/bats" "bats@$BATS_VERSION" "bats-support@$BATS_SUPPORT_VERSION" "bats-assert@$BATS_ASSERT_VERSION"
+          fi
+          echo "$RUNNER_TEMP/pipeline-tools/bats/node_modules/.bin" >> "$GITHUB_PATH"
+          echo "BATS_LIB_PATH=$RUNNER_TEMP/pipeline-tools/bats/node_modules" >> "$GITHUB_ENV"
+      - name: Test the steps with a fake docker command
+        id: fake-docker
+        # These tests need no WireMock, so they run before it is downloaded.
+        run: |
+          mkdir -p build/pipeline-tests/fake-docker
+          bats --print-output-on-failure --report-formatter junit --output build/pipeline-tests/fake-docker .github/tests/registry.bats .github/tests/find-image.bats .github/tests/publish-image.bats .github/tests/move-develop-tag.bats
+      - name: Download WireMock
+        id: wiremock
+        if: ${{ !cancelled() && env.WIREMOCK_VERSION != '' }}
+        env:
+          FROM_CACHE: ${{ steps.tools.outputs.cache-hit }}
+        # The file is checked against the SHA-256 checksum published next to it; WIREMOCK_JAR is set only for a checked file.
+        run: |
+          jar="$RUNNER_TEMP/pipeline-tools/wiremock-standalone-$WIREMOCK_VERSION.jar"
+          if [ "$FROM_CACHE" = true ]; then
+            echo "WireMock $WIREMOCK_VERSION is taken from the cache."
+          else
+            url="https://repo1.maven.org/maven2/org/wiremock/wiremock-standalone/$WIREMOCK_VERSION/wiremock-standalone-$WIREMOCK_VERSION.jar"
+            # HTTPS only, also after a redirect; any failure, an answer 404 included, is tried again up to four times, 15 seconds apart.
+            curl --proto '=https' --proto-redir '=https' --fail --silent --show-error --location --retry 4 --retry-all-errors --retry-delay 15 --output "$jar" "$url"
+            sum=$(curl --proto '=https' --proto-redir '=https' --fail --silent --show-error --location --retry 4 --retry-all-errors --retry-delay 15 "$url.sha256" | grep -o -m 1 -E '^[0-9a-f]{64}')
+            echo "$sum  $jar" | sha256sum --check --strict
+          fi
+          echo "WIREMOCK_JAR=$jar" >> "$GITHUB_ENV"
+      - name: Test the lookup and the reading of a checksum with the real docker buildx and a fake registry
+        id: fake-registry
+        if: ${{ !cancelled() && env.WIREMOCK_JAR != '' }}
+        # The version of the tool goes to the log: these tests check its real messages.
+        run: |
+          docker buildx version
+          mkdir -p build/pipeline-tests/fake-registry
+          bats --print-output-on-failure --report-formatter junit --output build/pipeline-tests/fake-registry .github/tests/registry-answers.bats
+      - name: Check that the tests fail on broken copies of the steps
+        id: broken-copies
+        run: bash .github/tests/broken-copies.sh
+      - name: Write the results to the summary of the run and to the log
+        if: always()
+        # bash with pipefail: tee must not hide a failure of the script
+        shell: bash
+        env:
+          COPIES: ${{ steps.broken-copies.outputs.copies }}
+          CAUGHT: ${{ steps.broken-copies.outputs.caught }}
+          UNCHECKED: ${{ steps.broken-copies.outputs.unchecked }}
+        run: java .github/scripts/RunSummary.java pipeline-steps | tee -a "$GITHUB_STEP_SUMMARY"
 
   all-checks:
     name: All checks
     # The one job a branch rule looks at: it runs also when another job has failed or was skipped.
     if: always()
-    needs: [style, build, tests, mutation, libraries, image]
+    needs: [style, build, tests, mutation, libraries, image, pipeline-steps]
     runs-on: ubuntu-latest
     steps:
       - name: Fail when any other job is not green
@@ -289,7 +385,7 @@ jobs:
     needs: all-checks
     if: ${{ github.event_name == 'push' && (github.ref == 'refs/heads/develop' || startsWith(github.ref, 'refs/tags/v')) }}
     runs-on: ubuntu-latest
-    # The only job that may write to the registry of GitHub.
+    # One of the two jobs that may write to the registry of GitHub: this one writes images, the next one only the tag develop.
     permissions:
       contents: read
       packages: write
@@ -304,6 +400,7 @@ jobs:
           distribution: temurin
           java-version: '25'
       - name: Check the name of the version
+        id: version-name
         if: ${{ github.ref_type == 'tag' }}
         # A Docker tag cannot hold every character of a Git tag, so only versions like v0.1.0 are published.
         run: |
@@ -320,29 +417,10 @@ jobs:
           echo "$TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
           # The login is removed when the step ends, also after an error.
           trap 'docker logout ghcr.io > /dev/null || true' EXIT
-          refused=0
-          for attempt in 1 2 3; do
-            if docker buildx imagetools inspect "$IMAGE:$GITHUB_SHA" > "$RUNNER_TEMP/lookup.log" 2>&1; then
-              echo "found=true" >> "$GITHUB_OUTPUT"
-              exit 0
-            fi
-            cat "$RUNNER_TEMP/lookup.log"
-            # Only the answer that the tag does not exist means that there is no image; any other failure is asked again.
-            if grep -q -i -e ': not found' -e 'manifest unknown' -e 'name unknown' "$RUNNER_TEMP/lookup.log"; then
-              echo "found=false" >> "$GITHUB_OUTPUT"
-              exit 0
-            fi
-            if grep -q -i -e 'denied' -e 'unauthorized' -e 'forbidden' "$RUNNER_TEMP/lookup.log"; then refused=$((refused + 1)); fi
-            if [ "$attempt" -lt 3 ]; then sleep 30; fi
-          done
-          # A refusal does not prove that the image is missing, so a push after it could replace a published image.
-          if [ "$refused" -eq 3 ]; then
-            echo "The registry refused three times to show the image of this commit; nothing is published."
-          else
-            echo "The registry did not answer whether the image of this commit exists; nothing is published."
-          fi
-          exit 1
+          # Only the line "not found" for the address of this commit means that there is no image; the job Pipeline steps tests the script.
+          bash .github/scripts/find-image.sh
       - name: Take the image built by this run
+        id: take
         if: ${{ github.ref_type == 'branch' && steps.lookup.outputs.found == 'false' }}
         uses: actions/download-artifact@v8
         with:
@@ -357,37 +435,65 @@ jobs:
           echo "$TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
           # The login is removed when the step ends, also after an error.
           trap 'docker logout ghcr.io > /dev/null || true' EXIT
-          if [ "$FOUND" = true ]; then
-            # The image of this commit is already published: a rerun or a version keeps its checksum.
-            echo "again=true" >> "$GITHUB_OUTPUT"
-          elif [ "$GITHUB_REF_TYPE" = tag ]; then
-            echo "The image of this commit is not in the registry; a version is set only on a commit of develop whose image is published."
-            exit 1
-          else
-            docker load --input image.tar
-            docker push "$IMAGE:$GITHUB_SHA"
-          fi
-          # The checksum is read from the registry, so the address names the image that is stored there.
-          address="$IMAGE@$(docker buildx imagetools inspect "$IMAGE:$GITHUB_SHA" | awk '/^Digest:/ {print $2; exit}')"
-          if [[ ! "$address" =~ @sha256:[0-9a-f]{64}$ ]]; then
-            echo "The checksum of the image was not read; the address is '$address'."
-            exit 1
-          fi
-          if [ "$GITHUB_REF_TYPE" = tag ]; then
-            # Without this option the command would wrap the image into a new list with another checksum.
-            docker buildx imagetools create --prefer-index=false --tag "$IMAGE:$GITHUB_REF_NAME" "$address"
-            version="$IMAGE@$(docker buildx imagetools inspect "$IMAGE:$GITHUB_REF_NAME" | awk '/^Digest:/ {print $2; exit}')"
-            if [ "$version" != "$address" ]; then
-              echo "The version $GITHUB_REF_NAME does not name the image of the commit: '$version'."
-              exit 1
-            fi
-          fi
-          echo "The image in the registry: $address"
-          echo "address=$address" >> "$GITHUB_OUTPUT"
-      - name: Write the results to the summary of the run
+          # A push only after the answer that the image is missing; the tag develop is set by the next job. The job Pipeline steps tests the script.
+          bash .github/scripts/publish-image.sh
+      - name: Write the results to the summary of the run and to the log
         if: always()
+        # bash with pipefail: tee must not hide a failure of the script
+        shell: bash
         env:
+          VERSION_NAME: ${{ steps.version-name.outcome }}
+          LOOKUP: ${{ steps.lookup.outcome }}
+          TAKE: ${{ steps.take.outcome }}
           PUBLISH: ${{ steps.publish.outcome }}
+          ATTEMPT: ${{ steps.publish.outputs.attempt }}
           ADDRESS: ${{ steps.publish.outputs.address }}
           AGAIN: ${{ steps.publish.outputs.again }}
-        run: java .github/scripts/RunSummary.java publish >> "$GITHUB_STEP_SUMMARY"
+        run: java .github/scripts/RunSummary.java publish | tee -a "$GITHUB_STEP_SUMMARY"
+
+  develop-tag:
+    name: Move the tag develop
+    # After a push to develop, one job at a time: GitHub runs the jobs of this group one after another and replaces a waiting job
+    # with a newer one; each job picks the commit anew, so the tag ends on the newest commit of develop whose image is published.
+    needs: publish
+    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/develop' }}
+    concurrency:
+      group: tag-develop
+      cancel-in-progress: false
+    runs-on: ubuntu-latest
+    # Writes only the tag develop in the registry of GitHub.
+    permissions:
+      contents: read
+      packages: write
+    env:
+      IMAGE: ghcr.io/${{ github.repository }}
+    steps:
+      - name: Check out the code
+        uses: actions/checkout@v6
+      - name: Set up Java 25
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '25'
+      - name: Set the tag develop on the image of the newest commit of develop whose checks are green
+        id: tag
+        # The key of this run is given only to this step; GitHub creates it for every run, nothing is stored.
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          echo "$TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          # The login is removed when the step ends, also after an error.
+          trap 'docker logout ghcr.io > /dev/null || true' EXIT
+          # The newest commits of develop are asked about one by one, like the lookup before a push; the job Pipeline steps tests the script.
+          bash .github/scripts/move-develop-tag.sh
+      - name: Write the results to the summary of the run and to the log
+        if: always()
+        # bash with pipefail: tee must not hide a failure of the script
+        shell: bash
+        env:
+          TAG: ${{ steps.tag.outcome }}
+          ATTEMPT: ${{ steps.tag.outputs.attempt }}
+          DEVELOP: ${{ steps.tag.outputs.develop }}
+          COMMIT: ${{ steps.tag.outputs.commit }}
+          ADDRESS: ${{ steps.tag.outputs.address }}
+        run: java .github/scripts/RunSummary.java develop-tag | tee -a "$GITHUB_STEP_SUMMARY"
