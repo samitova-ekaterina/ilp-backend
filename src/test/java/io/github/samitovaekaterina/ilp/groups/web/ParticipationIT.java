@@ -11,7 +11,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.github.samitovaekaterina.ilp.IntegrationTestBase;
 import io.github.samitovaekaterina.ilp.TestLocks;
-import io.github.samitovaekaterina.ilp.TestPeople;
+import io.github.samitovaekaterina.ilp.TestUsers;
 import io.github.samitovaekaterina.ilp.groups.repository.LearningLinkRepository;
 import jakarta.servlet.http.Cookie;
 import java.nio.charset.StandardCharsets;
@@ -47,7 +47,7 @@ class ParticipationIT extends IntegrationTestBase {
     @Autowired
     private PlatformTransactionManager transactionManager;
 
-    private TestPeople people;
+    private TestUsers users;
 
     private TestLocks locks;
 
@@ -57,17 +57,17 @@ class ParticipationIT extends IntegrationTestBase {
 
     @BeforeEach
     void aTeacherAndALearnerAreSignedIn() throws Exception {
-        people = new TestPeople(mockMvc, "participation.test");
+        users = new TestUsers(mockMvc, "participation.test");
         locks = new TestLocks(transactionManager);
-        boris = people.teacher("boris");
-        anna = people.learner("anna");
+        boris = users.teacher("boris");
+        anna = users.learner("anna");
     }
 
     @AfterEach
-    void removeThePeopleAndStopTheThreads() {
+    void removeTheUsersAndStopTheThreads() {
         locks.close();
-        people.removeAll();
-        // The counts are kept by the address: the next test signs the same people up again.
+        users.removeAll();
+        // The counts are kept by the address: the next test signs the same users up again.
         asOwner().update("DELETE FROM core.failed_attempt WHERE attempt_kind = 'invitation_code'");
     }
 
@@ -76,11 +76,11 @@ class ParticipationIT extends IntegrationTestBase {
         JsonNode group = create("Tuesday evening");
         String link = join(anna, "Anna", group);
 
-        people.send(delete(GROUPS + "/" + idOf(group) + "/membership"), anna, null)
+        users.send(delete(GROUPS + "/" + idOf(group) + "/membership"), anna, null)
                 .andExpect(status().isNoContent());
 
         assertThat(stateOf(link)).isEqualTo("ended, access none, memberships 0 of 1, breaks 0");
-        people.send(get(MY_LINKS), anna, null)
+        users.send(get(MY_LINKS), anna, null)
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.length()").value(0));
         // A time of access after the end, as a later step gives it: coming back takes it away.
@@ -110,13 +110,12 @@ class ParticipationIT extends IntegrationTestBase {
         String link = join(anna, "Anna", tuesday);
         join(anna, "Anna", thursday);
 
-        people.send(delete(GROUPS + "/" + idOf(tuesday) + "/membership"), anna, null)
+        users.send(delete(GROUPS + "/" + idOf(tuesday) + "/membership"), anna, null)
                 .andExpect(status().isNoContent());
 
         assertThat(stateOf(link)).isEqualTo("open, access none, memberships 1 of 2, breaks 0");
-        JsonNode mine = json(people.send(get(MY_LINKS), anna, null)
-                .andExpect(status().isOk())
-                .andReturn());
+        JsonNode mine = json(
+                users.send(get(MY_LINKS), anna, null).andExpect(status().isOk()).andReturn());
         assertThat(mine.size()).isEqualTo(1);
         assertThat(fieldsOf(mine.get(0)))
                 .containsExactly("id", "kind", "studyLanguage", "teacherName", "startedAt", "groups");
@@ -133,66 +132,66 @@ class ParticipationIT extends IntegrationTestBase {
         String link = join(anna, "Anna", group);
         String id = idOf(group);
 
-        JsonNode seen = json(people.send(get(GROUPS + "/" + id), boris, null)
+        JsonNode seen = json(users.send(get(GROUPS + "/" + id), boris, null)
                 .andExpect(status().isOk())
                 .andReturn());
         assertThat(seen.path("members").size()).isEqualTo(1);
         assertThat(fieldsOf(seen.path("members").get(0))).containsExactly("id", "displayName", "joinedAt");
         assertThat(seen.path("members").get(0).path("id").asText()).isEqualTo(link);
         assertThat(seen.path("members").get(0).path("displayName").asText()).isEqualTo("Anna");
-        assertThat(seen.toString()).doesNotContain(people.emailOf("anna"));
-        people.send(get(GROUPS), boris, null)
+        assertThat(seen.toString()).doesNotContain(users.emailOf("anna"));
+        users.send(get(GROUPS), boris, null)
                 .andExpect(jsonPath("$[0].memberCount").value(1));
 
-        people.send(delete(GROUPS + "/" + id + "/members/" + link), boris, null).andExpect(status().isNoContent());
-        people.send(delete(GROUPS + "/" + id + "/members/" + link), boris, null)
+        users.send(delete(GROUPS + "/" + id + "/members/" + link), boris, null).andExpect(status().isNoContent());
+        users.send(delete(GROUPS + "/" + id + "/members/" + link), boris, null)
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.code").value("common.not-found"));
 
         assertThat(stateOf(link)).isEqualTo("ended, access none, memberships 0 of 1, breaks 0");
-        people.send(get(GROUPS + "/" + id), boris, null)
+        users.send(get(GROUPS + "/" + id), boris, null)
                 .andExpect(jsonPath("$.members.length()").value(0));
-        people.send(get(GROUPS), boris, null)
+        users.send(get(GROUPS), boris, null)
                 .andExpect(jsonPath("$[0].memberCount").value(0));
     }
 
     @Test
     void anotherTeacherAndALearnerCannotRemoveAMemberAndAStrangerCannotLeave() throws Exception {
-        Cookie carl = people.teacher("carl");
-        Cookie dana = people.learner("dana");
+        Cookie carl = users.teacher("carl");
+        Cookie dana = users.learner("dana");
         JsonNode group = create("Tuesday evening");
         String link = join(anna, "Anna", group);
         String id = idOf(group);
 
-        people.send(delete(GROUPS + "/" + id + "/members/" + link), carl, null)
+        users.send(delete(GROUPS + "/" + id + "/members/" + link), carl, null)
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.code").value("common.not-found"));
-        people.send(delete(GROUPS + "/" + id + "/members/" + link), anna, null)
+        users.send(delete(GROUPS + "/" + id + "/members/" + link), anna, null)
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.code").value("auth.forbidden"));
-        people.send(delete(GROUPS + "/" + id + "/membership"), dana, null)
+        users.send(delete(GROUPS + "/" + id + "/membership"), dana, null)
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.code").value("common.not-found"));
-        people.send(delete(GROUPS + "/NNNNNNNNNN/membership"), anna, null).andExpect(status().isNotFound());
+        users.send(delete(GROUPS + "/NNNNNNNNNN/membership"), anna, null).andExpect(status().isNotFound());
 
         assertThat(stateOf(link)).isEqualTo("open, access none, memberships 1 of 1, breaks 0");
     }
 
     @Test
-    void myLearningLinksAreOnlyMineAndAPersonWithoutLinksHasNone() throws Exception {
-        Cookie dana = people.learner("dana");
+    void myLearningLinksAreOnlyMineAndAUserWithoutLinksHasNone() throws Exception {
+        Cookie dana = users.learner("dana");
         JsonNode group = create("Tuesday evening");
         String ofAnna = join(anna, "Anna", group);
         join(dana, "Dana", group);
 
-        people.send(get(MY_LINKS), anna, null)
+        users.send(get(MY_LINKS), anna, null)
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.length()").value(1))
                 .andExpect(jsonPath("$[0].id").value(ofAnna));
-        people.send(get(MY_LINKS), boris, null)
+        users.send(get(MY_LINKS), boris, null)
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.length()").value(0));
-        people.send(get(MY_LINKS), null, null).andExpect(status().isUnauthorized());
+        users.send(get(MY_LINKS), null, null).andExpect(status().isUnauthorized());
     }
 
     @Test
@@ -206,9 +205,9 @@ class ParticipationIT extends IntegrationTestBase {
         Future<?> holder = locks.holdTheRowAfter(() -> learningLinkRepository.lockById(linkId));
 
         Future<ResultActions> first =
-                locks.meanwhile(() -> people.send(delete(GROUPS + "/" + idOf(tuesday) + "/membership"), anna, null));
+                locks.meanwhile(() -> users.send(delete(GROUPS + "/" + idOf(tuesday) + "/membership"), anna, null));
         Future<ResultActions> second =
-                locks.meanwhile(() -> people.send(delete(GROUPS + "/" + idOf(thursday) + "/membership"), anna, null));
+                locks.meanwhile(() -> users.send(delete(GROUPS + "/" + idOf(thursday) + "/membership"), anna, null));
 
         // Both have locked their groups and stand at the locked link: neither has ended its membership yet.
         locks.waitUntilWaiting(2);
@@ -223,15 +222,14 @@ class ParticipationIT extends IntegrationTestBase {
     }
 
     private JsonNode create(String name) throws Exception {
-        return json(
-                people.send(post(GROUPS), boris, Map.of("name", name, "studyLanguage", "en", "displayName", "Boris"))
-                        .andExpect(status().isCreated())
-                        .andReturn());
+        return json(users.send(post(GROUPS), boris, Map.of("name", name, "studyLanguage", "en", "displayName", "Boris"))
+                .andExpect(status().isCreated())
+                .andReturn());
     }
 
-    private String join(Cookie person, String name, JsonNode group) throws Exception {
+    private String join(Cookie user, String name, JsonNode group) throws Exception {
         String code = group.path("invitation").path("code").asText();
-        return json(people.send(post(MEMBERSHIPS), person, Map.of("code", code, "displayName", name))
+        return json(users.send(post(MEMBERSHIPS), user, Map.of("code", code, "displayName", name))
                         .andExpect(status().is2xxSuccessful())
                         .andReturn())
                 .path("learningLinkId")

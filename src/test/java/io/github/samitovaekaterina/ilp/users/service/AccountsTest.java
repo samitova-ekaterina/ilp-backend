@@ -344,7 +344,7 @@ class AccountsTest {
     }
 
     @Test
-    void aPersonBeginsToLearnOnceAndTheAnswerIsEmptyWhenTheAccountLearnsAlready() {
+    void aUserBeginsToLearnOnceAndTheAnswerIsEmptyWhenTheAccountLearnsAlready() {
         ReflectionTestUtils.setField(owner, "learns", false);
 
         assertThat(accounts.startLearning(TestRegistration.ID_OF_THE_OWNER, session))

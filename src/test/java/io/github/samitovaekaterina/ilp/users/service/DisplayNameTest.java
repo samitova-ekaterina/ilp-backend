@@ -31,7 +31,7 @@ class DisplayNameTest {
 
     @Test
     void aNameOfOneHundredCharactersIsKeptAndOneMoreCharacterIsTooMany() {
-        // One such sign takes two units of a Java string, and a person sees it as one character.
+        // One such sign takes two units of a Java string, and a user sees it as one character.
         String sign = "🌿";
 
         assertThat(DisplayName.checked("displayName", sign.repeat(100), faults)).isEqualTo(sign.repeat(100));

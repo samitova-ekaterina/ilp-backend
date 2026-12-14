@@ -25,7 +25,7 @@ class LearningLinkControllerTest {
     private final LearningLinkController controller = new LearningLinkController(groups.learningLinks());
 
     @Test
-    void theOpenLinksOfThePersonAreAnsweredWithTheirTeachersAndGroups() {
+    void theOpenLinksOfTheUserAreAnsweredWithTheirTeachersAndGroups() {
         groups.registration.anotherAccount("boris@example.com").changeDisplayName("Boris");
         StudyGroup group = groups.groupOf(BORIS, "BBBBBBBBBB", "Tuesday evening", TestRegistration.NOW);
         LearningLink link = groups.linkOf(ANNA, BORIS, "EEEEEEEEEE", null);

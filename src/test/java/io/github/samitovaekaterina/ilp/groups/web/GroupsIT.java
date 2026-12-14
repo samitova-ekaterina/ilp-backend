@@ -15,7 +15,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.github.samitovaekaterina.ilp.IntegrationTestBase;
 import io.github.samitovaekaterina.ilp.TestLocks;
-import io.github.samitovaekaterina.ilp.TestPeople;
+import io.github.samitovaekaterina.ilp.TestUsers;
 import io.github.samitovaekaterina.ilp.common.log.CapturedLog;
 import io.github.samitovaekaterina.ilp.groups.service.CurrentInvitation;
 import io.github.samitovaekaterina.ilp.groups.service.StudyGroups;
@@ -59,21 +59,21 @@ class GroupsIT extends IntegrationTestBase {
 
     private TestLocks locks;
 
-    private TestPeople people;
+    private TestUsers users;
 
     private Cookie anna;
 
     @BeforeEach
     void aTeacherIsSignedIn() throws Exception {
-        people = new TestPeople(mockMvc, "groups.test");
+        users = new TestUsers(mockMvc, "groups.test");
         locks = new TestLocks(transactionManager);
-        anna = people.teacher("anna");
+        anna = users.teacher("anna");
     }
 
     @AfterEach
-    void removeThePeopleWithTheirGroupsAndStopTheThreads() {
+    void removeTheUsersWithTheirGroupsAndStopTheThreads() {
         locks.close();
-        people.removeAll();
+        users.removeAll();
     }
 
     @Test
@@ -136,12 +136,12 @@ class GroupsIT extends IntegrationTestBase {
 
     @Test
     void aTeacherSeesOnlyTheOwnGroupsTheOldestFirst() throws Exception {
-        Cookie boris = people.teacher("boris");
+        Cookie boris = users.teacher("boris");
         String first = idOf(create(anna, "Tuesday evening", "en", "Anna Petrova"));
         idOf(create(boris, "Of Boris", "en", "Boris"));
         String second = idOf(create(anna, "Thursday morning", "ru", null));
 
-        people.send(get(GROUPS), anna, null)
+        users.send(get(GROUPS), anna, null)
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.length()").value(2))
                 .andExpect(jsonPath("$[0].id").value(first))
@@ -155,28 +155,28 @@ class GroupsIT extends IntegrationTestBase {
 
     @Test
     void aGroupOfAnotherTeacherIsAnsweredAsOneThatDoesNotExistAndEveryAttemptIsLogged() throws Exception {
-        Cookie boris = people.teacher("boris");
+        Cookie boris = users.teacher("boris");
         JsonNode group = json(create(anna, "Tuesday evening", "en", "Anna Petrova")
                 .andExpect(status().isCreated())
                 .andReturn());
         String id = group.path("id").asText();
         String code = group.path("invitation").path("code").asText();
-        Long idOfBoris = people.idOf("boris");
+        Long idOfBoris = users.idOf("boris");
 
         try (CapturedLog log = CapturedLog.of(StudyGroups.class)) {
-            people.send(get(GROUPS + "/" + id), boris, null)
+            users.send(get(GROUPS + "/" + id), boris, null)
                     .andExpect(status().isNotFound())
                     .andExpect(jsonPath("$.code").value("common.not-found"));
-            people.send(patch(GROUPS + "/" + id), boris, Map.of("name", "Mine now"))
+            users.send(patch(GROUPS + "/" + id), boris, Map.of("name", "Mine now"))
                     .andExpect(status().isNotFound());
-            people.send(post(GROUPS + "/" + id + "/invitations"), boris, null).andExpect(status().isNotFound());
-            people.send(delete(GROUPS + "/" + id + "/invitations/current"), boris, null)
+            users.send(post(GROUPS + "/" + id + "/invitations"), boris, null).andExpect(status().isNotFound());
+            users.send(delete(GROUPS + "/" + id + "/invitations/current"), boris, null)
                     .andExpect(status().isNotFound());
 
             String line = "WARN group-access refused: auth.forbidden, user " + idOfBoris;
             assertThat(log.lines()).containsExactly(line, line, line, line);
         }
-        people.send(get(GROUPS + "/" + id), anna, null)
+        users.send(get(GROUPS + "/" + id), anna, null)
                 .andExpect(jsonPath("$.name").value("Tuesday evening"))
                 .andExpect(jsonPath("$.invitation.code").value(code));
     }
@@ -185,7 +185,7 @@ class GroupsIT extends IntegrationTestBase {
     void aGroupThatDoesNotExistIsNotFoundAndNothingGetsIntoTheLog() throws Exception {
         try (CapturedLog log = CapturedLog.of(StudyGroups.class)) {
             // The letter O is not in the alphabet of the short values: no group can have this one.
-            people.send(get(GROUPS + "/NOGROUP234"), anna, null).andExpect(status().isNotFound());
+            users.send(get(GROUPS + "/NOGROUP234"), anna, null).andExpect(status().isNotFound());
 
             assertThat(log.lines()).isEmpty();
         }
@@ -199,7 +199,7 @@ class GroupsIT extends IntegrationTestBase {
         String id = group.path("id").asText();
         String earlier = group.path("invitation").path("code").asText();
 
-        MvcResult renewed = people.send(post(GROUPS + "/" + id + "/invitations"), anna, null)
+        MvcResult renewed = users.send(post(GROUPS + "/" + id + "/invitations"), anna, null)
                 .andExpect(status().isCreated())
                 .andExpect(header().string("Location", GROUPS + "/" + id + "/invitations/current"))
                 .andReturn();
@@ -215,14 +215,14 @@ class GroupsIT extends IntegrationTestBase {
                                 earlier))
                 .isTrue();
         assertThat(notRevokedOf(id)).containsExactly(code);
-        people.send(get(GROUPS + "/" + id), anna, null)
+        users.send(get(GROUPS + "/" + id), anna, null)
                 .andExpect(jsonPath("$.invitation.code").value(code));
     }
 
     @Test
     void twoRenewalsAtOnceGoOneAfterTheOtherAndLeaveOneInvitationNotRevoked() throws Exception {
         String id = idOf(create(anna, "Tuesday evening", "en", "Anna Petrova"));
-        Long idOfAnna = people.idOf("anna");
+        Long idOfAnna = users.idOf("anna");
         // The first renewal stays open after its work: the row of the group stays locked until the test lets it go.
         Future<?> first = locks.holdTheRowAfter(() -> teacherGroups.renewInvitation(idOfAnna, id));
 
@@ -249,11 +249,11 @@ class GroupsIT extends IntegrationTestBase {
     void aRevokedInvitationLeavesTheGroupWithoutOneAndASecondRevocationIsAnsweredTheSame() throws Exception {
         String id = idOf(create(anna, "Tuesday evening", "en", "Anna Petrova"));
 
-        people.send(delete(GROUPS + "/" + id + "/invitations/current"), anna, null)
+        users.send(delete(GROUPS + "/" + id + "/invitations/current"), anna, null)
                 .andExpect(status().isNoContent());
-        people.send(get(GROUPS + "/" + id), anna, null)
+        users.send(get(GROUPS + "/" + id), anna, null)
                 .andExpect(jsonPath("$.invitation").value(nullValue()));
-        people.send(delete(GROUPS + "/" + id + "/invitations/current"), anna, null)
+        users.send(delete(GROUPS + "/" + id + "/invitations/current"), anna, null)
                 .andExpect(status().isNoContent());
 
         assertThat(notRevokedOf(id)).isEmpty();
@@ -263,15 +263,15 @@ class GroupsIT extends IntegrationTestBase {
     void aGroupIsRenamedAndAWrongNameIsAnsweredWithTheReasonOfItsField() throws Exception {
         String id = idOf(create(anna, "Tuesday evening", "en", "Anna Petrova"));
 
-        people.send(patch(GROUPS + "/" + id), anna, Map.of("name", "  Thursday morning "))
+        users.send(patch(GROUPS + "/" + id), anna, Map.of("name", "  Thursday morning "))
                 .andExpect(status().isNoContent());
-        people.send(patch(GROUPS + "/" + id), anna, Map.of("name", " "))
+        users.send(patch(GROUPS + "/" + id), anna, Map.of("name", " "))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.errors.length()").value(1))
                 .andExpect(jsonPath("$.errors[0].field").value("name"))
                 .andExpect(jsonPath("$.errors[0].code").value("not-blank"));
 
-        people.send(get(GROUPS + "/" + id), anna, null)
+        users.send(get(GROUPS + "/" + id), anna, null)
                 .andExpect(jsonPath("$.name").value("Thursday morning"));
     }
 
@@ -283,7 +283,7 @@ class GroupsIT extends IntegrationTestBase {
         if (displayName != null) {
             form.put("displayName", displayName);
         }
-        return people.send(post(GROUPS), teacher, form);
+        return users.send(post(GROUPS), teacher, form);
     }
 
     private static String idOf(ResultActions created) throws Exception {
@@ -300,19 +300,19 @@ class GroupsIT extends IntegrationTestBase {
         return node.properties().stream().map(Map.Entry::getKey).toList();
     }
 
-    private String nameOf(String person) {
+    private String nameOf(String user) {
         return asOwner()
                 .queryForObject(
-                        "SELECT display_name FROM core.app_user WHERE email = ?", String.class, people.emailOf(person));
+                        "SELECT display_name FROM core.app_user WHERE email = ?", String.class, users.emailOf(user));
     }
 
-    private Integer groupsOf(String person) {
+    private Integer groupsOf(String user) {
         return asOwner()
                 .queryForObject(
                         "SELECT count(*) FROM core.study_group g JOIN core.app_user u ON u.id = g.teacher_user_id"
                                 + " WHERE u.email = ?",
                         Integer.class,
-                        people.emailOf(person));
+                        users.emailOf(user));
     }
 
     private static List<String> notRevokedOf(String id) {

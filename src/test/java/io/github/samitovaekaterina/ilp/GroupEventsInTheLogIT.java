@@ -40,20 +40,20 @@ class GroupEventsInTheLogIT extends IntegrationTestBase {
     @Autowired
     private MockMvc mockMvc;
 
-    private TestPeople people;
+    private TestUsers users;
 
     // The code of the invitation and the short values of the group and the link, as the steps saw them.
     private final List<String> values = new ArrayList<>();
 
     @BeforeEach
-    void thePeopleOfTheTestHaveTheirDomain() {
-        people = new TestPeople(mockMvc, "group-events-in-the-log.test");
+    void theUsersOfTheTestHaveTheirDomain() {
+        users = new TestUsers(mockMvc, "group-events-in-the-log.test");
     }
 
     @AfterEach
-    void removeThePeopleAndTheirCounts() {
-        people.removeAll();
-        // The counts are kept by the address: the next test signs the same people up again.
+    void removeTheUsersAndTheirCounts() {
+        users.removeAll();
+        // The counts are kept by the address: the next test signs the same users up again.
         asOwner().update("DELETE FROM core.failed_attempt WHERE attempt_kind = 'invitation_code'");
     }
 
@@ -61,12 +61,12 @@ class GroupEventsInTheLogIT extends IntegrationTestBase {
     void everyStepOfAGroupIsAnEventOrARefusalWithTheNumberOfTheUser(CapturedOutput output) throws Exception {
         makeEveryStep();
 
-        assertThat(output).contains("group-create: user " + people.idOf("boris"));
-        assertThat(output).contains("group-join: user " + people.idOf("carl"));
-        assertThat(output).contains("learning-start: user " + people.idOf("carl"));
-        assertThat(output).contains("learning-start: user " + people.idOf("olga"));
-        assertThat(output).contains("group-access refused: auth.forbidden, user " + people.idOf("carl"));
-        assertThat(output).contains("invitation-code refused: auth.too-many-attempts, user " + people.idOf("anna"));
+        assertThat(output).contains("group-create: user " + users.idOf("boris"));
+        assertThat(output).contains("group-join: user " + users.idOf("carl"));
+        assertThat(output).contains("learning-start: user " + users.idOf("carl"));
+        assertThat(output).contains("learning-start: user " + users.idOf("olga"));
+        assertThat(output).contains("group-access refused: auth.forbidden, user " + users.idOf("carl"));
+        assertThat(output).contains("invitation-code refused: auth.too-many-attempts, user " + users.idOf("anna"));
     }
 
     @Test
@@ -86,11 +86,11 @@ class GroupEventsInTheLogIT extends IntegrationTestBase {
 
     // Through the API, as the screen sends the requests: the log is checked as the running server writes it.
     private void makeEveryStep() throws Exception {
-        Cookie boris = people.teacher("boris");
-        Cookie carl = people.onlyTeacher("carl");
-        Cookie anna = people.learner("anna");
-        Cookie olga = people.onlyTeacher("olga");
-        JsonNode group = json(people.send(
+        Cookie boris = users.teacher("boris");
+        Cookie carl = users.onlyTeacher("carl");
+        Cookie anna = users.learner("anna");
+        Cookie olga = users.onlyTeacher("olga");
+        JsonNode group = json(users.send(
                         post(GROUPS),
                         boris,
                         Map.of("name", GROUP_NAME, "studyLanguage", "en", "displayName", TEACHER_NAME))
@@ -99,20 +99,20 @@ class GroupEventsInTheLogIT extends IntegrationTestBase {
         String id = group.path("id").asText();
         String code = group.path("invitation").path("code").asText();
         JsonNode membership =
-                json(people.send(post("/api/v1/memberships"), carl, Map.of("code", code, "displayName", LEARNER_NAME))
+                json(users.send(post("/api/v1/memberships"), carl, Map.of("code", code, "displayName", LEARNER_NAME))
                         .andExpect(status().isCreated())
                         .andReturn());
         values.addAll(List.of(code, id, membership.path("learningLinkId").asText()));
 
-        people.send(get(GROUPS + "/" + id), carl, null).andExpect(status().isNotFound());
-        people.send(delete(GROUPS + "/" + id + "/membership"), carl, null).andExpect(status().isNoContent());
+        users.send(get(GROUPS + "/" + id), carl, null).andExpect(status().isNotFound());
+        users.send(delete(GROUPS + "/" + id + "/membership"), carl, null).andExpect(status().isNoContent());
         for (int attempt = 1; attempt <= 3; attempt++) {
-            people.send(post("/api/v1/invitation-previews"), anna, Map.of("code", "NNNNNNNN"))
+            users.send(post("/api/v1/invitation-previews"), anna, Map.of("code", "NNNNNNNN"))
                     .andExpect(status().isBadRequest());
         }
-        people.send(post("/api/v1/invitation-previews"), anna, Map.of("code", code))
+        users.send(post("/api/v1/invitation-previews"), anna, Map.of("code", code))
                 .andExpect(status().isTooManyRequests());
-        people.send(put("/api/v1/users/me/learning"), olga, null).andExpect(status().isNoContent());
+        users.send(put("/api/v1/users/me/learning"), olga, null).andExpect(status().isNoContent());
     }
 
     private static JsonNode json(MvcResult answer) throws Exception {

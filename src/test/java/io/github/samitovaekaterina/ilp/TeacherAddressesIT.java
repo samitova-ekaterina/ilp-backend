@@ -40,23 +40,23 @@ class TeacherAddressesIT extends IntegrationTestBase {
     @Autowired
     private ApplicationContext context;
 
-    private TestPeople people;
+    private TestUsers users;
 
     private Cookie learner;
 
     @BeforeEach
     void aLearnerIsSignedIn() throws Exception {
-        people = new TestPeople(mockMvc, "teacher-addresses.test");
-        learner = people.learner("lena");
+        users = new TestUsers(mockMvc, "teacher-addresses.test");
+        learner = users.learner("lena");
     }
 
     @AfterEach
     void removeTheLearner() {
-        people.removeAll();
+        users.removeAll();
     }
 
     @Test
-    void everyAddressOfTheListRefusesAVisitorAndAPersonWhoDoesNotTeach() throws Exception {
+    void everyAddressOfTheListRefusesAVisitorAndAUserWhoDoesNotTeach() throws Exception {
         List<String> wrong = new ArrayList<>();
 
         for (String pattern : TeacherAddresses.paths()) {

@@ -87,7 +87,7 @@ class LearningLinksTest {
     }
 
     @Test
-    void aGroupThatDoesNotExistOrThatThePersonIsNotInIsNotFoundAndNothingChanges() {
+    void aGroupThatDoesNotExistOrThatTheUserIsNotInIsNotFoundAndNothingChanges() {
         GroupMembership inTuesday = groups.membershipOf(link, tuesday);
 
         assertNotFound(() -> learningLinks.leave(ANNA, "NNNNNNNNNN"));
@@ -122,7 +122,7 @@ class LearningLinksTest {
     }
 
     @Test
-    void theOpenLinksOfThePersonAreShownTheOldestFirstWithTheGroupsTheyAreInNow() {
+    void theOpenLinksOfTheUserAreShownTheOldestFirstWithTheGroupsTheyAreInNow() {
         groups.membershipOf(link, thursday, NOW.minus(Duration.ofDays(2)));
         groups.membershipOf(link, tuesday, NOW.minus(Duration.ofDays(9)));
         StudyGroup left = groups.groupOf(BORIS, "DDDDDDDDDD", "Left already", NOW.minus(Duration.ofDays(40)));
@@ -146,7 +146,7 @@ class LearningLinksTest {
     }
 
     @Test
-    void aPersonWithoutOpenLinksHasNone() {
+    void aUserWithoutOpenLinksHasNone() {
         assertThat(learningLinks.ownLinks(TestRegistration.ID_OF_THE_NEW_USER)).isEmpty();
     }
 

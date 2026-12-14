@@ -223,7 +223,7 @@ class AccountSettingsControllerTest {
     }
 
     @Test
-    void aPersonWhoLearnsAlreadyKeepsTheSessionOfTheRequestAsItWas() {
+    void aUserWhoLearnsAlreadyKeepsTheSessionOfTheRequestAsItWas() {
         controller.startLearning(signedIn(), request, response);
 
         assertThat(request.getSession(false)

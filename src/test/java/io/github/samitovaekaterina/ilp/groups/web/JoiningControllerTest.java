@@ -112,7 +112,7 @@ class JoiningControllerTest {
     }
 
     @Test
-    void aPersonWhoBeginsToLearnHasTheRoleInTheSessionOfTheRequestAtOnce() {
+    void aUserWhoBeginsToLearnHasTheRoleInTheSessionOfTheRequestAtOnce() {
         ReflectionTestUtils.setField(anna, "teaches", true);
         ReflectionTestUtils.setField(anna, "learns", false);
 
@@ -125,14 +125,14 @@ class JoiningControllerTest {
     }
 
     @Test
-    void aPersonWhoLearnsAlreadyKeepsTheSessionOfTheRequestAsItWas() {
+    void aUserWhoLearnsAlreadyKeepsTheSessionOfTheRequestAsItWas() {
         controller.join(new MembershipRequest("KKKKKKKK", null), signedIn(Role.LEARNER), request, response);
 
         assertThat(rememberedByTheSessionOfTheRequest()).isNull();
     }
 
     @Test
-    void aPersonLeavesAGroup() {
+    void aUserLeavesAGroup() {
         controller.join(new MembershipRequest("KKKKKKKK", null), signedIn(Role.LEARNER), request, response);
 
         controller.leave("BBBBBBBBBB", signedIn(Role.LEARNER));

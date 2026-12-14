@@ -8,7 +8,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import io.github.samitovaekaterina.ilp.IntegrationTestBase;
-import io.github.samitovaekaterina.ilp.TestPeople;
+import io.github.samitovaekaterina.ilp.TestUsers;
 import io.github.samitovaekaterina.ilp.common.log.CapturedLog;
 import io.github.samitovaekaterina.ilp.users.service.Learning;
 import jakarta.servlet.http.Cookie;
@@ -27,59 +27,59 @@ class LearningSwitchIT extends IntegrationTestBase {
     @Autowired
     private MockMvc mockMvc;
 
-    private TestPeople people;
+    private TestUsers users;
 
     @BeforeEach
-    void thePeopleOfTheTestHaveTheirDomain() {
-        people = new TestPeople(mockMvc, "learning-switch.test");
+    void theUsersOfTheTestHaveTheirDomain() {
+        users = new TestUsers(mockMvc, "learning-switch.test");
     }
 
     @AfterEach
-    void removeThePeople() {
-        people.removeAll();
+    void removeTheUsers() {
+        users.removeAll();
     }
 
     @Test
     void aTeacherBeginsToLearnBothDevicesSeeTheRoleAndASecondSwitchWritesNoEvent() throws Exception {
-        Cookie olga = people.onlyTeacher("olga");
-        Cookie onAnotherDevice = people.signIn("olga");
-        people.send(get(ME), onAnotherDevice, null).andExpect(jsonPath("$.roles", contains("teacher")));
+        Cookie olga = users.onlyTeacher("olga");
+        Cookie onAnotherDevice = users.signIn("olga");
+        users.send(get(ME), onAnotherDevice, null).andExpect(jsonPath("$.roles", contains("teacher")));
 
         try (CapturedLog log = CapturedLog.of(Learning.class)) {
-            people.send(put(LEARNING), olga, null).andExpect(status().isNoContent());
-            people.send(put(LEARNING), olga, null).andExpect(status().isNoContent());
+            users.send(put(LEARNING), olga, null).andExpect(status().isNoContent());
+            users.send(put(LEARNING), olga, null).andExpect(status().isNoContent());
 
-            assertThat(log.lines()).containsExactly("INFO learning-start: user " + people.idOf("olga"));
+            assertThat(log.lines()).containsExactly("INFO learning-start: user " + users.idOf("olga"));
         }
-        people.send(get(ME), olga, null)
+        users.send(get(ME), olga, null)
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.roles", contains("teacher", "learner")));
-        people.send(get(ME), onAnotherDevice, null)
+        users.send(get(ME), onAnotherDevice, null)
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.roles", contains("teacher", "learner")));
         assertThat(asOwner()
                         .queryForObject(
                                 "SELECT learns FROM core.app_user WHERE email = ?",
                                 Boolean.class,
-                                people.emailOf("olga")))
+                                users.emailOf("olga")))
                 .isTrue();
     }
 
     @Test
     void aLearnerKeepsTheRoleAndTheSwitchWritesNoEvent() throws Exception {
-        Cookie anna = people.learner("anna");
+        Cookie anna = users.learner("anna");
 
         try (CapturedLog log = CapturedLog.of(Learning.class)) {
-            people.send(put(LEARNING), anna, null).andExpect(status().isNoContent());
+            users.send(put(LEARNING), anna, null).andExpect(status().isNoContent());
 
             assertThat(log.lines()).isEmpty();
         }
-        people.send(get(ME), anna, null).andExpect(jsonPath("$.roles", contains("learner")));
+        users.send(get(ME), anna, null).andExpect(jsonPath("$.roles", contains("learner")));
     }
 
     @Test
     void theSwitchRequiresSignIn() throws Exception {
-        people.send(put(LEARNING), null, null)
+        users.send(put(LEARNING), null, null)
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.code").value("auth.unauthenticated"));
     }

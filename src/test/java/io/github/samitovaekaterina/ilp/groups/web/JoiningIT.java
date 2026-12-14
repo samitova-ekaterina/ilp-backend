@@ -13,7 +13,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.github.samitovaekaterina.ilp.IntegrationTestBase;
 import io.github.samitovaekaterina.ilp.TestLocks;
-import io.github.samitovaekaterina.ilp.TestPeople;
+import io.github.samitovaekaterina.ilp.TestUsers;
 import io.github.samitovaekaterina.ilp.common.log.CapturedLog;
 import io.github.samitovaekaterina.ilp.groups.service.TeacherGroups;
 import io.github.samitovaekaterina.ilp.users.repository.AppUserRepository;
@@ -58,7 +58,7 @@ class JoiningIT extends IntegrationTestBase {
     @Autowired
     private PlatformTransactionManager transactionManager;
 
-    private TestPeople people;
+    private TestUsers users;
 
     private TestLocks locks;
 
@@ -68,17 +68,17 @@ class JoiningIT extends IntegrationTestBase {
 
     @BeforeEach
     void aTeacherAndALearnerAreSignedIn() throws Exception {
-        people = new TestPeople(mockMvc, "joining.test");
+        users = new TestUsers(mockMvc, "joining.test");
         locks = new TestLocks(transactionManager);
-        boris = people.teacher("boris");
-        anna = people.learner("anna");
+        boris = users.teacher("boris");
+        anna = users.learner("anna");
     }
 
     @AfterEach
-    void removeThePeopleAndTheirCountsAndStopTheThreads() {
+    void removeTheUsersAndTheirCountsAndStopTheThreads() {
         locks.close();
-        people.removeAll();
-        // The counts are kept by the address: the next test signs the same people up again.
+        users.removeAll();
+        // The counts are kept by the address: the next test signs the same users up again.
         asOwner().update("DELETE FROM core.failed_attempt WHERE attempt_kind = 'invitation_code'");
     }
 
@@ -88,14 +88,14 @@ class JoiningIT extends IntegrationTestBase {
         String id = group.path("id").asText();
         String code = codeOf(group);
 
-        MvcResult shown = people.send(
+        MvcResult shown = users.send(
                         post(PREVIEWS), anna, Map.of("code", code.substring(0, 4) + "-" + code.substring(4)))
                 .andExpect(status().isOk())
                 .andReturn();
         assertThat(json(shown).toString())
                 .isEqualTo("{\"groupName\":\"Tuesday evening\",\"teacherName\":\"Boris\",\"studyLanguage\":\"en\"}");
 
-        MvcResult joined = people.send(
+        MvcResult joined = users.send(
                         post(MEMBERSHIPS), anna, Map.of("code", code.toLowerCase(Locale.ROOT), "displayName", "Anna"))
                 .andExpect(status().isCreated())
                 .andExpect(header().string("Location", GROUPS + "/" + id + "/membership"))
@@ -117,10 +117,10 @@ class JoiningIT extends IntegrationTestBase {
                                    AND ll.level_decision_mode = 'self' AND ll.adaptation_decision_mode = 'self'
                                    AND ll.queue_decision_mode = 'self' AND m.left_at IS NULL
                                    AND m.joined_at = ll.started_at
-                                """, Integer.class, link, id, people.idOf("anna"), people.idOf("boris")))
+                                """, Integer.class, link, id, users.idOf("anna"), users.idOf("boris")))
                 .isEqualTo(1);
 
-        people.send(post(MEMBERSHIPS), anna, Map.of("code", code))
+        users.send(post(MEMBERSHIPS), anna, Map.of("code", code))
                 .andExpect(status().isOk())
                 .andExpect(header().doesNotExist("Location"))
                 .andExpect(jsonPath("$.learningLinkId").value(link));
@@ -130,60 +130,60 @@ class JoiningIT extends IntegrationTestBase {
 
     @Test
     void aTeacherWhoJoinsAGroupOfAnotherTeacherBeginsToLearnInEverySession() throws Exception {
-        Cookie carl = people.onlyTeacher("carl");
-        Cookie carlOnAnotherDevice = people.signIn("carl");
-        people.send(get("/api/v1/users/me"), carl, null).andExpect(jsonPath("$.roles", contains("teacher")));
+        Cookie carl = users.onlyTeacher("carl");
+        Cookie carlOnAnotherDevice = users.signIn("carl");
+        users.send(get("/api/v1/users/me"), carl, null).andExpect(jsonPath("$.roles", contains("teacher")));
         String code = codeOf(create(boris, "Tuesday evening"));
 
         try (CapturedLog log = CapturedLog.of(Learning.class)) {
-            people.send(post(MEMBERSHIPS), carl, Map.of("code", code, "displayName", "Carl"))
+            users.send(post(MEMBERSHIPS), carl, Map.of("code", code, "displayName", "Carl"))
                     .andExpect(status().isCreated());
 
-            assertThat(log.lines()).containsExactly("INFO learning-start: user " + people.idOf("carl"));
+            assertThat(log.lines()).containsExactly("INFO learning-start: user " + users.idOf("carl"));
         }
         assertThat(learns("carl")).isTrue();
-        people.send(get("/api/v1/users/me"), carl, null).andExpect(jsonPath("$.roles", contains("teacher", "learner")));
-        people.send(get("/api/v1/users/me"), carlOnAnotherDevice, null)
+        users.send(get("/api/v1/users/me"), carl, null).andExpect(jsonPath("$.roles", contains("teacher", "learner")));
+        users.send(get("/api/v1/users/me"), carlOnAnotherDevice, null)
                 .andExpect(jsonPath("$.roles", contains("teacher", "learner")));
     }
 
     @Test
     void aRefusedJoiningKeepsNeitherTheRoleNorTheName() throws Exception {
-        Cookie carl = people.onlyTeacher("carl");
+        Cookie carl = users.onlyTeacher("carl");
         JsonNode group = create(boris, "Tuesday evening");
-        people.send(delete(GROUPS + "/" + group.path("id").asText() + "/invitations/current"), boris, null)
+        users.send(delete(GROUPS + "/" + group.path("id").asText() + "/invitations/current"), boris, null)
                 .andExpect(status().isNoContent());
 
-        people.send(post(MEMBERSHIPS), carl, Map.of("code", codeOf(group), "displayName", "Carl"))
+        users.send(post(MEMBERSHIPS), carl, Map.of("code", codeOf(group), "displayName", "Carl"))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("invitation.revoked"));
 
         assertThat(learns("carl")).isFalse();
         assertThat(nameOf("carl")).isNull();
         assertThat(linksOf("carl")).isZero();
-        people.send(get("/api/v1/users/me"), carl, null).andExpect(jsonPath("$.roles", contains("teacher")));
+        users.send(get("/api/v1/users/me"), carl, null).andExpect(jsonPath("$.roles", contains("teacher")));
     }
 
     @Test
     void theRefusalsHaveTheirNamesAndTheFourthCodeInARowWaitsForAPause() throws Exception {
         String code = codeOf(create(boris, "Tuesday evening"));
-        people.send(post(MEMBERSHIPS), boris, Map.of("code", code))
+        users.send(post(MEMBERSHIPS), boris, Map.of("code", code))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("invitation.own-group"));
         asOwner().update("UPDATE core.invitation SET valid_until = now() - interval '1 second' WHERE code = ?", code);
 
-        people.send(post(PREVIEWS), anna, Map.of("code", code))
+        users.send(post(PREVIEWS), anna, Map.of("code", code))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("invitation.expired"));
-        people.send(post(PREVIEWS), anna, Map.of("code", "NNNNNNNN"))
+        users.send(post(PREVIEWS), anna, Map.of("code", "NNNNNNNN"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.errors.length()").value(1))
                 .andExpect(jsonPath("$.errors[0].field").value("code"))
                 .andExpect(jsonPath("$.errors[0].code").value("unknown"));
-        people.send(post(MEMBERSHIPS), anna, Map.of("code", " "))
+        users.send(post(MEMBERSHIPS), anna, Map.of("code", " "))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.errors[0].code").value("not-blank"));
-        people.send(post(PREVIEWS), anna, Map.of("code", code))
+        users.send(post(PREVIEWS), anna, Map.of("code", code))
                 .andExpect(status().isTooManyRequests())
                 .andExpect(jsonPath("$.code").value("auth.too-many-attempts"))
                 .andExpect(header().exists("Retry-After"));
@@ -195,7 +195,7 @@ class JoiningIT extends IntegrationTestBase {
     @Test
     void ofTwoLinksThatHaveEndedTheOneThatEndedLastGoesOnAndItsTimeAwayIsABreak() throws Exception {
         String code = codeOf(create(boris, "Tuesday evening"));
-        Long idOfAnna = people.idOf("anna");
+        Long idOfAnna = users.idOf("anna");
         asOwner().update("""
                         INSERT INTO core.learning_link (link_kind, learner_user_id, teacher_user_id, started_at,
                                                         ended_at, study_language_id, level_decision_mode,
@@ -205,9 +205,9 @@ class JoiningIT extends IntegrationTestBase {
                           FROM (VALUES (TIMESTAMPTZ '2026-01-10 10:00Z', TIMESTAMPTZ '2026-03-10 10:00Z', 'JXQ2345678'),
                                        (TIMESTAMPTZ '2026-05-10 10:00Z', TIMESTAMPTZ '2026-11-10 10:00Z', 'JXQ2345679'))
                                AS earlier (started, ended, public_code)
-                        """, idOfAnna, people.idOf("boris"));
+                        """, idOfAnna, users.idOf("boris"));
 
-        people.send(post(MEMBERSHIPS), anna, Map.of("code", code, "displayName", "Anna"))
+        users.send(post(MEMBERSHIPS), anna, Map.of("code", code, "displayName", "Anna"))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.learningLinkId").value("JXQ2345679"));
 
@@ -232,11 +232,11 @@ class JoiningIT extends IntegrationTestBase {
     void aJoiningWaitsForARevocationThatHoldsTheGroupAndIsThenRefused() throws Exception {
         JsonNode group = create(boris, "Tuesday evening");
         String id = group.path("id").asText();
-        Long idOfBoris = people.idOf("boris");
+        Long idOfBoris = users.idOf("boris");
         Future<?> revocation = locks.holdTheRowAfter(() -> teacherGroups.revokeInvitation(idOfBoris, id));
 
         Future<ResultActions> joining = locks.meanwhile(
-                () -> people.send(post(MEMBERSHIPS), anna, Map.of("code", codeOf(group), "displayName", "Anna")));
+                () -> users.send(post(MEMBERSHIPS), anna, Map.of("code", codeOf(group), "displayName", "Anna")));
 
         // The joining stands at the locked group: it has not read the invitation yet.
         locks.waitUntilWaiting(1);
@@ -250,16 +250,16 @@ class JoiningIT extends IntegrationTestBase {
     }
 
     @Test
-    void twoJoiningsOfOnePersonAtOnceGoOneAfterTheOtherAndShareOneLink() throws Exception {
+    void twoJoiningsOfOneUserAtOnceGoOneAfterTheOtherAndShareOneLink() throws Exception {
         String first = codeOf(create(boris, "Tuesday evening"));
         String second = codeOf(create(boris, "Thursday morning"));
-        Long idOfAnna = people.idOf("anna");
+        Long idOfAnna = users.idOf("anna");
         Future<?> holder = locks.holdTheRowAfter(() -> appUserRepository.lockById(idOfAnna));
 
         Future<ResultActions> toTheFirst = locks.meanwhile(
-                () -> people.send(post(MEMBERSHIPS), anna, Map.of("code", first, "displayName", "Anna")));
+                () -> users.send(post(MEMBERSHIPS), anna, Map.of("code", first, "displayName", "Anna")));
         Future<ResultActions> toTheSecond = locks.meanwhile(
-                () -> people.send(post(MEMBERSHIPS), anna, Map.of("code", second, "displayName", "Anna")));
+                () -> users.send(post(MEMBERSHIPS), anna, Map.of("code", second, "displayName", "Anna")));
 
         // Both stand at the locked account: neither has looked for a link yet.
         locks.waitUntilWaiting(2);
@@ -275,7 +275,7 @@ class JoiningIT extends IntegrationTestBase {
 
     private JsonNode create(Cookie teacher, String name) throws Exception {
         return json(
-                people.send(post(GROUPS), teacher, Map.of("name", name, "studyLanguage", "en", "displayName", "Boris"))
+                users.send(post(GROUPS), teacher, Map.of("name", name, "studyLanguage", "en", "displayName", "Boris"))
                         .andExpect(status().isCreated())
                         .andReturn());
     }
@@ -292,32 +292,31 @@ class JoiningIT extends IntegrationTestBase {
         return node.properties().stream().map(Map.Entry::getKey).toList();
     }
 
-    private Boolean learns(String person) {
+    private Boolean learns(String user) {
         return asOwner()
-                .queryForObject(
-                        "SELECT learns FROM core.app_user WHERE email = ?", Boolean.class, people.emailOf(person));
+                .queryForObject("SELECT learns FROM core.app_user WHERE email = ?", Boolean.class, users.emailOf(user));
     }
 
-    private String nameOf(String person) {
+    private String nameOf(String user) {
         return asOwner()
                 .queryForObject(
-                        "SELECT display_name FROM core.app_user WHERE email = ?", String.class, people.emailOf(person));
+                        "SELECT display_name FROM core.app_user WHERE email = ?", String.class, users.emailOf(user));
     }
 
-    private Integer linksOf(String person) {
+    private Integer linksOf(String user) {
         return asOwner()
                 .queryForObject(
                         "SELECT count(*) FROM core.learning_link WHERE learner_user_id = ?",
                         Integer.class,
-                        people.idOf(person));
+                        users.idOf(user));
     }
 
-    private Integer membershipsOf(String person) {
+    private Integer membershipsOf(String user) {
         return asOwner()
                 .queryForObject(
                         "SELECT count(*) FROM core.group_membership m"
                                 + " JOIN core.learning_link ll ON ll.id = m.learning_link_id WHERE ll.learner_user_id = ?",
                         Integer.class,
-                        people.idOf(person));
+                        users.idOf(user));
     }
 }

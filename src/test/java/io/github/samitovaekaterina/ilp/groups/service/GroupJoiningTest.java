@@ -74,7 +74,7 @@ class GroupJoiningTest {
     }
 
     @Test
-    void aPersonSeesTheGroupItsTeacherAndItsLanguageBeforeJoiningAndNothingIsLockedOrSaved() {
+    void aUserSeesTheGroupItsTeacherAndItsLanguageBeforeJoiningAndNothingIsLockedOrSaved() {
         InvitationPreview preview = groupJoining.preview(learnerAnna, " kkkk-kkkk ");
 
         assertThat(preview).isEqualTo(new InvitationPreview("Tuesday evening", "Boris", "en"));
@@ -85,7 +85,7 @@ class GroupJoiningTest {
     }
 
     @Test
-    void aPersonJoinsWithANewLearningLinkAndAMembershipFromTheMomentReadAfterTheLocks() {
+    void aUserJoinsWithANewLearningLinkAndAMembershipFromTheMomentReadAfterTheLocks() {
         List<String> locksAtEachReading = new ArrayList<>();
         groups.clock.onEachReading(() -> locksAtEachReading.add(locks()));
 
@@ -115,7 +115,7 @@ class GroupJoiningTest {
     }
 
     @Test
-    void aPersonInTheGroupAlreadyIsAnsweredWithTheSameMembershipAndNothingIsAdded() {
+    void aUserInTheGroupAlreadyIsAnsweredWithTheSameMembershipAndNothingIsAdded() {
         groupJoining.join(learnerAnna, sessionOfAnna, CODE, null);
 
         Membership again = groupJoining.join(learnerAnna, sessionOfAnna, CODE, null);
@@ -310,7 +310,7 @@ class GroupJoiningTest {
     }
 
     @Test
-    void aPersonWhoDoesNotLearnYetBeginsToLearnAndTheOtherDevicesGetTheRole() {
+    void aUserWhoDoesNotLearnYetBeginsToLearnAndTheOtherDevicesGetTheRole() {
         ReflectionTestUtils.setField(anna, "teaches", true);
         ReflectionTestUtils.setField(anna, "learns", false);
         String onAnotherDevice = groups.registration.sessions.sessionOf(ANNA);
@@ -329,7 +329,7 @@ class GroupJoiningTest {
     }
 
     @Test
-    void aPersonWhoLearnsAlreadyIsNoNewLearnerAndNoSessionIsTouched() {
+    void aUserWhoLearnsAlreadyIsNoNewLearnerAndNoSessionIsTouched() {
         String onAnotherDevice = groups.registration.sessions.sessionOf(ANNA);
 
         try (CapturedLog log = CapturedLog.of(Learning.class)) {
@@ -354,7 +354,7 @@ class GroupJoiningTest {
     }
 
     @Test
-    void aNewMembershipIsWrittenToTheLogWithTheNumberOfThePersonOnly() {
+    void aNewMembershipIsWrittenToTheLogWithTheNumberOfTheUserOnly() {
         try (CapturedLog log = CapturedLog.of(GroupJoining.class)) {
             groupJoining.join(learnerAnna, sessionOfAnna, CODE, "Anna Petrova");
             groupJoining.join(learnerAnna, sessionOfAnna, CODE, null);

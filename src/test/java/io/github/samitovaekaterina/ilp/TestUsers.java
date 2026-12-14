@@ -15,10 +15,10 @@ import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 
 /**
- * People of a test with the database, registered and signed in through the API as the screen does it. Every test class
- * gives its own domain of addresses, so the removal after a test takes only its own people.
+ * Users of a test with the database, registered and signed in through the API as the screen does it. Every test class
+ * gives its own domain of addresses, so the removal after a test takes only its own users.
  */
-public final class TestPeople {
+public final class TestUsers {
 
     public static final String PASSWORD = "a quiet walk before breakfast";
 
@@ -28,7 +28,7 @@ public final class TestPeople {
 
     private final String domain;
 
-    public TestPeople(MockMvc mockMvc, String domain) {
+    public TestUsers(MockMvc mockMvc, String domain) {
         this.mockMvc = mockMvc;
         this.domain = domain;
     }
@@ -50,7 +50,7 @@ public final class TestPeople {
         return registered(name, "teacher");
     }
 
-    /** One more session of a person registered before, as a sign-in on another device begins it. */
+    /** One more session of a user registered before, as a sign-in on another device begins it. */
     public Cookie signIn(String name) throws Exception {
         return send(post("/api/v1/sessions"), null, Map.of("email", emailOf(name), "password", PASSWORD))
                 .andExpect(status().isCreated())
@@ -97,7 +97,7 @@ public final class TestPeople {
         return mockMvc.perform(request.with(AntiForgery.token()));
     }
 
-    /** The people of the domain with everything of theirs; the sessions of every test go too. */
+    /** The users of the domain with everything of theirs; the sessions of every test go too. */
     public void removeAll() {
         IntegrationTestBase.asOwner().update("DELETE FROM core.spring_session");
         // The links first: a teacher removed before a learner would leave an open link without its teacher.

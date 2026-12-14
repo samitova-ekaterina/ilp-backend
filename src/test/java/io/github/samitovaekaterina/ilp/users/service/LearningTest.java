@@ -50,7 +50,7 @@ class LearningTest {
     }
 
     @Test
-    void aPersonWhoLearnsAlreadyIsNoNewLearner() {
+    void aUserWhoLearnsAlreadyIsNoNewLearner() {
         ReflectionTestUtils.setField(anna, "learns", true);
 
         assertThat(learning.begin(ANNA, sessionOfTheRequest)).isEmpty();
@@ -70,7 +70,7 @@ class LearningTest {
     }
 
     @Test
-    void theAnnouncementWritesTheEventAndTheOtherDevicesOfThePersonGetTheRole() {
+    void theAnnouncementWritesTheEventAndTheOtherDevicesOfTheUserGetTheRole() {
         String onAnotherDevice = registration.sessions.sessionOf(ANNA);
         String ofSomeoneElse = registration.sessions.sessionOf(TestRegistration.ID_OF_ANOTHER_ACCOUNT);
         SignedInUser learner = learning.begin(ANNA, sessionOfTheRequest).orElseThrow();
@@ -114,7 +114,7 @@ class LearningTest {
     }
 
     @Test
-    void theSwitchOfAPersonWhoLearnsAlreadyChangesNothingAndWritesNothing() {
+    void theSwitchOfAUserWhoLearnsAlreadyChangesNothingAndWritesNothing() {
         ReflectionTestUtils.setField(anna, "learns", true);
         String onAnotherDevice = registration.sessions.sessionOf(ANNA);
 
