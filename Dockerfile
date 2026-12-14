@@ -1,19 +1,20 @@
-# Two stages: the build tools stay in the first one, the final image holds only Java and the application file.
-FROM eclipse-temurin:25-jdk AS build
-WORKDIR /workspace
-COPY gradlew settings.gradle build.gradle ./
-COPY gradle gradle
-COPY config config
-COPY src src
-RUN chmod +x gradlew \
-    && ./gradlew --no-daemon bootJar \
-    && cp "$(ls build/libs/*.jar | grep -v plain)" application.jar
+# Two stages: the first one splits the application file into the layers of Spring Boot, the final image holds only Java and those layers.
+FROM eclipse-temurin:25-jre AS layers
+WORKDIR /layers
+# The file that ./gradlew bootJar leaves in build/libs; the plain file next to it has no libraries and cannot be started.
+COPY build/libs/ libs/
+RUN cp "$(ls libs/*.jar | grep -v plain)" application.jar \
+    && java -Djarmode=tools -jar application.jar extract --layers --destination extracted
 
 FROM eclipse-temurin:25-jre
 # Not root: whoever breaks in through the application gets the rights of an ordinary user only.
 RUN useradd --system --create-home ilp
 USER ilp
 WORKDIR /home/ilp
-COPY --from=build /workspace/application.jar application.jar
+# The libraries change rarely and come first; the code of the application changes with every commit and comes last.
+COPY --from=layers /layers/extracted/dependencies/ ./
+COPY --from=layers /layers/extracted/spring-boot-loader/ ./
+COPY --from=layers /layers/extracted/snapshot-dependencies/ ./
+COPY --from=layers /layers/extracted/application/ ./
 # The memory of the container is small and fixed, so Java is told which share of it the heap may take.
 ENTRYPOINT ["java", "-XX:MaxRAMPercentage=75", "-jar", "application.jar"]

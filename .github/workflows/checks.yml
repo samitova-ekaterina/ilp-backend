@@ -242,24 +242,41 @@ jobs:
         with:
           distribution: temurin
           java-version: '25'
+      - name: Take the application file of the job Build
+        # The image packs the file built once in this run instead of building the application a second time inside Docker.
+        uses: actions/download-artifact@v8
+        with:
+          name: application
+          path: build/libs
       - name: Build the image
         id: build
         # The label links the image to this repository in the registry; the time of the build goes to the summary.
         run: |
-          set -o pipefail
-          for attempt in 1 2 3; do
-            start=$(date +%s)
-            if docker build --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" --tag "$IMAGE:$GITHUB_SHA" . 2>&1 | tee "$RUNNER_TEMP/build.log"; then
-              echo "seconds=$(( $(date +%s) - start ))" >> "$GITHUB_OUTPUT"
-              exit 0
-            fi
-            # Only a download refused for too many requests is worth another try; any other error is in the recipe or the code.
-            if [ "$attempt" -eq 3 ] || ! grep -q -i -e 'code 429' -e 'code: 429' -e 'toomanyrequests' -e 'too many requests' "$RUNNER_TEMP/build.log"; then
-              exit 1
-            fi
-            echo "Attempt $attempt of 3: a download was refused for too many requests; the next attempt starts in a minute."
-            sleep 60
-          done
+          start=$(date +%s)
+          docker build --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" --tag "$IMAGE:$GITHUB_SHA" .
+          echo "seconds=$(( $(date +%s) - start ))" >> "$GITHUB_OUTPUT"
+      - name: Check that the image starts the application
+        id: start
+        # Without settings the application begins to start and then stops; its first line and no missing class show that the layers fit together.
+        run: |
+          docker run --detach --name start-check "$IMAGE:$GITHUB_SHA" > /dev/null
+          code=$(timeout 120 docker wait start-check) || code=timeout
+          docker logs start-check > "$RUNNER_TEMP/start.log" 2>&1
+          docker rm --force start-check > /dev/null
+          cat "$RUNNER_TEMP/start.log"
+          if [ "$code" = timeout ] || [ "$code" = 0 ]; then
+            echo "Without settings the application had to stop with an error within 120 seconds (result: $code)."
+            exit 1
+          fi
+          if ! grep -q 'Starting IlpApplication' "$RUNNER_TEMP/start.log"; then
+            echo "The image did not start the application: the log above has no line of its start."
+            exit 1
+          fi
+          if grep -q -e 'ClassNotFoundException' -e 'NoClassDefFoundError' "$RUNNER_TEMP/start.log"; then
+            echo "A class is missing from the image: see the log above."
+            exit 1
+          fi
+          echo "The image started the application; without settings it stopped, as expected."
       - name: Save the image for the job that publishes it
         if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/develop' }}
         run: docker save --output image.tar "$IMAGE:$GITHUB_SHA"
@@ -277,6 +294,7 @@ jobs:
         env:
           BUILD: ${{ steps.build.outcome }}
           BUILD_SECONDS: ${{ steps.build.outputs.seconds }}
+          START: ${{ steps.start.outcome }}
         run: java .github/scripts/RunSummary.java image | tee -a "$GITHUB_STEP_SUMMARY"
 
   pipeline-steps:

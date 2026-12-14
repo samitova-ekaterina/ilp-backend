@@ -36,7 +36,9 @@ public class RunSummary {
                             new Row("Licences of the libraries", outcome("LICENCES")),
                             new Row("Libraries read by Trivy", number("LIBRARIES")),
                             new Row("Critical vulnerabilities", number("CRITICAL")));
-                    case "image" -> List.of(new Row("Image build", imageBuild()));
+                    case "image" -> List.of(
+                            new Row("Image build", imageBuild()),
+                            new Row("Start of the image without settings", outcome("START")));
                     case "publish" -> List.of(new Row("Image in the registry", publish()));
                     case "develop-tag" -> List.of(new Row("Tag develop", developTag()));
                     case "pipeline-steps" -> List.of(

@@ -82,7 +82,7 @@ The public address is `https://ilp-backend-7jv7.onrender.com`. It has no start p
 | [`/swagger-ui.html`](https://ilp-backend-7jv7.onrender.com/swagger-ui.html) | The description of the API |
 | [`/api/v1/languages`](https://ilp-backend-7jv7.onrender.com/api/v1/languages) | The first request of the API: the list of languages |
 
-- [`Dockerfile`](Dockerfile) builds the image: the first stage builds the application file with Gradle, the second holds only Java 25 and that file.
+- [`Dockerfile`](Dockerfile) builds the image from the application file in `build/libs`, so on a computer `./gradlew bootJar` comes first: the first stage splits the file into the layers of Spring Boot, the second holds only Java 25 and those layers and runs as an ordinary user.
 - [`render.yaml`](render.yaml) describes the service for Render: the plan, the region, the health check and the names of the settings.
 - Render builds and starts a new version only when all checks of the commit have passed.
 

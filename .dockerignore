@@ -1,6 +1,3 @@
-.git
-.gradle
-.idea
-build
-docs
-load
+# The image needs only the application file of the build; nothing else of the repository is sent to Docker.
+*
+!build/libs/*.jar
