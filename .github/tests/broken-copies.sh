@@ -32,6 +32,7 @@ breaks() {
   # shellcheck disable=SC2086 # the list of test files is split into words on purpose
   out=$(env FIND_IMAGE="$work/$copies/find-image.sh" PUBLISH_IMAGE="$work/$copies/publish-image.sh" \
     MOVE_DEVELOP_TAG="$work/$copies/move-develop-tag.sh" REGISTRY="$work/$copies/registry.sh" \
+    CHOOSE_IMAGE="$work/$copies/choose-image.sh" DEPLOY="$work/$copies/deploy.sh" \
     CHANGED_FILES="$work/$copies/changed-files.sh" ALL_CHECKS="$work/$copies/all-checks.sh" \
     bats --formatter tap $files 2>&1) || true
   # Only the failures of the tests themselves count: a test file that could not be prepared or closed is not a catch.
@@ -54,7 +55,7 @@ breaks() {
 }
 
 # The shared rules for the answers of the registry.
-rules="$tests/registry.bats $tests/find-image.bats $tests/publish-image.bats $tests/move-develop-tag.bats"
+rules="$tests/registry.bats $tests/find-image.bats $tests/publish-image.bats $tests/choose-image.bats $tests/move-develop-tag.bats"
 breaks "the old wide rule for a missing image" registry.sh "$rules" \
   'grep -q -i -x -F -e "ERROR: $reference: not found" "$log"' \
   "grep -q -i -e ': not found' -e 'manifest unknown' -e 'name unknown' \"\$log\""
@@ -97,23 +98,51 @@ breaks "a failed push is passed over" publish-image.sh "$tests/publish-image.bat
   'if ! docker push "$IMAGE:$GITHUB_SHA"; then' 'if ! docker push "$IMAGE:$GITHUB_SHA" && false; then'
 breaks "the checksum is read from another image than the one of the commit" publish-image.sh "$tests/publish-image.bats" \
   'digest_of "$IMAGE:$GITHUB_SHA"' 'digest_of "$IMAGE:latest"'
-# The step that sets the tag develop.
-breaks "the tag develop follows the commit of the run instead of the newest commit with an image" move-develop-tag.sh "$tests/move-develop-tag.bats" \
+# The step that chooses the image to deploy.
+breaks "the commit of the run is deployed instead of the newest commit with an image" choose-image.sh "$tests/choose-image.bats" \
   'done <<< "$history"' 'done <<< "$GITHUB_SHA"'
-breaks "the commits of merged branches are walked too" move-develop-tag.sh "$tests/move-develop-tag.bats" \
+breaks "the commits of merged branches are walked too" choose-image.sh "$tests/choose-image.bats" \
   'git rev-list --first-parent --max-count=' 'git rev-list --max-count='
-breaks "a failed fetch of develop is passed over" move-develop-tag.sh "$tests/move-develop-tag.bats" \
+breaks "a failed fetch of develop is passed over" choose-image.sh "$tests/choose-image.bats" \
   'git fetch --quiet --no-tags --depth="$limit" origin develop' 'git fetch --quiet --no-tags --depth="$limit" origin develop || true'
-breaks "a line that is not a commit is asked about" move-develop-tag.sh "$tests/move-develop-tag.bats" \
+breaks "a line that is not a commit is asked about" choose-image.sh "$tests/choose-image.bats" \
   'if [[ ! "$commit" =~ ^[0-9a-f]{40}$ ]]; then' 'if false; then'
-breaks "a refusal on the way is taken for a commit without an image" move-develop-tag.sh "$tests/move-develop-tag.bats" \
+breaks "a refusal on the way is taken for a commit without an image" choose-image.sh "$tests/choose-image.bats" \
   'if ! GITHUB_SHA="$commit" GITHUB_OUTPUT="$answer" bash "$lookup"; then' 'if ! GITHUB_SHA="$commit" GITHUB_OUTPUT="$answer" bash "$lookup" && false; then'
-breaks "the checksum is read from another image than the chosen one" move-develop-tag.sh "$tests/move-develop-tag.bats" \
+breaks "the checksum is read from another image than the chosen one" choose-image.sh "$tests/choose-image.bats" \
   'digest_of "$IMAGE:$target"' 'digest_of "$IMAGE:latest"'
+# The step that deploys the image on Render.
+breaks "a service on another commit is taken for the new version" deploy.sh "$tests/deploy.bats" \
+  '[[ "$(commit_of_service)" = "$commit" ]] || return 1' '[[ -n "$(commit_of_service)" ]] || return 1'
+breaks "the readiness check is not waited for" deploy.sh "$tests/deploy.bats" \
+  "jq -r '.status // empty' 2> /dev/null || true)\" = UP ]]" "jq -r '.status // empty' 2> /dev/null || true)\" != none ]]"
+breaks "a service that runs the chosen commit is deployed again" deploy.sh "$tests/deploy.bats" \
+  'if [[ "$(commit_of_service)" = "$commit" ]]; then' 'if false; then'
+breaks "the deploy address is not checked by its form" deploy.sh "$tests/deploy.bats" \
+  'if [[ ! "${DEPLOY_HOOK:-}" =~' 'if false && [[ ! "${DEPLOY_HOOK:-}" =~'
+breaks "the image is named by its tag instead of its checksum" deploy.sh "$tests/deploy.bats" \
+  '--arg value "$address"' '--arg value "$IMAGE:develop"'
+breaks "a refusal of Render is passed over" deploy.sh "$tests/deploy.bats" \
+  'if [[ "$status" -ne 0 ]]; then' 'if false; then'
+breaks "the step waits 10 minutes instead of 20" deploy.sh "$tests/deploy.bats" \
+  'wait_seconds=1200' 'wait_seconds=600'
+breaks "the step pauses 15 seconds instead of 30" deploy.sh "$tests/deploy.bats" \
+  'sleep "$pause"' 'sleep 15'
+breaks "the deploy address goes to the log" deploy.sh "$tests/deploy.bats" \
+  'echo "Render accepted the deployment of $address${id:+ as $id}."' 'echo "Render accepted the deployment of $address at $DEPLOY_HOOK."'
+breaks "an unhealthy server stops the deployment" deploy.sh "$tests/deploy.bats" \
+  'echo "health=${health:-unknown}" >> "$GITHUB_OUTPUT"' 'echo "health=${health:-unknown}" >> "$GITHUB_OUTPUT"; [[ "$health" = UP ]]'
+breaks "a missing image to deploy is not noticed" deploy.sh "$tests/deploy.bats" \
+  'if [[ ! "$commit" =~ ^[0-9a-f]{40}$ || ! "$address" =~ ^"$IMAGE"@sha256:[0-9a-f]{64}$ ]]; then' 'if false; then'
+# The step that sets the tag develop.
 breaks "an unclear answer about the tag develop is taken for no tag" move-develop-tag.sh "$tests/move-develop-tag.bats" \
   'elif [[ "$status" -eq 2 ]]; then' 'elif true; then'
 breaks "a tag that already names the image is written again" move-develop-tag.sh "$tests/move-develop-tag.bats" \
   'if [[ "$before" = "$address" ]]; then' 'if false; then'
+breaks "the tag is set on the image before instead of the deployed one" move-develop-tag.sh "$tests/move-develop-tag.bats" \
+  'write_tag "$IMAGE:develop" "$address"' 'write_tag "$IMAGE:develop" "${before:-$address}"'
+breaks "a missing deployed image is not noticed" move-develop-tag.sh "$tests/move-develop-tag.bats" \
+  'if [[ ! "$commit" =~ ^[0-9a-f]{40}$ || ! "$address" =~ ^"$IMAGE"@sha256:[0-9a-f]{64}$ ]]; then' 'if false; then'
 # The choice of the jobs.
 breaks "the names are read without -z" changed-files.sh "$tests/changed-files.bats" \
   'git diff --no-renames --name-only -z "$range"' 'git diff --no-renames --name-only "$range"'

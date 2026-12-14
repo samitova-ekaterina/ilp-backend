@@ -8,6 +8,8 @@ FIND_IMAGE="${FIND_IMAGE:-$BATS_TEST_DIRNAME/../scripts/find-image.sh}"
 PUBLISH_IMAGE="${PUBLISH_IMAGE:-$BATS_TEST_DIRNAME/../scripts/publish-image.sh}"
 MOVE_DEVELOP_TAG="${MOVE_DEVELOP_TAG:-$BATS_TEST_DIRNAME/../scripts/move-develop-tag.sh}"
 REGISTRY="${REGISTRY:-$BATS_TEST_DIRNAME/../scripts/registry.sh}"
+CHOOSE_IMAGE="${CHOOSE_IMAGE:-$BATS_TEST_DIRNAME/../scripts/choose-image.sh}"
+DEPLOY="${DEPLOY:-$BATS_TEST_DIRNAME/../scripts/deploy.sh}"
 CHANGED_FILES="${CHANGED_FILES:-$BATS_TEST_DIRNAME/../scripts/changed-files.sh}"
 ALL_CHECKS="${ALL_CHECKS:-$BATS_TEST_DIRNAME/../scripts/all-checks.sh}"
 
@@ -53,6 +55,39 @@ use_fake_git() {
     > "$FAKE_DOCKER/bin/git"
   chmod +x "$FAKE_DOCKER/bin/git"
 }
+
+# The fake curl plays Render and the server for the deploy step; the fake clock moves only when the fake sleep pauses.
+use_fake_curl() {
+  cp "$BATS_TEST_DIRNAME/fake-curl/curl" "$FAKE_DOCKER/bin/curl"
+  chmod +x "$FAKE_DOCKER/bin/curl"
+  mkdir -p "$FAKE_DOCKER/info" "$FAKE_DOCKER/readiness" "$FAKE_DOCKER/health"
+  touch "$FAKE_DOCKER/curl-calls" "$FAKE_DOCKER/curl-arguments"
+  echo 1000 > "$FAKE_DOCKER/clock"
+  # shellcheck disable=SC2016 # the lines of the fake commands keep their $ signs
+  printf '%s\n' '#!/usr/bin/env bash' \
+    'if [[ "$*" != +%s ]]; then echo "fake date: unexpected call: date $*" | tee -a "$FAKE_DOCKER/unexpected" >&2; exit 99; fi' \
+    'cat "$FAKE_DOCKER/clock"' > "$FAKE_DOCKER/bin/date"
+  chmod +x "$FAKE_DOCKER/bin/date"
+  # shellcheck disable=SC2016 # the line of the hook keeps its $ signs
+  printf '%s\n' 'echo $(($(cat "$FAKE_DOCKER/clock") + $(tail -n 1 "$FAKE_DOCKER/sleeps"))) > "$FAKE_DOCKER/clock"' \
+    > "$FAKE_DOCKER/sleep-hook"
+}
+
+# service_says <info, readiness or health> <call number> <text>: what the fake server answers to that call; after the last
+# answer the last one repeats; the word down means that the server does not answer.
+service_says() { printf '%s' "$3" > "$FAKE_DOCKER/$1/$2"; }
+
+# info_naming <commit>: the answer of /actuator/info of a server built from that commit.
+info_naming() { printf '{"build":{"name":"ilp-backend","version":"0.0.1-SNAPSHOT","commit":"%s"}}' "$1"; }
+
+# render_says <curl exit code> <text>: what the fake Render answers to the deploy address.
+render_says() {
+  echo "$1" > "$FAKE_DOCKER/render.code"
+  printf '%s' "$2" > "$FAKE_DOCKER/render.out"
+}
+
+curl_calls() { grep -c -e "$1" "$FAKE_DOCKER/curl-calls" || true; }
+pauses() { grep -c . "$FAKE_DOCKER/sleeps" || true; }
 
 # develop_history <commit>...: the commits of develop that the fake git gives, newest first.
 develop_history() { printf '%s\n' "$@" > "$FAKE_DOCKER/git-history"; }

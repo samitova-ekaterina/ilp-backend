@@ -1,0 +1,168 @@
+#!/usr/bin/env bats
+# The first layer: the step that deploys the chosen image on Render, with a fake curl that plays Render and the server
+# and a fake clock that moves only with the pauses.
+
+setup() {
+  load helpers
+  prepare_step
+  use_fake_curl
+  export COMMIT="$GITHUB_SHA" ADDRESS="$IMAGE@$DIGEST_A" SERVICE=https://ilp-backend.example.test
+  export DEPLOY_HOOK="https://api.render.com/deploy/srv-abc123?key=Fake_key-42"
+  render_says 0 '{"deploy":{"id":"dep-test1"}}'
+  service_says info 1 "$(info_naming "$OLDER")"
+  service_says readiness 1 '{"status":"UP"}'
+  service_says health 1 '{"status":"UP"}'
+}
+
+teardown() {
+  check_fake_commands
+}
+
+OLDER=2222222222222222222222222222222222222222
+ENCODED="ghcr.io%2Fsamitova-ekaterina%2Filp-backend%40sha256%3A$(printf 'a%.0s' {1..64})"
+
+@test "the image is deployed by its checksum, and the step waits until the new version answers" {
+  service_says info 3 "$(info_naming "$GITHUB_SHA")"
+  run bash "$DEPLOY"
+  assert_success
+  assert_equal "$(curl_calls '^POST ')" 1
+  assert_equal "$(curl_calls "^POST $DEPLOY_HOOK&imgURL=$ENCODED\$")" 1
+  assert_equal "$(cat "$FAKE_DOCKER/sleeps")" 30
+  assert_output --partial "Render accepted the deployment of $ADDRESS as dep-test1."
+  assert_output --partial "The new version answers after 30 s"
+  assert_equal "$(step_output)" $'deploy=requested\nid=dep-test1\nwaited=30\nhealth=UP'
+}
+
+@test "a service that already runs the chosen commit is not deployed again" {
+  service_says info 1 "$(info_naming "$GITHUB_SHA")"
+  run bash "$DEPLOY"
+  assert_success
+  assert_equal "$(curl_calls '^POST ')" 0
+  assert_output --partial "The service already runs the commit $GITHUB_SHA; Render is not asked to deploy it again."
+  assert_equal "$(step_output)" $'deploy=already\nwaited=0\nhealth=UP'
+}
+
+@test "a service that runs the commit but is not ready yet is waited for, not deployed again" {
+  service_says info 1 "$(info_naming "$GITHUB_SHA")"
+  service_says readiness 1 '{"status":"OUT_OF_SERVICE"}'
+  service_says readiness 2 '{"status":"UP"}'
+  run bash "$DEPLOY"
+  assert_success
+  assert_equal "$(curl_calls '^POST ')" 0
+  assert_equal "$(step_output)" $'deploy=already\nwaited=30\nhealth=UP'
+}
+
+@test "a new version that does not answer within 20 minutes fails the step after 40 pauses of 30 seconds" {
+  run bash "$DEPLOY"
+  assert_failure
+  assert_output --partial "The new version did not answer within 20 minutes; when it does not start, Render keeps the version before."
+  assert_equal "$(curl_calls '^POST ')" 1
+  assert_equal "$(pauses)" 40
+  assert_equal "$(grep -c -v -x 30 "$FAKE_DOCKER/sleeps")" 0
+  assert_equal "$(step_output)" $'deploy=requested\nid=dep-test1'
+}
+
+@test "a server that does not answer, or answers with a page that is not JSON, is waited for like an older version" {
+  service_says info 1 down
+  service_says info 2 '<html><body>Service starting</body></html>'
+  service_says info 3 "$(info_naming "$GITHUB_SHA")"
+  run bash "$DEPLOY"
+  assert_success
+  assert_equal "$(curl_calls '^POST ')" 1
+  assert_equal "$(step_output)" $'deploy=requested\nid=dep-test1\nwaited=30\nhealth=UP'
+}
+
+@test "a refusal of Render fails the step and says that the deployment is not confirmed" {
+  render_says 22 ''
+  run bash "$DEPLOY"
+  assert_failure
+  assert_output --partial "Render did not confirm the deployment (curl exit code 22); whether a deployment started is not known."
+  assert_equal "$(curl_calls '/actuator/info$')" 1
+  assert_equal "$(pauses)" 0
+  assert_equal "$(step_output)" "deploy=unconfirmed"
+}
+
+@test "the call to Render is a POST that fails on an error status and is tried again on overload and lost connections" {
+  service_says info 3 "$(info_naming "$GITHUB_SHA")"
+  run bash "$DEPLOY"
+  assert_success
+  assert_equal "$(grep -c -e ' --data ' "$FAKE_DOCKER/curl-arguments")" 1
+  assert_equal "$(grep -c -e '--fail --max-time 60 --retry 3 --retry-delay 30 --retry-connrefused --data ' "$FAKE_DOCKER/curl-arguments")" 1
+}
+
+@test "the deploy address with its key never goes to the log, also when Render refuses" {
+  service_says info 3 "$(info_naming "$GITHUB_SHA")"
+  run bash "$DEPLOY"
+  assert_success
+  refute_output --partial "Fake_key-42"
+  render_says 7 ''
+  : > "$GITHUB_OUTPUT"
+  service_says info 1 "$(info_naming "$OLDER")"
+  rm "$FAKE_DOCKER/info/3"
+  run bash "$DEPLOY"
+  assert_failure
+  refute_output --partial "Fake_key-42"
+}
+
+@test "a missing secret fails the step before Render is asked" {
+  export DEPLOY_HOOK=""
+  run bash "$DEPLOY"
+  assert_failure
+  assert_output --partial "The secret RENDER_DEPLOY_HOOK is missing or is not a deploy address of Render; nothing is deployed."
+  assert_equal "$(curl_calls '^POST ')" 0
+  assert_equal "$(step_output)" ""
+}
+
+@test "an address that is not a deploy address of Render is never called" {
+  export DEPLOY_HOOK="https://example.test/deploy/srv-abc123?key=Fake_key-42"
+  run bash "$DEPLOY"
+  assert_failure
+  assert_equal "$(curl_calls '^POST ')" 0
+  export DEPLOY_HOOK="https://api.render.com/deploy/srv-abc123?key=Fake_key-42&imgURL=other"
+  run bash "$DEPLOY"
+  assert_failure
+  assert_equal "$(curl_calls '^POST ')" 0
+}
+
+@test "an answer of Render without a deployment number still counts, and a number of another form is not printed" {
+  render_says 0 '{"deploy":{"id":"dep-1; echo x"}}'
+  service_says info 3 "$(info_naming "$GITHUB_SHA")"
+  run bash "$DEPLOY"
+  assert_success
+  assert_output --partial "Render accepted the deployment of $ADDRESS."
+  refute_output --partial "echo x"
+  assert_equal "$(step_output)" $'deploy=requested\nwaited=30\nhealth=UP'
+}
+
+@test "the overall health is reported, not judged" {
+  service_says info 3 "$(info_naming "$GITHUB_SHA")"
+  service_says health 1 '{"status":"DOWN"}'
+  run bash "$DEPLOY"
+  assert_success
+  assert_output --partial "The overall health of the server: DOWN."
+  assert_equal "$(step_output)" $'deploy=requested\nid=dep-test1\nwaited=30\nhealth=DOWN'
+}
+
+@test "an overall health that is not read is reported as unknown" {
+  service_says info 3 "$(info_naming "$GITHUB_SHA")"
+  service_says health 1 down
+  run bash "$DEPLOY"
+  assert_success
+  assert_output --partial "The overall health of the server: not read."
+  assert_equal "$(step_output)" $'deploy=requested\nid=dep-test1\nwaited=30\nhealth=unknown'
+}
+
+@test "no chosen image stops the step before any question" {
+  export COMMIT=""
+  run bash "$DEPLOY"
+  assert_failure
+  assert_output --partial "The step got no image to deploy; nothing is deployed."
+  assert_equal "$(curl_calls .)" 0
+}
+
+@test "an image of another place in the registry is not deployed" {
+  export ADDRESS="ghcr.io/someone-else/ilp-backend@$DIGEST_A"
+  run bash "$DEPLOY"
+  assert_failure
+  assert_equal "$(curl_calls .)" 0
+}

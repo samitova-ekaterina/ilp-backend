@@ -28,6 +28,14 @@ class ServiceEndpointsIT extends IntegrationTestBase {
     }
 
     @Test
+    void readinessIsOpenAndUp() throws Exception {
+        // The pipeline waits for this answer after a deployment on Render.
+        mockMvc.perform(get("/actuator/health/readiness"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("UP"));
+    }
+
+    @Test
     void infoShowsTheBuildVersionAndCommit() throws Exception {
         // The pipeline gives the commit in GITHUB_SHA; a build on a computer says local.
         String commit = System.getenv().getOrDefault("GITHUB_SHA", "local");

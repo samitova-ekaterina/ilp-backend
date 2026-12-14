@@ -41,11 +41,16 @@ public class RunSummary {
                             new Row("Image build", imageBuild()),
                             new Row("Start of the image without settings", outcome("START")));
                     case "publish" -> List.of(new Row("Image in the registry", publish()));
-                    case "develop-tag" -> List.of(new Row("Tag develop", developTag()));
+                    case "deploy" -> List.of(
+                            new Row("Image to deploy", chosenImage()),
+                            new Row("Deployment on Render", deployment()),
+                            new Row("New version answers", newVersion()),
+                            new Row("Overall health of the server", health()),
+                            new Row("Tag develop", developTag()));
                     case "pipeline-steps" -> List.of(
                             new Row(
-                                    "Tests of the steps with a fake docker command",
-                                    tests(Path.of("build/pipeline-tests/fake-docker"))),
+                                    "Tests of the steps with fake docker, git and curl commands",
+                                    tests(Path.of("build/pipeline-tests/fake-commands"))),
                             new Row("Tests with the real docker buildx and a fake registry", lookupTests()),
                             new Row(
                                     "Tests of the choice of the jobs and of the rule of All checks",
@@ -53,7 +58,7 @@ public class RunSummary {
                             new Row("Broken copies of the steps caught by the tests", caught()));
                     default -> throw new IllegalArgumentException(
                             "Unknown part of the summary: changes, style, tests, mutation, libraries, image, publish, "
-                                    + "develop-tag or pipeline-steps is expected.");
+                                    + "deploy or pipeline-steps is expected.");
                 };
         System.out.println("| Check | Result |");
         System.out.println("| --- | --- |");
@@ -123,11 +128,10 @@ public class RunSummary {
                 : address + ", tagged with the commit `" + System.getenv("GITHUB_SHA") + "`";
     }
 
-    /** The tag develop names the image of the newest commit of develop whose image is published, not always this commit. */
-    private static String developTag() {
-        String state = String.valueOf(System.getenv("TAG"));
-        if (!SUCCESS.equals(state)) {
-            return stoppedTag(state);
+    /** The job deploys the image of the newest commit of develop with an image, which is not always the commit of this run. */
+    private static String chosenImage() {
+        if (!SUCCESS.equals(System.getenv("CHOOSE"))) {
+            return "failure".equals(System.getenv("CHOOSE")) ? "not chosen: the log says why" : outcome("CHOOSE");
         }
         String commit = System.getenv("COMMIT");
         String address = System.getenv("ADDRESS");
@@ -135,8 +139,54 @@ public class RunSummary {
             return NO_REPORT;
         }
         String which = commit.equals(System.getenv("GITHUB_SHA")) ? "this commit" : "a newer commit of develop";
-        String done = "moved".equals(System.getenv("DEVELOP")) ? "moved to" : "already names";
-        return done + " the image of " + which + " `" + commit + "`: `" + address + "`";
+        return "`" + address + "`, the image of " + which + " `" + commit + "`";
+    }
+
+    /** A service that already runs the chosen commit is not deployed again; a request without an answer is not confirmed. */
+    private static String deployment() {
+        String id = System.getenv("DEPLOY_ID");
+        return switch (String.valueOf(System.getenv("REQUEST"))) {
+            case "already" -> "not asked: the service already runs this commit";
+            case "requested" -> "requested" + (id == null || id.isBlank() ? "" : " as `" + id + "`");
+            case "unconfirmed" -> "not confirmed: Render did not answer the request; whether a deployment started is not known";
+            default -> "failure".equals(System.getenv("DEPLOY")) ? "not requested: the log says why" : outcome("DEPLOY");
+        };
+    }
+
+    /** The pipeline waits for the new version for up to 20 minutes: /actuator/info names the commit and readiness is UP. */
+    private static String newVersion() {
+        String waited = System.getenv("WAITED");
+        if (SUCCESS.equals(System.getenv("DEPLOY")) && waited != null && !waited.isBlank()) {
+            return "after " + waited + " s";
+        }
+        String request = String.valueOf(System.getenv("REQUEST"));
+        if ("failure".equals(System.getenv("DEPLOY")) && ("requested".equals(request) || "already".equals(request))) {
+            return "not within 20 minutes; when the new version does not start, Render keeps the version before";
+        }
+        return "not checked";
+    }
+
+    /** The overall health is reported and not judged: from step 4 on it holds the check of the file storage. */
+    private static String health() {
+        String health = System.getenv("HEALTH");
+        if (!SUCCESS.equals(System.getenv("DEPLOY")) || health == null || health.isBlank()) {
+            return "not checked";
+        }
+        return "unknown".equals(health) ? "not read" : "`" + health + "`";
+    }
+
+    /** The tag develop is set only after the new version answers, so it always names an image that has started on Render. */
+    private static String developTag() {
+        String state = String.valueOf(System.getenv("TAG"));
+        if (SUCCESS.equals(state)) {
+            return "moved".equals(System.getenv("DEVELOP"))
+                    ? "moved to the deployed image"
+                    : "already names the deployed image";
+        }
+        if (!SUCCESS.equals(System.getenv("DEPLOY")) && !"failure".equals(state) && !"cancelled".equals(state)) {
+            return "not moved: the deployment did not succeed";
+        }
+        return stoppedTag(state);
     }
 
     /** After the write has begun, a stopped step may leave the tag on the image before or on the new one. */
