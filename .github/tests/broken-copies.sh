@@ -33,21 +33,21 @@ breaks() {
   out=$(env FIND_IMAGE="$work/$copies/find-image.sh" PUBLISH_IMAGE="$work/$copies/publish-image.sh" \
     MOVE_DEVELOP_TAG="$work/$copies/move-develop-tag.sh" REGISTRY="$work/$copies/registry.sh" \
     bats --formatter tap $files 2>&1) || true
-  # A failure to start a whole test file is not a catch: only the failures of the tests themselves count.
+  # Only the failures of the tests themselves count: a test file that could not be prepared or closed is not a catch.
   failed=$(grep '^not ok ' <<< "$out" | grep -c -v -e 'setup_file failed' -e 'teardown_file failed' || true)
-  # bats announces the number of the tests first; a copy is missed only when every announced test ran and passed.
+  # bats announces the number of the tests first; a copy is checked only when every announced test has run.
   planned=$(sed -n 's/^1\.\.\([0-9][0-9]*\)$/\1/p' <<< "$out" | head -n 1)
   ran=$(grep -E '^(ok|not ok) ' <<< "$out" | grep -c -v -e 'setup_file failed' -e 'teardown_file failed' || true)
-  if [[ "$failed" -gt 0 ]]; then
+  if [[ -z "$planned" || "$planned" -eq 0 || "$ran" -ne "$planned" ]]; then
+    unchecked=$((unchecked + 1))
+    echo "Broken copy '$name': NOT CHECKED, its tests did not run to the end: $ran of ${planned:-an unknown number} ran, $failed of them failed. The output of bats follows."
+    echo "$out"
+  elif [[ "$failed" -gt 0 ]]; then
     caught=$((caught + 1))
     echo "Broken copy '$name': caught. Tests that failed on it: $failed"
     grep '^not ok ' <<< "$out" | sed 's/^not ok [0-9]* /  - /'
-  elif [[ -n "$planned" && "$planned" -gt 0 && "$ran" -eq "$planned" ]]; then
-    echo "Broken copy '$name': NOT CAUGHT, every test passed on it."
-    echo "$out"
   else
-    unchecked=$((unchecked + 1))
-    echo "Broken copy '$name': NOT CHECKED, its tests did not run to the end: $ran of ${planned:-an unknown number}. The output of bats follows."
+    echo "Broken copy '$name': NOT CAUGHT, every test passed on it."
     echo "$out"
   fi
 }
