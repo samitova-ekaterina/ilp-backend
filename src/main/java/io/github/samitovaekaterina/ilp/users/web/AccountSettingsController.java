@@ -153,7 +153,7 @@ public class AccountSettingsController {
                     + "second request changes nothing in the account. The other sessions of the person get the role at "
                     + "their next request; the event is written to the log only when the role is new.")
     public void startLearning(Authentication authentication, HttpServletRequest request, HttpServletResponse response) {
-        // This session gets the new role at once; the other sessions of the person got it in the service.
+        // This session gets the new role at once; the other sessions of the user got it in the service.
         learning.start(SignedInUser.from(authentication).id(), sessionSignIn.sessionOf(request))
                 .ifPresent(learner -> sessionSignIn.refresh(learner, request, response));
     }

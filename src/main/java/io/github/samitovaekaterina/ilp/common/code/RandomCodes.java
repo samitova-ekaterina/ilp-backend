@@ -7,7 +7,7 @@ import java.util.random.RandomGenerator;
 import java.util.regex.Pattern;
 import org.springframework.stereotype.Component;
 
-/** The short random values a person types or sees in an address: the code of an invitation, the value of a row. */
+/** The short random values a user types or sees in an address: invitation codes and public codes of rows. */
 @Component
 public class RandomCodes {
 
@@ -40,8 +40,8 @@ public class RandomCodes {
     }
 
     /**
-     * A code as a person may have typed it, in the form codes are stored in: without spaces and hyphens of any kind,
-     * in capital letters. No value at all gives an empty text.
+     * Brings a code typed by a user to the stored form. The stored form has no spaces or hyphens of any kind, and its
+     * letters are capital. No value at all gives an empty text.
      */
     public static String normalize(String typed) {
         if (typed == null) {
@@ -50,14 +50,14 @@ public class RandomCodes {
         return SPACES_AND_HYPHENS.matcher(typed).replaceAll("").toUpperCase(Locale.ROOT);
     }
 
-    /** Expects the stored form, see {@link #normalize(String)}. */
+    /** Tells whether a value is an invitation code. Expects the stored form, see {@link #normalize(String)}. */
     public static boolean isInvitationCode(String value) {
         return value != null && INVITATION_CODE.matcher(value).matches();
     }
 
     /**
-     * Asks for a value until one is not taken, three times at most, and throws IllegalStateException after the third
-     * taken one.
+     * Gives a value that is not taken yet. Asks for values three times at most and throws IllegalStateException after
+     * the third taken one.
      */
     public String free(Supplier<String> values, Predicate<String> taken) {
         for (int attempt = 0; attempt < TRIES; attempt++) {

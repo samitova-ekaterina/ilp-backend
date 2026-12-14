@@ -9,7 +9,7 @@ import jakarta.persistence.Table;
 import java.time.Instant;
 import java.time.LocalDate;
 
-/** A learner with a teacher or with an own course: the history, the answers and the level belong to the link. */
+/** A learner with a teacher or with an own course; the history, answers and level belong to the link. */
 @Entity
 @Table(schema = "core", name = "learning_link")
 public class LearningLink extends BaseEntity {
@@ -53,7 +53,9 @@ public class LearningLink extends BaseEntity {
 
     protected LearningLink() {}
 
-    /** A new link of a learner with a teacher: the people decide its changes, the system changes nothing alone. */
+    /**
+     * Creates a link of a learner with a teacher. The user decides its changes, and the system changes nothing alone.
+     */
     public static LearningLink withTeacher(
             Long learnerUserId, Long teacherUserId, Long studyLanguageId, String publicCode, Instant startedAt) {
         LearningLink link = new LearningLink();
@@ -113,13 +115,12 @@ public class LearningLink extends BaseEntity {
         return publicCode;
     }
 
-    /** The link that ended goes on: it has no end any more, and so no time of access after the end. */
+    /** Lets an ended link go on. Also erases its last day of access after the end. */
     public void goOn() {
         endedAt = null;
         accessUntil = null;
     }
 
-    /** No time of access after the end is given here: a link ends with its last membership. */
     public void end(Instant moment) {
         endedAt = moment;
     }

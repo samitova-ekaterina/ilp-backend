@@ -17,7 +17,6 @@ public interface LearningLinkRepository extends Repository<LearningLink, Long> {
 
     boolean existsByPublicCode(String publicCode);
 
-    /** The open link of the learner with the teacher in the language first, then the closed ones, the latest first. */
     // Only the numbers: the link itself is read later, under its lock, and must not be remembered from here.
     @Query("""
             select l.id from LearningLink l
@@ -26,7 +25,7 @@ public interface LearningLinkRepository extends Repository<LearningLink, Long> {
                and l.studyLanguageId = :languageId
              order by l.endedAt desc nulls first, l.id desc
             """)
-    List<Long> findIdsOf(
+    List<Long> findIdsLatestFirst(
             @Param("learnerId") Long learnerId,
             @Param("teacherId") Long teacherId,
             @Param("languageId") Long languageId);

@@ -17,7 +17,7 @@ import java.util.List;
 import java.util.Optional;
 import org.springframework.stereotype.Service;
 
-/** Joining a group by the code of its invitation: the count of codes, the rules of the form and the event log. */
+/** Joining a group by an invitation code: the count of codes, the rules of the form and the event log. */
 @Service
 public class GroupJoining {
 
@@ -40,35 +40,36 @@ public class GroupJoining {
     }
 
     /**
-     * Counts every code, one of the wrong form too: codes in a row without joining bring a pause, refused and written
-     * to the event log. Refuses a code of no invitation, the teacher of the group, a revoked invitation and one whose
-     * time has passed.
+     * Shows the group of an invitation by its code, before joining. Counts every code, also an empty one or one of the
+     * wrong form. Codes in a row without joining bring a pause. Refuses a request during the pause and writes the
+     * refusal to the event log. Refuses a code of no invitation, the teacher of the group, a revoked invitation and one
+     * whose time has passed.
      */
-    public InvitationPreview preview(SignedInUser person, String code) {
-        count(person);
+    public InvitationPreview preview(SignedInUser user, String code) {
+        count(user);
         List<Violation> faults = new ArrayList<>();
         String stored = storedCode(code, faults);
         refuseTheFaults(faults);
-        return learningLinks.preview(person.id(), stored);
+        return learningLinks.preview(user.id(), stored);
     }
 
     /**
-     * Counts the code as the preview does; a new membership clears the count and is written to the event log. A name
-     * sent is saved to the account; while the account has no name, the form must bring one. The person learns from now
-     * on, and the other sessions of the person get the role at their next request. Refuses as the preview does; a
-     * session whose sign-in data the account no longer has is refused and written to the event log.
+     * Makes the user a member of the group of the invitation. Refuses as the preview does, after counting the code. A
+     * returning learner keeps the same learning link, with the time away as a break. Requires a name while the account
+     * has none and saves a name sent. Writes the membership to the event log and clears the count of codes. Gives a
+     * user who did not learn before the role of a learner, as {@link Learning#begin} and {@link Learning#announce} do.
      */
-    public Membership join(SignedInUser person, RequestSession session, String code, String displayName) {
-        count(person);
+    public Membership join(SignedInUser user, RequestSession session, String code, String displayName) {
+        count(user);
         List<Violation> faults = new ArrayList<>();
         String stored = storedCode(code, faults);
         String name = displayName == null ? null : DisplayName.checked(StudyGroups.DISPLAY_NAME, displayName, faults);
         refuseTheFaults(faults);
-        Membership membership = learningLinks.join(person.id(), session, stored, name);
+        Membership membership = learningLinks.join(user.id(), session, stored, name);
         // After the operation: a membership that was not saved neither clears the count nor gets into the log.
         if (membership.created()) {
-            attempts.forget(person.email());
-            EVENTS.event(GROUP_JOIN, person.id());
+            attempts.forget(user.email());
+            EVENTS.event(GROUP_JOIN, user.id());
         }
         if (membership.newLearner() != null) {
             learning.announce(membership.newLearner(), session);
@@ -77,10 +78,10 @@ public class GroupJoining {
     }
 
     // Before the code is read: requests that come at once cannot all be checked before the first of them is counted.
-    private void count(SignedInUser person) {
-        Optional<Duration> pause = attempts.count(person.email());
+    private void count(SignedInUser user) {
+        Optional<Duration> pause = attempts.count(user.email());
         if (pause.isPresent()) {
-            EVENTS.refusal(INVITATION_CODE, ErrorCode.TOO_MANY_ATTEMPTS, person.id());
+            EVENTS.refusal(INVITATION_CODE, ErrorCode.TOO_MANY_ATTEMPTS, user.id());
             throw new RefusalException(ErrorCode.TOO_MANY_ATTEMPTS, pause.get());
         }
     }

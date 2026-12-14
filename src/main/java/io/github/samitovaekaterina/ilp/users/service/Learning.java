@@ -9,7 +9,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
-/** The role of a learner: a person who joins a group learns from then on, without signing in again. */
+/** The role of a learner: a user who joins a group learns from then on, without signing in again. */
 @Service
 public class Learning {
 
@@ -27,9 +27,9 @@ public class Learning {
     }
 
     /**
-     * Only inside an operation of the caller, so the mark is kept or dropped together with what that operation saves.
-     * The answer is the person with the role of a learner, and empty when the account learns already. A session whose
-     * sign-in data the account no longer has is refused and written to the event log.
+     * Gives the user the role of a learner within an operation of the caller. The mark is kept or dropped together with
+     * what that operation saves. Returns empty when the account learns already. Refuses a session whose sign-in data
+     * the account no longer has and writes the refusal to the event log.
      */
     @Transactional(propagation = Propagation.MANDATORY)
     public Optional<SignedInUser> begin(Long userId, RequestSession session) {
@@ -37,8 +37,8 @@ public class Learning {
     }
 
     /**
-     * After the operation that has begun the role: writes the event to the log, and the other sessions of the person
-     * get the role at their next request.
+     * Announces the new role of a learner. Only after the operation that has begun the role. Writes the start of
+     * learning to the event log. The other sessions of the user get the role at their next request.
      */
     public void announce(SignedInUser learner, RequestSession session) {
         EVENTS.event(LEARNING_START, learner.id());
@@ -46,9 +46,10 @@ public class Learning {
     }
 
     /**
-     * The switch "I learn": an operation of its own, then the announcement. The answer is the person with the role of a
-     * learner, and empty when the account learns already: then nothing is written to the log. A session whose sign-in
-     * data the account no longer has is refused and written to the event log.
+     * Gives the user the role of a learner. Only outside any operation. Writes the start of learning to the event log.
+     * The other sessions of the user get the role at their next request. Returns empty when the account learns already,
+     * and then writes nothing. Refuses a session whose sign-in data the account no longer has and writes the refusal to
+     * the event log.
      */
     public Optional<SignedInUser> start(Long userId, RequestSession session) {
         Optional<SignedInUser> learner =

@@ -2,7 +2,7 @@ package io.github.samitovaekaterina.ilp.groups.model;
 
 import jakarta.persistence.EnumeratedValue;
 
-/** With whom a learner learns: with a teacher or with an own course; the word is its value in the database. */
+/** With whom a learner learns, a teacher or an own course; the word is stored in the database. */
 public enum LinkKind {
     WITH_TEACHER("with_teacher"),
     SELF_DIRECTED("self_directed");

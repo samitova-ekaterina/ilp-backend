@@ -14,7 +14,7 @@ import java.util.Map;
 import java.util.Optional;
 import org.springframework.stereotype.Service;
 
-/** What a teacher does with the own groups: the rules of the forms, the order of the steps and the event log. */
+/** What a teacher does with the own groups: the rules of forms, the order of steps and the event log. */
 @Service
 public class TeacherGroups {
 
@@ -43,10 +43,10 @@ public class TeacherGroups {
     }
 
     /**
-     * Refuses with every fault of the form in one answer; while the account has no name, the form must bring the name
-     * of the teacher, and a name sent is saved to the account. The group gets its first invitation, and the creation
-     * is written to the event log. A session whose sign-in data the account no longer has is refused and written to
-     * the event log.
+     * Creates a group of the teacher with its first invitation. Refuses with every fault of the form in one answer.
+     * Requires the name of the teacher while the account has none, and saves a name sent. The creation is written to
+     * the event log. Refuses a session whose sign-in data the account no longer has and writes the refusal to the event
+     * log.
      */
     public OwnGroup create(
             Long teacherId, RequestSession session, String name, String studyLanguage, String displayName) {
@@ -74,7 +74,8 @@ public class TeacherGroups {
     }
 
     /**
-     * A group of another teacher is answered as one that does not exist, and the attempt is written to the event log.
+     * Gives a group of the teacher with its invitation and members. Refuses a group of another teacher as a missing one
+     * and writes the attempt to the event log.
      */
     public OwnGroup ownGroup(Long teacherId, String publicCode) {
         GroupAndInvitation found = studyGroups.ownGroup(teacherId, publicCode);
@@ -82,17 +83,17 @@ public class TeacherGroups {
     }
 
     /**
-     * A learner who is not in the group is answered as an address that does not exist. When it was the last group of
-     * the teacher in this language for that learner, the learning link ends. A group of another teacher is answered as
-     * one that does not exist, and the attempt is written to the event log.
+     * Removes a learner from a group of the teacher. Refuses a learner who is not in the group as an address that does
+     * not exist. When it was the last group of the teacher in this language for that learner, the learning link ends.
+     * Refuses a group of another teacher as a missing one and writes the attempt to the event log.
      */
     public void removeMember(Long teacherId, String publicCode, String memberId) {
         learningLinks.remove(studyGroups.ownGroupId(teacherId, publicCode), memberId);
     }
 
     /**
-     * Refuses a name that breaks the rule of names. A group of another teacher is answered as one that does not exist,
-     * and the attempt is written to the event log.
+     * Gives a group of the teacher a new name. Refuses a name that breaks the rule of names. Refuses a group of another
+     * teacher as a missing one and writes the attempt to the event log.
      */
     public void rename(Long teacherId, String publicCode, String name) {
         List<Violation> faults = new ArrayList<>();
@@ -104,16 +105,16 @@ public class TeacherGroups {
     }
 
     /**
-     * Revokes the invitation that is not revoked yet, in the same operation. A group of another teacher is answered as
-     * one that does not exist, and the attempt is written to the event log.
+     * Gives a group of the teacher a new invitation. Revokes the invitation that is not revoked yet, in the same
+     * operation. Refuses a group of another teacher as a missing one and writes the attempt to the event log.
      */
     public CurrentInvitation renewInvitation(Long teacherId, String publicCode) {
         return current(studyGroups.renewInvitation(teacherId, publicCode));
     }
 
     /**
-     * Changes nothing when the invitation is revoked already. A group of another teacher is answered as one that does
-     * not exist, and the attempt is written to the event log.
+     * Revokes the invitation of a group of the teacher. Changes nothing when the invitation is revoked already. Refuses
+     * a group of another teacher as a missing one and writes the attempt to the event log.
      */
     public void revokeInvitation(Long teacherId, String publicCode) {
         studyGroups.revokeInvitation(teacherId, publicCode);

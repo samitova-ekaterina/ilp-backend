@@ -2,7 +2,7 @@ package io.github.samitovaekaterina.ilp.common.security;
 
 import java.util.List;
 
-/** The only list of what a teacher alone may use: a request of any method to these paths needs that role. */
+/** The only list of the paths a teacher alone may use, with any method. */
 public final class TeacherAddresses {
 
     // By path, not by method: Spring MVC answers HEAD with the method of GET, and a list by method would miss it.

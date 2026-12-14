@@ -3,7 +3,7 @@ package io.github.samitovaekaterina.ilp.groups.web;
 import io.github.samitovaekaterina.ilp.groups.service.Membership;
 import io.swagger.v3.oas.annotations.media.Schema;
 
-/** The group a person has joined and the learning link the membership belongs to. */
+/** The group a user has joined and the learning link the membership belongs to. */
 public record MembershipResponse(
         @Schema(description = "The short value that stands for the group in addresses.")
         String groupId,

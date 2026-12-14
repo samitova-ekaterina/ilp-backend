@@ -32,10 +32,7 @@ import java.util.stream.Collectors;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-/**
- * The learning links of the groups and their memberships in the database: the one place that changes a learning link
- * or a membership, always under the locks of their rows. Each method is one operation.
- */
+/** The one place that changes learning links and memberships; each method is one operation under the locks of rows. */
 @Service
 public class LearningLinks {
 
@@ -89,10 +86,10 @@ public class LearningLinks {
      * invitation and one whose time has passed; locks nothing and changes nothing.
      */
     @Transactional(readOnly = true)
-    InvitationPreview preview(Long personId, String code) {
+    InvitationPreview preview(Long userId, String code) {
         Invitation invitation = invitations.findByCode(code).orElseThrow(LearningLinks::unknownCode);
         StudyGroup group = groups.findById(invitation.getStudyGroupId()).orElseThrow(LearningLinks::unknownCode);
-        refuseTheTeacher(group, personId);
+        refuseTheTeacher(group, userId);
         refuseWhenItDoesNotWork(invitation, clock.instant());
         return new InvitationPreview(group.getName(), teacherNameOf(group), languageCodeOf(group));
     }
@@ -106,17 +103,18 @@ public class LearningLinks {
      */
     @Transactional
     Membership join(Long learnerId, RequestSession session, String code, String displayName) {
-        // The account first: two joinings of one person wait for each other here, and so do their links.
+        // The account first: two joinings of one user wait for each other here, and so do their links.
         String nameOfTheAccount = accounts.displayNameAfter(learnerId, session.signInMark(), null);
         Long groupId = invitations.findStudyGroupIdByCode(code).orElseThrow(LearningLinks::unknownCode);
         // Empty only when the group is removed in the meantime, together with the account of its teacher.
         StudyGroup group = groups.lockById(groupId).orElseThrow(LearningLinks::unknownCode);
         Invitation invitation = invitations.findByCode(code).orElseThrow(LearningLinks::unknownCode);
         refuseTheTeacher(group, learnerId);
-        LearningLink link = links.findIdsOf(learnerId, group.getTeacherUserId(), group.getStudyLanguageId()).stream()
-                .findFirst()
-                .flatMap(links::lockById)
-                .orElse(null);
+        LearningLink link =
+                links.findIdsLatestFirst(learnerId, group.getTeacherUserId(), group.getStudyLanguageId()).stream()
+                        .findFirst()
+                        .flatMap(links::lockById)
+                        .orElse(null);
         // Read after the waits for the locks, as the moments of all changes are; the checks go by the same moment.
         Instant now = clock.instant();
         refuseWhenItDoesNotWork(invitation, now);
@@ -154,13 +152,13 @@ public class LearningLinks {
     }
 
     /**
-     * The person is not in the group, or there is no such group: answered as an address that does not exist. When the
-     * last membership of the learning link ends, the link ends at the same moment.
+     * Takes the learner out of the group. Refuses a missing group, or one the learner is not in, as an address that
+     * does not exist. When the last membership of the learning link ends, the link ends at the same moment.
      */
     @Transactional
     public void leave(Long learnerId, String groupCode) {
         StudyGroup group = groups.findByPublicCode(groupCode).orElseThrow(LearningLinks::notFound);
-        Long linkId = links.findIdsOf(learnerId, group.getTeacherUserId(), group.getStudyLanguageId()).stream()
+        Long linkId = links.findIdsLatestFirst(learnerId, group.getTeacherUserId(), group.getStudyLanguageId()).stream()
                 .findFirst()
                 .orElseThrow(LearningLinks::notFound);
         endMembership(group.getId(), linkId);
@@ -176,7 +174,6 @@ public class LearningLinks {
         endMembership(groupId, linkId);
     }
 
-    /** The open learning links of the learner, the oldest first, each with the groups it is in now. */
     @Transactional(readOnly = true)
     public List<OwnLink> ownLinks(Long learnerId) {
         List<LearningLink> open = links.findByLearnerUserIdAndEndedAtIsNullOrderByStartedAtAscIdAsc(learnerId);
@@ -265,8 +262,8 @@ public class LearningLinks {
         return languageService.findCodeById(group.getStudyLanguageId()).orElseThrow();
     }
 
-    private static void refuseTheTeacher(StudyGroup group, Long personId) {
-        if (group.getTeacherUserId().equals(personId)) {
+    private static void refuseTheTeacher(StudyGroup group, Long userId) {
+        if (group.getTeacherUserId().equals(userId)) {
             throw new RefusalException(ErrorCode.OWN_GROUP);
         }
     }

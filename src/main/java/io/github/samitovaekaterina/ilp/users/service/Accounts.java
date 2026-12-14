@@ -67,7 +67,10 @@ public class Accounts {
         return appUserRepository.findById(id);
     }
 
-    /** The answer has the accounts that exist; one without a name stands with null. */
+    /**
+     * Gives the names of the given accounts. Returns only the accounts that exist, and an account without a name stands
+     * with null.
+     */
     @Transactional(readOnly = true)
     public Map<Long, String> displayNamesOf(Collection<Long> ids) {
         Map<Long, String> names = new HashMap<>();
@@ -151,10 +154,10 @@ public class Accounts {
     }
 
     /**
-     * Only inside an operation of the caller, so the name is kept or dropped together with what that operation saves.
-     * A name, checked by the rule of DisplayName, replaces the one the account has, and null leaves it; the answer is
-     * the name the account has now, null when it has none. A session whose sign-in data the account no longer has is
-     * refused and written to the event log.
+     * Saves a name sent and gives the name the account has after that. Only inside an operation of the caller, so the
+     * name is kept or dropped together with what that operation saves. A name is checked by the rule of DisplayName,
+     * and null leaves the name as it is. Returns null when the account has no name. Refuses a session whose sign-in
+     * data the account no longer has and writes the refusal to the event log.
      */
     @Transactional(propagation = Propagation.MANDATORY)
     public String displayNameAfter(Long userId, String sessionMark, String displayName) {
@@ -180,9 +183,9 @@ public class Accounts {
     }
 
     /**
-     * A part of the operation of the caller inside one, an operation of its own outside. The answer is empty when the
-     * account learns already. A session whose sign-in data the account no longer has is refused and written to the
-     * event log.
+     * Marks the account as learning. Works as a part of the operation of the caller inside one and as an operation of
+     * its own outside. Returns empty when the account learns already. Refuses a session whose sign-in data the account
+     * no longer has and writes the refusal to the event log.
      */
     @Transactional
     public Optional<AppUser> startLearning(Long userId, String sessionMark) {

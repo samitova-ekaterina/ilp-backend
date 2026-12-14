@@ -5,7 +5,7 @@ import java.time.Duration;
 import java.util.Optional;
 import org.springframework.stereotype.Service;
 
-/** The count of the codes of invitations a signed-in person sends: codes in a row without joining bring a pause. */
+/** The count of the codes of invitations a signed-in user sends: codes in a row without joining bring a pause. */
 @Service
 public class InvitationCodeAttempts {
 
@@ -16,8 +16,8 @@ public class InvitationCodeAttempts {
     }
 
     /**
-     * To be called before the code is read and outside any operation: the count is saved by an operation of its own,
-     * which a refusal later must not take back. While a pause is on, the answer is the time left to wait.
+     * Counts a code sent by the user with the given address. Only before the code is read and outside any operation, so
+     * a refusal later does not take the count back. While a pause is on, returns the time left to wait.
      */
     public Optional<Duration> count(String email) {
         return attemptCounter.tryAttempt(AttemptKind.INVITATION_CODE, email);

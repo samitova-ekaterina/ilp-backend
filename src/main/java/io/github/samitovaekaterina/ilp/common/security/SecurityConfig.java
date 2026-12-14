@@ -18,8 +18,8 @@ import org.springframework.security.web.csrf.CsrfTokenRepository;
 import org.springframework.security.web.savedrequest.NullRequestCache;
 
 /**
- * The rules of access: which addresses are open and which need the role of a teacher, how sessions are checked and how
- * forged requests are refused.
+ * The rules of access: open addresses, addresses only for teachers, the check of sessions, the refusal of forged
+ * requests.
  */
 @Configuration
 @EnableWebSecurity

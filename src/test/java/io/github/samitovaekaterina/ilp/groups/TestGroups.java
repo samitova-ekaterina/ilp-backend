@@ -349,7 +349,7 @@ public final class TestGroups {
         }
 
         @Override
-        public List<Long> findIdsOf(Long learnerId, Long teacherId, Long languageId) {
+        public List<Long> findIdsLatestFirst(Long learnerId, Long teacherId, Long languageId) {
             return savedLinks.stream()
                     .filter(link -> link.getLearnerUserId().equals(learnerId)
                             && teacherId.equals(link.getTeacherUserId())

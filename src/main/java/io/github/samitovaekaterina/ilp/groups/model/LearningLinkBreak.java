@@ -6,7 +6,7 @@ import jakarta.persistence.Entity;
 import jakarta.persistence.Table;
 import java.time.Instant;
 
-/** The time a learning link with a teacher stood still: from its end to the joining that let it go on. */
+/** The time a learning link with a teacher stood still: from its end to the joining that renewed it. */
 @Entity
 @Table(schema = "core", name = "learning_link_break")
 public class LearningLinkBreak extends BaseEntity {

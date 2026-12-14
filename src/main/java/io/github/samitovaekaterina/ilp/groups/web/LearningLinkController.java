@@ -9,7 +9,7 @@ import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RestController;
 
-/** The learning links of the signed-in person. */
+/** The learning links of the signed-in user. */
 @RestController
 @Tag(name = "Learning links")
 public class LearningLinkController {

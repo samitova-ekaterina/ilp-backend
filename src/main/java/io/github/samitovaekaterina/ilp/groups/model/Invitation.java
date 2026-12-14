@@ -6,7 +6,7 @@ import jakarta.persistence.Entity;
 import jakarta.persistence.Table;
 import java.time.Instant;
 
-/** An invitation to join a group by its code; of the invitations of a group at most one is not revoked. */
+/** An invitation to join a group by its code; a group has at most one invitation that is not revoked. */
 @Entity
 @Table(schema = "core", name = "invitation")
 public class Invitation extends BaseEntity {
