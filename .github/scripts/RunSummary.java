@@ -38,9 +38,16 @@ public class RunSummary {
                             new Row("Critical vulnerabilities", number("CRITICAL")));
                     case "image" -> List.of(new Row("Image build", imageBuild()));
                     case "publish" -> List.of(new Row("Image in the registry", publish()));
+                    case "develop-tag" -> List.of(new Row("Tag develop", developTag()));
+                    case "pipeline-steps" -> List.of(
+                            new Row(
+                                    "Tests of the steps with a fake docker command",
+                                    tests(Path.of("build/pipeline-tests/fake-docker"))),
+                            new Row("Tests with the real docker buildx and a fake registry", lookupTests()),
+                            new Row("Broken copies of the steps caught by the tests", caught()));
                     default -> throw new IllegalArgumentException(
-                            "Unknown part of the summary: style, tests, mutation, libraries, image or publish "
-                                    + "is expected.");
+                            "Unknown part of the summary: style, tests, mutation, libraries, image, publish, "
+                                    + "develop-tag or pipeline-steps is expected.");
                 };
         System.out.println("| Check | Result |");
         System.out.println("| --- | --- |");
@@ -54,6 +61,7 @@ public class RunSummary {
         return switch (String.valueOf(System.getenv(variable))) {
             case SUCCESS -> "passed";
             case "failure" -> "failed";
+            case "cancelled" -> "cancelled";
             default -> "not run";
         };
     }
@@ -65,6 +73,7 @@ public class RunSummary {
             case SUCCESS ->
                 verdict ? "passed" : "sent, the verdict is on [the page of the project](" + PROJECT_PAGE + ")";
             case "failure" -> verdict ? "failed" : "not sent";
+            case "cancelled" -> "cancelled";
             default ->
                 "true".equals(System.getenv("FROM_FORK"))
                         ? "not run: a pull request from a fork gets no key of the service"
@@ -83,7 +92,7 @@ public class RunSummary {
     /** The address with the checksum names exactly one image; a version is added to the image of its commit. */
     private static String publish() {
         if (!SUCCESS.equals(System.getenv("PUBLISH"))) {
-            return outcome("PUBLISH");
+            return notPublished();
         }
         String address = "`" + number("ADDRESS") + "`";
         if ("tag".equals(System.getenv("GITHUB_REF_TYPE"))) {
@@ -94,12 +103,90 @@ public class RunSummary {
                 : address + ", tagged with the commit `" + System.getenv("GITHUB_SHA") + "`";
     }
 
+    /** The tag develop names the image of the newest commit of develop whose image is published, not always this commit. */
+    private static String developTag() {
+        String state = String.valueOf(System.getenv("TAG"));
+        if (!SUCCESS.equals(state)) {
+            return stoppedTag(state);
+        }
+        String commit = System.getenv("COMMIT");
+        String address = System.getenv("ADDRESS");
+        if (commit == null || commit.isBlank() || address == null || address.isBlank()) {
+            return NO_REPORT;
+        }
+        String which = commit.equals(System.getenv("GITHUB_SHA")) ? "this commit" : "a newer commit of develop";
+        String done = "moved".equals(System.getenv("DEVELOP")) ? "moved to" : "already names";
+        return done + " the image of " + which + " `" + commit + "`: `" + address + "`";
+    }
+
+    /** After the write has begun, a stopped step may leave the tag on the image before or on the new one. */
+    private static String stoppedTag(String state) {
+        if (!"failure".equals(state) && !"cancelled".equals(state)) {
+            return "not moved";
+        }
+        String attempt = System.getenv("ATTEMPT");
+        return attempt == null || attempt.isBlank()
+                ? "not moved: the step stopped before the write, the log says why"
+                : "not confirmed: the step stopped after it began to write the tag to the image of the commit `"
+                        + attempt + "`; the log says why";
+    }
+
+    /**
+     * When a step before the publishing one fails, the publishing step is skipped; the summary names the reason.
+     * When the publishing step stops after it began to write to the registry, the write may have passed: it is not confirmed.
+     */
+    private static String notPublished() {
+        if ("failure".equals(System.getenv("VERSION_NAME"))) {
+            return "not published: the tag is not a version like v0.1.0";
+        }
+        if ("failure".equals(System.getenv("LOOKUP"))) {
+            return "not published: the registry did not say whether the image of this commit exists";
+        }
+        if ("failure".equals(System.getenv("TAKE"))) {
+            return "not published: the image built by this run was not taken";
+        }
+        String state = String.valueOf(System.getenv("PUBLISH"));
+        String attempt = System.getenv("ATTEMPT");
+        if (("failure".equals(state) || "cancelled".equals(state)) && attempt != null && !attempt.isBlank()) {
+            return "tag".equals(System.getenv("GITHUB_REF_TYPE"))
+                    ? "not confirmed: the step stopped after it began to add the version `" + attempt
+                            + "` to the image of this commit; the log says why"
+                    : "not confirmed: the step stopped after it began to push the image of the commit `" + attempt
+                            + "`; the log says why";
+        }
+        return outcome("PUBLISH");
+    }
+
+    /**
+     * Every broken copy of a step must make the tests fail; a copy they miss fails the job. A copy that could not be made,
+     * or whose tests did not run to the end, is not checked: it fails the job too, and the row says how many there are.
+     */
+    private static String caught() {
+        String copies = System.getenv("COPIES");
+        String caught = System.getenv("CAUGHT");
+        if (copies == null || copies.isBlank() || caught == null || caught.isBlank()) {
+            return NO_REPORT;
+        }
+        String unchecked = System.getenv("UNCHECKED");
+        return unchecked == null || unchecked.isBlank() || "0".equals(unchecked)
+                ? caught + " of " + copies
+                : caught + " of " + copies + "; not checked: " + unchecked + ", the log says why";
+    }
+
+    /** These tests need WireMock: when it was not downloaded, they do not run, and the row says why. */
+    private static String lookupTests() throws IOException, XMLStreamException {
+        String jar = System.getenv("WIREMOCK_JAR");
+        return jar == null || jar.isBlank()
+                ? "not run: WireMock was not downloaded"
+                : tests(Path.of("build/pipeline-tests/fake-registry"));
+    }
+
     private static String number(String variable) {
         String value = System.getenv(variable);
         return value == null || value.isBlank() ? NO_REPORT : value;
     }
 
-    /** Every test class has a report file of its own; the numbers stand in the attributes of its first element. */
+    /** The numbers stand in each element testsuite: Gradle writes one per test class, bats one per test file. */
     private static String tests(Path folder) throws IOException, XMLStreamException {
         if (!Files.isDirectory(folder)) {
             return NO_REPORT;
@@ -118,10 +205,14 @@ public class RunSummary {
         for (Path report : reports) {
             try (InputStream input = Files.newInputStream(report)) {
                 XMLStreamReader xml = reader(input);
-                xml.nextTag();
-                all += attribute(xml, "tests");
-                failed += attribute(xml, "failures") + attribute(xml, "errors");
-                skipped += attribute(xml, "skipped");
+                while (xml.hasNext()) {
+                    if (xml.next() == XMLStreamConstants.START_ELEMENT
+                            && xml.getLocalName().equals("testsuite")) {
+                        all += attribute(xml, "tests");
+                        failed += attribute(xml, "failures") + attribute(xml, "errors");
+                        skipped += attribute(xml, "skipped");
+                    }
+                }
             }
         }
         return (all - failed - skipped) + " passed, " + failed + " failed, " + skipped + " skipped";

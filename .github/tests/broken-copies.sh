@@ -1,0 +1,130 @@
+#!/usr/bin/env bash
+# Breaks copies of the scripts on purpose, one mistake per copy, and checks that the tests fail on every broken copy.
+# The job Pipeline steps runs it after the tests have passed on the real scripts; a copy that the tests miss fails the job.
+# shellcheck disable=SC2016 # the texts to break are written as they stand in the scripts, with their $ signs
+set -eu
+
+tests="$(cd "$(dirname "$0")" && pwd)"
+scripts="$tests/../scripts"
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+copies=0
+caught=0
+unchecked=0
+
+# breaks <name> <script> <tests to run> <text in the script> <text of the broken copy>
+breaks() {
+  local name="$1" script="$2" files="$3" old="$4" new="$5" copy content out failed planned ran
+  copies=$((copies + 1))
+  # Each copy has a folder of its own with the other scripts next to it: the scripts source the shared rules and the lookup.
+  mkdir "$work/$copies"
+  cp "$scripts"/*.sh "$work/$copies/"
+  copy="$work/$copies/$script"
+  content=$(cat "$scripts/$script")
+  # The text must stand in the script exactly once, otherwise the copy would not be the broken one that is meant.
+  if [[ "$(grep -c -F -e "$old" "$scripts/$script")" -ne 1 ]]; then
+    unchecked=$((unchecked + 1))
+    echo "Broken copy '$name': NOT CHECKED, the text to break is not found exactly once in $script; the script has changed, update this copy."
+    return
+  fi
+  printf '%s\n' "${content/"$old"/"$new"}" > "$copy"
+  # The tests take every script from the folder of the copy: the broken one and the real others, also the shared rules.
+  # shellcheck disable=SC2086 # the list of test files is split into words on purpose
+  out=$(env FIND_IMAGE="$work/$copies/find-image.sh" PUBLISH_IMAGE="$work/$copies/publish-image.sh" \
+    MOVE_DEVELOP_TAG="$work/$copies/move-develop-tag.sh" REGISTRY="$work/$copies/registry.sh" \
+    bats --formatter tap $files 2>&1) || true
+  # Only the failures of the tests themselves count: a test file that could not be prepared or closed is not a catch.
+  failed=$(grep '^not ok ' <<< "$out" | grep -c -v -e 'setup_file failed' -e 'teardown_file failed' || true)
+  # bats announces the number of the tests first; a copy is checked only when every announced test has run.
+  planned=$(sed -n 's/^1\.\.\([0-9][0-9]*\)$/\1/p' <<< "$out" | head -n 1)
+  ran=$(grep -E '^(ok|not ok) ' <<< "$out" | grep -c -v -e 'setup_file failed' -e 'teardown_file failed' || true)
+  if [[ -z "$planned" || "$planned" -eq 0 || "$ran" -ne "$planned" ]]; then
+    unchecked=$((unchecked + 1))
+    echo "Broken copy '$name': NOT CHECKED, its tests did not run to the end: $ran of ${planned:-an unknown number} ran, $failed of them failed. The output of bats follows."
+    echo "$out"
+  elif [[ "$failed" -gt 0 ]]; then
+    caught=$((caught + 1))
+    echo "Broken copy '$name': caught. Tests that failed on it: $failed"
+    grep '^not ok ' <<< "$out" | sed 's/^not ok [0-9]* /  - /'
+  else
+    echo "Broken copy '$name': NOT CAUGHT, every test passed on it."
+    echo "$out"
+  fi
+}
+
+# The shared rules for the answers of the registry.
+rules="$tests/registry.bats $tests/find-image.bats $tests/publish-image.bats $tests/move-develop-tag.bats"
+breaks "the old wide rule for a missing image" registry.sh "$rules" \
+  'grep -q -i -x -F -e "ERROR: $reference: not found" "$log"' \
+  "grep -q -i -e ': not found' -e 'manifest unknown' -e 'name unknown' \"\$log\""
+breaks "another line is waited for instead of the real answer 404 of docker buildx" registry.sh "$tests/registry-answers.bats" \
+  '"ERROR: $reference: not found"' '"ERROR: $reference: manifest unknown"'
+breaks "an unclear answer is taken for the answer that there is no such tag" registry.sh "$rules" \
+  'if says_missing "$reference" "$log"; then' 'if true; then'
+breaks "the answer that there is no such tag is taken for an image" registry.sh "$rules" \
+  'return 2' 'return 0'
+breaks "a checksum of another form is used" registry.sh "$rules" \
+  'if [[ ! "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]; then' 'if false; then'
+breaks "the start of the write is not marked in the step output" registry.sh "$rules" \
+  'echo "attempt=$attempt" >> "$GITHUB_OUTPUT"' ':'
+breaks "a failed write of the tag is passed over" registry.sh "$rules" \
+  'if ! docker buildx imagetools create --prefer-index=false --tag "$reference" "$address"; then' \
+  'if ! docker buildx imagetools create --prefer-index=false --tag "$reference" "$address" && false; then'
+breaks "the tag is read back from another tag after the write" registry.sh "$rules" \
+  'digest=$(digest_of "$reference") || status=$?' 'digest=$(digest_of "${reference%:*}:latest") || status=$?'
+breaks "a tag shown without a checksum after the write is taken for a failed read" registry.sh "$rules" \
+  'if [[ "$status" -eq 3 ]]; then' 'if false; then'
+breaks "a failed read after the write is taken for a tag on another image" registry.sh "$rules" \
+  'elif [[ "$status" -ne 0 ]]; then' 'elif false; then'
+breaks "the tag is not compared with the checksum after the write" registry.sh "$rules" \
+  'if [[ "${address%@*}@$digest" != "$address" ]]; then' 'if false; then'
+# The lookup before a push.
+breaks "two questions instead of three" find-image.sh "$tests/find-image.bats" \
+  'for attempt in 1 2 3; do' 'for attempt in 1 2; do'
+breaks "a refusal is taken for a missing image" find-image.sh "$tests/find-image.bats $tests/registry-answers.bats" \
+  'refused=$((refused + 1)); fi' 'echo "found=false" >> "$GITHUB_OUTPUT"; exit 0; fi'
+breaks "no pause between the questions" find-image.sh "$tests/find-image.bats" \
+  'sleep 30' 'sleep 0'
+# The step that publishes the image.
+breaks "a push without an answer of the lookup" publish-image.sh "$tests/publish-image.bats" \
+  'elif [[ "$FOUND" != false ]]; then' 'elif false; then'
+breaks "a version on a missing image is built and pushed" publish-image.sh "$tests/publish-image.bats" \
+  'elif [[ "$GITHUB_REF_TYPE" = tag ]]; then' 'elif false; then'
+breaks "the start of the push is not marked in the step output" publish-image.sh "$tests/publish-image.bats" \
+  'echo "attempt=$GITHUB_SHA" >> "$GITHUB_OUTPUT"' ':'
+breaks "a failed push is passed over" publish-image.sh "$tests/publish-image.bats" \
+  'if ! docker push "$IMAGE:$GITHUB_SHA"; then' 'if ! docker push "$IMAGE:$GITHUB_SHA" && false; then'
+breaks "the checksum is read from another image than the one of the commit" publish-image.sh "$tests/publish-image.bats" \
+  'digest_of "$IMAGE:$GITHUB_SHA"' 'digest_of "$IMAGE:latest"'
+# The step that sets the tag develop.
+breaks "the tag develop follows the commit of the run instead of the newest commit with an image" move-develop-tag.sh "$tests/move-develop-tag.bats" \
+  'done <<< "$history"' 'done <<< "$GITHUB_SHA"'
+breaks "the commits of merged branches are walked too" move-develop-tag.sh "$tests/move-develop-tag.bats" \
+  'git rev-list --first-parent --max-count=' 'git rev-list --max-count='
+breaks "a failed fetch of develop is passed over" move-develop-tag.sh "$tests/move-develop-tag.bats" \
+  'git fetch --quiet --no-tags --depth="$limit" origin develop' 'git fetch --quiet --no-tags --depth="$limit" origin develop || true'
+breaks "a line that is not a commit is asked about" move-develop-tag.sh "$tests/move-develop-tag.bats" \
+  'if [[ ! "$commit" =~ ^[0-9a-f]{40}$ ]]; then' 'if false; then'
+breaks "a refusal on the way is taken for a commit without an image" move-develop-tag.sh "$tests/move-develop-tag.bats" \
+  'if ! GITHUB_SHA="$commit" GITHUB_OUTPUT="$answer" bash "$lookup"; then' 'if ! GITHUB_SHA="$commit" GITHUB_OUTPUT="$answer" bash "$lookup" && false; then'
+breaks "the checksum is read from another image than the chosen one" move-develop-tag.sh "$tests/move-develop-tag.bats" \
+  'digest_of "$IMAGE:$target"' 'digest_of "$IMAGE:latest"'
+breaks "an unclear answer about the tag develop is taken for no tag" move-develop-tag.sh "$tests/move-develop-tag.bats" \
+  'elif [[ "$status" -eq 2 ]]; then' 'elif true; then'
+breaks "a tag that already names the image is written again" move-develop-tag.sh "$tests/move-develop-tag.bats" \
+  'if [[ "$before" = "$address" ]]; then' 'if false; then'
+
+# A copy that is not checked is not a success either: the job fails until every copy is caught.
+if [[ "$unchecked" -gt 0 ]]; then
+  echo "Broken copies caught by the tests: $caught of $copies; not checked: $unchecked."
+else
+  echo "Broken copies caught by the tests: $caught of $copies."
+fi
+if [[ -n "${GITHUB_OUTPUT:-}" ]]; then
+  {
+    echo "copies=$copies"
+    echo "caught=$caught"
+    echo "unchecked=$unchecked"
+  } >> "$GITHUB_OUTPUT"
+fi
+[[ "$caught" -eq "$copies" ]]

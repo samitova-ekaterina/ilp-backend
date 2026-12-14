@@ -175,7 +175,7 @@ The rows follow the requirements of the Back-end rubric of the course. "Planned"
 
 | Requirement | Where to look | State |
 |---|---|---|
-| CI/CD practices | Now: the workflow [`checks.yml`](.github/workflows/checks.yml) runs on every push; it builds the image in every run and, when all checks are green, pushes the image of every commit of `develop` to the GitHub registry, tagged with the commit; Render still builds its own image and deploys it after green checks; secrets come from the closed settings of the platform. Planned: Render takes the image from the registry and the pipeline starts the deployment, see [`docs/pipeline.md`](docs/pipeline.md) | Partly |
+| CI/CD practices | Now: the workflow [`checks.yml`](.github/workflows/checks.yml) runs on every push; it builds the image in every run and, when all checks are green, pushes the image of every commit of `develop` to the GitHub registry, tagged with the commit, and moves the tag `develop` to the image of the newest commit of `develop` whose checks are green; Render still builds its own image and deploys it after green checks; secrets come from the closed settings of the platform. Planned: Render takes the image from the registry and the pipeline starts the deployment, see [`docs/pipeline.md`](docs/pipeline.md) | Partly |
 | Microservice architecture | The system is one application split into modules with checked borders | Not planned |
 | Asynchronous communication | No message queue: there is one application | Not planned |
 | Caching | A cache of the reference lists: [the task](https://github.com/samitova-ekaterina/ilp-backend/issues/420) | Planned |
@@ -183,7 +183,7 @@ The rows follow the requirements of the Back-end rubric of the course. "Planned"
 | Log management system | Now: structured logs with the number of the request. Planned: a stand with Elasticsearch and Kibana where the log is searched by the number of a request, see [the plan](docs/pipeline.md#the-maximum-requirements-the-state-and-the-plan) | Partly |
 | Request tracing | The number of a request follows it through the whole application: every log line, the response header and the error body. There is one application, so a request does not pass between services | Done for one application |
 | Alerting | Messages in Teams about the result of a run and of a deployment, see [the plan](docs/pipeline.md#the-maximum-requirements-the-state-and-the-plan) | Planned |
-| Quality gates | Code format, static analysis with SonarQube Cloud, tests, coverage of at least 80 %, mutation tests with a threshold of 80 %, licences and vulnerabilities. Merging into `develop` or `main` requires a successful `All checks` job. For pull requests from this repository into `develop`, that job also requires the SonarQube Cloud quality gate to pass. Render deploys a new version only when all checks of the commit have passed. See [the pipeline](docs/pipeline.md) | Done |
+| Quality gates | Code format, static analysis with SonarQube Cloud, tests, coverage of at least 80 %, mutation tests with a threshold of 80 %, licences and vulnerabilities, the build of the container image and the tests of the scripts that publish it. Merging into `develop` or `main` requires a successful `All checks` job. For pull requests from this repository into `develop`, that job also requires the SonarQube Cloud quality gate to pass. Render deploys a new version only when all checks of the commit have passed. See [the pipeline](docs/pipeline.md) | Done |
 
 ## Security
 
