@@ -209,8 +209,8 @@ public class Accounts {
     }
 
     /**
-     * For a link from a letter, in the operation that uses the link up. An address confirmed earlier keeps the moment
-     * of its first confirmation; an account that is gone is left alone.
+     * Confirms the e-mail address of the account. Only inside the operation that uses up the link from a letter. An
+     * address confirmed earlier keeps the moment of its first confirmation. An account that is gone is left alone.
      */
     @Transactional
     void confirmEmail(Long userId) {
@@ -222,8 +222,8 @@ public class Accounts {
     }
 
     /**
-     * For a link from a letter, in the operation that uses the link up: the link lets the change in, so no session and
-     * no earlier hash is compared. An account that is gone is left alone.
+     * Replaces the password hash of the account. Only inside the operation that uses up the link from a letter. The
+     * link lets the change in, so no session and no earlier hash is compared. An account that is gone is left alone.
      */
     @Transactional
     void setPasswordByLink(Long userId, String passwordHash) {

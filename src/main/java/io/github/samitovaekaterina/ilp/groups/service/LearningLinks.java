@@ -82,8 +82,8 @@ public class LearningLinks {
     }
 
     /**
-     * The code is expected in the stored form. Refuses a code of no invitation, the teacher of the group, a revoked
-     * invitation and one whose time has passed; locks nothing and changes nothing.
+     * Reads the group of an invitation by its code, before joining. Expects the code in the stored form. Refuses a code
+     * of no invitation, the teacher of the group, a revoked invitation and one whose time has passed.
      */
     @Transactional(readOnly = true)
     InvitationPreview preview(Long userId, String code) {
@@ -95,11 +95,10 @@ public class LearningLinks {
     }
 
     /**
-     * The code is expected in the stored form and a name, when one is sent, checked by the rule of DisplayName; the
-     * name is saved to the account, and the person learns from now on. Refuses a code of no invitation, the teacher of
-     * the group, a revoked invitation, one whose time has passed and, while the account has no name, a form without
-     * one; then nothing is saved. A session whose sign-in data the account no longer has is refused and written to the
-     * event log.
+     * Makes the user a member of the group of the invitation, in one operation. Expects the code in the stored form and
+     * a name sent checked by the rule of DisplayName. A returning learner keeps the same learning link, with the time
+     * away as a break. Refuses as {@link #preview} does, and refuses a form without a name while the account has none.
+     * Saves the name and the role of a learner as {@link Accounts#displayNameAfter} and {@link Learning#begin} do.
      */
     @Transactional
     Membership join(Long learnerId, RequestSession session, String code, String displayName) {
@@ -165,8 +164,9 @@ public class LearningLinks {
     }
 
     /**
-     * The group is expected checked to be the teacher's own. A link that is not in the group is answered as an address
-     * that does not exist. When the last membership of the learning link ends, the link ends at the same moment.
+     * Takes a learner out of the group. Expects the group checked to be the teacher's own. Refuses a link that is not
+     * in the group as an address that does not exist. When the last membership of the link ends, the link ends at the
+     * same moment.
      */
     @Transactional
     void remove(Long groupId, String linkCode) {
@@ -207,7 +207,7 @@ public class LearningLinks {
                 .toList();
     }
 
-    /** The learners in the group now, by the time they joined; the group is expected checked. */
+    /** Gives the learners in the group now. Expects the group checked to be the teacher's own. */
     @Transactional(readOnly = true)
     List<Member> membersOf(Long groupId) {
         List<GroupMembership> active = memberships.findByStudyGroupIdAndLeftAtIsNullOrderByJoinedAtAscIdAsc(groupId);
@@ -230,7 +230,6 @@ public class LearningLinks {
                 .toList();
     }
 
-    /** How many learners each group has now; a group without them stands with 0. */
     @Transactional(readOnly = true)
     Map<Long, Long> memberCounts(Collection<Long> groupIds) {
         Map<Long, Long> counts = new HashMap<>();

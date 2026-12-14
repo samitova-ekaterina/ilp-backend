@@ -57,9 +57,10 @@ public class StudyGroups {
     }
 
     /**
-     * Saves the name of the teacher, when one is sent, under the lock of the account. Refuses with the faults of the
-     * form and the name the account still lacks, all in one answer, and then saves nothing. A session whose sign-in
-     * data the account no longer has is refused and written to the event log.
+     * Creates a group with its first invitation, in one operation. Saves a name sent to the account of the teacher,
+     * under the lock of the account. Refuses with the given faults of the form and a missing name in one answer, and
+     * then saves nothing. Refuses a session whose sign-in data the account no longer has and writes the refusal to the
+     * event log.
      */
     @Transactional
     GroupAndInvitation create(Long teacherId, String sessionMark, NewGroup group, List<Violation> faultsOfTheForm) {
@@ -87,7 +88,8 @@ public class StudyGroups {
     }
 
     /**
-     * A group of another teacher is answered as one that does not exist, and the attempt is written to the event log.
+     * Gives a group of the teacher with its invitation that is not revoked. Refuses a group of another teacher as a
+     * missing one and writes the attempt to the event log.
      */
     @Transactional(readOnly = true)
     GroupAndInvitation ownGroup(Long teacherId, String publicCode) {
@@ -99,8 +101,8 @@ public class StudyGroups {
     }
 
     /**
-     * The number of the group for an operation of another class that locks it itself. A group of another teacher is
-     * answered as one that does not exist, and the attempt is written to the event log.
+     * Gives the number of a group of the teacher, for an operation that locks the group itself. Refuses a group of
+     * another teacher as a missing one and writes the attempt to the event log.
      */
     @Transactional(readOnly = true)
     Long ownGroupId(Long teacherId, String publicCode) {
@@ -109,8 +111,8 @@ public class StudyGroups {
     }
 
     /**
-     * The name is expected checked by the rule of DisplayName. A group of another teacher is answered as one that does
-     * not exist, and the attempt is written to the event log.
+     * Gives a group of the teacher a new name. Expects the name checked by the rule of DisplayName. Refuses a group of
+     * another teacher as a missing one and writes the attempt to the event log.
      */
     @Transactional
     void rename(Long teacherId, String publicCode, String name) {
@@ -118,8 +120,8 @@ public class StudyGroups {
     }
 
     /**
-     * Revokes the invitation that is not revoked yet. A group of another teacher is answered as one that does not
-     * exist, and the attempt is written to the event log.
+     * Gives a group of the teacher a new invitation. Revokes the invitation that is not revoked yet, in the same
+     * operation. Refuses a group of another teacher as a missing one and writes the attempt to the event log.
      */
     @Transactional
     Invitation renewInvitation(Long teacherId, String publicCode) {
@@ -131,8 +133,8 @@ public class StudyGroups {
     }
 
     /**
-     * Changes nothing when the invitation is revoked already. A group of another teacher is answered as one that does
-     * not exist, and the attempt is written to the event log.
+     * Revokes the invitation of a group of the teacher. Changes nothing when the invitation is revoked already. Refuses
+     * a group of another teacher as a missing one and writes the attempt to the event log.
      */
     @Transactional
     void revokeInvitation(Long teacherId, String publicCode) {
