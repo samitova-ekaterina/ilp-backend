@@ -8,6 +8,8 @@ FIND_IMAGE="${FIND_IMAGE:-$BATS_TEST_DIRNAME/../scripts/find-image.sh}"
 PUBLISH_IMAGE="${PUBLISH_IMAGE:-$BATS_TEST_DIRNAME/../scripts/publish-image.sh}"
 MOVE_DEVELOP_TAG="${MOVE_DEVELOP_TAG:-$BATS_TEST_DIRNAME/../scripts/move-develop-tag.sh}"
 REGISTRY="${REGISTRY:-$BATS_TEST_DIRNAME/../scripts/registry.sh}"
+CHANGED_FILES="${CHANGED_FILES:-$BATS_TEST_DIRNAME/../scripts/changed-files.sh}"
+ALL_CHECKS="${ALL_CHECKS:-$BATS_TEST_DIRNAME/../scripts/all-checks.sh}"
 
 DIGEST_A="sha256:$(printf 'a%.0s' {1..64})"
 DIGEST_B="sha256:$(printf 'b%.0s' {1..64})"

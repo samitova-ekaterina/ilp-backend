@@ -32,6 +32,7 @@ breaks() {
   # shellcheck disable=SC2086 # the list of test files is split into words on purpose
   out=$(env FIND_IMAGE="$work/$copies/find-image.sh" PUBLISH_IMAGE="$work/$copies/publish-image.sh" \
     MOVE_DEVELOP_TAG="$work/$copies/move-develop-tag.sh" REGISTRY="$work/$copies/registry.sh" \
+    CHANGED_FILES="$work/$copies/changed-files.sh" ALL_CHECKS="$work/$copies/all-checks.sh" \
     bats --formatter tap $files 2>&1) || true
   # Only the failures of the tests themselves count: a test file that could not be prepared or closed is not a catch.
   failed=$(grep '^not ok ' <<< "$out" | grep -c -v -e 'setup_file failed' -e 'teardown_file failed' || true)
@@ -113,6 +114,39 @@ breaks "an unclear answer about the tag develop is taken for no tag" move-develo
   'elif [[ "$status" -eq 2 ]]; then' 'elif true; then'
 breaks "a tag that already names the image is written again" move-develop-tag.sh "$tests/move-develop-tag.bats" \
   'if [[ "$before" = "$address" ]]; then' 'if false; then'
+# The choice of the jobs.
+breaks "the names are read without -z" changed-files.sh "$tests/changed-files.bats" \
+  'git diff --no-renames --name-only -z "$range"' 'git diff --no-renames --name-only "$range"'
+breaks "a moved file is listed by its new name only" changed-files.sh "$tests/changed-files.bats" \
+  'git diff --no-renames --name-only' 'git diff --name-only'
+breaks "a pull request is compared with the head of the target branch" changed-files.sh "$tests/changed-files.bats" \
+  'range="$REQUEST_BASE...$REQUEST_HEAD"' 'range="$REQUEST_BASE..$REQUEST_HEAD"'
+breaks "the ending .MD in upper case counts as .md" changed-files.sh "$tests/changed-files.bats" \
+  'if [[ "$path" != *.md ]]; then' 'if [[ "${path,,}" != *.md ]]; then'
+breaks "a commit without changed files counts as only .md files" changed-files.sh "$tests/changed-files.bats" \
+  'if [[ "$all" -eq 0 ]]; then' 'if false; then'
+breaks "a tag is compared like a branch" changed-files.sh "$tests/changed-files.bats" \
+  'if [[ "$GITHUB_REF_TYPE" != branch ]]; then' 'if false; then'
+breaks "a new branch is not told apart" changed-files.sh "$tests/changed-files.bats" \
+  'if [[ "$PUSH_BEFORE" =~ ^0+$ ]]; then' 'if false; then'
+breaks "a commit missing from the history is not noticed" changed-files.sh "$tests/changed-files.bats" \
+  'if ! git cat-file -e "$from^{commit}" 2> /dev/null; then' 'if false; then'
+breaks "a failure of git is passed over" changed-files.sh "$tests/changed-files.bats" \
+  'if ! git diff --no-renames --name-only -z "$range" > "$list"; then' \
+  'if ! git diff --no-renames --name-only -z "$range" > "$list" && false; then'
+breaks "the names are printed as they are" changed-files.sh "$tests/changed-files.bats" \
+  "printf '  %q\n' \"\$path\"" "printf '  %s\n' \"\$path\""
+# The rule of All checks.
+breaks "the rule for only .md files is used without the decision" all-checks.sh "$tests/all-checks.bats" \
+  ' = true ]]; then' ' != none ]]; then'
+breaks "a job that ran although only .md files changed is accepted" all-checks.sh "$tests/all-checks.bats" \
+  '.value.result == "skipped")' '.value.result != "failure")'
+breaks "the job Changed files need not be green" all-checks.sh "$tests/all-checks.bats" \
+  '.changes.result == "success" and ' ''
+breaks "a skipped job is accepted in a full run" all-checks.sh "$tests/all-checks.bats" \
+  "rule='all(.[]; .result == \"success\")'" "rule='all(.[]; .result == \"success\" or .result == \"skipped\")'"
+breaks "results without the job Changed files are accepted" all-checks.sh "$tests/all-checks.bats" \
+  "if ! jq -e 'has(\"changes\")' <<< \"\$RESULTS\" > /dev/null; then" 'if false; then'
 
 # A copy that is not checked is not a success either: the job fails until every copy is caught.
 if [[ "$unchecked" -gt 0 ]]; then

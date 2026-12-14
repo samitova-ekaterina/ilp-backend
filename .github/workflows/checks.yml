@@ -10,8 +10,46 @@ permissions:
   contents: read
 
 jobs:
+  changes:
+    name: Changed files
+    # The first job: when only .md files changed, the jobs that check the code are skipped; anything unclear runs every job.
+    runs-on: ubuntu-latest
+    outputs:
+      markdown-only: ${{ steps.read.outputs.markdown-only }}
+    steps:
+      - name: Check out the code
+        uses: actions/checkout@v6
+        with:
+          # The whole history: the head before the push and the commit where the branch left the target branch must be at hand.
+          fetch-depth: 0
+      - name: Set up Java 25
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '25'
+      - name: Read the changed files
+        id: read
+        env:
+          PUSH_BEFORE: ${{ github.event.before }}
+          REQUEST_BASE: ${{ github.event.pull_request.base.sha }}
+          REQUEST_HEAD: ${{ github.event.pull_request.head.sha }}
+        # The job Pipeline steps tests the script.
+        run: bash .github/scripts/changed-files.sh
+      - name: Write the results to the summary of the run and to the log
+        if: always()
+        # bash with pipefail: tee must not hide a failure of the script
+        shell: bash
+        env:
+          READ: ${{ steps.read.outcome }}
+          MARKDOWN_ONLY: ${{ steps.read.outputs.markdown-only }}
+          REASON: ${{ steps.read.outputs.reason }}
+        run: java .github/scripts/RunSummary.java changes | tee -a "$GITHUB_STEP_SUMMARY"
+
   style:
     name: Code style
+    needs: changes
+    # Skipped when only .md files changed; the jobs that wait for this one are skipped with it.
+    if: ${{ needs.changes.outputs.markdown-only != 'true' }}
     runs-on: ubuntu-latest
     steps:
       - name: Check out the code
@@ -299,7 +337,9 @@ jobs:
 
   pipeline-steps:
     name: Pipeline steps
-    # Tests the scripts of the jobs Publish the image and Move the tag develop without the registry of GitHub and without a key; it needs no build.
+    # Tests the scripts of the pipeline without the registry of GitHub and without a key; it needs no build.
+    needs: changes
+    if: ${{ needs.changes.outputs.markdown-only != 'true' }}
     runs-on: ubuntu-latest
     env:
       # Fixed versions: a version once published on npm cannot be replaced.
@@ -344,6 +384,13 @@ jobs:
         run: |
           mkdir -p build/pipeline-tests/fake-docker
           bats --print-output-on-failure --report-formatter junit --output build/pipeline-tests/fake-docker .github/tests/registry.bats .github/tests/find-image.bats .github/tests/publish-image.bats .github/tests/move-develop-tag.bats
+      - name: Test the choice of the jobs with real git and the rule of All checks
+        id: run-rules
+        # These tests need neither docker nor WireMock; they run also when the tests before them have failed.
+        if: ${{ !cancelled() }}
+        run: |
+          mkdir -p build/pipeline-tests/run-rules
+          bats --print-output-on-failure --report-formatter junit --output build/pipeline-tests/run-rules .github/tests/changed-files.bats .github/tests/all-checks.bats
       - name: Download WireMock
         id: wiremock
         if: ${{ !cancelled() && env.WIREMOCK_VERSION != '' }}
@@ -387,21 +434,22 @@ jobs:
     name: All checks
     # The one job a branch rule looks at: it runs also when another job has failed or was skipped.
     if: always()
-    needs: [style, build, tests, mutation, libraries, image, pipeline-steps]
+    needs: [changes, style, build, tests, mutation, libraries, image, pipeline-steps]
     runs-on: ubuntu-latest
     steps:
-      - name: Fail when any other job is not green
+      - name: Check out the code
+        uses: actions/checkout@v6
+      - name: Fail when the results of the other jobs break the rule
         env:
           RESULTS: ${{ toJSON(needs) }}
-        run: |
-          echo "$RESULTS" | jq -r 'to_entries[] | "\(.key): \(.value.result)"'
-          echo "$RESULTS" | jq -e 'all(.[]; .result == "success")' > /dev/null
+        # Only .md files changed: Changed files green and every other job skipped; otherwise every job green. The job Pipeline steps tests the script.
+        run: bash .github/scripts/all-checks.sh
 
   publish:
     name: Publish the image
-    # After the final check: only a commit whose checks are all green reaches the registry.
-    needs: all-checks
-    if: ${{ github.event_name == 'push' && (github.ref == 'refs/heads/develop' || startsWith(github.ref, 'refs/tags/v')) }}
+    # After the final check: only a commit whose checks are all green reaches the registry. A commit that changes only .md files gets no image.
+    needs: [changes, all-checks]
+    if: ${{ github.event_name == 'push' && (github.ref == 'refs/heads/develop' || startsWith(github.ref, 'refs/tags/v')) && needs.changes.outputs.markdown-only != 'true' }}
     runs-on: ubuntu-latest
     # One of the two jobs that may write to the registry of GitHub: this one writes images, the next one only the tag develop.
     permissions:

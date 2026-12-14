@@ -24,6 +24,7 @@ public class RunSummary {
     public static void main(String[] args) throws IOException, XMLStreamException {
         List<Row> rows =
                 switch (args.length == 1 ? args[0] : "") {
+                    case "changes" -> List.of(new Row("Changed files", changes()));
                     case "style" -> List.of(new Row("Code format: Spotless", outcome("FORMAT")));
                     case "tests" -> List.of(
                             new Row("Fast tests", tests(Path.of("build/test-results/test"))),
@@ -46,9 +47,12 @@ public class RunSummary {
                                     "Tests of the steps with a fake docker command",
                                     tests(Path.of("build/pipeline-tests/fake-docker"))),
                             new Row("Tests with the real docker buildx and a fake registry", lookupTests()),
+                            new Row(
+                                    "Tests of the choice of the jobs and of the rule of All checks",
+                                    tests(Path.of("build/pipeline-tests/run-rules"))),
                             new Row("Broken copies of the steps caught by the tests", caught()));
                     default -> throw new IllegalArgumentException(
-                            "Unknown part of the summary: style, tests, mutation, libraries, image, publish, "
+                            "Unknown part of the summary: changes, style, tests, mutation, libraries, image, publish, "
                                     + "develop-tag or pipeline-steps is expected.");
                 };
         System.out.println("| Check | Result |");
@@ -66,6 +70,20 @@ public class RunSummary {
             case "cancelled" -> "cancelled";
             default -> "not run";
         };
+    }
+
+    /** When only .md files changed, the jobs that check the code are skipped; the reason says what was read. */
+    private static String changes() {
+        if (!SUCCESS.equals(System.getenv("READ"))) {
+            return outcome("READ");
+        }
+        String reason = System.getenv("REASON");
+        if (reason == null || reason.isBlank()) {
+            return NO_REPORT;
+        }
+        return "true".equals(System.getenv("MARKDOWN_ONLY"))
+                ? reason + "; the other jobs are skipped"
+                : "every job runs: " + reason;
     }
 
     /** In a pull request the step waits for the verdict of the service; in develop it only sends the report. */
