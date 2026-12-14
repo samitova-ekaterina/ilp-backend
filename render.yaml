@@ -1,12 +1,12 @@
-# Trial branch only, never merged: a temporary free service that is built from the Dockerfile for a while.
+# Trial branch only, never merged: a temporary free service that runs the ready image of the moving tag develop again.
 services:
   - type: web
     name: ilp-backend-trial
-    runtime: docker
+    runtime: image
+    image:
+      url: ghcr.io/samitova-ekaterina/ilp-backend:develop
     plan: free
     region: frankfurt
-    # Automatic deploys on commits are off for the temporary service.
-    autoDeployTrigger: "off"
     # A setting without effect: it only makes Render compare the service with this file again.
     envVars:
       - key: TRIAL_NOTE
