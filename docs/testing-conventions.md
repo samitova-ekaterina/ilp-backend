@@ -19,6 +19,12 @@ A test that sends a changing request (`POST`, `PUT`, `PATCH` or `DELETE`) adds t
 
 The properties of the session cookie are checked by a test with a started server, as in `SessionCookieIT`: without a started server the settings from `application.yaml` do not reach the cookie.
 
+An integration test registers and signs in its users through the API with `TestUsers`, as the screen does. Each test class gives its own domain of e-mail addresses. After a test, `removeAll()` removes the users of that domain with everything of theirs, and all sessions.
+
+A test that checks that a request waits for a row locked by another uses `TestLocks`. The first request stops in the middle of its operation and holds the rows it has locked. That another request waits is told by the database: `waitUntilWaiting` counts the locks asked for and not got in `pg_locks`. Such a test never waits a fixed time; `TestLocks.AT_MOST` only ends a test that has gone wrong.
+
+The event log is checked through the API, as the running server writes it. `EventsInTheLogIT`, `AccountChangesInTheLogIT` and `GroupEventsInTheLogIT` make the steps as the screen does and read the captured output. Together they check that no address, password, name, value from a letter or code reaches the log.
+
 ## Front end
 
 - A component test is named `Name.test.tsx` and lies next to the component `Name.tsx`.
@@ -42,7 +48,7 @@ No test of the back end sends a request to an outside service: a test gives the 
 
 The prepared answers of both services are written in the test that uses them, next to the check: an answer is one or two lines, and a reader sees the request, the answer and the expectation together. There is no folder with files of answers.
 
-Fast tests of a service that needs tables use stand-ins held in memory instead of the database. `TestRegistration`, `TestSignIn` and `TestAttempts` assemble the real service on such stand-ins; `TestClock` is a clock that stands still until the test moves it; `CapturedLog` gives the lines a class writes to the log, as lines and not as the text of the console.
+Fast tests of a service that needs tables use stand-ins held in memory instead of the database. `TestRegistration`, `TestSignIn`, `TestAttempts` and `TestGroups` assemble the real services on such stand-ins; `TestClock` is a clock that stands still until the test moves it; `CapturedLog` gives the lines a class writes to the log, as lines and not as the text of the console. `TestGroups` also gives a stand-in random source, so a test knows the codes of groups and invitations in advance.
 
 Mockito, which comes with the test starters of Spring Boot, is used in one place only: `SecurityConfigTest` gives the method of the configuration a stand-in `HttpSecurity`, a class of Spring Security that only a context of Spring assembles.
 
@@ -90,6 +96,10 @@ On the back end the command runs the check of the code format, the fast tests, t
 - After a migration that changes the structure the test fails and writes the new script to `build/database/schema.sql`. Copy that file over `docs/database/schema.sql` and commit it together with the migration.
 - The diagrams of the schema and the data dictionary are derived from the structure too. After such a migration run `./gradlew databaseDocs` (see [`tools/database-docs`](../tools/database-docs/README.md)) and commit the files it changes together with the migration; no test fails when they fall behind.
 - The same test rolls back every migration from `0048` on and compares the structure with a database that never had them, so a rollback that does not work or leaves something behind fails the checks. It does this on a database with the test data and on one built without them, as the working database is.
+
+## The rules of the architecture
+
+`ArchitectureTest` checks the layers, the borders of the modules, what controllers return and the rule of one place. An account is changed only by `Accounts`, and a learning link or a membership only by `LearningLinks`. These classes lock a row before changing it; tests with the database check it is the right row. A rule that finds nothing may also be a rule that cannot find anything. So the rule of one place is also tried on an example that breaks it on purpose. The package `oneplaceexample` among the tests holds an example row and its one place. The one place changes the row once without the lock, and another class changes it past the one place. The test expects the rule to name both mistakes, but not the change under the lock or a reading.
 
 ## Checks on every push
 
