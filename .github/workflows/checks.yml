@@ -527,6 +527,10 @@ jobs:
       group: deploy-develop
       cancel-in-progress: false
     runs-on: ubuntu-latest
+    # The GitHub environment deployed lets only develop deploy, holds the deploy address and lists every deployment of the server.
+    environment:
+      name: deployed
+      url: ${{ env.SERVICE }}
     # Twenty minutes of waiting for the new version, and time for the choice and the tag.
     timeout-minutes: 25
     # Writes only the tag develop in the registry of GitHub.
