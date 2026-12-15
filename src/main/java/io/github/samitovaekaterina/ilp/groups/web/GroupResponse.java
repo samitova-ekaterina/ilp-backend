@@ -21,7 +21,7 @@ public record GroupResponse(
 
         @Schema(
                 types = {"object", "null"},
-                description = "The invitation that is not revoked, also one whose time has passed; null when it is "
+                description = "The invitation that is not revoked, also one whose time has passed, or null when it is "
                         + "revoked.")
         InvitationResponse invitation,
 

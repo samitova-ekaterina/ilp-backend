@@ -8,6 +8,8 @@ import io.github.samitovaekaterina.ilp.groups.service.CurrentInvitation;
 import io.github.samitovaekaterina.ilp.groups.service.OwnGroup;
 import io.github.samitovaekaterina.ilp.groups.service.TeacherGroups;
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.Parameter;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.servlet.http.HttpServletRequest;
 import java.net.URI;
@@ -33,6 +35,10 @@ public class GroupController {
 
     static final String ADDRESS = "/api/v1/groups";
 
+    static final String GROUP = "The short value that stands for the group in addresses.";
+
+    private static final String MEMBER = "The short value of the learning link from the list of members.";
+
     private final TeacherGroups teacherGroups;
 
     private final SessionSignIn sessionSignIn;
@@ -45,13 +51,13 @@ public class GroupController {
     // The annotation tells the API description the code of the answer; the answer itself is built below.
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
+    @ApiResponse(responseCode = "201", description = "The group is created with its invitation.")
     @Refuses({ErrorCode.BAD_REQUEST})
     @Operation(
             summary = "Create a group",
-            description = "Creates a group of the signed-in teacher with its first invitation, which works for the "
-                    + "time set on the server; while the account has no name the form must bring one, and a name "
-                    + "sent is saved to the account. Every fault of the form is answered at once with the reason of "
-                    + "its field, and the creation is written to the event log.")
+            description = "Creates a group of the signed-in teacher with its first invitation. The invitation works "
+                    + "for the time set on the server. A name sent in the form is saved to the account. Only teachers "
+                    + "may use it.")
     public ResponseEntity<GroupResponse> create(
             @RequestBody GroupCreationRequest body, Authentication authentication, HttpServletRequest request) {
         OwnGroup group = teacherGroups.create(
@@ -64,10 +70,12 @@ public class GroupController {
     }
 
     @GetMapping
+    @ApiResponse(responseCode = "200", description = "The list of the teacher's groups.")
     @Refuses({})
     @Operation(
             summary = "Show my groups",
-            description = "The groups of the signed-in teacher, the oldest first, all in one answer without pages.")
+            description = "Returns the groups of the signed-in teacher, the oldest first, all in one answer without "
+                    + "pages. Only teachers may use it.")
     public List<GroupInListResponse> ownGroups(Authentication authentication) {
         return teacherGroups.ownGroups(SignedInUser.from(authentication).id()).stream()
                 .map(GroupInListResponse::from)
@@ -75,41 +83,47 @@ public class GroupController {
     }
 
     @GetMapping("/{id}")
+    @ApiResponse(responseCode = "200", description = "The group with its invitation and members.")
     @Refuses({ErrorCode.NOT_FOUND})
     @Operation(
             summary = "Show a group",
-            description = "A group of the signed-in teacher with its invitation, also one whose time has passed; a "
-                    + "revoked invitation is null. A group of another teacher is answered 404 common.not-found like "
-                    + "one that does not exist, and the attempt is written to the event log.")
-    public GroupResponse ownGroup(@PathVariable String id, Authentication authentication) {
+            description = "Returns a group of the signed-in teacher with its invitation and members. Only the "
+                    + "teacher's own groups are found. Only teachers may use it.")
+    public GroupResponse ownGroup(
+            @Parameter(description = GROUP) @PathVariable String id, Authentication authentication) {
         return GroupResponse.from(
                 teacherGroups.ownGroup(SignedInUser.from(authentication).id(), id));
     }
 
     @PatchMapping("/{id}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
+    @ApiResponse(responseCode = "204", description = "The group has the new name.")
     @Refuses({ErrorCode.BAD_REQUEST, ErrorCode.NOT_FOUND})
     @Operation(
             summary = "Rename a group",
-            description = "The name is required: not empty and at most 100 characters, otherwise the answer names the "
-                    + "reason of the field name. A group of another teacher is answered 404 common.not-found like one "
-                    + "that does not exist, and the attempt is written to the event log.")
+            description = "Gives the group a new name. Only the teacher's own groups are found. Only teachers "
+                    + "may use it.")
     public void rename(
-            @PathVariable String id, @RequestBody GroupNameChangeRequest body, Authentication authentication) {
+            @Parameter(description = GROUP) @PathVariable String id,
+            @RequestBody GroupNameChangeRequest body,
+            Authentication authentication) {
         teacherGroups.rename(SignedInUser.from(authentication).id(), id, body.name());
     }
 
     // As at the creation of a group: the annotation is for the API description.
     @PostMapping("/{id}/invitations")
     @ResponseStatus(HttpStatus.CREATED)
+    @ApiResponse(
+            responseCode = "201",
+            description = "The new invitation with its code and the moment it stops working.")
     @Refuses({ErrorCode.NOT_FOUND})
     @Operation(
             summary = "Renew the invitation",
-            description = "Revokes the invitation the group has and gives the group a new code, which works for the "
-                    + "time set on the server; the earlier code stops working at once. A group of another teacher is "
-                    + "answered 404 common.not-found like one that does not exist, and the attempt is written to the "
-                    + "event log.")
-    public ResponseEntity<InvitationResponse> renewInvitation(@PathVariable String id, Authentication authentication) {
+            description = "Gives the group a new invitation code and revokes the earlier one at once. The new code "
+                    + "works for the time set on the server. Only the teacher's own groups are found. Only teachers "
+                    + "may use it.")
+    public ResponseEntity<InvitationResponse> renewInvitation(
+            @Parameter(description = GROUP) @PathVariable String id, Authentication authentication) {
         CurrentInvitation invitation =
                 teacherGroups.renewInvitation(SignedInUser.from(authentication).id(), id);
         return ResponseEntity.created(URI.create(ADDRESS + "/" + id + "/invitations/current"))
@@ -118,26 +132,31 @@ public class GroupController {
 
     @DeleteMapping("/{id}/invitations/current")
     @ResponseStatus(HttpStatus.NO_CONTENT)
+    @ApiResponse(responseCode = "204", description = "The invitation is revoked.")
     @Refuses({ErrorCode.NOT_FOUND})
     @Operation(
             summary = "Revoke the invitation",
-            description = "The code of the group stops working; when the invitation is revoked already, nothing "
-                    + "changes and the answer is the same. A group of another teacher is answered 404 "
-                    + "common.not-found like one that does not exist, and the attempt is written to the event log.")
-    public void revokeInvitation(@PathVariable String id, Authentication authentication) {
+            description = "Stops the invitation code of the group from working. When the invitation is revoked "
+                    + "already, nothing changes and the answer is the same. Only the teacher's own groups are found. "
+                    + "Only teachers may use it.")
+    public void revokeInvitation(
+            @Parameter(description = GROUP) @PathVariable String id, Authentication authentication) {
         teacherGroups.revokeInvitation(SignedInUser.from(authentication).id(), id);
     }
 
     @DeleteMapping("/{id}/members/{memberId}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
+    @ApiResponse(responseCode = "204", description = "The learner is out of the group.")
     @Refuses({ErrorCode.NOT_FOUND})
     @Operation(
             summary = "Remove a learner from a group",
-            description = "The member is named by the short value of the learning link from the list of members. When "
-                    + "it was the last group of the teacher in this language for that learner, the learning link ends. "
-                    + "A learner who is not in the group is answered 404 common.not-found; a group of another teacher "
-                    + "is answered the same, and the attempt is written to the event log.")
-    public void removeMember(@PathVariable String id, @PathVariable String memberId, Authentication authentication) {
+            description = "Takes the learner out of the group. When it was the last group of the teacher in this "
+                    + "language for that learner, the learning link ends. Only the teacher's own groups are found. "
+                    + "Only teachers may use it.")
+    public void removeMember(
+            @Parameter(description = GROUP) @PathVariable String id,
+            @Parameter(description = MEMBER) @PathVariable String memberId,
+            Authentication authentication) {
         teacherGroups.removeMember(SignedInUser.from(authentication).id(), id, memberId);
     }
 }

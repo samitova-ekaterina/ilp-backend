@@ -27,7 +27,7 @@ import org.springframework.http.HttpMethod;
 import org.springframework.stereotype.Component;
 import org.springframework.web.method.HandlerMethod;
 
-/** Adds to the API description what holds for every address: the request number, the error body, the refusals. */
+/** Completes the API description with the request number, the error body and the refusals of every address. */
 @Component
 public class ApiDescriptionCustomizer implements GlobalOpenApiCustomizer, OperationCustomizer {
 
@@ -72,7 +72,7 @@ public class ApiDescriptionCustomizer implements GlobalOpenApiCustomizer, Operat
         // "default" stands for every status that has no description of its own: all errors share one body.
         operation
                 .getResponses()
-                .addApiResponse("default", errorResponse("Any error. The body is the same for every status."));
+                .addApiResponse("default", errorResponse("Any error, with the same body for every status."));
         List<ErrorCode> noRight = new ArrayList<>();
         if (!OpenAddresses.isOpen(HttpMethod.valueOf(method.name()), address)) {
             addCommon(operation, "401", List.of(ErrorCode.UNAUTHENTICATED));
@@ -136,7 +136,7 @@ public class ApiDescriptionCustomizer implements GlobalOpenApiCustomizer, Operat
     private static Parameter tokenHeader() {
         return new HeaderParameter()
                 .name(TOKEN_HEADER)
-                .description("The anti-forgery token: the value of the XSRF-TOKEN cookie that the server has given.")
+                .description("The anti-forgery token, the value of the XSRF-TOKEN cookie that the server has given.")
                 .required(true)
                 .schema(typed("string"));
     }
@@ -150,7 +150,7 @@ public class ApiDescriptionCustomizer implements GlobalOpenApiCustomizer, Operat
 
     private static Header requestIdHeader() {
         return new Header()
-                .description("The number the server gave to this request. The log lines of the request carry it too.")
+                .description("The number the server gave to this request.")
                 .required(true)
                 .schema(typed("string"));
     }
@@ -218,7 +218,7 @@ public class ApiDescriptionCustomizer implements GlobalOpenApiCustomizer, Operat
         violation.addProperty("code", typed("string").description("The permanent name of the reason."));
         violation.setRequired(List.of("field", "code"));
 
-        Schema<?> errors = typed("array").description("Only when the input is invalid: what to correct.");
+        Schema<?> errors = typed("array").description("What to correct, only when the input is invalid.");
         errors.setItems(violation);
 
         Schema<?> problem = typed("object");

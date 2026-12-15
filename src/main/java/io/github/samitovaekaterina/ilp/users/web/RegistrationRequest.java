@@ -11,27 +11,29 @@ import jakarta.validation.constraints.Size;
 public record RegistrationRequest(
         @NotBlank @Email @Size(max = 254) String email,
 
-        @Schema(description = "From 15 to 128 characters; a password from known leaks is refused.") @NotBlank
+        @Schema(description = "From 15 to 128 characters, and a password from known leaks is refused.") @NotBlank
         String password,
 
         @Schema(description = "The code of a country from the list of countries.") @NotBlank
         String countryCode,
 
-        @Schema(description = "14-17 or adult; the value below-consent-age is refused with a reason of the same name.")
+        @Schema(
+                description = "14-17 or adult, and the value below-consent-age is refused with a reason of the same "
+                        + "name.")
         @NotBlank
         String ageGroup,
 
-        @Schema(description = "Needed only for the group 14-17; for adults it is not read.")
+        @Schema(description = "Needed only for the group 14-17 and not read for adults.")
         Integer birthYear,
 
-        @Schema(description = "Needed only for the group 14-17; for adults it is not read.")
+        @Schema(description = "Needed only for the group 14-17 and not read for adults.")
         Integer birthMonth,
 
-        @Schema(description = "learner or teacher; a person from the group 14-17 does not register as a teacher.")
+        @Schema(description = "learner or teacher, and a user from the group 14-17 does not register as a teacher.")
         @NotBlank
         String role,
 
-        @Schema(description = "The number of the policy version in force; an outdated number is refused.") @NotBlank
+        @Schema(description = "The number of the policy version in force, and an outdated number is refused.") @NotBlank
         String acceptedPolicyVersion,
 
         @NotNull Boolean statisticsConsent,
@@ -40,7 +42,7 @@ public record RegistrationRequest(
         String interfaceLanguage,
 
         @Schema(
-                description = "The name of a time zone, such as Europe/Vilnius; an offset such as +02:00 is not "
+                description = "The name of a time zone, such as Europe/Vilnius, and an offset such as +02:00 is not "
                         + "accepted.")
         @NotBlank
         String timeZone) {

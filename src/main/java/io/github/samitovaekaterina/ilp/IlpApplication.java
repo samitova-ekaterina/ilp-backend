@@ -12,8 +12,8 @@ import org.springframework.boot.autoconfigure.SpringBootApplication;
                 @Info(
                         title = "ILP API",
                         version = "v1",
-                        description =
-                                "Interactive learning from PDF materials: exercises and adaptive spaced repetition."))
+                        description = "Interactive learning from PDF materials, with exercises and adaptive spaced "
+                                + "repetition."))
 public class IlpApplication {
 
     public static void main(String[] args) {

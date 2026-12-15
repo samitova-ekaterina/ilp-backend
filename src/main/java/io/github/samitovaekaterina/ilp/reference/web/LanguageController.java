@@ -3,6 +3,7 @@ package io.github.samitovaekaterina.ilp.reference.web;
 import io.github.samitovaekaterina.ilp.common.web.Refuses;
 import io.github.samitovaekaterina.ilp.reference.service.LanguageService;
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import java.util.List;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -22,11 +23,11 @@ public class LanguageController {
     }
 
     @GetMapping
+    @ApiResponse(responseCode = "200", description = "The list of languages, sorted by name.")
     @Refuses({})
     @Operation(
             summary = "List the languages",
-            description = "The languages from which the language of the screen is chosen at registration and in the "
-                    + "settings.")
+            description = "Returns the languages of the screen to choose from at registration and in the settings.")
     public List<LanguageResponse> findAll() {
         return languageService.findAll().stream().map(LanguageResponse::from).toList();
     }

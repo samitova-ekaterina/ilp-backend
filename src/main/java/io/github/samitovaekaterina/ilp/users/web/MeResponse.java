@@ -13,7 +13,7 @@ public record MeResponse(
 
         @Schema(
                 types = {"string", "null"},
-                description = "Null until the person has entered a name.")
+                description = "Null until the user has entered a name.")
         String displayName,
 
         @Schema(description = "The words learner and teacher.")
@@ -27,9 +27,7 @@ public record MeResponse(
 
         boolean emailConfirmed,
 
-        @Schema(
-                description = "true: the person has come of age, and the question about the consent to statistics is "
-                        + "asked anew.")
+        @Schema(description = "True when the user has come of age and is asked about the consent to statistics anew.")
         boolean statisticsConsentQuestionPending,
 
         @Schema(description = "Whether the consent to statistics is in force now.")

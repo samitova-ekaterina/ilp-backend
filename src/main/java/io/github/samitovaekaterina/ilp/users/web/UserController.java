@@ -9,6 +9,7 @@ import io.github.samitovaekaterina.ilp.common.web.Refuses;
 import io.github.samitovaekaterina.ilp.users.service.ProfileService;
 import io.github.samitovaekaterina.ilp.users.service.RegistrationService;
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
@@ -49,13 +50,13 @@ public class UserController {
     // The annotation tells the API description the code of the answer; the answer itself is built below.
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
+    @ApiResponse(responseCode = "201", description = "The account is created and the user is signed in.")
     @Refuses({ErrorCode.BAD_REQUEST, ErrorCode.EMAIL_TAKEN, ErrorCode.TOO_MANY_ATTEMPTS})
     @Operation(
             summary = "Register",
-            description = "Creates the account with its consents and signs the person in at once; a letter with the "
-                    + "confirmation link follows. A taken address is answered 409 user.email-taken and its owner gets "
-                    + "a letter about the attempt, repeated attempts with it are answered 429 with Retry-After in "
-                    + "seconds; the registration and the refusals 409 and 429 are written to the event log.")
+            description = "Creates the account with its consents and signs the user in at once. The earlier session "
+                    + "of this browser ends, and the anti-forgery token is replaced. A letter with the confirmation "
+                    + "link follows. When the address is taken, its owner gets a letter about the attempt.")
     public ResponseEntity<Void> register(
             @Valid @RequestBody RegistrationRequest body,
             BindingResult checkOfTheForm,
@@ -70,11 +71,12 @@ public class UserController {
 
     // The roles are the ones collected at sign-in and kept in the session; the rest is read from the database.
     @GetMapping("/me")
+    @ApiResponse(responseCode = "200", description = "The account of the signed-in user.")
     @Refuses({})
     @Operation(
-            summary = "Show the signed-in person",
-            description = "What the person of the session sees about the own account: the address and whether it is "
-                    + "confirmed, the name, the roles and the settings.")
+            summary = "Show the signed-in user",
+            description = "Returns the e-mail address and its confirmation, the name, the roles and the settings of "
+                    + "the signed-in user.")
     public MeResponse findMe(Authentication authentication) {
         SignedInUser signedIn = SignedInUser.from(authentication);
         return MeResponse.from(profileService.findProfile(signedIn.id()), signedIn.roles());

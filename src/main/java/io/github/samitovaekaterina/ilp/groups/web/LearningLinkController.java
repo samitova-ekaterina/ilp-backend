@@ -4,6 +4,7 @@ import io.github.samitovaekaterina.ilp.common.security.SignedInUser;
 import io.github.samitovaekaterina.ilp.common.web.Refuses;
 import io.github.samitovaekaterina.ilp.groups.service.LearningLinks;
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import java.util.List;
 import org.springframework.security.core.Authentication;
@@ -22,11 +23,12 @@ public class LearningLinkController {
     }
 
     @GetMapping("/api/v1/learning-links")
+    @ApiResponse(responseCode = "200", description = "The list of the open learning links of the user.")
     @Refuses({})
     @Operation(
             summary = "Show my learning links",
-            description = "The open learning links in which the signed-in person learns, the oldest first, each with "
-                    + "its teacher and the groups it is in now; links that have ended are not shown.")
+            description = "Returns the open learning links of the signed-in user, the oldest first, each with its "
+                    + "teacher and groups. Links that have ended are not shown.")
     public List<LearningLinkResponse> ownLinks(Authentication authentication) {
         return learningLinks.ownLinks(SignedInUser.from(authentication).id()).stream()
                 .map(LearningLinkResponse::from)

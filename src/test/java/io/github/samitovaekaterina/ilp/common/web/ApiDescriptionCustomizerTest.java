@@ -57,7 +57,7 @@ class ApiDescriptionCustomizerTest {
         customizer.customise(description);
 
         ApiResponse error = answers(description, OPEN, PathItem.HttpMethod.GET).get("default");
-        assertThat(error.getDescription()).isEqualTo("Any error. The body is the same for every status.");
+        assertThat(error.getDescription()).isEqualTo("Any error, with the same body for every status.");
         assertThatItHasTheErrorBody(error);
     }
 

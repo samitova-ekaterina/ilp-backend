@@ -120,3 +120,23 @@ The names of errors are kept in one place, the enum `ErrorCode`. The response ne
 The generated description of the API shows both rules for every operation: the `X-Request-Id` header on every response and the error body as the `default` response, which stands for every status without a description of its own. They are added in one place, the class `ApiDescriptionCustomizer`, so a new address gets them without any extra code.
 
 Every address names its own refusals in the annotation `@Refuses`, such as `@Refuses({ErrorCode.NOT_FOUND})`. An address without them has `@Refuses({})`. `ApiDescriptionCustomizer` writes each of them under its status, with the name and the text from `ErrorCode`. The common 401 and 403 are not named there: the class adds them itself. A `429` answer also describes the `Retry-After` header. A test fails when an address has no `@Refuses` or names a common refusal in it.
+
+## Descriptions
+
+Every address has a summary and a description. The summary is a label in the imperative without a full stop, at most 60 characters: "Join a group".
+
+The description begins with what the address does and does not repeat the summary. Then it names only what the client sees: a role that changes, a letter that goes out, a name that is saved, a condition before the call.
+
+A description has at most 60 words, a sentence at most 20.
+
+Every response is described. A success says what comes back or what happened. A refusal stands under its own code with the name and the text from `ErrorCode`, as the answers 401 and 403 do.
+
+Every parameter is described. A field is described only when it may be refused or its name leaves its meaning, format or unit unclear. The description of a success, a parameter or a field is one sentence.
+
+In these texts, parts of a sentence are joined by words, not by a colon or a semicolon. Only a refusal has a colon, between its name and its text.
+
+The one who works with the application is "the user"; the roles are "learner" and "teacher". The words "person", "people", "This method", "This class", "This endpoint", "e.g." and "i.e." are not used; "personal" is allowed.
+
+`@Operation` holds the summary and the description, `@ApiResponse` a success, `@Parameter` a parameter and `@Schema` a field.
+
+The descriptions of classes and methods in the code follow [the code conventions](code-conventions.md).
