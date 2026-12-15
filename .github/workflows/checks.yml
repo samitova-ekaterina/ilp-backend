@@ -10,8 +10,46 @@ permissions:
   contents: read
 
 jobs:
+  changes:
+    name: Changed files
+    # The first job: when only .md files changed, the jobs that check the code are skipped; anything unclear runs all of them.
+    runs-on: ubuntu-latest
+    outputs:
+      markdown-only: ${{ steps.read.outputs.markdown-only }}
+    steps:
+      - name: Check out the code
+        uses: actions/checkout@v6
+        with:
+          # The whole history: the head before the push and the commit where the branch left the target branch must be at hand.
+          fetch-depth: 0
+      - name: Set up Java 25
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '25'
+      - name: Read the changed files
+        id: read
+        env:
+          PUSH_BEFORE: ${{ github.event.before }}
+          REQUEST_BASE: ${{ github.event.pull_request.base.sha }}
+          REQUEST_HEAD: ${{ github.event.pull_request.head.sha }}
+        # The job Pipeline steps tests the script.
+        run: bash .github/scripts/changed-files.sh
+      - name: Write the results to the summary of the run and to the log
+        if: always()
+        # bash with pipefail: tee must not hide a failure of the script
+        shell: bash
+        env:
+          READ: ${{ steps.read.outcome }}
+          MARKDOWN_ONLY: ${{ steps.read.outputs.markdown-only }}
+          REASON: ${{ steps.read.outputs.reason }}
+        run: java .github/scripts/RunSummary.java changes | tee -a "$GITHUB_STEP_SUMMARY"
+
   style:
     name: Code style
+    needs: changes
+    # Skipped when only .md files changed; the jobs that wait for this one are skipped with it.
+    if: ${{ needs.changes.outputs.markdown-only != 'true' }}
     runs-on: ubuntu-latest
     steps:
       - name: Check out the code
@@ -242,24 +280,41 @@ jobs:
         with:
           distribution: temurin
           java-version: '25'
+      - name: Take the application file of the job Build
+        # The image packs the file built once in this run instead of building the application a second time inside Docker.
+        uses: actions/download-artifact@v8
+        with:
+          name: application
+          path: build/libs
       - name: Build the image
         id: build
         # The label links the image to this repository in the registry; the time of the build goes to the summary.
         run: |
-          set -o pipefail
-          for attempt in 1 2 3; do
-            start=$(date +%s)
-            if docker build --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" --tag "$IMAGE:$GITHUB_SHA" . 2>&1 | tee "$RUNNER_TEMP/build.log"; then
-              echo "seconds=$(( $(date +%s) - start ))" >> "$GITHUB_OUTPUT"
-              exit 0
-            fi
-            # Only a download refused for too many requests is worth another try; any other error is in the recipe or the code.
-            if [ "$attempt" -eq 3 ] || ! grep -q -i -e 'code 429' -e 'code: 429' -e 'toomanyrequests' -e 'too many requests' "$RUNNER_TEMP/build.log"; then
-              exit 1
-            fi
-            echo "Attempt $attempt of 3: a download was refused for too many requests; the next attempt starts in a minute."
-            sleep 60
-          done
+          start=$(date +%s)
+          docker build --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" --tag "$IMAGE:$GITHUB_SHA" .
+          echo "seconds=$(( $(date +%s) - start ))" >> "$GITHUB_OUTPUT"
+      - name: Check that the image starts the application
+        id: start
+        # Without settings the application begins to start and then stops; its first line and no missing class show that the layers fit together.
+        run: |
+          docker run --detach --name start-check "$IMAGE:$GITHUB_SHA" > /dev/null
+          code=$(timeout 120 docker wait start-check) || code=timeout
+          docker logs start-check > "$RUNNER_TEMP/start.log" 2>&1
+          docker rm --force start-check > /dev/null
+          cat "$RUNNER_TEMP/start.log"
+          if [ "$code" = timeout ] || [ "$code" = 0 ]; then
+            echo "Without settings the application had to stop with an error within 120 seconds (result: $code)."
+            exit 1
+          fi
+          if ! grep -q 'Starting IlpApplication' "$RUNNER_TEMP/start.log"; then
+            echo "The image did not start the application: the log above has no line of its start."
+            exit 1
+          fi
+          if grep -q -e 'ClassNotFoundException' -e 'NoClassDefFoundError' "$RUNNER_TEMP/start.log"; then
+            echo "A class is missing from the image: see the log above."
+            exit 1
+          fi
+          echo "The image started the application; without settings it stopped, as expected."
       - name: Save the image for the job that publishes it
         if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/develop' }}
         run: docker save --output image.tar "$IMAGE:$GITHUB_SHA"
@@ -277,11 +332,14 @@ jobs:
         env:
           BUILD: ${{ steps.build.outcome }}
           BUILD_SECONDS: ${{ steps.build.outputs.seconds }}
+          START: ${{ steps.start.outcome }}
         run: java .github/scripts/RunSummary.java image | tee -a "$GITHUB_STEP_SUMMARY"
 
   pipeline-steps:
     name: Pipeline steps
-    # Tests the scripts of the jobs Publish the image and Move the tag develop without the registry of GitHub and without a key; it needs no build.
+    # Tests the scripts of the pipeline without the registry of GitHub and without a key; it needs no build.
+    needs: changes
+    if: ${{ needs.changes.outputs.markdown-only != 'true' }}
     runs-on: ubuntu-latest
     env:
       # Fixed versions: a version once published on npm cannot be replaced.
@@ -320,12 +378,19 @@ jobs:
           fi
           echo "$RUNNER_TEMP/pipeline-tools/bats/node_modules/.bin" >> "$GITHUB_PATH"
           echo "BATS_LIB_PATH=$RUNNER_TEMP/pipeline-tools/bats/node_modules" >> "$GITHUB_ENV"
-      - name: Test the steps with a fake docker command
-        id: fake-docker
+      - name: Test the steps with fake docker, git and curl commands
+        id: fake-commands
         # These tests need no WireMock, so they run before it is downloaded.
         run: |
-          mkdir -p build/pipeline-tests/fake-docker
-          bats --print-output-on-failure --report-formatter junit --output build/pipeline-tests/fake-docker .github/tests/registry.bats .github/tests/find-image.bats .github/tests/publish-image.bats .github/tests/move-develop-tag.bats
+          mkdir -p build/pipeline-tests/fake-commands
+          bats --print-output-on-failure --report-formatter junit --output build/pipeline-tests/fake-commands .github/tests/registry.bats .github/tests/find-image.bats .github/tests/publish-image.bats .github/tests/choose-image.bats .github/tests/deploy.bats .github/tests/move-develop-tag.bats
+      - name: Test the choice of the jobs with real git and the rule of All checks
+        id: run-rules
+        # These tests need neither docker nor WireMock; they run also when the tests before them have failed.
+        if: ${{ !cancelled() }}
+        run: |
+          mkdir -p build/pipeline-tests/run-rules
+          bats --print-output-on-failure --report-formatter junit --output build/pipeline-tests/run-rules .github/tests/changed-files.bats .github/tests/all-checks.bats
       - name: Download WireMock
         id: wiremock
         if: ${{ !cancelled() && env.WIREMOCK_VERSION != '' }}
@@ -369,23 +434,24 @@ jobs:
     name: All checks
     # The one job a branch rule looks at: it runs also when another job has failed or was skipped.
     if: always()
-    needs: [style, build, tests, mutation, libraries, image, pipeline-steps]
+    needs: [changes, style, build, tests, mutation, libraries, image, pipeline-steps]
     runs-on: ubuntu-latest
     steps:
-      - name: Fail when any other job is not green
+      - name: Check out the code
+        uses: actions/checkout@v6
+      - name: Fail when the results of the other jobs break the rule
         env:
           RESULTS: ${{ toJSON(needs) }}
-        run: |
-          echo "$RESULTS" | jq -r 'to_entries[] | "\(.key): \(.value.result)"'
-          echo "$RESULTS" | jq -e 'all(.[]; .result == "success")' > /dev/null
+        # Only .md files changed: Changed files green and every other job skipped; otherwise every job green. The job Pipeline steps tests the script.
+        run: bash .github/scripts/all-checks.sh
 
   publish:
     name: Publish the image
-    # After the final check: only a commit whose checks are all green reaches the registry.
-    needs: all-checks
-    if: ${{ github.event_name == 'push' && (github.ref == 'refs/heads/develop' || startsWith(github.ref, 'refs/tags/v')) }}
+    # After the final check: only a commit whose checks are all green reaches the registry. A commit that changes only .md files gets no image.
+    needs: [changes, all-checks]
+    if: ${{ github.event_name == 'push' && (github.ref == 'refs/heads/develop' || startsWith(github.ref, 'refs/tags/v')) && needs.changes.outputs.markdown-only != 'true' }}
     runs-on: ubuntu-latest
-    # One of the two jobs that may write to the registry of GitHub: this one writes images, the next one only the tag develop.
+    # One of the two jobs that may write to the registry of GitHub: this one writes images, the job Deploy to Render only the tag develop.
     permissions:
       contents: read
       packages: write
@@ -435,7 +501,7 @@ jobs:
           echo "$TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
           # The login is removed when the step ends, also after an error.
           trap 'docker logout ghcr.io > /dev/null || true' EXIT
-          # A push only after the answer that the image is missing; the tag develop is set by the next job. The job Pipeline steps tests the script.
+          # A push only after the answer that the image is missing; the tag develop is set after the deployment. The job Pipeline steps tests the script.
           bash .github/scripts/publish-image.sh
       - name: Write the results to the summary of the run and to the log
         if: always()
@@ -451,22 +517,29 @@ jobs:
           AGAIN: ${{ steps.publish.outputs.again }}
         run: java .github/scripts/RunSummary.java publish | tee -a "$GITHUB_STEP_SUMMARY"
 
-  develop-tag:
-    name: Move the tag develop
+  deploy:
+    name: Deploy to Render
     # After a push to develop, one job at a time: GitHub runs the jobs of this group one after another and replaces a waiting job
-    # with a newer one; each job picks the commit anew, so the tag ends on the newest commit of develop whose image is published.
+    # with a newer one; each job picks the commit anew, deploys its image and only then moves the tag develop.
     needs: publish
     if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/develop' }}
     concurrency:
-      group: tag-develop
+      group: deploy-develop
       cancel-in-progress: false
     runs-on: ubuntu-latest
+    # The GitHub environment deployed lets only develop deploy, holds the deploy address and lists every deployment of the server.
+    environment:
+      name: deployed
+      url: ${{ env.SERVICE }}
+    # Up to 6 minutes for the request to Render, 20 for the new version, a few for the choice and the tag; deploy.bats checks the sum.
+    timeout-minutes: 40
     # Writes only the tag develop in the registry of GitHub.
     permissions:
       contents: read
       packages: write
     env:
       IMAGE: ghcr.io/${{ github.repository }}
+      SERVICE: https://ilp-backend-7jv7.onrender.com
     steps:
       - name: Check out the code
         uses: actions/checkout@v6
@@ -475,9 +548,9 @@ jobs:
         with:
           distribution: temurin
           java-version: '25'
-      - name: Set the tag develop on the image of the newest commit of develop whose checks are green
-        id: tag
-        # The key of this run is given only to this step; GitHub creates it for every run, nothing is stored.
+      - name: Choose the image of the newest commit of develop whose checks are green
+        id: choose
+        # The key of this run is given only to this step and to the step that sets the tag; GitHub creates it for every run.
         env:
           TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
@@ -485,15 +558,42 @@ jobs:
           # The login is removed when the step ends, also after an error.
           trap 'docker logout ghcr.io > /dev/null || true' EXIT
           # The newest commits of develop are asked about one by one, like the lookup before a push; the job Pipeline steps tests the script.
+          bash .github/scripts/choose-image.sh
+      - name: Deploy the image on Render and wait for the new version
+        id: deploy
+        env:
+          COMMIT: ${{ steps.choose.outputs.commit }}
+          ADDRESS: ${{ steps.choose.outputs.address }}
+          # The deploy address of Render holds a key: it is given only to this step, which runs no action of anyone else.
+          DEPLOY_HOOK: ${{ secrets.RENDER_DEPLOY_HOOK }}
+        # The job Pipeline steps tests the script.
+        run: bash .github/scripts/deploy.sh
+      - name: Set the tag develop on the deployed image
+        id: tag
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          COMMIT: ${{ steps.choose.outputs.commit }}
+          ADDRESS: ${{ steps.choose.outputs.address }}
+        run: |
+          echo "$TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          # The login is removed when the step ends, also after an error.
+          trap 'docker logout ghcr.io > /dev/null || true' EXIT
+          # Only after the new version answers: the tag names an image that has started on Render. The job Pipeline steps tests the script.
           bash .github/scripts/move-develop-tag.sh
       - name: Write the results to the summary of the run and to the log
         if: always()
         # bash with pipefail: tee must not hide a failure of the script
         shell: bash
         env:
+          CHOOSE: ${{ steps.choose.outcome }}
+          COMMIT: ${{ steps.choose.outputs.commit }}
+          ADDRESS: ${{ steps.choose.outputs.address }}
+          DEPLOY: ${{ steps.deploy.outcome }}
+          REQUEST: ${{ steps.deploy.outputs.deploy }}
+          DEPLOY_ID: ${{ steps.deploy.outputs.id }}
+          WAITED: ${{ steps.deploy.outputs.waited }}
+          HEALTH: ${{ steps.deploy.outputs.health }}
           TAG: ${{ steps.tag.outcome }}
           ATTEMPT: ${{ steps.tag.outputs.attempt }}
           DEVELOP: ${{ steps.tag.outputs.develop }}
-          COMMIT: ${{ steps.tag.outputs.commit }}
-          ADDRESS: ${{ steps.tag.outputs.address }}
-        run: java .github/scripts/RunSummary.java develop-tag | tee -a "$GITHUB_STEP_SUMMARY"
+        run: java .github/scripts/RunSummary.java deploy | tee -a "$GITHUB_STEP_SUMMARY"

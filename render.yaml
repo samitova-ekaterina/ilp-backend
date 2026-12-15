@@ -2,12 +2,15 @@
 services:
   - type: web
     name: ilp-backend
-    runtime: docker
+    # A ready image from the registry, not a build on the platform: the pipeline deploys each new image by its checksum.
+    runtime: image
+    image:
+      # The moving tag: a Blueprint sync deploys the image that it names at that minute.
+      url: ghcr.io/samitova-ekaterina/ilp-backend:develop
     plan: free
     region: frankfurt
     # The check that does not query the database: otherwise the regular checks would never let the database sleep.
     healthCheckPath: /actuator/health/liveness
-    autoDeployTrigger: checksPass
     envVars:
       - key: SPRING_PROFILES_ACTIVE
         value: json-logs
@@ -24,4 +27,17 @@ services:
         sync: false
       # Not a secret, but another address in another environment: typed in the Render Dashboard as well.
       - key: ILP_SCREEN_ADDRESS
+        sync: false
+      # The file storage: typed in the Render Dashboard as well; the two keys are secrets.
+      - key: ILP_STORAGE_KIND
+        sync: false
+      - key: ILP_STORAGE_ENDPOINT
+        sync: false
+      - key: ILP_STORAGE_REGION
+        sync: false
+      - key: ILP_STORAGE_BUCKET
+        sync: false
+      - key: ILP_STORAGE_ACCESS_KEY
+        sync: false
+      - key: ILP_STORAGE_SECRET_KEY
         sync: false

@@ -83,9 +83,9 @@ The public address is `https://ilp-backend-7jv7.onrender.com`. It has no start p
 | [`/swagger-ui.html`](https://ilp-backend-7jv7.onrender.com/swagger-ui.html) | The description of the API |
 | [`/api/v1/languages`](https://ilp-backend-7jv7.onrender.com/api/v1/languages) | The first request of the API: the list of languages |
 
-- [`Dockerfile`](Dockerfile) builds the image: the first stage builds the application file with Gradle, the second holds only Java 25 and that file.
-- [`render.yaml`](render.yaml) describes the service for Render: the plan, the region, the health check and the names of the settings.
-- Render builds and starts a new version only when all checks of the commit have passed.
+- [`Dockerfile`](Dockerfile) builds the image from the application file in `build/libs`, so on a computer `./gradlew bootJar` comes first: the first stage splits the file into the layers of Spring Boot, the second holds only Java 25 and those layers and runs as an ordinary user.
+- [`render.yaml`](render.yaml) describes the service for Render: the image it runs, the plan, the region, the health check and the names of the settings.
+- Render builds nothing: after a push to `develop` with all checks green, the pipeline publishes the image to the GitHub registry, asks Render to run it by its checksum and waits until the new version answers. The deploy address is a secret of the GitHub environment `deployed`, which only `develop` may use. See [the pipeline](docs/pipeline.md).
 
 The service reads six values from the closed settings of the platform; none of them is in the repository:
 
@@ -123,7 +123,7 @@ At start-up the application applies the migrations as `ilp_owner` and then conne
 `./gradlew check` runs the check of the code format, the fast tests, the integration tests, the coverage check and the check of the licences of the libraries. The integration tests start PostgreSQL in a container, so Docker has to be running.
 
 - The coverage report is written to `build/reports/jacoco/test/html/index.html`. The build fails when less than 80 % of the lines are covered.
-- On GitHub the same checks run on every push, and the reports of a run are attached to it as files: [Checks](https://github.com/samitova-ekaterina/ilp-backend/actions/workflows/checks.yml?query=branch%3Adevelop).
+- On GitHub the same checks run on every push that changes more than `.md` files, and the reports of a run are attached to it as files: [Checks](https://github.com/samitova-ekaterina/ilp-backend/actions/workflows/checks.yml?query=branch%3Adevelop).
 - The rules of the tests, the other commands and the mutation tests are described in [`docs/testing-conventions.md`](docs/testing-conventions.md).
 
 ### What the tests do not cover
@@ -133,7 +133,7 @@ At start-up the application applies the migrations as `ilp_owner` and then conne
 | The real mail service Brevo | No test sends a letter: the integration tests put `RecordingMailService` in its place, and `BrevoMailServiceTest` answers the requests of the client with `MockRestServiceServer` |
 | The real service Have I Been Pwned | The integration tests use a stand-in to which no password is known, and `HibpLeakedPasswordServiceTest` starts WireMock in its place |
 | The limits for connecting to Brevo and to Have I Been Pwned | `BrevoConfigTest` and `HibpLeakedPasswordServiceTest` check only the limit for waiting for an answer. A server that keeps silent when a connection is opened cannot be imitated reliably: such an address may as well refuse at once |
-| The server on Render | The tests do not run against it. After a deploy Render only checks that the new version answers at `/actuator/health/liveness`; the load is measured separately, see [`docs/load-testing.md`](docs/load-testing.md) |
+| The server on Render | The tests do not run against it. After a deploy the pipeline only waits until the new version names its commit at `/actuator/info` and answers `UP` at `/actuator/health/readiness`, and Render checks `/actuator/health/liveness`; the load is measured separately, see [`docs/load-testing.md`](docs/load-testing.md) |
 | Changes that only an integration test would notice | The mutation tests run the fast tests only, so the report counts such a change as not noticed |
 | One change of the mutation tests in `TeacherGroups.java` | For an empty code of a language the method `languageOf` gives `0` instead of `null`. The empty code is already among the mistakes of the form, and the group is refused before the value is read, so no test can tell them apart |
 | The diagrams of the schema and the data dictionary | No test fails when they fall behind the migrations, and the program in `tools/database-docs` has no tests of its own. After a migration that changes the structure, `./gradlew databaseDocs` builds them anew and Git shows what changed, see [After a migration](tools/database-docs/README.md#after-a-migration) |
@@ -156,18 +156,18 @@ The rows follow the requirements of the Back-end rubric of the course. "Planned"
 | Global error handling | [`GlobalExceptionHandler`](src/main/java/io/github/samitovaekaterina/ilp/common/web/GlobalExceptionHandler.java): every error is answered in one format (RFC 9457) with a permanent name from [`ErrorCode`](src/main/java/io/github/samitovaekaterina/ilp/common/error/ErrorCode.java). The refusals of Spring Security reach the same handler through [`RefusalHandler`](src/main/java/io/github/samitovaekaterina/ilp/common/security/RefusalHandler.java) | Done |
 | Logging | On the platform every line is JSON in the ECS layout: the profile `json-logs` in [`application.yaml`](src/main/resources/application.yaml), switched on in [`render.yaml`](render.yaml). Every request gets a number that stands in each log line, in the `X-Request-Id` header and in the error body: [`RequestIdFilter`](src/main/java/io/github/samitovaekaterina/ilp/common/web/RequestIdFilter.java). Events and refusals of registration, sign-in and the changes of an account (the address, the password, the switches "I teach" and "I learn") are written by [`EventLog`](src/main/java/io/github/samitovaekaterina/ilp/common/log/EventLog.java). The events of groups and learning are written the same way; the list is in [Security](#security) | Done |
 | Production deployment | Render and Neon: [How the application is deployed](#how-the-application-is-deployed) | Done |
-| Test coverage | Unit, property-based, integration and architecture tests in [`src/test/`](src/test/); the threshold of 80 % of lines is checked on every push: [How to run the tests](#how-to-run-the-tests) | Done |
+| Test coverage | Unit, property-based, integration and architecture tests in [`src/test/`](src/test/); the threshold of 80 % of lines is checked on every push that changes more than `.md` files: [How to run the tests](#how-to-run-the-tests) | Done |
 
 ### General constraints
 
 | Requirement | Where to look | State |
 |---|---|---|
-| No paid libraries | [`docs/library-checks.md`](docs/library-checks.md): the licences of all libraries are compared with an allowed list on every push | Done |
+| No paid libraries | [`docs/library-checks.md`](docs/library-checks.md): the licences of all libraries are compared with an allowed list on every push that changes more than `.md` files | Done |
 | No vulnerable packages | The same document: Trivy scans the libraries packed into the application file, and a critical vulnerability fails the run | Done |
 | Version control | Git. Every piece of work is a branch and a pull request into `develop`: [pull requests](https://github.com/samitova-ekaterina/ilp-backend/pulls?q=is%3Apr), [issues](https://github.com/samitova-ekaterina/ilp-backend/issues), [milestones](https://github.com/samitova-ekaterina/ilp-backend/milestones) | Done |
 | JSON | Requests, responses and errors are JSON: [`docs/api-conventions.md`](docs/api-conventions.md#data) | Done |
-| Storing secrets | The repository holds no password, key or token. The application reads them from the environment variables listed in [How the application is deployed](#how-the-application-is-deployed) | Done |
-| Automatic deployment from the repository | Render builds the image from the [`Dockerfile`](Dockerfile) and starts a new version only when all checks of the commit have passed. The application applies the migrations at start-up | Done |
+| Storing secrets | The repository holds no password, key or token. The application reads them from the environment variables listed in [How the application is deployed](#how-the-application-is-deployed). The pipeline keeps its keys in GitHub Secrets: the key of SonarQube Cloud, and the deploy address of Render in the environment `deployed`, see [the pipeline](docs/pipeline.md#secrets-and-security) | Done |
+| Automatic deployment from the repository | After a push to `develop` with all checks green, the pipeline builds the image from the [`Dockerfile`](Dockerfile), publishes it and asks Render to run it, then waits until the new version answers. The application applies the migrations at start-up | Done |
 | No own encryption protocols | Passwords: Argon2id of Spring Security, [`PasswordEncoderConfig`](src/main/java/io/github/samitovaekaterina/ilp/common/security/PasswordEncoderConfig.java). Sessions: Spring Session, kept in the database. Anti-forgery token: Spring Security. See [Security](#security) | Done |
 | No outdated or educational-only libraries | Current releases of Spring Boot, Hibernate, Liquibase and the PostgreSQL driver: [`build.gradle`](build.gradle) | Done |
 | No stubs instead of a real API | Every address of the API works with the database; the integration tests run against a real PostgreSQL in a container | Done |
@@ -177,7 +177,7 @@ The rows follow the requirements of the Back-end rubric of the course. "Planned"
 
 | Requirement | Where to look | State |
 |---|---|---|
-| CI/CD practices | Now: the workflow [`checks.yml`](.github/workflows/checks.yml) runs on every push; it builds the image in every run and, when all checks are green, pushes the image of every commit of `develop` to the GitHub registry, tagged with the commit, and moves the tag `develop` to the image of the newest commit of `develop` whose checks are green; Render still builds its own image and deploys it after green checks; secrets come from the closed settings of the platform. Planned: Render takes the image from the registry and the pipeline starts the deployment, see [`docs/pipeline.md`](docs/pipeline.md) | Partly |
+| CI/CD practices | Now: the workflow [`checks.yml`](.github/workflows/checks.yml) runs on every push; a push or a pull request that changes only `.md` files skips the checks of the code. Every other run builds the image; after a push to `develop` with all checks green, it pushes the image to the GitHub registry, tagged with the commit, asks Render to run the image of the newest commit of `develop` that has one, waits until the new version answers and only then moves the tag `develop` to it. The secrets of the application come from the closed settings of the platform; the deploy address is a secret of the GitHub environment `deployed`. See [`docs/pipeline.md`](docs/pipeline.md) | Done |
 | Microservice architecture | The system is one application split into modules with checked borders | Not planned |
 | Asynchronous communication | No message queue: there is one application | Not planned |
 | Caching | A cache of the reference lists: [the task](https://github.com/samitova-ekaterina/ilp-backend/issues/420) | Planned |
@@ -185,7 +185,7 @@ The rows follow the requirements of the Back-end rubric of the course. "Planned"
 | Log management system | Now: structured logs with the number of the request. Planned: a stand with Elasticsearch and Kibana where the log is searched by the number of a request, see [the plan](docs/pipeline.md#the-maximum-requirements-the-state-and-the-plan) | Partly |
 | Request tracing | The number of a request follows it through the whole application: every log line, the response header and the error body. There is one application, so a request does not pass between services | Done for one application |
 | Alerting | Messages in Teams about the result of a run and of a deployment, see [the plan](docs/pipeline.md#the-maximum-requirements-the-state-and-the-plan) | Planned |
-| Quality gates | Code format, static analysis with SonarQube Cloud, tests, coverage of at least 80 %, mutation tests with a threshold of 80 %, licences and vulnerabilities, the build of the container image and the tests of the scripts that publish it. Merging into `develop` or `main` requires a successful `All checks` job. For pull requests from this repository into `develop`, that job also requires the SonarQube Cloud quality gate to pass. Render deploys a new version only when all checks of the commit have passed. See [the pipeline](docs/pipeline.md) | Done |
+| Quality gates | Code format, static analysis with SonarQube Cloud, tests, coverage of at least 80 %, mutation tests with a threshold of 80 %, licences and vulnerabilities, the build of the container image and the tests of the scripts that publish and deploy it. Merging into `develop` or `main` requires a successful `All checks` job. For pull requests from this repository into `develop`, that job also requires the SonarQube Cloud quality gate to pass. When a pull request changes only `.md` files, these checks are skipped, and `All checks` passes after the job that reads the changed files. The pipeline deploys a new version only when all checks of the commit have passed. See [the pipeline](docs/pipeline.md) | Done |
 
 ## Security
 
@@ -211,6 +211,6 @@ Registration, sign-in and their refusals, the confirmation and the correction of
 
 The project is in active development on the `develop` branch.
 
-- Implemented now: the server skeleton; registration, sign-in, sign-out and the request "who am I", with sessions kept in the database, a pause after failed attempts and a check of new passwords against leaked ones; the confirmation of the e-mail address and a new password by a letter; the settings of an account: the name, the language and the time zone, the password, the correction of the address, the switches "I teach" and "I learn" and the consent to statistics; groups of a teacher with an invitation by a code, joining a group by the code, leaving a group and removing a learner from it, the learning links of a learner; unit and integration tests of the server, mutation tests, a coverage threshold of 80 % checked on every push, all checks run in GitHub Actions.
+- Implemented now: the server skeleton; registration, sign-in, sign-out and the request "who am I", with sessions kept in the database, a pause after failed attempts and a check of new passwords against leaked ones; the confirmation of the e-mail address and a new password by a letter; the settings of an account: the name, the language and the time zone, the password, the correction of the address, the switches "I teach" and "I learn" and the consent to statistics; groups of a teacher with an invitation by a code, joining a group by the code, leaving a group and removing a learner from it, the learning links of a learner; unit and integration tests of the server, mutation tests, a coverage threshold of 80 % checked on every push that changes more than `.md` files, all checks run in GitHub Actions.
 - Planned: PDF upload and parsing, exercises and the revision calculation, with tests for each part. UI and end-to-end tests live in [ilp-frontend](https://github.com/samitova-ekaterina/ilp-frontend/tree/develop).
 - Each planned piece of work is an issue with sub-issues: [milestones](https://github.com/samitova-ekaterina/ilp-backend/milestones), [issues](https://github.com/samitova-ekaterina/ilp-backend/issues).

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Pushes the image of this commit unless the registry has it or adds a version tag to the published image,
-# and writes the address with the checksum. The tag develop is set by the next job: .github/scripts/move-develop-tag.sh.
+# and writes the address with the checksum. The tag develop is set after the deployment: .github/scripts/move-develop-tag.sh.
 # Tested by the job Pipeline steps: .github/tests/publish-image.bats.
 set -eu
 # shellcheck source-path=SCRIPTDIR source=registry.sh

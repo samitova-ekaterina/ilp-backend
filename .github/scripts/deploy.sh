@@ -1,0 +1,126 @@
+#!/usr/bin/env bash
+# Deploys the chosen image on Render by its checksum and waits for the new version: /actuator/info must name the commit
+# and the readiness check must answer UP, asked every 30 seconds for up to 20 minutes after Render accepts the request.
+# A service that already runs the commit is not deployed again. Writes how it went to the step output. Tested by the job
+# Pipeline steps: .github/tests/deploy.bats.
+set -eu
+
+# COMMIT and ADDRESS: picked by .github/scripts/choose-image.sh; SERVICE: the address of the server; DEPLOY_HOOK: the secret.
+commit="${COMMIT:-}"
+address="${ADDRESS:-}"
+wait_seconds=1200
+pause=30
+# A question to the server waits 20 seconds at most, and no longer than what is left of the 20 minutes.
+ask_seconds=20
+# A try of the request to Render waits a minute at most; no retry starts later than five minutes after the first try.
+try_seconds=60
+retry_seconds=300
+
+# one_object: succeeds when the text on its input is exactly one JSON object, with nothing before or after it.
+one_object() { jq -e -s 'length == 1 and (.[0] | type == "object")' > /dev/null 2>&1; }
+
+# json_of <path> <seconds> <HTTP codes>: the answer only if curl succeeds, the code is one of those given and it is one JSON object.
+json_of() {
+  local out code body
+  out=$(curl --silent --max-time "$2" --write-out '\n%{http_code}' "$SERVICE$1") || return 1
+  code=${out##*$'\n'}
+  body=${out%$'\n'*}
+  [[ " $3 " == *" $code "* ]] || return 1
+  one_object <<< "$body" || return 1
+  printf '%s' "$body"
+}
+
+# commit_of_service <seconds>: the commit that /actuator/info names, or nothing when the server gives no clear answer.
+commit_of_service() {
+  local body
+  body=$(json_of /actuator/info "$1" 200) || return 0
+  jq -r '.build | objects | .commit | strings' <<< "$body"
+}
+
+# seconds_left: how long the next question may take, 20 seconds at most and no more than the time left; fails when none is left.
+seconds_left() {
+  local left=$((deadline - $(date +%s)))
+  ((left > 0)) || return 1
+  echo $((left < ask_seconds ? left : ask_seconds))
+}
+
+# ready: succeeds when the server names the chosen commit and its readiness check answers UP; each question gets the time left.
+ready() {
+  local seconds body
+  seconds=$(seconds_left) || return 1
+  [[ "$(commit_of_service "$seconds")" = "$commit" ]] || return 1
+  seconds=$(seconds_left) || return 1
+  body=$(json_of /actuator/health/readiness "$seconds" 200) || return 1
+  [[ "$(jq -r '.status | strings' <<< "$body")" = UP ]]
+}
+
+if [[ ! "$commit" =~ ^[0-9a-f]{40}$ || ! "$address" =~ ^"$IMAGE"@sha256:[0-9a-f]{64}$ ]]; then
+  echo "The step got no image to deploy; nothing is deployed."
+  exit 1
+fi
+# A rerun, or a late run of an older commit, finds the service on the chosen commit already: Render is not asked again.
+if [[ "$(commit_of_service "$ask_seconds")" = "$commit" ]]; then
+  echo "The service already runs the commit $commit; Render is not asked to deploy it again."
+  echo "deploy=already" >> "$GITHUB_OUTPUT"
+else
+  # The deploy address holds a key: it is checked by its form and never printed.
+  form='^https://api\.render\.com/deploy/srv-[a-z0-9]+\?key=[^&[:space:]]+$'
+  if [[ ! "${DEPLOY_HOOK:-}" =~ $form ]]; then
+    echo "The secret RENDER_DEPLOY_HOOK is missing or is not a deploy address of Render; nothing is deployed."
+    exit 1
+  fi
+  encoded=$(jq -rn --arg value "$address" '$value | @uri')
+  # curl retries 408, 429, 500, 502, 503, 504, a timeout and a refused connection, no try after 5 minutes: a repeat does no harm.
+  status=0
+  answer=$(curl --silent --show-error --fail --max-time "$try_seconds" --retry 3 --retry-delay 30 \
+    --retry-max-time "$retry_seconds" --retry-connrefused --data '' "$DEPLOY_HOOK&imgURL=$encoded") || status=$?
+  if [[ "$status" -ne 0 ]]; then
+    echo "Render did not confirm the deployment (curl exit code $status); whether a deployment started is not known."
+    echo "deploy=unconfirmed" >> "$GITHUB_OUTPUT"
+    exit 1
+  fi
+  # Only a number of the form that Render gives, from an answer that is one JSON object, goes to the log and the summary.
+  id=""
+  if one_object <<< "$answer"; then
+    id=$(jq -r '.deploy | objects | .id | strings' <<< "$answer")
+  fi
+  if [[ ! "$id" =~ ^dep-[a-z0-9]+$ ]]; then
+    id=""
+  fi
+  echo "Render accepted the deployment of $address${id:+ as $id}."
+  echo "deploy=requested" >> "$GITHUB_OUTPUT"
+  if [[ -n "$id" ]]; then
+    echo "id=$id" >> "$GITHUB_OUTPUT"
+  fi
+fi
+
+# The 20 minutes count from the accepted request, or from the check that found the commit running: retries do not shorten them.
+start=$(date +%s)
+deadline=$((start + wait_seconds))
+# Each question gets the time left at most, and the last pause ends with the 20 minutes; a late start of curl is checked below.
+until ready; do
+  left=$((deadline - $(date +%s)))
+  if ((left <= 0)); then
+    echo "The new version did not answer within 20 minutes; when it does not start, Render keeps the version before."
+    exit 1
+  fi
+  sleep $((left < pause ? left : pause))
+done
+waited=$(($(date +%s) - start))
+# A question that curl started late can still end after the 20 minutes: such an answer does not count.
+if ((waited > wait_seconds)); then
+  echo "The new version answered only after $waited s, later than 20 minutes: the answer does not count, and the tag develop stays."
+  exit 1
+fi
+echo "The new version answers after $waited s: /actuator/info names $commit and the readiness check answers UP."
+echo "waited=$waited" >> "$GITHUB_OUTPUT"
+# The overall health is reported, not judged (from step 4 on it holds the file storage); its answer 503 with DOWN counts too.
+health=""
+if body=$(json_of /actuator/health "$ask_seconds" "200 503"); then
+  health=$(jq -r '.status | strings' <<< "$body")
+fi
+if [[ ! "$health" =~ ^[A-Z_]+$ ]]; then
+  health=""
+fi
+echo "The overall health of the server: ${health:-not read}."
+echo "health=${health:-unknown}" >> "$GITHUB_OUTPUT"
