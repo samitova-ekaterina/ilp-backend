@@ -5,7 +5,9 @@ import static io.github.samitovaekaterina.ilp.reference.TestLanguages.repository
 import static org.assertj.core.api.Assertions.assertThat;
 
 import io.github.samitovaekaterina.ilp.reference.model.Language;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import org.junit.jupiter.api.Test;
 
 class LanguageServiceTest {
@@ -43,5 +45,14 @@ class LanguageServiceTest {
     @Test
     void aRowNumberOfNoLanguageGivesNothing() {
         assertThat(service.findCodeById(99L)).isEmpty();
+    }
+
+    @Test
+    void anotherModuleGetsTheCodesOfSeveralLanguagesByTheirRowNumbersInOneReading() {
+        List<String> readings = new ArrayList<>();
+        LanguageService counted = new LanguageService(repositoryOf(readings::add, english, russian));
+
+        assertThat(counted.findCodesByIds(List.of(2L, 1L, 99L))).isEqualTo(Map.of(1L, "en", 2L, "ru"));
+        assertThat(readings).containsExactly("findByIdIn");
     }
 }

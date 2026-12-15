@@ -125,6 +125,9 @@ public final class TestRegistration {
     /** The numbers of the accounts whose rows were locked, in the order of the locks. */
     public final List<Long> lockedUsers = new ArrayList<>();
 
+    /** The readings of the table of languages by every service of the registration, each named by its method. */
+    public final List<String> languageReadings = new ArrayList<>();
+
     /** Set by a test: the work handed over to be done after the answer waits here until the test runs it. */
     public boolean preparationsWait;
 
@@ -247,8 +250,8 @@ public final class TestRegistration {
     }
 
     public LanguageService languages() {
-        return new LanguageService(
-                TestLanguages.repositoryOf(language(1, "en", "English"), language(ID_OF_RUSSIAN, "ru", "Russian")));
+        return new LanguageService(TestLanguages.repositoryOf(
+                languageReadings::add, language(1, "en", "English"), language(ID_OF_RUSSIAN, "ru", "Russian")));
     }
 
     /** The accounts on the same stand-ins: what the registration saves, the sign-in finds. */

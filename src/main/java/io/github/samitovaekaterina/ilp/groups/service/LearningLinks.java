@@ -30,6 +30,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.stream.Collectors;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 /** The one place that changes learning links and memberships; each method is one operation under the locks of rows. */
@@ -174,7 +175,8 @@ public class LearningLinks {
         endMembership(groupId, linkId);
     }
 
-    @Transactional(readOnly = true)
+    // All the reads of the answer see one snapshot: a change saved between them cannot mix before and after.
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public List<OwnLink> ownLinks(Long learnerId) {
         List<LearningLink> open = links.findByLearnerUserIdAndEndedAtIsNullOrderByStartedAtAscIdAsc(learnerId);
         Map<Long, List<GroupMembership>> membershipsOfLinks = memberships
@@ -193,11 +195,13 @@ public class LearningLinks {
                 .map(LearningLink::getTeacherUserId)
                 .filter(Objects::nonNull)
                 .toList());
+        Map<Long, String> languageCodes = languageService.findCodesByIds(
+                open.stream().map(LearningLink::getStudyLanguageId).distinct().toList());
         return open.stream()
                 .map(link -> new OwnLink(
                         link.getPublicCode(),
                         link.getKind().getWord(),
-                        languageService.findCodeById(link.getStudyLanguageId()).orElseThrow(),
+                        languageCodes.get(link.getStudyLanguageId()),
                         teacherNames.get(link.getTeacherUserId()),
                         link.getStartedAt(),
                         membershipsOfLinks.getOrDefault(link.getId(), List.of()).stream()

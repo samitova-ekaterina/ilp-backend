@@ -13,6 +13,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
+import org.springframework.transaction.annotation.Transactional;
 
 /** What a teacher does with the own groups: the rules of forms, the order of steps and the event log. */
 @Service
@@ -63,13 +65,20 @@ public class TeacherGroups {
         return ownGroup(created, List.of());
     }
 
+    // All the reads of the answer see one snapshot: a change saved between them cannot mix before and after.
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public List<OwnGroupInList> ownGroups(Long teacherId) {
         List<StudyGroup> groups = studyGroups.ownGroups(teacherId);
         Map<Long, Long> counts = learningLinks.memberCounts(
                 groups.stream().map(StudyGroup::getId).toList());
+        Map<Long, String> languageCodes = languageService.findCodesByIds(
+                groups.stream().map(StudyGroup::getStudyLanguageId).distinct().toList());
         return groups.stream()
                 .map(group -> new OwnGroupInList(
-                        group.getPublicCode(), group.getName(), languageCodeOf(group), counts.get(group.getId())))
+                        group.getPublicCode(),
+                        group.getName(),
+                        languageCodes.get(group.getStudyLanguageId()),
+                        counts.get(group.getId())))
                 .toList();
     }
 
@@ -77,7 +86,9 @@ public class TeacherGroups {
      * Gives a group of the teacher with its invitation and members. Refuses a group of another teacher as a missing one
      * and writes the attempt to the event log.
      */
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public OwnGroup ownGroup(Long teacherId, String publicCode) {
+        // One snapshot, as for the list of groups: the members are read as they were when the group was read.
         GroupAndInvitation found = studyGroups.ownGroup(teacherId, publicCode);
         return ownGroup(found, learningLinks.membersOf(found.group().getId()));
     }

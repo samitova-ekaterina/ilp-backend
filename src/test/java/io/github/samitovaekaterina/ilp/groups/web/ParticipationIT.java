@@ -15,14 +15,18 @@ import io.github.samitovaekaterina.ilp.TestUsers;
 import io.github.samitovaekaterina.ilp.groups.repository.LearningLinkRepository;
 import jakarta.servlet.http.Cookie;
 import java.nio.charset.StandardCharsets;
+import java.sql.Connection;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.Callable;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.datasource.SingleConnectionDataSource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.ResultActions;
@@ -221,6 +225,53 @@ class ParticipationIT extends IntegrationTestBase {
         assertThat(stateOf(link)).isEqualTo("ended, access none, memberships 0 of 2, breaks 0");
     }
 
+    @Test
+    void theListOfGroupsIsReadFromOneSnapshotWhenAChangeIsSavedBetweenItsReads() throws Exception {
+        JsonNode group = create("Tuesday evening");
+        String link = join(anna, "Anna", group);
+        JsonNode before = json(users.send(get(GROUPS), boris, null).andReturn());
+
+        JsonNode during =
+                answerWhileAnnaLeavesAndTheGroupIsRenamed(group, link, () -> users.send(get(GROUPS), boris, null));
+
+        assertThat(before.path(0).path("memberCount").asInt()).isEqualTo(1);
+        assertThat(during).isEqualTo(before);
+        users.send(get(GROUPS), boris, null)
+                .andExpect(jsonPath("$[0].name").value("Thursday morning"))
+                .andExpect(jsonPath("$[0].memberCount").value(0));
+    }
+
+    @Test
+    void aGroupWithItsMembersIsReadFromOneSnapshotWhenAChangeIsSavedBetweenItsReads() throws Exception {
+        JsonNode group = create("Tuesday evening");
+        String link = join(anna, "Anna", group);
+        String address = GROUPS + "/" + idOf(group);
+        JsonNode before = json(users.send(get(address), boris, null).andReturn());
+
+        JsonNode during =
+                answerWhileAnnaLeavesAndTheGroupIsRenamed(group, link, () -> users.send(get(address), boris, null));
+
+        assertThat(before.path("members").size()).isEqualTo(1);
+        assertThat(during).isEqualTo(before);
+        users.send(get(address), boris, null)
+                .andExpect(jsonPath("$.name").value("Thursday morning"))
+                .andExpect(jsonPath("$.members.length()").value(0));
+    }
+
+    @Test
+    void myLearningLinksAreReadFromOneSnapshotWhenAChangeIsSavedBetweenTheirReads() throws Exception {
+        JsonNode group = create("Tuesday evening");
+        String link = join(anna, "Anna", group);
+        JsonNode before = json(users.send(get(MY_LINKS), anna, null).andReturn());
+
+        JsonNode during =
+                answerWhileAnnaLeavesAndTheGroupIsRenamed(group, link, () -> users.send(get(MY_LINKS), anna, null));
+
+        assertThat(before.path(0).path("groups").size()).isEqualTo(1);
+        assertThat(during).isEqualTo(before);
+        users.send(get(MY_LINKS), anna, null).andExpect(jsonPath("$.length()").value(0));
+    }
+
     private JsonNode create(String name) throws Exception {
         return json(users.send(post(GROUPS), boris, Map.of("name", name, "studyLanguage", "en", "displayName", "Boris"))
                 .andExpect(status().isCreated())
@@ -234,6 +285,30 @@ class ParticipationIT extends IntegrationTestBase {
                         .andReturn())
                 .path("learningLinkId")
                 .asText();
+    }
+
+    // The owner locks the memberships: the request stops where it first reads them, with its earlier reads done.
+    private JsonNode answerWhileAnnaLeavesAndTheGroupIsRenamed(
+            JsonNode group, String link, Callable<ResultActions> request) throws Exception {
+        try (Connection connection = asOwner().getDataSource().getConnection()) {
+            connection.setAutoCommit(false);
+            JdbcTemplate owner = new JdbcTemplate(new SingleConnectionDataSource(connection, true));
+            owner.execute("LOCK TABLE core.group_membership IN ACCESS EXCLUSIVE MODE");
+            Future<ResultActions> answer = locks.meanwhile(request);
+            // The database shows the request waiting for the memberships: the change is saved between its reads.
+            locks.waitUntilWaiting(1);
+            owner.update("UPDATE core.study_group SET name = 'Thursday morning' WHERE public_code = ?", idOf(group));
+            // She leaves at the moment she joined: the rules of moments hold whatever the clock of the database says.
+            owner.update(
+                    "UPDATE core.group_membership m SET left_at = m.joined_at FROM core.learning_link ll"
+                            + " WHERE ll.id = m.learning_link_id AND ll.public_code = ? AND m.left_at IS NULL",
+                    link);
+            owner.update("UPDATE core.learning_link SET ended_at = started_at WHERE public_code = ?", link);
+            connection.commit();
+            return json(answer.get(TestLocks.AT_MOST.toSeconds(), TimeUnit.SECONDS)
+                    .andExpect(status().isOk())
+                    .andReturn());
+        }
     }
 
     // Whether the link is open, whether it has time of access, its memberships that go on of all, and its breaks.

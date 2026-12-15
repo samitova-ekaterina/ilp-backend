@@ -94,6 +94,8 @@ A constraint protects one row or one relationship. A transaction protects a chan
 
 The default isolation level of PostgreSQL, read committed, is sufficient for these cases. Three rules that could be broken by simultaneous sessions, one open link, one open membership and one invitation of a group that is not revoked, are also enforced by unique indexes, which hold under any isolation level: if the application ever failed to take its locks, the second session would receive an error instead of creating a duplicate.
 
+An answer built from several reads is read in one read-only transaction at repeatable read. Such answers are the learning links of a learner, a group of a teacher with its members and the list of the groups. All its reads see one snapshot, and the answer never mixes states before and after a change.
+
 ## How the rules were checked
 
 Every rule added after the first version of the structure was tested from both sides on a database with test data: a row that must be accepted and a row that must be rejected. Each migration was also applied to an empty database, rolled back and applied again. The scenario queries in [scenario-queries.sql](scenario-queries.sql) confirm that the tables answer the questions the product asks.

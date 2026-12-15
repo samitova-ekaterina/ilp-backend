@@ -146,6 +146,16 @@ class LearningLinksTest {
     }
 
     @Test
+    void theLanguagesOfAllTheOpenLinksAreReadOnce() {
+        groups.selfDirectedLinkOf(ANNA, "SSSSSSSSSS");
+
+        assertThat(learningLinks.ownLinks(ANNA))
+                .extracting(OwnLink::studyLanguage)
+                .containsExactly("en", "ru");
+        assertThat(groups.registration.languageReadings).containsExactly("findByIdIn");
+    }
+
+    @Test
     void aUserWithoutOpenLinksHasNone() {
         assertThat(learningLinks.ownLinks(TestRegistration.ID_OF_THE_NEW_USER)).isEmpty();
     }

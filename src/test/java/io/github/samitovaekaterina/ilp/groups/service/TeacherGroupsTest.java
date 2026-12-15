@@ -24,6 +24,8 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.test.util.ReflectionTestUtils;
 
 class TeacherGroupsTest {
@@ -314,6 +316,32 @@ class TeacherGroupsTest {
                 .containsExactly(
                         new Member("FFFFFFFFFF", null, NOW.minus(Duration.ofDays(9))),
                         new Member("EEEEEEEEEE", "Boris", NOW.minus(Duration.ofDays(2))));
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {1, 10})
+    void theLanguagesOfTheListOfGroupsAreReadOnceWhateverTheNumberOfGroups(int count) {
+        for (int i = 0; i < count; i++) {
+            groups.groupOf(ANNA, "GROUP" + i, "Group " + i, NOW.plusSeconds(i));
+        }
+
+        assertThat(teacherGroups.ownGroups(ANNA))
+                .hasSize(count)
+                .extracting(OwnGroupInList::studyLanguage)
+                .containsOnly("en");
+        assertThat(groups.registration.languageReadings).containsExactly("findByIdIn");
+    }
+
+    @Test
+    void theListOfGroupsInTwoLanguagesGetsBothCodesFromOneReading() {
+        groups.groupOf(ANNA, "AAAAAAAAAA", "In English", NOW);
+        StudyGroup inRussian = groups.groupOf(ANNA, "BBBBBBBBBB", "In Russian", NOW.plusSeconds(60));
+        ReflectionTestUtils.setField(inRussian, "studyLanguageId", TestRegistration.ID_OF_RUSSIAN);
+
+        assertThat(teacherGroups.ownGroups(ANNA))
+                .extracting(OwnGroupInList::studyLanguage)
+                .containsExactly("en", "ru");
+        assertThat(groups.registration.languageReadings).containsExactly("findByIdIn");
     }
 
     @Test
