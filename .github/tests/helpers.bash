@@ -56,7 +56,7 @@ use_fake_git() {
   chmod +x "$FAKE_DOCKER/bin/git"
 }
 
-# The fake curl plays Render and the server for the deploy step; the fake clock moves only when the fake sleep pauses.
+# The fake curl plays Render and the server for the deploy step; the fake clock moves with the pauses and with the calls.
 use_fake_curl() {
   cp "$BATS_TEST_DIRNAME/fake-curl/curl" "$FAKE_DOCKER/bin/curl"
   chmod +x "$FAKE_DOCKER/bin/curl"
@@ -73,9 +73,16 @@ use_fake_curl() {
     > "$FAKE_DOCKER/sleep-hook"
 }
 
-# service_says <info, readiness or health> <call number> <text>: what the fake server answers to that call; after the last
-# answer the last one repeats; the word down means that the server does not answer.
-service_says() { printf '%s' "$3" > "$FAKE_DOCKER/$1/$2"; }
+# service_says <info, readiness or health> <call number> <text> [<HTTP code> [<curl exit code>]]: the answer to that call, HTTP
+# 200 unless given; later calls repeat the last answer; down: no answer; an exit code cuts the transfer after the text, like 18.
+service_says() {
+  printf '%s' "$3" > "$FAKE_DOCKER/$1/$2"
+  if [[ -n "${4:-}" ]]; then echo "$4" > "$FAKE_DOCKER/$1/$2.code"; fi
+  if [[ -n "${5:-}" ]]; then echo "$5" > "$FAKE_DOCKER/$1/$2.exit"; fi
+}
+
+# service_takes <info, readiness or health> <seconds>: how long each answer of the fake server takes; the fake clock moves by it.
+service_takes() { echo "$2" > "$FAKE_DOCKER/$1.delay"; }
 
 # info_naming <commit>: the answer of /actuator/info of a server built from that commit.
 info_naming() { printf '{"build":{"name":"ilp-backend","version":"0.0.1-SNAPSHOT","commit":"%s"}}' "$1"; }

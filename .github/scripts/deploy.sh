@@ -10,19 +10,48 @@ commit="${COMMIT:-}"
 address="${ADDRESS:-}"
 wait_seconds=1200
 pause=30
+# A question to the server waits 20 seconds at most, and never past the end of the 20 minutes.
+ask_seconds=20
 # A try of the request to Render waits a minute at most; no retry starts later than five minutes after the first try.
 try_seconds=60
 retry_seconds=300
 
-# commit_of_service: prints the commit that /actuator/info names, or nothing when the service gives no clear answer.
-commit_of_service() {
-  curl --silent --max-time 20 "$SERVICE/actuator/info" | jq -r '.build.commit // empty' 2> /dev/null || true
+# one_object: succeeds when the text on its input is exactly one JSON object, with nothing before or after it.
+one_object() { jq -e -s 'length == 1 and (.[0] | type == "object")' > /dev/null 2>&1; }
+
+# json_of <path> <seconds> <HTTP codes>: the answer only if curl succeeds, the code is one of those given and it is one JSON object.
+json_of() {
+  local out code body
+  out=$(curl --silent --max-time "$2" --write-out '\n%{http_code}' "$SERVICE$1") || return 1
+  code=${out##*$'\n'}
+  body=${out%$'\n'*}
+  [[ " $3 " == *" $code "* ]] || return 1
+  one_object <<< "$body" || return 1
+  printf '%s' "$body"
 }
 
-# ready: succeeds when the service names the chosen commit and its readiness check answers UP.
+# commit_of_service <seconds>: the commit that /actuator/info names, or nothing when the server gives no clear answer.
+commit_of_service() {
+  local body
+  body=$(json_of /actuator/info "$1" 200) || return 0
+  jq -r '.build | objects | .commit | strings' <<< "$body"
+}
+
+# seconds_left: how long the next question may take, 20 seconds at most and never past the end; fails when no time is left.
+seconds_left() {
+  local left=$((deadline - $(date +%s)))
+  ((left > 0)) || return 1
+  echo $((left < ask_seconds ? left : ask_seconds))
+}
+
+# ready: succeeds when the server names the chosen commit and its readiness check answers UP, both before the end.
 ready() {
-  [[ "$(commit_of_service)" = "$commit" ]] || return 1
-  [[ "$(curl --silent --max-time 20 "$SERVICE/actuator/health/readiness" | jq -r '.status // empty' 2> /dev/null || true)" = UP ]]
+  local seconds body
+  seconds=$(seconds_left) || return 1
+  [[ "$(commit_of_service "$seconds")" = "$commit" ]] || return 1
+  seconds=$(seconds_left) || return 1
+  body=$(json_of /actuator/health/readiness "$seconds" 200) || return 1
+  [[ "$(jq -r '.status | strings' <<< "$body")" = UP ]]
 }
 
 if [[ ! "$commit" =~ ^[0-9a-f]{40}$ || ! "$address" =~ ^"$IMAGE"@sha256:[0-9a-f]{64}$ ]]; then
@@ -30,7 +59,7 @@ if [[ ! "$commit" =~ ^[0-9a-f]{40}$ || ! "$address" =~ ^"$IMAGE"@sha256:[0-9a-f]
   exit 1
 fi
 # A rerun, or a late run of an older commit, finds the service on the chosen commit already: Render is not asked again.
-if [[ "$(commit_of_service)" = "$commit" ]]; then
+if [[ "$(commit_of_service "$ask_seconds")" = "$commit" ]]; then
   echo "The service already runs the commit $commit; Render is not asked to deploy it again."
   echo "deploy=already" >> "$GITHUB_OUTPUT"
 else
@@ -50,8 +79,11 @@ else
     echo "deploy=unconfirmed" >> "$GITHUB_OUTPUT"
     exit 1
   fi
-  # Only a number of the form that Render gives goes to the log and the summary.
-  id=$(jq -r '.deploy.id // empty' <<< "$answer" 2> /dev/null || true)
+  # Only a number of the form that Render gives, from an answer that is one JSON object, goes to the log and the summary.
+  id=""
+  if one_object <<< "$answer"; then
+    id=$(jq -r '.deploy | objects | .id | strings' <<< "$answer")
+  fi
   if [[ ! "$id" =~ ^dep-[a-z0-9]+$ ]]; then
     id=""
   fi
@@ -65,18 +97,23 @@ fi
 # The 20 minutes count from the accepted request, or from the check that found the commit running: retries do not shorten them.
 start=$(date +%s)
 deadline=$((start + wait_seconds))
+# Every question is limited to the time left, so an answer that counts comes before the end; the last pause ends with them.
 until ready; do
-  if (($(date +%s) + pause > deadline)); then
+  left=$((deadline - $(date +%s)))
+  if ((left <= 0)); then
     echo "The new version did not answer within 20 minutes; when it does not start, Render keeps the version before."
     exit 1
   fi
-  sleep "$pause"
+  sleep $((left < pause ? left : pause))
 done
 waited=$(($(date +%s) - start))
 echo "The new version answers after $waited s: /actuator/info names $commit and the readiness check answers UP."
 echo "waited=$waited" >> "$GITHUB_OUTPUT"
-# The overall health is reported, not judged: from step 4 on it holds the check of the file storage, which must not stop a deployment.
-health=$(curl --silent --max-time 20 "$SERVICE/actuator/health" | jq -r '.status // empty' 2> /dev/null || true)
+# The overall health is reported, not judged (from step 4 on it holds the file storage); its answer 503 with DOWN counts too.
+health=""
+if body=$(json_of /actuator/health "$ask_seconds" "200 503"); then
+  health=$(jq -r '.status | strings' <<< "$body")
+fi
 if [[ ! "$health" =~ ^[A-Z_]+$ ]]; then
   health=""
 fi

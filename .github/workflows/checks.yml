@@ -12,7 +12,7 @@ permissions:
 jobs:
   changes:
     name: Changed files
-    # The first job: when only .md files changed, the jobs that check the code are skipped; anything unclear runs every job.
+    # The first job: when only .md files changed, the jobs that check the code are skipped; anything unclear runs all of them.
     runs-on: ubuntu-latest
     outputs:
       markdown-only: ${{ steps.read.outputs.markdown-only }}

@@ -113,11 +113,23 @@ breaks "the checksum is read from another image than the chosen one" choose-imag
   'digest_of "$IMAGE:$target"' 'digest_of "$IMAGE:latest"'
 # The step that deploys the image on Render.
 breaks "a service on another commit is taken for the new version" deploy.sh "$tests/deploy.bats" \
-  '[[ "$(commit_of_service)" = "$commit" ]] || return 1' '[[ -n "$(commit_of_service)" ]] || return 1'
+  '[[ "$(commit_of_service "$seconds")" = "$commit" ]] || return 1' '[[ -n "$(commit_of_service "$seconds")" ]] || return 1'
 breaks "the readiness check is not waited for" deploy.sh "$tests/deploy.bats" \
-  "jq -r '.status // empty' 2> /dev/null || true)\" = UP ]]" "jq -r '.status // empty' 2> /dev/null || true)\" != none ]]"
+  ')" = UP ]]' ')" != none ]]'
+breaks "an HTTP error of the server counts as an answer" deploy.sh "$tests/deploy.bats" \
+  '[[ " $3 " == *" $code "* ]] || return 1' ':'
+breaks "an answer of the server with text after the JSON counts" deploy.sh "$tests/deploy.bats" \
+  'one_object <<< "$body" || return 1' ':'
+breaks "a cut transfer of an answer of the server counts" deploy.sh "$tests/deploy.bats" \
+  '"$SERVICE$1") || return 1' '"$SERVICE$1") || true'
+breaks "a question to the server may run past the end of the 20 minutes" deploy.sh "$tests/deploy.bats" \
+  'echo $((left < ask_seconds ? left : ask_seconds))' 'echo "$ask_seconds"'
+breaks "a question to the server starts after the end of the 20 minutes" deploy.sh "$tests/deploy.bats" \
+  '((left > 0)) || return 1' ':'
+breaks "the last pause does not end with the 20 minutes" deploy.sh "$tests/deploy.bats" \
+  'sleep $((left < pause ? left : pause))' 'sleep "$pause"'
 breaks "a service that runs the chosen commit is deployed again" deploy.sh "$tests/deploy.bats" \
-  'if [[ "$(commit_of_service)" = "$commit" ]]; then' 'if false; then'
+  'if [[ "$(commit_of_service "$ask_seconds")" = "$commit" ]]; then' 'if false; then'
 breaks "the deploy address is not checked by its form" deploy.sh "$tests/deploy.bats" \
   'if [[ ! "${DEPLOY_HOOK:-}" =~' 'if false && [[ ! "${DEPLOY_HOOK:-}" =~'
 breaks "the image is named by its tag instead of its checksum" deploy.sh "$tests/deploy.bats" \
@@ -133,7 +145,7 @@ breaks "the retries of the request to Render have no time limit" deploy.sh "$tes
 breaks "the 20 minutes count from before the retries of the request" deploy.sh "$tests/deploy.bats" \
   'start=$(date +%s)' 'start=$(($(date +%s) - 330))'
 breaks "the step pauses 15 seconds instead of 30" deploy.sh "$tests/deploy.bats" \
-  'sleep "$pause"' 'sleep 15'
+  'pause=30' 'pause=15'
 breaks "the deploy address goes to the log" deploy.sh "$tests/deploy.bats" \
   'echo "Render accepted the deployment of $address${id:+ as $id}."' 'echo "Render accepted the deployment of $address at $DEPLOY_HOOK."'
 breaks "an unhealthy server stops the deployment" deploy.sh "$tests/deploy.bats" \

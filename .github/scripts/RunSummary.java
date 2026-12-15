@@ -77,7 +77,7 @@ public class RunSummary {
         };
     }
 
-    /** When only .md files changed, the jobs that check the code are skipped; the reason says what was read. */
+    /** When only .md files changed, the checks of the code are skipped; the reason says what was read. */
     private static String changes() {
         if (!SUCCESS.equals(System.getenv("READ"))) {
             return outcome("READ");
@@ -87,8 +87,8 @@ public class RunSummary {
             return NO_REPORT;
         }
         return "true".equals(System.getenv("MARKDOWN_ONLY"))
-                ? reason + "; the other jobs are skipped"
-                : "every job runs: " + reason;
+                ? reason + "; the checks of the code are skipped"
+                : "the checks of the code run: " + reason;
     }
 
     /** In a pull request the step waits for the verdict of the service; in develop it only sends the report. */

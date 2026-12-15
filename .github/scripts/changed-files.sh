@@ -4,9 +4,9 @@
 # Writes markdown-only=true or false and the reason to the step output. Tested by the job Pipeline steps: .github/tests/changed-files.bats.
 set -eu
 
-# full <reason>: every job runs.
+# full <reason>: the checks of the code run.
 full() {
-  echo "Every job runs: $1."
+  echo "The checks of the code run: $1."
   {
     echo "markdown-only=false"
     echo "reason=$1"
@@ -70,7 +70,7 @@ if [[ "$all" -eq 0 ]]; then
 elif [[ "$others" -gt 0 ]]; then
   full "$others of $all changed files are not .md files"
 fi
-echo "Only .md files changed: $all. The other jobs are skipped."
+echo "Only .md files changed: $all. The checks of the code are skipped."
 {
   echo "markdown-only=true"
   echo "reason=only .md files changed: $all"

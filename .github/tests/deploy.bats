@@ -82,6 +82,69 @@ ENCODED="ghcr.io%2Fsamitova-ekaterina%2Filp-backend%40sha256%3A$(printf 'a%.0s' 
   assert_equal "$(step_output)" $'deploy=requested\nid=dep-test1\nwaited=30\nhealth=UP'
 }
 
+@test "a readiness check that answers UP with an HTTP error, a cut transfer, text after the JSON or nothing is not taken for ready" {
+  service_says info 2 "$(info_naming "$GITHUB_SHA")"
+  service_says readiness 1 '{"status":"UP"}' 503
+  service_says readiness 2 '{"status":"UP"}' 200 18
+  service_says readiness 3 '{"status":"UP"}oops'
+  service_says readiness 4 ''
+  service_says readiness 5 '{"status":"UP"}'
+  run bash "$DEPLOY"
+  assert_success
+  assert_equal "$(curl_calls '/actuator/health/readiness$')" 5
+  assert_equal "$(step_output)" $'deploy=requested\nid=dep-test1\nwaited=120\nhealth=UP'
+}
+
+@test "an answer of /actuator/info with an HTTP error, a cut transfer or text after the JSON does not name the commit" {
+  service_says info 2 "$(info_naming "$GITHUB_SHA")" 503
+  service_says info 3 "$(info_naming "$GITHUB_SHA")" 200 18
+  service_says info 4 "$(info_naming "$GITHUB_SHA")oops"
+  service_says info 5 "$(info_naming "$GITHUB_SHA")"
+  run bash "$DEPLOY"
+  assert_success
+  assert_equal "$(curl_calls '/actuator/health/readiness$')" 1
+  assert_equal "$(step_output)" $'deploy=requested\nid=dep-test1\nwaited=90\nhealth=UP'
+}
+
+@test "a server that names the chosen commit with an HTTP error is asked to deploy, not taken for running it" {
+  service_says info 1 "$(info_naming "$GITHUB_SHA")" 503
+  service_says info 2 "$(info_naming "$GITHUB_SHA")"
+  run bash "$DEPLOY"
+  assert_success
+  assert_equal "$(curl_calls '^POST ')" 1
+  assert_equal "$(step_output)" $'deploy=requested\nid=dep-test1\nwaited=0\nhealth=UP'
+}
+
+@test "an answer that would come after the end of the 20 minutes does not count, and no question runs past the end" {
+  service_takes info 12
+  service_takes readiness 15
+  service_says info 30 "$(info_naming "$GITHUB_SHA")"
+  run bash "$DEPLOY"
+  assert_failure
+  assert_output --partial "The new version did not answer within 20 minutes"
+  assert_equal "$(cat "$FAKE_DOCKER/clock")" 2212
+  assert_equal "$(step_output)" $'deploy=requested\nid=dep-test1'
+}
+
+@test "an answer that comes right before the end of the 20 minutes counts" {
+  service_takes info 5
+  service_takes readiness 4
+  service_says info 36 "$(info_naming "$GITHUB_SHA")"
+  run bash "$DEPLOY"
+  assert_success
+  assert_equal "$(step_output)" $'deploy=requested\nid=dep-test1\nwaited=1199\nhealth=UP'
+}
+
+@test "the last pause ends with the 20 minutes, and no question starts after them" {
+  service_takes info 1
+  run bash "$DEPLOY"
+  assert_failure
+  assert_equal "$(pauses)" 39
+  assert_equal "$(tail -n 1 "$FAKE_DOCKER/sleeps")" 21
+  assert_equal "$(curl_calls '/actuator/info$')" 40
+  assert_equal "$(cat "$FAKE_DOCKER/clock")" 2201
+}
+
 @test "a refusal of Render fails the step and says that the deployment is not confirmed" {
   render_says 22 ''
   run bash "$DEPLOY"
@@ -162,7 +225,7 @@ ENCODED="ghcr.io%2Fsamitova-ekaterina%2Filp-backend%40sha256%3A$(printf 'a%.0s' 
 
 @test "the overall health is reported, not judged" {
   service_says info 3 "$(info_naming "$GITHUB_SHA")"
-  service_says health 1 '{"status":"DOWN"}'
+  service_says health 1 '{"status":"DOWN"}' 503
   run bash "$DEPLOY"
   assert_success
   assert_output --partial "The overall health of the server: DOWN."
@@ -176,6 +239,33 @@ ENCODED="ghcr.io%2Fsamitova-ekaterina%2Filp-backend%40sha256%3A$(printf 'a%.0s' 
   assert_success
   assert_output --partial "The overall health of the server: not read."
   assert_equal "$(step_output)" $'deploy=requested\nid=dep-test1\nwaited=30\nhealth=unknown'
+}
+
+@test "an overall health with an HTTP code other than 200 or 503 is reported as not read" {
+  service_says info 3 "$(info_naming "$GITHUB_SHA")"
+  service_says health 1 '{"status":"UP"}' 404
+  run bash "$DEPLOY"
+  assert_success
+  assert_output --partial "The overall health of the server: not read."
+  assert_equal "$(step_output)" $'deploy=requested\nid=dep-test1\nwaited=30\nhealth=unknown'
+}
+
+@test "an overall health with text after the JSON is reported as not read" {
+  service_says info 3 "$(info_naming "$GITHUB_SHA")"
+  service_says health 1 '{"status":"UP"}oops'
+  run bash "$DEPLOY"
+  assert_success
+  assert_output --partial "The overall health of the server: not read."
+  assert_equal "$(step_output)" $'deploy=requested\nid=dep-test1\nwaited=30\nhealth=unknown'
+}
+
+@test "an answer of Render with text after the JSON counts, but its deployment number is not printed" {
+  render_says 0 '{"deploy":{"id":"dep-abc"}}oops'
+  service_says info 3 "$(info_naming "$GITHUB_SHA")"
+  run bash "$DEPLOY"
+  assert_success
+  assert_output --partial "Render accepted the deployment of $ADDRESS."
+  assert_equal "$(step_output)" $'deploy=requested\nwaited=30\nhealth=UP'
 }
 
 @test "no chosen image stops the step before any question" {

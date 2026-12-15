@@ -45,7 +45,7 @@ decision() {
   assert_equal "$(cat "$GITHUB_OUTPUT")" "$(printf 'markdown-only=%s\nreason=%s' "$1" "$2")"
 }
 
-@test "a push of only .md files skips the other jobs and lists the files in the log" {
+@test "a push of only .md files skips the checks of the code and lists the files in the log" {
   before=$(git rev-parse HEAD)
   change README.md "docs/new notes.md"
   push_from "$before"
@@ -55,7 +55,7 @@ decision() {
   assert_line '  docs/new\ notes.md'
 }
 
-@test "a push of a .md file together with code runs every job" {
+@test "a push of a .md file together with code runs the checks of the code" {
   before=$(git rev-parse HEAD)
   change README.md src/Main.java
   push_from "$before"
@@ -72,7 +72,7 @@ decision() {
   decision false "1 of 2 changed files are not .md files"
 }
 
-@test "a removed code file runs every job" {
+@test "a removed code file runs the checks of the code" {
   before=$(git rev-parse HEAD)
   git rm --quiet src/Main.java
   git commit --quiet --message remove
@@ -90,7 +90,7 @@ decision() {
   decision true "only .md files changed: 1"
 }
 
-@test "a code file moved to a .md name runs every job: both names count" {
+@test "a code file moved to a .md name runs the checks of the code: both names count" {
   before=$(git rev-parse HEAD)
   git mv src/Main.java docs/Main.md
   git commit --quiet --message move
@@ -107,7 +107,7 @@ decision() {
   decision false "1 of 1 changed files are not .md files"
 }
 
-@test "a name that holds .md only inside runs every job" {
+@test "a name that holds .md only inside runs the checks of the code" {
   before=$(git rev-parse HEAD)
   change notes.md.txt docs.md/plan
   push_from "$before"
@@ -132,7 +132,7 @@ decision() {
   refute_line --regexp '^::warning::'
 }
 
-@test "a commit without changed files runs every job" {
+@test "a commit without changed files runs the checks of the code" {
   before=$(git rev-parse HEAD)
   git commit --quiet --allow-empty --message empty
   push_from "$before"
@@ -140,21 +140,21 @@ decision() {
   decision false "no file changed"
 }
 
-@test "a new branch runs every job" {
+@test "a new branch runs the checks of the code" {
   change README.md
   push_from 0000000000000000000000000000000000000000
   assert_success
   decision false "a new branch was pushed"
 }
 
-@test "a push after the branch was rewritten runs every job" {
+@test "a push after the branch was rewritten runs the checks of the code" {
   change README.md
   push_from 1111111111111111111111111111111111111111
   assert_success
   decision false "the commit before the push is not in the history of this run"
 }
 
-@test "a pushed tag runs every job, also when only .md files changed" {
+@test "a pushed tag runs the checks of the code, also when only .md files changed" {
   before=$(git rev-parse HEAD)
   change README.md
   export GITHUB_REF_TYPE=tag
@@ -163,21 +163,21 @@ decision() {
   decision false "a tag was pushed"
 }
 
-@test "a run started by hand runs every job" {
+@test "a run started by hand runs the checks of the code" {
   export GITHUB_EVENT_NAME=workflow_dispatch
   run bash "$CHANGED_FILES"
   assert_success
   decision false "the run was started by hand"
 }
 
-@test "a run started by another event runs every job" {
+@test "a run started by another event runs the checks of the code" {
   export GITHUB_EVENT_NAME=schedule
   run bash "$CHANGED_FILES"
   assert_success
   decision false "the run was started by the event schedule"
 }
 
-@test "a pull request of only .md files skips the other jobs, also when the target branch has new code" {
+@test "a pull request of only .md files skips the checks of the code, also when the target branch has new code" {
   git switch --quiet --create feature
   change docs/pipeline.md
   git switch --quiet develop
@@ -189,7 +189,7 @@ decision() {
   decision true "only .md files changed: 1"
 }
 
-@test "a pull request with code runs every job" {
+@test "a pull request with code runs the checks of the code" {
   target=$(git rev-parse HEAD)
   git switch --quiet --create feature
   change README.md
@@ -199,7 +199,7 @@ decision() {
   decision false "1 of 2 changed files are not .md files"
 }
 
-@test "a pull request whose target commit is not in the history runs every job" {
+@test "a pull request whose target commit is not in the history runs the checks of the code" {
   git switch --quiet --create feature
   change README.md
   request_into 1111111111111111111111111111111111111111
@@ -207,7 +207,7 @@ decision() {
   decision false "the commit of the target branch is not in the history of this run"
 }
 
-@test "a pull request without a commit in common with the target runs every job" {
+@test "a pull request without a commit in common with the target runs the checks of the code" {
   target=$(git rev-parse HEAD)
   git switch --quiet --orphan feature
   change README.md

@@ -122,7 +122,7 @@ At start-up the application applies the migrations as `ilp_owner` and then conne
 `./gradlew check` runs the check of the code format, the fast tests, the integration tests, the coverage check and the check of the licences of the libraries. The integration tests start PostgreSQL in a container, so Docker has to be running.
 
 - The coverage report is written to `build/reports/jacoco/test/html/index.html`. The build fails when less than 80 % of the lines are covered.
-- On GitHub the same checks run on every push, and the reports of a run are attached to it as files: [Checks](https://github.com/samitova-ekaterina/ilp-backend/actions/workflows/checks.yml?query=branch%3Adevelop).
+- On GitHub the same checks run on every push that changes more than `.md` files, and the reports of a run are attached to it as files: [Checks](https://github.com/samitova-ekaterina/ilp-backend/actions/workflows/checks.yml?query=branch%3Adevelop).
 - The rules of the tests, the other commands and the mutation tests are described in [`docs/testing-conventions.md`](docs/testing-conventions.md).
 
 ### What the tests do not cover
@@ -152,13 +152,13 @@ The rows follow the requirements of the Back-end rubric of the course. "Planned"
 | Global error handling | [`GlobalExceptionHandler`](src/main/java/io/github/samitovaekaterina/ilp/common/web/GlobalExceptionHandler.java): every error is answered in one format (RFC 9457) with a permanent name from [`ErrorCode`](src/main/java/io/github/samitovaekaterina/ilp/common/error/ErrorCode.java). The refusals of Spring Security reach the same handler through [`RefusalHandler`](src/main/java/io/github/samitovaekaterina/ilp/common/security/RefusalHandler.java) | Done |
 | Logging | On the platform every line is JSON in the ECS layout: the profile `json-logs` in [`application.yaml`](src/main/resources/application.yaml), switched on in [`render.yaml`](render.yaml). Every request gets a number that stands in each log line, in the `X-Request-Id` header and in the error body: [`RequestIdFilter`](src/main/java/io/github/samitovaekaterina/ilp/common/web/RequestIdFilter.java). Events and refusals of registration, sign-in and the changes of an account (the address, the password, the switch "I teach") are written by [`EventLog`](src/main/java/io/github/samitovaekaterina/ilp/common/log/EventLog.java) | Done |
 | Production deployment | Render and Neon: [How the application is deployed](#how-the-application-is-deployed) | Done |
-| Test coverage | Unit, property-based, integration and architecture tests in [`src/test/`](src/test/); the threshold of 80 % of lines is checked on every push: [How to run the tests](#how-to-run-the-tests) | Done |
+| Test coverage | Unit, property-based, integration and architecture tests in [`src/test/`](src/test/); the threshold of 80 % of lines is checked on every push that changes more than `.md` files: [How to run the tests](#how-to-run-the-tests) | Done |
 
 ### General constraints
 
 | Requirement | Where to look | State |
 |---|---|---|
-| No paid libraries | [`docs/library-checks.md`](docs/library-checks.md): the licences of all libraries are compared with an allowed list on every push | Done |
+| No paid libraries | [`docs/library-checks.md`](docs/library-checks.md): the licences of all libraries are compared with an allowed list on every push that changes more than `.md` files | Done |
 | No vulnerable packages | The same document: Trivy scans the libraries packed into the application file, and a critical vulnerability fails the run | Done |
 | Version control | Git. Every piece of work is a branch and a pull request into `develop`: [pull requests](https://github.com/samitova-ekaterina/ilp-backend/pulls?q=is%3Apr), [issues](https://github.com/samitova-ekaterina/ilp-backend/issues), [milestones](https://github.com/samitova-ekaterina/ilp-backend/milestones) | Done |
 | JSON | Requests, responses and errors are JSON: [`docs/api-conventions.md`](docs/api-conventions.md#data) | Done |
@@ -205,6 +205,6 @@ Registration, sign-in and their refusals, the confirmation and the correction of
 
 The project is in active development on the `develop` branch.
 
-- Implemented now: the server skeleton; registration, sign-in, sign-out and the request "who am I", with sessions kept in the database, a pause after failed attempts and a check of new passwords against leaked ones; the confirmation of the e-mail address and a new password by a letter; the settings of an account: the name, the language and the time zone, the password, the correction of the address, the switch "I teach" and the consent to statistics; unit and integration tests of the server, mutation tests, a coverage threshold of 80 % checked on every push, all checks run in GitHub Actions.
+- Implemented now: the server skeleton; registration, sign-in, sign-out and the request "who am I", with sessions kept in the database, a pause after failed attempts and a check of new passwords against leaked ones; the confirmation of the e-mail address and a new password by a letter; the settings of an account: the name, the language and the time zone, the password, the correction of the address, the switch "I teach" and the consent to statistics; unit and integration tests of the server, mutation tests, a coverage threshold of 80 % checked on every push that changes more than `.md` files, all checks run in GitHub Actions.
 - Planned: the rest of sign-in and access, among it groups and invitations; PDF upload and parsing, exercises and the revision calculation, with tests for each part. UI and end-to-end tests live in [ilp-frontend](https://github.com/samitova-ekaterina/ilp-frontend/tree/develop).
 - Each planned piece of work is an issue with sub-issues: [milestones](https://github.com/samitova-ekaterina/ilp-backend/milestones), [issues](https://github.com/samitova-ekaterina/ilp-backend/issues).

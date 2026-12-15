@@ -76,7 +76,7 @@ On the back end the command runs the check of the code format, the fast tests, t
 - PIT changes the code of the application in small ways, one change at a time, and runs the fast tests against every change. A change that no test notices shows a place where the tests check too little.
 - The threshold is 80 % of noticed changes; `./gradlew pitest` fails below it. The class that starts the application and the table classes are not changed.
 - The report is written to `build/reports/pitest/index.html`.
-- The mutation tests take longer than the other tests, so they are not a part of `./gradlew check`; they run on every push as a job of their own.
+- The mutation tests take longer than the other tests, so they are not a part of `./gradlew check`; they run as a job of their own on every push that changes more than `.md` files.
 
 ## The saved API description
 
