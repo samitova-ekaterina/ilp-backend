@@ -1,6 +1,8 @@
 package io.github.samitovaekaterina.ilp.users.web;
 
+import io.github.samitovaekaterina.ilp.common.error.ErrorCode;
 import io.github.samitovaekaterina.ilp.common.security.SignedInUser;
+import io.github.samitovaekaterina.ilp.common.web.Refuses;
 import io.github.samitovaekaterina.ilp.users.service.EmailConfirmation;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -26,6 +28,7 @@ public class EmailConfirmationController {
     // Open without sign-in: a link from a letter is often opened where the user is not signed in.
     @PostMapping("/api/v1/email-confirmations")
     @ResponseStatus(HttpStatus.NO_CONTENT)
+    @Refuses({ErrorCode.BAD_REQUEST, ErrorCode.LINK_EXPIRED, ErrorCode.LINK_USED})
     @Operation(
             summary = "Confirm the e-mail address",
             description = "By the value from the link of the letter; a link works once. A used or replaced link is "
@@ -37,6 +40,7 @@ public class EmailConfirmationController {
 
     @PostMapping("/api/v1/email-confirmation-letters")
     @ResponseStatus(HttpStatus.NO_CONTENT)
+    @Refuses({ErrorCode.EMAIL_ALREADY_CONFIRMED, ErrorCode.TOO_MANY_ATTEMPTS})
     @Operation(
             summary = "Send the confirmation letter again",
             description = "A new letter for a signed-in person whose address is not confirmed; the earlier links stop "

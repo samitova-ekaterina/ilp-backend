@@ -1,9 +1,11 @@
 package io.github.samitovaekaterina.ilp.users.web;
 
+import io.github.samitovaekaterina.ilp.common.error.ErrorCode;
 import io.github.samitovaekaterina.ilp.common.security.SessionSignIn;
 import io.github.samitovaekaterina.ilp.common.security.SessionStart;
 import io.github.samitovaekaterina.ilp.common.security.SignedInUser;
 import io.github.samitovaekaterina.ilp.common.web.FormFaults;
+import io.github.samitovaekaterina.ilp.common.web.Refuses;
 import io.github.samitovaekaterina.ilp.users.service.EmailCorrection;
 import io.github.samitovaekaterina.ilp.users.service.Learning;
 import io.github.samitovaekaterina.ilp.users.service.PasswordChange;
@@ -66,6 +68,7 @@ public class AccountSettingsController {
     // Only what is sent changes, so the method is PATCH; the changed data are read at the address of "me".
     @PatchMapping
     @ResponseStatus(HttpStatus.NO_CONTENT)
+    @Refuses({ErrorCode.BAD_REQUEST})
     @Operation(
             summary = "Change the name, the language or the time zone",
             description = "Only what is sent changes: a field left out stays as it was. A wrong value is answered "
@@ -82,6 +85,7 @@ public class AccountSettingsController {
 
     @PutMapping("/password")
     @ResponseStatus(HttpStatus.NO_CONTENT)
+    @Refuses({ErrorCode.BAD_REQUEST, ErrorCode.TOO_MANY_ATTEMPTS})
     @Operation(
             summary = "Change the password",
             description = "The new password follows the rules of registration; wrong current passwords in a row are "
@@ -106,6 +110,12 @@ public class AccountSettingsController {
 
     @PutMapping("/email")
     @ResponseStatus(HttpStatus.NO_CONTENT)
+    @Refuses({
+        ErrorCode.BAD_REQUEST,
+        ErrorCode.EMAIL_TAKEN,
+        ErrorCode.EMAIL_ALREADY_CONFIRMED,
+        ErrorCode.TOO_MANY_ATTEMPTS
+    })
     @Operation(
             summary = "Correct an unconfirmed e-mail address",
             description = "Works only while the address is not confirmed, otherwise 409 user.email-already-confirmed; "
@@ -133,6 +143,7 @@ public class AccountSettingsController {
     // Without a body: the mark is only switched on. A second request changes nothing.
     @PutMapping("/teaching")
     @ResponseStatus(HttpStatus.NO_CONTENT)
+    @Refuses({})
     @Operation(
             summary = "Start teaching",
             description = "Gives an adult the role of a teacher; a person from the group 14-17 is answered 403 "
@@ -147,6 +158,7 @@ public class AccountSettingsController {
     // Without a body, as the switch "I teach": a second request changes nothing.
     @PutMapping("/learning")
     @ResponseStatus(HttpStatus.NO_CONTENT)
+    @Refuses({})
     @Operation(
             summary = "Start learning",
             description = "Gives the role of a learner to any signed-in person, also to one from the group 14-17; a "
@@ -161,6 +173,7 @@ public class AccountSettingsController {
     // One address for the switch in the settings and for the question asked anew when a user comes of age.
     @PutMapping("/statistics-consent")
     @ResponseStatus(HttpStatus.NO_CONTENT)
+    @Refuses({ErrorCode.BAD_REQUEST})
     @Operation(
             summary = "Give or withdraw the statistics consent",
             description = "The answer true gives the consent to the policy version in force now unless a consent is "

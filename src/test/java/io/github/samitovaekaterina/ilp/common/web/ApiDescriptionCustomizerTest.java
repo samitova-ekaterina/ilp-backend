@@ -2,11 +2,13 @@ package io.github.samitovaekaterina.ilp.common.web;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import io.github.samitovaekaterina.ilp.common.error.ErrorCode;
 import io.swagger.v3.oas.models.Components;
 import io.swagger.v3.oas.models.OpenAPI;
 import io.swagger.v3.oas.models.Operation;
 import io.swagger.v3.oas.models.PathItem;
 import io.swagger.v3.oas.models.Paths;
+import io.swagger.v3.oas.models.headers.Header;
 import io.swagger.v3.oas.models.media.ArraySchema;
 import io.swagger.v3.oas.models.media.Content;
 import io.swagger.v3.oas.models.media.MediaType;
@@ -21,6 +23,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.security.web.csrf.CookieCsrfTokenRepository;
+import org.springframework.web.method.HandlerMethod;
 
 class ApiDescriptionCustomizerTest {
 
@@ -135,6 +138,83 @@ class ApiDescriptionCustomizerTest {
         assertThat(operation(description, CLOSED, method).getParameters()).isNull();
         assertThat(answers(description, CLOSED, method).get("403").getDescription())
                 .doesNotContain("auth.csrf");
+    }
+
+    @Test
+    void theOwnRefusalsOfAnAddressStandUnderTheirStatuses() throws Exception {
+        OpenAPI description = describing(OPEN, PathItem.HttpMethod.GET);
+        Operation operation = operation(description, OPEN, PathItem.HttpMethod.GET);
+
+        Operation customized = customizer.customize(operation, address("missingOrWrong"));
+        customizer.customise(description);
+
+        assertThat(customized).isSameAs(operation);
+        ApiResponses answers = operation.getResponses();
+        assertThat(answers).containsOnlyKeys("200", "400", "404", "default");
+        assertThat(answers.get("400").getDescription())
+                .isEqualTo("common.bad-request: The request cannot be processed as it was sent.");
+        assertThat(answers.get("404").getDescription())
+                .isEqualTo("common.not-found: The requested address does not exist.");
+        assertThatItHasTheErrorBody(answers.get("400"));
+        assertThatItHasTheErrorBody(answers.get("404"));
+        assertThat(answers.get("404").getHeaders()).containsOnlyKeys("X-Request-Id");
+    }
+
+    @Test
+    void twoRefusalsOfOneStatusShareOneAnswerInTheOrderOfTheListOfErrors() throws Exception {
+        OpenAPI description = describing(OPEN, PathItem.HttpMethod.GET);
+        Operation operation = operation(description, OPEN, PathItem.HttpMethod.GET);
+
+        customizer.customize(operation, address("revokedOrExpired"));
+
+        assertThat(operation.getResponses()).containsOnlyKeys("200", "409");
+        assertThat(operation.getResponses().get("409").getDescription())
+                .isEqualTo("invitation.expired: The time of the invitation has passed."
+                        + " invitation.revoked: The teacher has revoked the invitation.");
+    }
+
+    @Test
+    void aRefusalThatPassesWithTimeDescribesTheRetryAfterHeader() throws Exception {
+        OpenAPI description = describing(OPEN, PathItem.HttpMethod.GET);
+        Operation operation = operation(description, OPEN, PathItem.HttpMethod.GET);
+
+        customizer.customize(operation, address("tooOften"));
+        customizer.customise(description);
+
+        ApiResponse answer = operation.getResponses().get("429");
+        assertThat(answer.getDescription())
+                .isEqualTo("auth.too-many-attempts: Too many attempts. Try again after a pause.");
+        assertThat(answer.getHeaders()).containsOnlyKeys("Retry-After", "X-Request-Id");
+        Header wait = answer.getHeaders().get("Retry-After");
+        assertThat(wait.getDescription()).isEqualTo("The number of whole seconds to wait before the next attempt.");
+        assertThat(wait.getRequired()).isTrue();
+        assertThat(wait.getSchema().getTypes()).containsExactly("integer");
+    }
+
+    @Test
+    void anAddressWithoutOwnRefusalsGetsNoMoreAnswers() throws Exception {
+        OpenAPI description = describing(OPEN, PathItem.HttpMethod.GET);
+        Operation operation = operation(description, OPEN, PathItem.HttpMethod.GET);
+
+        customizer.customize(operation, address("noOwnRefusals"));
+        customizer.customize(operation, address("notMarked"));
+
+        assertThat(operation.getResponses()).containsOnlyKeys("200");
+    }
+
+    @Test
+    void anOwnRefusalOfAClosedAddressJoinsTheCommonAnswerOfItsStatus() throws Exception {
+        OpenAPI description = describing(CLOSED, PathItem.HttpMethod.POST);
+        Operation operation = operation(description, CLOSED, PathItem.HttpMethod.POST);
+
+        customizer.customize(operation, address("wrongPassword"));
+        customizer.customise(description);
+
+        ApiResponse answer = operation.getResponses().get("401");
+        assertThat(answer.getDescription())
+                .isEqualTo("auth.unauthenticated: Sign in to continue."
+                        + " auth.invalid-credentials: The e-mail address or the password is wrong.");
+        assertThatItHasTheErrorBody(answer);
     }
 
     @Test
@@ -256,6 +336,10 @@ class ApiDescriptionCustomizerTest {
                 .isEqualTo("#/components/schemas/Problem");
     }
 
+    private static HandlerMethod address(String name) throws NoSuchMethodException {
+        return new HandlerMethod(new Addresses(), name);
+    }
+
     private static OpenAPI describing(String address, PathItem.HttpMethod method) {
         ApiResponses answers = new ApiResponses().addApiResponse("200", new ApiResponse().description("OK"));
         PathItem path = new PathItem();
@@ -285,5 +369,26 @@ class ApiDescriptionCustomizerTest {
 
     private static Content json(Schema<?> schema) {
         return new Content().addMediaType("application/json", new MediaType().schema(schema));
+    }
+
+    // Methods marked as the methods of addresses are: the customizer reads only the mark.
+    static class Addresses {
+
+        @Refuses({ErrorCode.NOT_FOUND, ErrorCode.BAD_REQUEST})
+        public void missingOrWrong() {}
+
+        @Refuses({ErrorCode.INVITATION_REVOKED, ErrorCode.INVITATION_EXPIRED})
+        public void revokedOrExpired() {}
+
+        @Refuses({ErrorCode.TOO_MANY_ATTEMPTS})
+        public void tooOften() {}
+
+        @Refuses({})
+        public void noOwnRefusals() {}
+
+        public void notMarked() {}
+
+        @Refuses({ErrorCode.INVALID_CREDENTIALS})
+        public void wrongPassword() {}
     }
 }

@@ -1,6 +1,7 @@
 package io.github.samitovaekaterina.ilp.groups.web;
 
 import io.github.samitovaekaterina.ilp.common.security.SignedInUser;
+import io.github.samitovaekaterina.ilp.common.web.Refuses;
 import io.github.samitovaekaterina.ilp.groups.service.LearningLinks;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -21,6 +22,7 @@ public class LearningLinkController {
     }
 
     @GetMapping("/api/v1/learning-links")
+    @Refuses({})
     @Operation(
             summary = "Show my learning links",
             description = "The open learning links in which the signed-in person learns, the oldest first, each with "

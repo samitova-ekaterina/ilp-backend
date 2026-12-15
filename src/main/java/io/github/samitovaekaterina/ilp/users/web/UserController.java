@@ -1,9 +1,11 @@
 package io.github.samitovaekaterina.ilp.users.web;
 
+import io.github.samitovaekaterina.ilp.common.error.ErrorCode;
 import io.github.samitovaekaterina.ilp.common.security.SessionSignIn;
 import io.github.samitovaekaterina.ilp.common.security.SessionStart;
 import io.github.samitovaekaterina.ilp.common.security.SignedInUser;
 import io.github.samitovaekaterina.ilp.common.web.FormFaults;
+import io.github.samitovaekaterina.ilp.common.web.Refuses;
 import io.github.samitovaekaterina.ilp.users.service.ProfileService;
 import io.github.samitovaekaterina.ilp.users.service.RegistrationService;
 import io.swagger.v3.oas.annotations.Operation;
@@ -47,6 +49,7 @@ public class UserController {
     // The annotation tells the API description the code of the answer; the answer itself is built below.
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
+    @Refuses({ErrorCode.BAD_REQUEST, ErrorCode.EMAIL_TAKEN, ErrorCode.TOO_MANY_ATTEMPTS})
     @Operation(
             summary = "Register",
             description = "Creates the account with its consents and signs the person in at once; a letter with the "
@@ -67,6 +70,7 @@ public class UserController {
 
     // The roles are the ones collected at sign-in and kept in the session; the rest is read from the database.
     @GetMapping("/me")
+    @Refuses({})
     @Operation(
             summary = "Show the signed-in person",
             description = "What the person of the session sees about the own account: the address and whether it is "

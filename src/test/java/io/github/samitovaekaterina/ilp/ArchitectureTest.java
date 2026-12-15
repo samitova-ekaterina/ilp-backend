@@ -16,18 +16,29 @@ import com.tngtech.archunit.lang.ArchCondition;
 import com.tngtech.archunit.lang.ArchRule;
 import com.tngtech.archunit.lang.ConditionEvents;
 import com.tngtech.archunit.lang.SimpleConditionEvent;
+import io.github.samitovaekaterina.ilp.common.error.ErrorCode;
+import io.github.samitovaekaterina.ilp.common.web.ApiDescriptionCustomizer;
+import io.github.samitovaekaterina.ilp.common.web.Refuses;
 import io.github.samitovaekaterina.ilp.groups.model.GroupMembership;
 import io.github.samitovaekaterina.ilp.groups.model.LearningLink;
 import io.github.samitovaekaterina.ilp.groups.service.LearningLinks;
 import io.github.samitovaekaterina.ilp.oneplaceexample.ChangePastTheOnePlace;
 import io.github.samitovaekaterina.ilp.oneplaceexample.ExampleOnePlace;
 import io.github.samitovaekaterina.ilp.oneplaceexample.ExampleRow;
+import io.github.samitovaekaterina.ilp.refusalsexample.AddressesWithACommonRefusal;
+import io.github.samitovaekaterina.ilp.refusalsexample.AddressesWithoutAList;
 import io.github.samitovaekaterina.ilp.users.model.AppUser;
 import io.github.samitovaekaterina.ilp.users.service.Accounts;
 import jakarta.persistence.Entity;
 import java.util.HashSet;
 import java.util.Set;
 import org.junit.jupiter.api.Test;
+import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 class ArchitectureTest {
@@ -46,6 +57,10 @@ class ArchitectureTest {
     // A row class, its one place and a class that breaks the rule on purpose; they lie with the tests.
     private static final JavaClasses EXAMPLE =
             new ClassFileImporter().importPackages(ExampleRow.class.getPackageName());
+
+    // Example addresses that break the rules of refusals on purpose; they lie with the tests too.
+    private static final JavaClasses ADDRESSES_EXAMPLE =
+            new ClassFileImporter().importPackages(AddressesWithoutAList.class.getPackageName());
 
     @Test
     void layersDependOnlyDownwards() {
@@ -128,6 +143,74 @@ class ArchitectureTest {
                 .isInstanceOf(AssertionError.class)
                 .hasMessageContaining("changeWithoutTheLock")
                 .hasMessageNotContaining("changeUnderTheLock");
+    }
+
+    @Test
+    void everyAddressNamesItsOwnRefusals() {
+        addressesNameTheirRefusals().check(CODE);
+    }
+
+    @Test
+    void noAddressNamesARefusalThatEveryAddressGetsAnyway() {
+        addressesNameNoCommonRefusal().check(CODE);
+    }
+
+    @Test
+    void theRuleOfTheListNamesAnAddressWithoutIt() {
+        assertThatThrownBy(() -> addressesNameTheirRefusals().check(ADDRESSES_EXAMPLE))
+                .isInstanceOf(AssertionError.class)
+                .hasMessageContaining(AddressesWithoutAList.class.getSimpleName())
+                .hasMessageContaining("withoutAnyList")
+                .hasMessageNotContaining("withTheList")
+                .hasMessageNotContaining(AddressesWithACommonRefusal.class.getSimpleName());
+    }
+
+    @Test
+    void theRuleOfTheCommonRefusalsNamesAnAddressThatListsOne() {
+        assertThatThrownBy(() -> addressesNameNoCommonRefusal().check(ADDRESSES_EXAMPLE))
+                .isInstanceOf(AssertionError.class)
+                .hasMessageContaining("namesTheTokenRefusal")
+                .hasMessageContaining(ErrorCode.CSRF.getCode())
+                .hasMessageNotContaining("namesOnlyItsOwnRefusals")
+                .hasMessageNotContaining("withTheList");
+    }
+
+    // A method with any of these marks is an address, and the API description lists its refusals.
+    private static ArchRule addressesNameTheirRefusals() {
+        return methods()
+                .that()
+                .areAnnotatedWith(GetMapping.class)
+                .or()
+                .areAnnotatedWith(PostMapping.class)
+                .or()
+                .areAnnotatedWith(PutMapping.class)
+                .or()
+                .areAnnotatedWith(PatchMapping.class)
+                .or()
+                .areAnnotatedWith(DeleteMapping.class)
+                .or()
+                .areAnnotatedWith(RequestMapping.class)
+                .should()
+                .beAnnotatedWith(Refuses.class);
+    }
+
+    private static ArchRule addressesNameNoCommonRefusal() {
+        return methods().that().areAnnotatedWith(Refuses.class).should(nameNoCommonRefusal());
+    }
+
+    private static ArchCondition<JavaMethod> nameNoCommonRefusal() {
+        return new ArchCondition<>("name no refusal that the API description adds to every address") {
+            @Override
+            public void check(JavaMethod method, ConditionEvents events) {
+                for (ErrorCode refusal :
+                        method.getAnnotationOfType(Refuses.class).value()) {
+                    if (ApiDescriptionCustomizer.COMMON_REFUSALS.contains(refusal)) {
+                        events.add(SimpleConditionEvent.violated(
+                                method, method.getFullName() + " names the common refusal " + refusal.getCode()));
+                    }
+                }
+            }
+        };
     }
 
     // The first half of the rule: nobody but the one place calls a method that changes the row.

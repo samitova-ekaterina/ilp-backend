@@ -1,5 +1,7 @@
 package io.github.samitovaekaterina.ilp.users.web;
 
+import io.github.samitovaekaterina.ilp.common.error.ErrorCode;
+import io.github.samitovaekaterina.ilp.common.web.Refuses;
 import io.github.samitovaekaterina.ilp.users.service.PasswordReset;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -25,6 +27,7 @@ public class PasswordResetController {
     // The answer is the same for any address: it does not tell whether an account with the address exists.
     @PostMapping("/api/v1/password-reset-letters")
     @ResponseStatus(HttpStatus.NO_CONTENT)
+    @Refuses({ErrorCode.BAD_REQUEST, ErrorCode.TOO_MANY_ATTEMPTS})
     @Operation(
             summary = "Ask for a letter to reset a forgotten password",
             description = "The answer is the same for any address and does not tell whether an account has it; the "
@@ -36,6 +39,7 @@ public class PasswordResetController {
 
     @PostMapping("/api/v1/password-resets")
     @ResponseStatus(HttpStatus.NO_CONTENT)
+    @Refuses({ErrorCode.BAD_REQUEST, ErrorCode.LINK_EXPIRED, ErrorCode.LINK_USED})
     @Operation(
             summary = "Set a new password by the link from the letter",
             description = "A link works once: a used or replaced one is answered 409 auth.link-used, an expired one "

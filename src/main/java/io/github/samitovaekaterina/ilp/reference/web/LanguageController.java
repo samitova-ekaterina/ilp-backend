@@ -1,5 +1,6 @@
 package io.github.samitovaekaterina.ilp.reference.web;
 
+import io.github.samitovaekaterina.ilp.common.web.Refuses;
 import io.github.samitovaekaterina.ilp.reference.service.LanguageService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -21,6 +22,7 @@ public class LanguageController {
     }
 
     @GetMapping
+    @Refuses({})
     @Operation(
             summary = "List the languages",
             description = "The languages from which the language of the screen is chosen at registration and in the "

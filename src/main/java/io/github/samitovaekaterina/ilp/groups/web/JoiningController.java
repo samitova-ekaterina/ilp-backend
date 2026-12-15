@@ -1,7 +1,9 @@
 package io.github.samitovaekaterina.ilp.groups.web;
 
+import io.github.samitovaekaterina.ilp.common.error.ErrorCode;
 import io.github.samitovaekaterina.ilp.common.security.SessionSignIn;
 import io.github.samitovaekaterina.ilp.common.security.SignedInUser;
+import io.github.samitovaekaterina.ilp.common.web.Refuses;
 import io.github.samitovaekaterina.ilp.groups.service.GroupJoining;
 import io.github.samitovaekaterina.ilp.groups.service.LearningLinks;
 import io.github.samitovaekaterina.ilp.groups.service.Membership;
@@ -44,6 +46,13 @@ public class JoiningController {
 
     // A POST, though it only reads: the code must not stand in an address, which logs and browsers keep.
     @PostMapping(PREVIEWS)
+    @Refuses({
+        ErrorCode.BAD_REQUEST,
+        ErrorCode.INVITATION_EXPIRED,
+        ErrorCode.INVITATION_REVOKED,
+        ErrorCode.OWN_GROUP,
+        ErrorCode.TOO_MANY_ATTEMPTS
+    })
     @Operation(
             summary = "Show an invitation",
             description = "The group, its teacher and its language, by the code of the invitation, before joining. "
@@ -59,6 +68,13 @@ public class JoiningController {
     @PostMapping(MEMBERSHIPS)
     @ApiResponse(responseCode = "201", description = "The person has joined the group.")
     @ApiResponse(responseCode = "200", description = "The person is in the group already; nothing has changed.")
+    @Refuses({
+        ErrorCode.BAD_REQUEST,
+        ErrorCode.INVITATION_EXPIRED,
+        ErrorCode.INVITATION_REVOKED,
+        ErrorCode.OWN_GROUP,
+        ErrorCode.TOO_MANY_ATTEMPTS
+    })
     @Operation(
             summary = "Join a group",
             description = "Joins the group of the invitation: a person who comes back to the teacher goes on with "
@@ -88,6 +104,7 @@ public class JoiningController {
 
     @DeleteMapping(GroupController.ADDRESS + "/{id}/membership")
     @ResponseStatus(HttpStatus.NO_CONTENT)
+    @Refuses({ErrorCode.NOT_FOUND})
     @Operation(
             summary = "Leave a group",
             description = "The signed-in person leaves the group; when it was the last group of this teacher in this "

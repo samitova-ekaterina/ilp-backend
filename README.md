@@ -137,6 +137,7 @@ At start-up the application applies the migrations as `ilp_owner` and then conne
 | Changes that only an integration test would notice | The mutation tests run the fast tests only, so the report counts such a change as not noticed |
 | One change of the mutation tests in `TeacherGroups.java` | For an empty code of a language the method `languageOf` gives `0` instead of `null`. The empty code is already among the mistakes of the form, and the group is refused before the value is read, so no test can tell them apart |
 | The diagrams of the schema and the data dictionary | No test fails when they fall behind the migrations, and the program in `tools/database-docs` has no tests of its own. After a migration that changes the structure, `./gradlew databaseDocs` builds them anew and Git shows what changed, see [After a migration](tools/database-docs/README.md#after-a-migration) |
+| The full list of refusals of an address | A test checks only that every address has `@Refuses` and names no common refusal in it. Whether the list holds every refusal that the code of the address can give is checked by reading the code, in the review before a pull request |
 
 ## Where the Back-end criterion is implemented
 

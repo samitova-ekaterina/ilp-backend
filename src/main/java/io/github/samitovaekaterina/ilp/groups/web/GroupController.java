@@ -1,7 +1,9 @@
 package io.github.samitovaekaterina.ilp.groups.web;
 
+import io.github.samitovaekaterina.ilp.common.error.ErrorCode;
 import io.github.samitovaekaterina.ilp.common.security.SessionSignIn;
 import io.github.samitovaekaterina.ilp.common.security.SignedInUser;
+import io.github.samitovaekaterina.ilp.common.web.Refuses;
 import io.github.samitovaekaterina.ilp.groups.service.CurrentInvitation;
 import io.github.samitovaekaterina.ilp.groups.service.OwnGroup;
 import io.github.samitovaekaterina.ilp.groups.service.TeacherGroups;
@@ -43,6 +45,7 @@ public class GroupController {
     // The annotation tells the API description the code of the answer; the answer itself is built below.
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
+    @Refuses({ErrorCode.BAD_REQUEST})
     @Operation(
             summary = "Create a group",
             description = "Creates a group of the signed-in teacher with its first invitation, which works for the "
@@ -61,6 +64,7 @@ public class GroupController {
     }
 
     @GetMapping
+    @Refuses({})
     @Operation(
             summary = "Show my groups",
             description = "The groups of the signed-in teacher, the oldest first, all in one answer without pages.")
@@ -71,6 +75,7 @@ public class GroupController {
     }
 
     @GetMapping("/{id}")
+    @Refuses({ErrorCode.NOT_FOUND})
     @Operation(
             summary = "Show a group",
             description = "A group of the signed-in teacher with its invitation, also one whose time has passed; a "
@@ -83,6 +88,7 @@ public class GroupController {
 
     @PatchMapping("/{id}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
+    @Refuses({ErrorCode.BAD_REQUEST, ErrorCode.NOT_FOUND})
     @Operation(
             summary = "Rename a group",
             description = "The name is required: not empty and at most 100 characters, otherwise the answer names the "
@@ -96,6 +102,7 @@ public class GroupController {
     // As at the creation of a group: the annotation is for the API description.
     @PostMapping("/{id}/invitations")
     @ResponseStatus(HttpStatus.CREATED)
+    @Refuses({ErrorCode.NOT_FOUND})
     @Operation(
             summary = "Renew the invitation",
             description = "Revokes the invitation the group has and gives the group a new code, which works for the "
@@ -111,6 +118,7 @@ public class GroupController {
 
     @DeleteMapping("/{id}/invitations/current")
     @ResponseStatus(HttpStatus.NO_CONTENT)
+    @Refuses({ErrorCode.NOT_FOUND})
     @Operation(
             summary = "Revoke the invitation",
             description = "The code of the group stops working; when the invitation is revoked already, nothing "
@@ -122,6 +130,7 @@ public class GroupController {
 
     @DeleteMapping("/{id}/members/{memberId}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
+    @Refuses({ErrorCode.NOT_FOUND})
     @Operation(
             summary = "Remove a learner from a group",
             description = "The member is named by the short value of the learning link from the list of members. When "

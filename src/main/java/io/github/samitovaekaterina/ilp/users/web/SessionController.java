@@ -1,8 +1,10 @@
 package io.github.samitovaekaterina.ilp.users.web;
 
+import io.github.samitovaekaterina.ilp.common.error.ErrorCode;
 import io.github.samitovaekaterina.ilp.common.security.SessionSignIn;
 import io.github.samitovaekaterina.ilp.common.security.SessionSignOut;
 import io.github.samitovaekaterina.ilp.common.security.SessionStart;
+import io.github.samitovaekaterina.ilp.common.web.Refuses;
 import io.github.samitovaekaterina.ilp.users.service.SignInService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -43,6 +45,7 @@ public class SessionController {
     // A sign-in creates a session, so the answer is "created" with the address of the session and without a body.
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
+    @Refuses({ErrorCode.BAD_REQUEST, ErrorCode.INVALID_CREDENTIALS, ErrorCode.TOO_MANY_ATTEMPTS})
     @Operation(
             summary = "Sign in",
             description = "During a pause every sign-in is answered 429 with Retry-After in seconds; otherwise a "
@@ -62,6 +65,7 @@ public class SessionController {
     // Only the session of this request is closed; the answer has no body and sends the browser nowhere.
     @DeleteMapping("/current")
     @ResponseStatus(HttpStatus.NO_CONTENT)
+    @Refuses({})
     @Operation(
             summary = "Sign out",
             description = "Only the session of this request is closed; the other devices stay signed in.")

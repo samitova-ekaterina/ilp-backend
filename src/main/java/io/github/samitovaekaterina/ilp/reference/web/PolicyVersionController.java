@@ -1,5 +1,6 @@
 package io.github.samitovaekaterina.ilp.reference.web;
 
+import io.github.samitovaekaterina.ilp.common.web.Refuses;
 import io.github.samitovaekaterina.ilp.reference.service.PolicyVersionService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -20,6 +21,7 @@ public class PolicyVersionController {
     }
 
     @GetMapping("/current")
+    @Refuses({})
     @Operation(
             summary = "Show the policy version in force",
             description = "The version in force on the present day by UTC. Its number is sent at registration as "

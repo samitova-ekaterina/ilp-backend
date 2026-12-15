@@ -18,14 +18,18 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.stream.Collectors;
 import org.springdoc.core.customizers.GlobalOpenApiCustomizer;
+import org.springdoc.core.customizers.OperationCustomizer;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
 import org.springframework.stereotype.Component;
+import org.springframework.web.method.HandlerMethod;
 
 /** Adds to the API description what holds for every address: the request number, the error body, the refusals. */
 @Component
-public class ApiDescriptionCustomizer implements GlobalOpenApiCustomizer {
+public class ApiDescriptionCustomizer implements GlobalOpenApiCustomizer, OperationCustomizer {
 
     static final String ERROR_SCHEMA = "Problem";
 
@@ -33,8 +37,22 @@ public class ApiDescriptionCustomizer implements GlobalOpenApiCustomizer {
 
     static final String TOKEN_HEADER = "X-XSRF-TOKEN";
 
+    // Added here to every address that can give them, so no address names them in @Refuses.
+    public static final Set<ErrorCode> COMMON_REFUSALS =
+            Set.of(ErrorCode.UNAUTHENTICATED, ErrorCode.FORBIDDEN, ErrorCode.CSRF);
+
     private static final Set<PathItem.HttpMethod> CHANGING = Set.of(
             PathItem.HttpMethod.POST, PathItem.HttpMethod.PUT, PathItem.HttpMethod.PATCH, PathItem.HttpMethod.DELETE);
+
+    // Called for each address before customise: its own refusals stand first, the common ones join them later.
+    @Override
+    public Operation customize(Operation operation, HandlerMethod handlerMethod) {
+        Refuses refuses = handlerMethod.getMethodAnnotation(Refuses.class);
+        if (refuses != null) {
+            describeOwnRefusals(operation, List.of(refuses.value()));
+        }
+        return operation;
+    }
 
     @Override
     public void customise(OpenAPI openApi) {
@@ -57,7 +75,7 @@ public class ApiDescriptionCustomizer implements GlobalOpenApiCustomizer {
                 .addApiResponse("default", errorResponse("Any error. The body is the same for every status."));
         List<ErrorCode> noRight = new ArrayList<>();
         if (!OpenAddresses.isOpen(HttpMethod.valueOf(method.name()), address)) {
-            operation.getResponses().addApiResponse("401", errorResponse(named(List.of(ErrorCode.UNAUTHENTICATED))));
+            addCommon(operation, "401", List.of(ErrorCode.UNAUTHENTICATED));
             noRight.add(ErrorCode.FORBIDDEN);
         }
         if (CHANGING.contains(method)) {
@@ -65,12 +83,40 @@ public class ApiDescriptionCustomizer implements GlobalOpenApiCustomizer {
             noRight.add(ErrorCode.CSRF);
         }
         if (!noRight.isEmpty()) {
-            operation.getResponses().addApiResponse("403", errorResponse(named(noRight)));
+            addCommon(operation, "403", noRight);
         }
         operation
                 .getResponses()
                 .values()
                 .forEach(response -> response.addHeaderObject(RequestIdFilter.HEADER, requestIdHeader()));
+    }
+
+    // The order of the list of errors, not of the mark: the saved description stays when the mark is reordered.
+    private static void describeOwnRefusals(Operation operation, List<ErrorCode> refusals) {
+        Map<Integer, List<ErrorCode>> byStatus = new TreeMap<>();
+        for (ErrorCode error : ErrorCode.values()) {
+            if (refusals.contains(error)) {
+                byStatus.computeIfAbsent(error.getStatus().value(), status -> new ArrayList<>())
+                        .add(error);
+            }
+        }
+        byStatus.forEach((status, errors) -> {
+            ApiResponse answer = errorResponse(named(errors));
+            if (errors.contains(ErrorCode.TOO_MANY_ATTEMPTS)) {
+                answer.addHeaderObject(HttpHeaders.RETRY_AFTER, retryAfterHeader());
+            }
+            operation.getResponses().addApiResponse(String.valueOf(status), answer);
+        });
+    }
+
+    // A refusal of the address itself under the same status stays, after the common ones.
+    private static void addCommon(Operation operation, String status, List<ErrorCode> common) {
+        ApiResponse own = operation.getResponses().get(status);
+        if (own == null) {
+            operation.getResponses().addApiResponse(status, errorResponse(named(common)));
+        } else {
+            own.setDescription(named(common) + " " + own.getDescription());
+        }
     }
 
     private static ApiResponse errorResponse(String description) {
@@ -93,6 +139,13 @@ public class ApiDescriptionCustomizer implements GlobalOpenApiCustomizer {
                 .description("The anti-forgery token: the value of the XSRF-TOKEN cookie that the server has given.")
                 .required(true)
                 .schema(typed("string"));
+    }
+
+    private static Header retryAfterHeader() {
+        return new Header()
+                .description("The number of whole seconds to wait before the next attempt.")
+                .required(true)
+                .schema(typed("integer"));
     }
 
     private static Header requestIdHeader() {
