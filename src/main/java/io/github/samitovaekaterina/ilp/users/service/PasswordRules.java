@@ -25,16 +25,17 @@ public class PasswordRules {
     }
 
     /**
-     * Asks the service Have I Been Pwned when the length fits and the list kept in the project does not have the
-     * password.
+     * Checks a new password by the rules and gives the broken one as a fault of the form field. Asks Have I Been Pwned
+     * only when the length fits and the list kept in the project lacks the password. Returns empty when the password
+     * fits.
      */
     public Optional<Violation> violationOf(String password) {
         return faultOf(password).map(fault -> new Violation(FIELD, fault.getCode()));
     }
 
     /**
-     * Asks the service Have I Been Pwned when the length fits and the list kept in the project does not have the
-     * password.
+     * Checks a new password by the rules and gives the broken one. Asks Have I Been Pwned only when the length fits and
+     * the list kept in the project lacks the password. Returns empty when the password fits.
      */
     public Optional<PasswordFault> faultOf(String password) {
         // Counted in characters as a person sees them, not in the units Java stores a string in.

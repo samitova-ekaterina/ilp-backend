@@ -21,13 +21,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
-/**
- * The accounts in the database. Every method is one short operation: all of it is done or nothing. An operation that
- * changes an account first locks its row and reads it under the lock, so two changes of one account go one after
- * another and neither writes over what the other has saved. A change asked for in a session is saved only while the
- * account still has the sign-in data that session was let in by: the comparison is made under the same lock. The
- * moment of a change is read under the lock as well, so the history keeps the order the changes were saved in.
- */
+/** The accounts in the database; every change locks the account's row first, so changes of one account go in turn. */
 @Service
 public class Accounts {
 
@@ -56,7 +50,7 @@ public class Accounts {
         return saved;
     }
 
-    /** The address is expected in the form it is stored in: see EmailAddress. */
+    /** Finds the account by its e-mail address. Expects the address in the stored form, see {@link EmailAddress}. */
     @Transactional(readOnly = true)
     public Optional<AppUser> findByEmail(String email) {
         return appUserRepository.findByEmail(email);
@@ -79,7 +73,8 @@ public class Accounts {
     }
 
     /**
-     * Also withdraws the statistics consent given before, so that it is asked anew. An adult already is left unchanged.
+     * Moves the account to the adult group. Also withdraws the statistics consent given before, so that it is asked
+     * anew. An adult account is left unchanged.
      */
     @Transactional
     public void moveToAdults(Long userId) {
@@ -92,9 +87,10 @@ public class Accounts {
     }
 
     /**
-     * Refuses when the address is confirmed already or the new one belongs to another account; a session whose sign-in
-     * data the account no longer has is refused and written to the event log. The new address is expected in the stored
-     * form, and the given work is done in the same operation before the address is replaced.
+     * Corrects the e-mail address of the account. Refuses when the current address is confirmed already or the new one
+     * belongs to another account. Expects the new address in the stored form. Does the given work in the same
+     * operation, before the address is replaced. Refuses a session whose sign-in data the account no longer has and
+     * writes the refusal to the event log.
      */
     @Transactional
     public AppUser correctEmail(Long userId, String sessionMark, String email, Consumer<AppUser> inTheSameOperation) {
@@ -117,9 +113,9 @@ public class Accounts {
     }
 
     /**
-     * The answer true gives the consent to the given version unless one is in force, false withdraws the one in force
-     * and keeps its row; either answer closes the repeated question. A session whose sign-in data the account no longer
-     * has is refused and written to the event log.
+     * Saves the answer of the user about statistics. The answer true gives the consent to the given version unless one
+     * is in force. The answer false withdraws the consent in force and keeps its row. Either answer closes the repeated
+     * question. Refuses a session whose sign-in data the account no longer has and writes the refusal to the event log.
      */
     @Transactional
     public void answerAboutStatistics(Long userId, String sessionMark, boolean given, Long policyVersionId) {
@@ -135,8 +131,8 @@ public class Accounts {
     }
 
     /**
-     * A null value leaves its field as it is. A session whose sign-in data the account no longer has is refused and
-     * written to the event log.
+     * Changes the name, the interface language and the time zone of the account. A null value leaves its field as it
+     * is. Refuses a session whose sign-in data the account no longer has and writes the refusal to the event log.
      */
     @Transactional
     public void changeProfile(
@@ -169,8 +165,8 @@ public class Accounts {
     }
 
     /**
-     * Refuses a person from the 14-17 group. A session whose sign-in data the account no longer has is refused and
-     * written to the event log.
+     * Marks the account as teaching. Refuses a user from the 14-17 group. Refuses a session whose sign-in data the
+     * account no longer has and writes the refusal to the event log.
      */
     @Transactional
     public AppUser startTeaching(Long userId, String sessionMark) {
@@ -198,8 +194,8 @@ public class Accounts {
     }
 
     /**
-     * The other sessions of the person are not closed here. A session whose sign-in data the account no longer has is
-     * refused and written to the event log.
+     * Replaces the password hash of the account. The other sessions of the user are not closed here. Refuses a session
+     * whose sign-in data the account no longer has and writes the refusal to the event log.
      */
     @Transactional
     public AppUser changePassword(Long userId, String sessionMark, String passwordHash) {
@@ -245,8 +241,8 @@ public class Accounts {
     }
 
     /**
-     * Replaces the hash only while the account still has the one the typed password was checked against; otherwise, as
-     * for an account that is gone, the answer is empty.
+     * Replaces the password hash of the account. Only while the account still has the hash the typed password was
+     * checked against. Returns empty otherwise, as for an account that is gone.
      */
     // By the number, not by the address: a corrected address may then belong to someone else.
     @Transactional

@@ -34,7 +34,6 @@ public class UserSessions {
         }
     }
 
-    /** The session of the request is left as it is. */
     public void refreshOthers(SignedInUser user, String sessionOfTheRequest) {
         refreshOthers(sessions, user, sessionOfTheRequest);
     }

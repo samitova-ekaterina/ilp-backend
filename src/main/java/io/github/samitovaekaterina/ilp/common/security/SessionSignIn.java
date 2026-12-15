@@ -25,7 +25,10 @@ public class SessionSignIn {
         this.antiForgery = new CsrfAuthenticationStrategy(antiForgeryTokens);
     }
 
-    /** A session begun earlier by this browser is closed, and the anti-forgery token is replaced. */
+    /**
+     * Signs the user in, so the current request starts a new session. Closes a session begun earlier by this browser
+     * and replaces the anti-forgery token.
+     */
     public void signIn(SessionStart start, HttpServletRequest request, HttpServletResponse response) {
         // A session begun earlier is closed: a planted id becomes useless, the lifetime counts from this sign-in.
         HttpSession earlier = request.getSession(false);
@@ -44,13 +47,19 @@ public class SessionSignIn {
         remember(user.toAuthentication(), request, response);
     }
 
-    /** Also replaces the mark by which the check of sessions lets this session in; {@link #refresh} keeps it. */
+    /**
+     * Continues the session of the request with new data of the user. Also replaces its sign-in mark, unlike
+     * {@link #refresh}.
+     */
     public void continueWith(SessionStart start, HttpServletRequest request, HttpServletResponse response) {
         remember(start.user().toAuthentication(), request, response);
         request.getSession().setAttribute(SessionCheckFilter.SESSION_ATTRIBUTE, start.signInMark());
     }
 
-    /** Only for a request the check of sessions has let in: its session holds a mark. */
+    /**
+     * Gives the id and the sign-in mark of the session of the request. Only for a request the check of sessions has let
+     * in, so its session holds a mark.
+     */
     public RequestSession sessionOf(HttpServletRequest request) {
         HttpSession session = request.getSession();
         return new RequestSession(session.getId(), (String) session.getAttribute(SessionCheckFilter.SESSION_ATTRIBUTE));

@@ -20,7 +20,7 @@ public class PolicyVersionService {
         this.clock = clock;
     }
 
-    /** The latest version in force on the present day by UTC. */
+    /** Gives the latest policy version in force. The present day is taken by UTC. */
     public PolicyVersion findCurrent() {
         return policyVersionRepository
                 .findFirstByEffectiveFromLessThanEqualOrderByEffectiveFromDescIdDesc(LocalDate.now(clock))
@@ -28,7 +28,10 @@ public class PolicyVersionService {
                 .orElseThrow(() -> new IllegalStateException("No policy version is in force"));
     }
 
-    /** The same version as {@link #findCurrent()}: the latest in force on the present day by UTC. */
+    /**
+     * Gives the id and the version number of the policy version that {@link #findCurrent()} gives. The present day is
+     * taken by UTC.
+     */
     public PolicyInfo findCurrentInfo() {
         PolicyVersion current = findCurrent();
         return new PolicyInfo(current.getId(), current.getVersionNumber());

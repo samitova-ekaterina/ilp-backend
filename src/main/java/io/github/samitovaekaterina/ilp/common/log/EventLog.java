@@ -5,7 +5,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.slf4j.spi.LoggingEventBuilder;
 
-/** Important events and refusals in the application log, written one way. A user is only a number here. */
+/** Important events and refusals in the application log, written one way; a user is only a number here. */
 public final class EventLog {
 
     private final Logger log;
@@ -26,7 +26,10 @@ public final class EventLog {
                 .log("{}: user {}", action, userId);
     }
 
-    /** The number of the user is null when the user is not known. */
+    /**
+     * Writes the refusal of an action to the event log, with the reason. The number of the user is null when the user
+     * is not known.
+     */
     public void refusal(String action, ErrorCode reason, Long userId) {
         LoggingEventBuilder line = log.atWarn()
                 .addKeyValue("event.action", action)

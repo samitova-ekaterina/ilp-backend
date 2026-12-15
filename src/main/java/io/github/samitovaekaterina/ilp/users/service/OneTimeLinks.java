@@ -20,10 +20,7 @@ import java.util.function.Consumer;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-/**
- * The links sent in letters: each works once and for a limited time. Every method is one short operation. An
- * operation locks the account first and a link after it, always in this order, so no two of them wait for each other.
- */
+/** The links sent in letters, each working once and for a limited time; the account is locked before the link. */
 @Service
 public class OneTimeLinks {
 
@@ -50,8 +47,9 @@ public class OneTimeLinks {
     }
 
     /**
-     * The earlier unused links of the user for this purpose stop working. Refuses an account removed in the meantime
-     * and, for a link to confirm the address, an address confirmed already.
+     * Makes a new link for the user with the given purpose and lifetime. The earlier unused links of the user for this
+     * purpose stop working. Refuses an account removed in the meantime. Refuses an address confirmed already when the
+     * link is to confirm the address.
      */
     @Transactional
     public IssuedLink issue(AppUser user, LinkPurpose purpose, Duration lifetime) {
@@ -75,8 +73,8 @@ public class OneTimeLinks {
     }
 
     /**
-     * Refuses a link used or replaced and one whose time has passed; a value that stands in no link for this purpose is
-     * a fault of its field.
+     * Uses up the link with the given value and gives its account. Refuses a link used or replaced and one whose time
+     * has passed. A value that stands in no link for this purpose is a fault of its field.
      */
     @Transactional
     public AppUser use(String value, LinkPurpose purpose) {
@@ -92,8 +90,8 @@ public class OneTimeLinks {
     }
 
     /**
-     * Refuses as {@link #use(String, LinkPurpose)} does; the change is made in the same operation as the use, so both
-     * are done or neither.
+     * Uses up the link and makes the given change of its account. Refuses as {@link #use(String, LinkPurpose)} does.
+     * The change is made in the same operation as the use, so both are done or neither.
      */
     @Transactional
     public AppUser use(String value, LinkPurpose purpose, Consumer<AppUser> change) {
@@ -103,15 +101,18 @@ public class OneTimeLinks {
     }
 
     /**
-     * To be called in an operation that has locked the account already: the links stop working together with its
-     * change.
+     * Closes the unused links of the user for the given purpose. Only in an operation that has locked the account
+     * already. Then the links stop working together with its change.
      */
     @Transactional
     public void closeUnused(AppUser user, LinkPurpose purpose) {
         oneTimeLinkRepository.closeUnused(user, purpose, clock.instant());
     }
 
-    /** Refuses a link that would not work now, for the same reasons as the use of it, and changes nothing. */
+    /**
+     * Checks that the link with the given value would work now. Refuses a link that would not work, for the same
+     * reasons as its use. Changes nothing.
+     */
     @Transactional(readOnly = true)
     public void check(String value, LinkPurpose purpose) {
         working(oneTimeLinkRepository.readByTokenHash(Sha256.hex(value)), purpose, clock.instant());

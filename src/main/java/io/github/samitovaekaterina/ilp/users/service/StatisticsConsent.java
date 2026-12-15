@@ -5,10 +5,7 @@ import io.github.samitovaekaterina.ilp.reference.service.PolicyVersionService;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 
-/**
- * The consent to the use of the own data in statistics: given and withdrawn in the settings at any moment. The same
- * answer closes the question that is asked anew when a person comes of age.
- */
+/** The consent to the use of the own data in statistics, given and withdrawn in the settings at any moment. */
 @Service
 public class StatisticsConsent {
 
@@ -22,8 +19,9 @@ public class StatisticsConsent {
     }
 
     /**
-     * The answer true gives the consent to the policy version in force now unless a consent is in force already, false
-     * withdraws it. A session whose sign-in data the account no longer has is refused and written to the event log.
+     * Saves the answer of the user about statistics. The answer true gives the consent to the policy version in force
+     * now, unless a consent is in force already. The answer false withdraws it. Refuses a session whose sign-in data
+     * the account no longer has and writes the refusal to the event log.
      */
     public void answer(Long userId, RequestSession session, boolean given) {
         Long policyVersionId = policyVersionService.findCurrentInfo().id();

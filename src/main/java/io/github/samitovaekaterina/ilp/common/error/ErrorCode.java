@@ -3,7 +3,7 @@ package io.github.samitovaekaterina.ilp.common.error;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpStatusCode;
 
-/** The errors and refusals of the API: the status, the permanent name for the front end and the text for the person. */
+/** The errors and refusals of the API: status, permanent name for the front end and text for the user. */
 public enum ErrorCode {
     BAD_REQUEST(HttpStatus.BAD_REQUEST, "common.bad-request", "The request cannot be processed as it was sent."),
     UNAUTHENTICATED(HttpStatus.UNAUTHORIZED, "auth.unauthenticated", "Sign in to continue."),

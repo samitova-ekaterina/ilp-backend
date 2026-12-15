@@ -9,7 +9,7 @@ import jakarta.persistence.Table;
 import java.time.Duration;
 import java.time.Instant;
 
-/** The count of failures in a row for one address and one kind of attempt, with the pause it has brought. */
+/** The count of failures in a row for one address and one kind of attempt, with the pause it brought. */
 @Entity
 @Table(schema = "core", name = "failed_attempt")
 public class FailedAttempt extends BaseEntity {
@@ -37,7 +37,7 @@ public class FailedAttempt extends BaseEntity {
         this.subjectHash = subjectHash;
     }
 
-    /** A pause of zero length means that no pause follows the failure. */
+    /** Counts one more failure at the given moment. A pause of zero length means that no pause follows the failure. */
     public void count(Instant moment, Duration pause) {
         failures++;
         lastFailureAt = moment;

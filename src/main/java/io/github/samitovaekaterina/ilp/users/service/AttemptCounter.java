@@ -37,8 +37,9 @@ public class AttemptCounter {
     }
 
     /**
-     * To be called before the attempt is checked: requests that come at once cannot all be checked before the first of
-     * them is counted. While a pause is on, the answer is the time left to wait, and the attempt is not counted.
+     * Counts an attempt of the given kind for an address. Only before the attempt is checked. Then requests at once
+     * cannot all be checked before the first one is counted. While a pause is on, returns the time left to wait and
+     * does not count the attempt. Returns empty when the attempt is counted and may go on.
      */
     public Optional<Duration> tryAttempt(AttemptKind kind, String address) {
         String hash = Sha256.hex(address);
@@ -71,7 +72,7 @@ public class AttemptCounter {
     }
 
     /**
-     * Runs on the schedule from the settings and removes the counts whose last failure is older than the time from the
+     * Removes the counts whose last failure is older than the time from the settings. Runs on the schedule from the
      * settings.
      */
     @Scheduled(cron = "${ilp.security.failed-attempts.cleanup-cron}")

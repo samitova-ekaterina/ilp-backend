@@ -22,7 +22,7 @@ public record FieldViolation(String field, String code) {
                 field, constraint.replaceAll("([a-z])([A-Z])", "$1-$2").toLowerCase(Locale.ROOT));
     }
 
-    /** A field that is not filled in keeps only that reason: its other reasons merely follow from it. */
+    // A field that is not filled in keeps only that reason: its other reasons merely follow from it.
     static List<FieldViolation> withOneReasonForAnEmptyField(List<FieldViolation> found) {
         Set<String> emptyFields = found.stream()
                 .filter(FieldViolation::saysNotFilledIn)

@@ -7,10 +7,7 @@ import io.github.samitovaekaterina.ilp.users.model.AppUser;
 import java.util.EnumSet;
 import java.util.Set;
 
-/**
- * What the session remembers about an account. The roles are collected here: at sign-in and at every change that
- * gives the person a role.
- */
+/** What the session remembers about an account; the roles are collected here at sign-in and at each new role. */
 final class SignedInUsers {
 
     private SignedInUsers() {}
@@ -28,14 +25,13 @@ final class SignedInUsers {
     }
 
     /**
-     * What a session of the account begins with. The hash and the address are the ones the person was let in by, not
-     * the ones read from the account afterwards: a password or an address replaced in the meantime ends this session.
+     * Gives what a session of the account begins with. The hash and the address are the ones the user was let in by,
+     * not ones read later. A password or an address replaced in the meantime ends this session.
      */
     static SessionStart start(AppUser user, String hashOfThePassword) {
         return new SessionStart(of(user), SignInMark.of(hashOfThePassword, user.getEmail()));
     }
 
-    /** What a session of the account holds with the data the account has now. */
     static SessionStart current(AppUser user) {
         return start(user, user.getPasswordHash());
     }

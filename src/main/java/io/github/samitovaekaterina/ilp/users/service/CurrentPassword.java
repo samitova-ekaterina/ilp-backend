@@ -37,8 +37,9 @@ public class CurrentPassword {
     }
 
     /**
-     * Wrong passwords in a row bring a pause, during which every check is refused; a right password clears the count. A
-     * wrong password and a refusal are written to the event log.
+     * Tells whether the typed password is the current password of the account. Wrong passwords in a row bring a pause.
+     * Refuses every check during the pause and writes the refusal to the event log. A right password clears the count.
+     * A wrong password is written to the event log too.
      */
     public boolean fits(AppUser user, String typed) {
         // Counted before it is checked: a session in the wrong hands must not serve to guess the password.

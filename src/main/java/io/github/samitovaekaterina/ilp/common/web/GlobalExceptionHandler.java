@@ -51,7 +51,10 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
         return respond(ex, ErrorCode.BAD_REQUEST, request);
     }
 
-    /** A refusal that passes with time gets the header Retry-After: the wait in whole seconds, rounded up. */
+    /**
+     * Answers a refusal with its status and code. A refusal that passes with time gets the header Retry-After. It holds
+     * the wait in whole seconds, rounded up.
+     */
     @ExceptionHandler(RefusalException.class)
     public ResponseEntity<Object> handleRefusal(RefusalException ex, WebRequest request) {
         HttpHeaders headers = new HttpHeaders();

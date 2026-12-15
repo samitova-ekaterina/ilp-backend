@@ -11,11 +11,7 @@ import org.springframework.beans.factory.DisposableBean;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
-/**
- * Sends the letters one after another in a thread of its own: the time of an answer does not depend on the mail
- * service and so tells nothing about the account. A letter waits in the memory of the application: a restart at
- * that moment loses it, and the person asks for the letter again.
- */
+/** Sends letters one by one in its own thread, so the answer time tells nothing about the account. */
 @Service
 public class BackgroundMailQueue implements MailQueue, DisposableBean {
 
@@ -37,7 +33,10 @@ public class BackgroundMailQueue implements MailQueue, DisposableBean {
         this.sender = sender;
     }
 
-    /** While the application stops, the letter is sent at once: the caller waits for it. */
+    /**
+     * Takes a letter to be sent in the background. While the application stops, it sends the letter at once, and the
+     * caller waits.
+     */
     @Override
     public void sendLater(Mail mail) {
         try {
@@ -68,7 +67,7 @@ public class BackgroundMailQueue implements MailQueue, DisposableBean {
     }
 
     /**
-     * Waits at most {@code WAIT_AT_SHUTDOWN} for the letters already taken to be sent; a letter still waiting then may
+     * Waits at most {@code WAIT_AT_SHUTDOWN} for the letters already taken to be sent. A letter still waiting then may
      * be lost.
      */
     @Override

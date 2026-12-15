@@ -31,7 +31,7 @@ import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 
-/** The rules of registration. The password is hashed here, before the short operation with the database begins. */
+/** The rules of registration; the password is hashed here, before the short operation with the database begins. */
 @Service
 public class RegistrationService {
 
@@ -97,9 +97,10 @@ public class RegistrationService {
     }
 
     /**
-     * Every broken rule comes in one list with the faults of the form; a taken address is refused, its owner gets a
-     * letter, and repeated attempts are paused. The registration is written to the event log, and the confirmation
-     * letter is sent in the background.
+     * Registers a new account and gives what its first session holds. Every broken rule comes in one list with the
+     * faults of the form. Refuses a taken address, and its owner gets a letter. Refuses repeated attempts with a taken
+     * address during a pause. The registration is written to the event log, and the confirmation letter is sent in the
+     * background.
      */
     public SessionStart register(RegistrationCommand command, List<Violation> faultsOfTheForm) {
         List<Violation> violations = new ArrayList<>(faultsOfTheForm);

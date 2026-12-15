@@ -8,7 +8,7 @@ import java.util.Locale;
 import org.springframework.context.MessageSource;
 import org.springframework.stereotype.Service;
 
-/** Tells the owner of an account that its password was changed: if someone else did it, the owner learns of it. */
+/** Tells the owner of an account that its password was changed, so a change by someone else is noticed. */
 @Service
 public class PasswordChangedNotice {
 
@@ -27,7 +27,10 @@ public class PasswordChangedNotice {
         this.mailQueue = mailQueue;
     }
 
-    /** The letter is sent in the background: the answer does not wait for it. */
+    /**
+     * Sends the owner a letter that the password was changed. The letter is sent in the background. The answer does not
+     * wait for it.
+     */
     public void sendTo(AppUser owner) {
         Locale language = LetterLanguage.of(owner, languageService);
         String subject = messages.getMessage(SUBJECT, null, language);

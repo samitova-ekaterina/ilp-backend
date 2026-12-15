@@ -91,7 +91,7 @@ public class AppUser extends BaseEntity {
         return email;
     }
 
-    /** Only while the address is not confirmed. */
+    /** Replaces the e-mail address of the account. Only while the address is not confirmed. */
     public void correctEmail(String email) {
         this.email = email;
     }
@@ -148,7 +148,7 @@ public class AppUser extends BaseEntity {
         this.timeZone = timeZone;
     }
 
-    /** Only for an adult: the database refuses it for a person from the 14-17 group. */
+    /** Marks the account as teaching. Only for an adult. The database refuses it for a user from the 14-17 group. */
     public void startTeaching() {
         teaches = true;
     }
@@ -173,7 +173,10 @@ public class AppUser extends BaseEntity {
         statisticsConsentQuestionPending = false;
     }
 
-    /** Also erases the day of coming of age and asks the statistics consent anew. */
+    /**
+     * Moves the account to the adult group. Also erases the day of coming of age and asks about the statistics consent
+     * anew.
+     */
     public void becomeAdult() {
         ageGroup = AgeGroup.ADULT;
         adultFrom = null;

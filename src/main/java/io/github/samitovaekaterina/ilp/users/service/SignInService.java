@@ -46,9 +46,10 @@ public class SignInService {
     }
 
     /**
-     * Refuses during a pause and when the address and the password do not fit, with one answer for both; a password
-     * longer than any accepted is a fault of its field. Also moves a person who has come of age by the day in UTC to
-     * the adults, replaces a hash made with weaker settings and writes the sign-in to the event log.
+     * Checks the address and the password and gives what the new session holds. Refuses every try during a pause.
+     * Refuses an address and a password that do not fit, with one answer for both. A password longer than any accepted
+     * is a fault of its field. Moves a user who has come of age to the adults, by the day in UTC. Replaces a hash made
+     * with weaker settings. Writes the sign-in to the event log.
      */
     public SessionStart signIn(String typedEmail, String password) {
         String email = EmailAddress.normalize(typedEmail);
