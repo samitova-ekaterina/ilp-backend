@@ -531,8 +531,8 @@ jobs:
     environment:
       name: deployed
       url: ${{ env.SERVICE }}
-    # Twenty minutes of waiting for the new version, and time for the choice and the tag.
-    timeout-minutes: 25
+    # Up to 6 minutes for the request to Render, 20 for the new version after Render accepts it, a few for the choice and the tag.
+    timeout-minutes: 40
     # Writes only the tag develop in the registry of GitHub.
     permissions:
       contents: read

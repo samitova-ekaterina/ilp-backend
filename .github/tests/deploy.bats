@@ -62,6 +62,16 @@ ENCODED="ghcr.io%2Fsamitova-ekaterina%2Filp-backend%40sha256%3A$(printf 'a%.0s' 
   assert_equal "$(step_output)" $'deploy=requested\nid=dep-test1'
 }
 
+@test "the 20 minutes count from the request that Render accepted, not from the time before the retries of curl" {
+  render_takes 330
+  service_says info 32 "$(info_naming "$GITHUB_SHA")"
+  run bash "$DEPLOY"
+  assert_success
+  assert_equal "$(pauses)" 30
+  assert_output --partial "The new version answers after 900 s"
+  assert_equal "$(step_output)" $'deploy=requested\nid=dep-test1\nwaited=900\nhealth=UP'
+}
+
 @test "a server that does not answer, or answers with a page that is not JSON, is waited for like an older version" {
   service_says info 1 down
   service_says info 2 '<html><body>Service starting</body></html>'
@@ -82,12 +92,12 @@ ENCODED="ghcr.io%2Fsamitova-ekaterina%2Filp-backend%40sha256%3A$(printf 'a%.0s' 
   assert_equal "$(step_output)" "deploy=unconfirmed"
 }
 
-@test "the call to Render is a POST that fails on an error status and is tried again on overload and lost connections" {
+@test "the call to Render is a POST that fails on an error status and is tried again on overload and lost connections, no try after 5 minutes" {
   service_says info 3 "$(info_naming "$GITHUB_SHA")"
   run bash "$DEPLOY"
   assert_success
   assert_equal "$(grep -c -e ' --data ' "$FAKE_DOCKER/curl-arguments")" 1
-  assert_equal "$(grep -c -e '--fail --max-time 60 --retry 3 --retry-delay 30 --retry-connrefused --data ' "$FAKE_DOCKER/curl-arguments")" 1
+  assert_equal "$(grep -c -e '--fail --max-time 60 --retry 3 --retry-delay 30 --retry-max-time 300 --retry-connrefused --data ' "$FAKE_DOCKER/curl-arguments")" 1
 }
 
 @test "the deploy address with its key never goes to the log, also when Render refuses" {

@@ -86,6 +86,9 @@ render_says() {
   printf '%s' "$2" > "$FAKE_DOCKER/render.out"
 }
 
+# render_takes <seconds>: how long curl spends on retries before Render accepts the request; the fake clock moves by it.
+render_takes() { echo "$1" > "$FAKE_DOCKER/render.delay"; }
+
 curl_calls() { grep -c -e "$1" "$FAKE_DOCKER/curl-calls" || true; }
 pauses() { grep -c . "$FAKE_DOCKER/sleeps" || true; }
 

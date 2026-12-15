@@ -27,6 +27,8 @@ answer_from() {
 
 case "$method $url" in
   "POST https://api.render.com/deploy/"*)
+    # The time that the retries of curl took before Render accepted the request moves the fake clock.
+    if [[ -f "$dir/render.delay" ]]; then echo $(($(cat "$dir/clock") + $(cat "$dir/render.delay"))) > "$dir/clock"; fi
     code=$(cat "$dir/render.code")
     if [[ "$code" -ne 0 ]]; then
       echo "curl: ($code) The requested URL returned an error" >&2

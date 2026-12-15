@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Deploys the chosen image on Render by its checksum and waits for the new version: /actuator/info must name the commit
-# and the readiness check must answer UP, asked every 30 seconds for up to 20 minutes. A service that already runs
-# the commit is not deployed again. Writes how it went to the step output. Tested by the job Pipeline steps: .github/tests/deploy.bats.
+# and the readiness check must answer UP, asked every 30 seconds for up to 20 minutes after Render accepts the request.
+# A service that already runs the commit is not deployed again. Writes how it went to the step output. Tested by the job
+# Pipeline steps: .github/tests/deploy.bats.
 set -eu
 
 # COMMIT and ADDRESS: picked by .github/scripts/choose-image.sh; SERVICE: the address of the server; DEPLOY_HOOK: the secret.
@@ -25,7 +26,6 @@ if [[ ! "$commit" =~ ^[0-9a-f]{40}$ || ! "$address" =~ ^"$IMAGE"@sha256:[0-9a-f]
   echo "The step got no image to deploy; nothing is deployed."
   exit 1
 fi
-start=$(date +%s)
 # A rerun, or a late run of an older commit, finds the service on the chosen commit already: Render is not asked again.
 if [[ "$(commit_of_service)" = "$commit" ]]; then
   echo "The service already runs the commit $commit; Render is not asked to deploy it again."
@@ -38,10 +38,10 @@ else
     exit 1
   fi
   encoded=$(jq -rn --arg value "$address" '$value | @uri')
-  # Answers 429 and 5xx, a timeout and a refused connection are tried again: another deployment of the same image does no harm.
+  # curl retries 408, 429, 500, 502, 503, 504, a timeout and a refused connection, no try after 5 minutes: a repeat does no harm.
   status=0
-  answer=$(curl --silent --show-error --fail --max-time 60 --retry 3 --retry-delay 30 --retry-connrefused --data '' \
-    "$DEPLOY_HOOK&imgURL=$encoded") || status=$?
+  answer=$(curl --silent --show-error --fail --max-time 60 --retry 3 --retry-delay 30 --retry-max-time 300 \
+    --retry-connrefused --data '' "$DEPLOY_HOOK&imgURL=$encoded") || status=$?
   if [[ "$status" -ne 0 ]]; then
     echo "Render did not confirm the deployment (curl exit code $status); whether a deployment started is not known."
     echo "deploy=unconfirmed" >> "$GITHUB_OUTPUT"
@@ -59,6 +59,8 @@ else
   fi
 fi
 
+# The 20 minutes count from the accepted request, or from the check that found the commit running: retries do not shorten them.
+start=$(date +%s)
 deadline=$((start + wait_seconds))
 until ready; do
   if (($(date +%s) + pause > deadline)); then
