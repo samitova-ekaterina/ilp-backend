@@ -245,6 +245,7 @@ class SignInIT extends IntegrationTestBase {
                         """, String.class, EMAIL)).containsExactly("main false", "statistics true");
         mockMvc.perform(get("/api/v1/users/me").cookie(session))
                 .andExpect(status().isOk())
+                .andExpect(jsonPath("$.ageGroup").value("adult"))
                 .andExpect(jsonPath("$.statisticsConsentQuestionPending").value(true));
     }
 
@@ -255,7 +256,11 @@ class SignInIT extends IntegrationTestBase {
                         "UPDATE core.app_user SET age_group = '14-17', adult_from = date '2999-01-01' WHERE email = ?",
                         EMAIL);
 
-        signIn(EMAIL, PASSWORD).andExpect(status().isCreated());
+        Cookie session = signIn(EMAIL, PASSWORD)
+                .andExpect(status().isCreated())
+                .andReturn()
+                .getResponse()
+                .getCookie("SESSION");
 
         assertThat(asOwner()
                         .queryForObject(
@@ -264,6 +269,9 @@ class SignInIT extends IntegrationTestBase {
                                 String.class,
                                 EMAIL))
                 .isEqualTo("14-17 2999-01-01 false");
+        mockMvc.perform(get("/api/v1/users/me").cookie(session))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.ageGroup").value("14-17"));
     }
 
     @Test

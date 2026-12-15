@@ -19,6 +19,9 @@ public record MeResponse(
         @Schema(description = "The words learner and teacher.")
         List<String> roles,
 
+        @Schema(description = "14-17 or adult, and a user who has come of age becomes adult at the next sign-in.")
+        String ageGroup,
+
         @Schema(description = "The code of a language from the list of languages.")
         String interfaceLanguage,
 
@@ -38,6 +41,7 @@ public record MeResponse(
                 profile.email(),
                 profile.displayName(),
                 roles.stream().sorted().map(Role::word).toList(),
+                profile.ageGroup().getWord(),
                 profile.interfaceLanguage(),
                 profile.timeZone(),
                 profile.emailConfirmed(),

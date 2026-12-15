@@ -233,6 +233,10 @@
       },
       "MeResponse" : {
         "properties" : {
+          "ageGroup" : {
+            "description" : "14-17 or adult, and a user who has come of age becomes adult at the next sign-in.",
+            "type" : "string"
+          },
           "displayName" : {
             "description" : "Null until the user has entered a name.",
             "type" : [ "string", "null" ]
@@ -267,7 +271,7 @@
             "type" : "string"
           }
         },
-        "required" : [ "displayName", "email", "emailConfirmed", "interfaceLanguage", "roles", "statisticsConsent", "statisticsConsentQuestionPending", "timeZone" ],
+        "required" : [ "ageGroup", "displayName", "email", "emailConfirmed", "interfaceLanguage", "roles", "statisticsConsent", "statisticsConsentQuestionPending", "timeZone" ],
         "type" : "object"
       },
       "MemberResponse" : {
@@ -2946,7 +2950,7 @@
     },
     "/api/v1/users/me" : {
       "get" : {
-        "description" : "Returns the e-mail address and its confirmation, the name, the roles and the settings of the signed-in user.",
+        "description" : "Returns the e-mail address and its confirmation, the name, the roles, the age group and the settings.",
         "operationId" : "findMe",
         "responses" : {
           "200" : {

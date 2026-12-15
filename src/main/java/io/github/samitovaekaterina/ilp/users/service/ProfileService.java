@@ -38,6 +38,7 @@ public class ProfileService {
         return new Profile(
                 user.getEmail(),
                 user.getDisplayName(),
+                user.getAgeGroup(),
                 language,
                 user.getTimeZone(),
                 user.isEmailConfirmed(),

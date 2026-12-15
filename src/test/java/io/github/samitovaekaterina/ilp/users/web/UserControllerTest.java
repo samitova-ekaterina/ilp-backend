@@ -168,6 +168,7 @@ class UserControllerTest {
                         "anna.learner@example.com",
                         null,
                         List.of("teacher", "learner"),
+                        "adult",
                         "ru",
                         "Europe/Vilnius",
                         false,

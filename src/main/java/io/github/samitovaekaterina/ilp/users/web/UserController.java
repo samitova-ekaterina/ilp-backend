@@ -75,8 +75,8 @@ public class UserController {
     @Refuses({})
     @Operation(
             summary = "Show the signed-in user",
-            description = "Returns the e-mail address and its confirmation, the name, the roles and the settings of "
-                    + "the signed-in user.")
+            description = "Returns the e-mail address and its confirmation, the name, the roles, the age group and the "
+                    + "settings.")
     public MeResponse findMe(Authentication authentication) {
         SignedInUser signedIn = SignedInUser.from(authentication);
         return MeResponse.from(profileService.findProfile(signedIn.id()), signedIn.roles());
