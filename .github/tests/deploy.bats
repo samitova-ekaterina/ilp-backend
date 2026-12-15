@@ -115,7 +115,7 @@ ENCODED="ghcr.io%2Fsamitova-ekaterina%2Filp-backend%40sha256%3A$(printf 'a%.0s' 
   assert_equal "$(step_output)" $'deploy=requested\nid=dep-test1\nwaited=0\nhealth=UP'
 }
 
-@test "an answer that would come after the end of the 20 minutes does not count, and no question runs past the end" {
+@test "an answer that would come after the end of the 20 minutes does not count, and no question gets more than the time left" {
   service_takes info 12
   service_takes readiness 15
   service_says info 30 "$(info_naming "$GITHUB_SHA")"
@@ -133,6 +133,42 @@ ENCODED="ghcr.io%2Fsamitova-ekaterina%2Filp-backend%40sha256%3A$(printf 'a%.0s' 
   run bash "$DEPLOY"
   assert_success
   assert_equal "$(step_output)" $'deploy=requested\nid=dep-test1\nwaited=1199\nhealth=UP'
+}
+
+@test "a readiness answer that ends after the 20 minutes because curl started the question late does not count" {
+  service_takes info 5
+  question_starts_late readiness 1 2
+  service_takes readiness 4
+  service_says info 36 "$(info_naming "$GITHUB_SHA")"
+  run bash "$DEPLOY"
+  assert_failure
+  assert_output --partial "The new version answered only after 1201 s, later than 20 minutes: the answer does not count, and the tag develop stays."
+  assert_equal "$(grep -e '/actuator/health/readiness$' "$FAKE_DOCKER/curl-arguments" | grep -c -e '--max-time 5 ')" 1
+  assert_equal "$(cat "$FAKE_DOCKER/clock")" 2206
+  assert_equal "$(step_output)" $'deploy=requested\nid=dep-test1'
+}
+
+@test "an answer of /actuator/info that ends after the 20 minutes because curl started the question late does not count" {
+  service_takes info 4
+  question_starts_late info 1 1
+  service_says info 36 "$(info_naming "$GITHUB_SHA")"
+  question_starts_late info 36 7
+  run bash "$DEPLOY"
+  assert_failure
+  assert_output --partial "The new version did not answer within 20 minutes"
+  assert_equal "$(curl_calls '/actuator/health/readiness$')" 0
+  assert_equal "$(cat "$FAKE_DOCKER/clock")" 2206
+  assert_equal "$(step_output)" $'deploy=requested\nid=dep-test1'
+}
+
+@test "an answer that ends exactly at the end of the 20 minutes counts, also after a late start of curl" {
+  service_takes info 5
+  question_starts_late readiness 1 1
+  service_takes readiness 4
+  service_says info 36 "$(info_naming "$GITHUB_SHA")"
+  run bash "$DEPLOY"
+  assert_success
+  assert_equal "$(step_output)" $'deploy=requested\nid=dep-test1\nwaited=1200\nhealth=UP'
 }
 
 @test "the last pause ends with the 20 minutes, and no question starts after them" {

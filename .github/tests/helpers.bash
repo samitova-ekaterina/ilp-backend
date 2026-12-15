@@ -84,6 +84,10 @@ service_says() {
 # service_takes <info, readiness or health> <seconds>: how long each answer of the fake server takes; the fake clock moves by it.
 service_takes() { echo "$2" > "$FAKE_DOCKER/$1.delay"; }
 
+# question_starts_late <info, readiness or health> <call number> <seconds>: how late curl starts that question, and the later
+# ones that repeat its answer; the fake clock moves by it, and --max-time does not count it.
+question_starts_late() { echo "$3" > "$FAKE_DOCKER/$1/$2.start"; }
+
 # info_naming <commit>: the answer of /actuator/info of a server built from that commit.
 info_naming() { printf '{"build":{"name":"ilp-backend","version":"0.0.1-SNAPSHOT","commit":"%s"}}' "$1"; }
 

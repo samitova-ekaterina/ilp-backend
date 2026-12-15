@@ -46,6 +46,8 @@ answer_from() {
     echo "fake curl: the test gave no answer for: $method $url" | tee -a "$dir/unexpected" >&2
     exit 99
   fi
+  # A late start of curl on a busy machine moves the fake clock too; --max-time does not count it, like in the real curl.
+  move_clock "$(cat "$dir/$1/$n.start" 2> /dev/null || echo 0)"
   # The time that the server takes moves the fake clock; past the limit of --max-time curl stops with code 28, like the real one.
   delay=$(cat "$dir/$1.delay" 2> /dev/null || echo 0)
   if [[ -n "$max_time" && "$delay" -gt "$max_time" ]]; then

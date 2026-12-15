@@ -128,6 +128,10 @@ breaks "a question to the server starts after the end of the 20 minutes" deploy.
   '((left > 0)) || return 1' ':'
 breaks "the last pause does not end with the 20 minutes" deploy.sh "$tests/deploy.bats" \
   'sleep $((left < pause ? left : pause))' 'sleep "$pause"'
+breaks "an answer that ends after the 20 minutes counts" deploy.sh "$tests/deploy.bats" \
+  'if ((waited > wait_seconds)); then' 'if false; then'
+breaks "an answer that ends exactly at the end of the 20 minutes does not count" deploy.sh "$tests/deploy.bats" \
+  'if ((waited > wait_seconds)); then' 'if ((waited >= wait_seconds)); then'
 breaks "a service that runs the chosen commit is deployed again" deploy.sh "$tests/deploy.bats" \
   'if [[ "$(commit_of_service "$ask_seconds")" = "$commit" ]]; then' 'if false; then'
 breaks "the deploy address is not checked by its form" deploy.sh "$tests/deploy.bats" \
