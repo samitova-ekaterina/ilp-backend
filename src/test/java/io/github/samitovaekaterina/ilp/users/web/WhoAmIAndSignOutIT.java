@@ -37,7 +37,7 @@ class WhoAmIAndSignOutIT extends IntegrationTestBase {
     private Cookie session;
 
     @BeforeEach
-    void aPersonIsRegisteredAndSoSignedIn() throws Exception {
+    void aUserIsRegisteredAndSoSignedIn() throws Exception {
         Map<String, Object> form = new LinkedHashMap<>();
         form.put("email", EMAIL);
         form.put("password", "a quiet walk before breakfast");
@@ -65,7 +65,7 @@ class WhoAmIAndSignOutIT extends IntegrationTestBase {
     }
 
     @Test
-    void whoAmITellsTheDataOfTheSignedInPersonAndNothingElse() throws Exception {
+    void whoAmITellsTheDataOfTheSignedInUserAndNothingElse() throws Exception {
         mockMvc.perform(get(ME).cookie(session))
                 .andExpect(status().isOk())
                 .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))

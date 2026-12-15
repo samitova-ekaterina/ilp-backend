@@ -23,7 +23,7 @@ The reasons behind the three limits of the writing role are these. Reference tab
 | `core.erasure_request` | `confirmation_code_hash` | The other columns |
 | `core.invitation` | `code` | The other columns |
 | `core.summary_link` | `code` | The other columns |
-| `core.learning_link_pseudonym` | The whole table | Nothing: it is the key that connects statistics to a person |
+| `core.learning_link_pseudonym` | The whole table | Nothing: it is the key that connects statistics to a user |
 | `core.spring_session`, `core.spring_session_attributes` | Both tables | Nothing: the id of a session is all a browser needs to act as the signed-in user |
 | `core.one_time_link` | The whole table | Nothing: a row tells who asked for a new password |
 | `core.failed_attempt` | The whole table | Nothing: a row tells that someone tried an address |
@@ -56,7 +56,7 @@ The hash is stored as a single string of the form `$argon2id$v=19$m=19456,t=2,p=
 
 The same approach is used for the confirmation code of an erasure request. The code itself is sent by e-mail, the database keeps only its hash in `erasure_request.confirmation_code_hash`, and the hash is cleared when the request is executed.
 
-A one-time link from a letter is stored the same way: the letter carries a random value, and `one_time_link.token_hash` keeps only its hash, so a copy of the database opens no link. The count of failed attempts does not store the address that was tried but its SHA-256 hash in `failed_attempt.subject_hash`: the table counts attempts also for addresses of people who never registered, and their addresses must not be collected.
+A one-time link from a letter is stored the same way: the letter carries a random value, and `one_time_link.token_hash` keeps only its hash, so a copy of the database opens no link. The count of failed attempts does not store the address that was tried but its SHA-256 hash in `failed_attempt.subject_hash`: the table counts attempts also for addresses that were never registered, and such addresses must not be collected.
 
 ## How the rights were checked
 

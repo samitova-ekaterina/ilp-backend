@@ -40,7 +40,7 @@ class TeachingTest {
     }
 
     @Test
-    void theOtherDevicesOfThePersonGetTheRoleWithoutANewSignIn() {
+    void theOtherDevicesOfTheUserGetTheRoleWithoutANewSignIn() {
         String onAnotherDevice = registration.sessions.sessionOf(ANNA);
         String ofSomeoneElse = registration.sessions.sessionOf(TestRegistration.ID_OF_ANOTHER_ACCOUNT);
 
@@ -73,7 +73,7 @@ class TeachingTest {
     }
 
     @Test
-    void aPersonFromTheGroupOf14To17MayNotTeachAndNoSessionIsTouched() {
+    void aUserFromTheGroupOf14To17MayNotTeachAndNoSessionIsTouched() {
         ReflectionTestUtils.setField(anna, "ageGroup", AgeGroup.FROM_14_TO_17);
         String onAnotherDevice = registration.sessions.sessionOf(ANNA);
 

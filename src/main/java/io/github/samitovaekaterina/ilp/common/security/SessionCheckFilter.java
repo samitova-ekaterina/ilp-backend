@@ -20,7 +20,7 @@ import org.springframework.web.filter.OncePerRequestFilter;
  */
 final class SessionCheckFilter extends OncePerRequestFilter {
 
-    /** Under this name a session keeps the mark of the sign-in data its person was let in by. */
+    /** Under this name a session keeps the mark of the sign-in data its user was let in by. */
     static final String SESSION_ATTRIBUTE = "ilp.sign-in-mark";
 
     static final String SESSION_CHECK = "session-check";
@@ -38,7 +38,7 @@ final class SessionCheckFilter extends OncePerRequestFilter {
             throws ServletException, IOException {
         HttpSession session = request.getSession(false);
         Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
-        // A person is signed in only through a session: without one there is no account to compare with.
+        // A user is signed in only through a session: without one there is no account to compare with.
         if (session != null && authentication != null && authentication.getPrincipal() instanceof SignedInUser user) {
             // Closing sessions at a change misses a sign-in that checked the old data and saves its session later.
             Optional<SessionStart> current = accounts.current(user.id());

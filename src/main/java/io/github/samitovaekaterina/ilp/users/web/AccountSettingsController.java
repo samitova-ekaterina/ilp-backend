@@ -25,7 +25,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
-/** What a signed-in person changes in the own account. */
+/** What a signed-in user changes in the own account. */
 // The session of the request goes on after every change here.
 @RestController
 @Tag(name = "Account settings")
@@ -140,7 +140,7 @@ public class AccountSettingsController {
                     + "person get the role at their next request; the event is written to the log.")
     public void startTeaching(Authentication authentication, HttpServletRequest request, HttpServletResponse response) {
         SignedInUser teacher = teaching.start(SignedInUser.from(authentication).id(), sessionSignIn.sessionOf(request));
-        // The session of this request gets the new role at once, the other sessions of the person got it above.
+        // The session of this request gets the new role at once, the other sessions of the user got it above.
         sessionSignIn.refresh(teacher, request, response);
     }
 
@@ -158,7 +158,7 @@ public class AccountSettingsController {
                 .ifPresent(learner -> sessionSignIn.refresh(learner, request, response));
     }
 
-    // One address for the switch in the settings and for the question asked anew when a person comes of age.
+    // One address for the switch in the settings and for the question asked anew when a user comes of age.
     @PutMapping("/statistics-consent")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     @Operation(

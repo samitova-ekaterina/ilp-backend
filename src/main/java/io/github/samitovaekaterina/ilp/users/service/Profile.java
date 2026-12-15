@@ -1,6 +1,6 @@
 package io.github.samitovaekaterina.ilp.users.service;
 
-/** What a signed-in person may know about the own account; the roles are kept in the session, not here. */
+/** What a signed-in user may know about the own account; the roles are kept in the session, not here. */
 public record Profile(
         String email,
         String displayName,

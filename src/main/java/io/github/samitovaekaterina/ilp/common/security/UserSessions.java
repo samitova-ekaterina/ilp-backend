@@ -8,7 +8,7 @@ import org.springframework.session.FindByIndexNameSessionRepository;
 import org.springframework.session.Session;
 import org.springframework.stereotype.Component;
 
-/** The sessions of one person on all devices: the session store files them under the name of the signed-in user. */
+/** The sessions of one user on all devices: the session store files them under the name of the signed-in user. */
 @Component
 public class UserSessions {
 

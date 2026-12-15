@@ -19,7 +19,7 @@ class ComingOfAgePropertyTest {
 
         LocalDate eighteenthBirthday = LocalDate.of(year + 18, month, dayOfBirth);
         assertThat(adultFrom.getDayOfMonth()).isEqualTo(1);
-        // Later than the birthday, but by no more than a month: the person waits for the right as little as possible.
+        // Later than the birthday, but by no more than a month: the user waits for the right as little as possible.
         assertThat(adultFrom).isAfter(eighteenthBirthday).isBeforeOrEqualTo(eighteenthBirthday.plusMonths(1));
     }
 }

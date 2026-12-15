@@ -229,7 +229,7 @@ public class Accounts {
         }
     }
 
-    // A session may outlive its account or the data it was let in by, for a moment: such a person is not signed in
+    // A session may outlive its account or the data it was let in by, for a moment: such a user is not signed in
     // any more. Compared under the lock, so a change another device has just saved is seen.
     private AppUser signedIn(Long userId, String sessionMark) {
         Optional<AppUser> user = appUserRepository.lockById(userId);

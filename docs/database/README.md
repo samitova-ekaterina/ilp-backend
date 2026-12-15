@@ -1,6 +1,6 @@
 # ILP database documentation
 
-ILP is a web system that turns PDF study materials into interactive exercises and repeats them at growing intervals, adapting to each learner. Its users are private language teachers, their learners from the age of 14 and people who study on their own. This folder documents the database of the system: what it stores, why it is built this way and how to check it.
+ILP is a web system that turns PDF study materials into interactive exercises and repeats them at growing intervals, adapting to each learner. Its users are private language teachers and learners from the age of 14, with a teacher or alone. This folder documents the database of the system: what it stores, why it is built this way and how to check it.
 
 The database runs on PostgreSQL 17 and is created only by Liquibase migrations kept in Git. Everything below describes the state after the last migration, `0057`.
 

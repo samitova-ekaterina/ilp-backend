@@ -67,7 +67,7 @@ class AccountSettingsControllerTest {
     private String markAtTheStart;
 
     @BeforeEach
-    void theRequestComesWithOneOfTwoSessionsOfThePerson() {
+    void theRequestComesWithOneOfTwoSessionsOfTheUser() {
         registration.sessions.sessionOf(TestRegistration.ID_OF_THE_OWNER);
         sessionOfTheRequest = registration.sessions.sessionOf(TestRegistration.ID_OF_THE_OWNER);
         MockHttpSession session = new MockHttpSession(null, sessionOfTheRequest);
@@ -86,7 +86,7 @@ class AccountSettingsControllerTest {
     }
 
     @Test
-    void thePasswordOfThePersonOfTheSessionIsChangedAndOnlyTheSessionOfTheRequestGoesOn() {
+    void thePasswordOfTheUserOfTheSessionIsChangedAndOnlyTheSessionOfTheRequestGoesOn() {
         PasswordChangeRequest form = new PasswordChangeRequest(CURRENT, NEW_PASSWORD);
 
         controller.changePassword(form, checked(form), signedIn(), request, response);
@@ -177,7 +177,7 @@ class AccountSettingsControllerTest {
     }
 
     @Test
-    void theNameTheLanguageAndTheTimeZoneOfThePersonOfTheSessionAreChanged() {
+    void theNameTheLanguageAndTheTimeZoneOfTheUserOfTheSessionAreChanged() {
         controller.changeProfile(new ProfileChangeRequest("Anna", "en", "Europe/Warsaw"), signedIn(), request);
 
         assertThat(anna.getDisplayName()).isEqualTo("Anna");
@@ -195,7 +195,7 @@ class AccountSettingsControllerTest {
     }
 
     @Test
-    void thePersonOfTheSessionBeginsToTeachAndTheSessionOfTheRequestGetsTheRoleAtOnce() {
+    void theUserOfTheSessionBeginsToTeachAndTheSessionOfTheRequestGetsTheRoleAtOnce() {
         controller.startTeaching(signedIn(), request, response);
 
         assertThat(anna.isTeaches()).isTrue();
@@ -232,7 +232,7 @@ class AccountSettingsControllerTest {
     }
 
     @Test
-    void theAnswerAboutStatisticsIsRecordedForThePersonOfTheSession() {
+    void theAnswerAboutStatisticsIsRecordedForTheUserOfTheSession() {
         controller.answerAboutStatistics(new StatisticsConsentRequest(true), signedIn(), request);
         assertThat(registration.accounts().hasStatisticsConsent(anna)).isTrue();
 

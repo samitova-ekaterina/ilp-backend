@@ -11,7 +11,7 @@ import java.util.Optional;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 
-/** The current password a signed-in person names before a change of the password or of the address. */
+/** The current password a signed-in user names before a change of the password or of the address. */
 @Service
 public class CurrentPassword {
 

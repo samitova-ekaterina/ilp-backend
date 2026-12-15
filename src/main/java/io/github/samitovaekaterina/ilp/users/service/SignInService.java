@@ -81,7 +81,7 @@ public class SignInService {
         if (passwordEncoder.upgradeEncoding(hash)) {
             hash = upgrade(user.get().getId(), password, hash);
         }
-        // The day is the first day of the month after the 18th birthday; the person does not have to ask for it.
+        // The day is the first day of the month after the 18th birthday; the user does not have to ask for it.
         LocalDate adultFrom = user.get().getAdultFrom();
         if (adultFrom != null && !LocalDate.now(clock).isBefore(adultFrom)) {
             accounts.moveToAdults(user.get().getId());

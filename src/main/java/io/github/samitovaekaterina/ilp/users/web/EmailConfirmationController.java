@@ -23,7 +23,7 @@ public class EmailConfirmationController {
         this.emailConfirmation = emailConfirmation;
     }
 
-    // Open without sign-in: a link from a letter is often opened where the person is not signed in.
+    // Open without sign-in: a link from a letter is often opened where the user is not signed in.
     @PostMapping("/api/v1/email-confirmations")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     @Operation(

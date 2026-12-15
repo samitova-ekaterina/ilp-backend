@@ -7,7 +7,7 @@ import java.time.LocalDate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-/** The versions of the policy a person consents to, read only. */
+/** The versions of the policy a user consents to, read only. */
 @Service
 @Transactional(readOnly = true)
 public class PolicyVersionService {

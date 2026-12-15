@@ -67,7 +67,7 @@ public class EmailCorrection {
             String typedEmail,
             RequestSession session,
             List<Violation> faultsOfTheForm) {
-        // A session may outlive its account by a moment; such a person is not signed in any more.
+        // A session may outlive its account by a moment; such a user is not signed in any more.
         AppUser user = accounts.findById(userId).orElseThrow(() -> new RefusalException(ErrorCode.UNAUTHENTICATED));
         // Before the password is asked about: a confirmed address is not corrected here whatever the password.
         if (user.isEmailConfirmed()) {

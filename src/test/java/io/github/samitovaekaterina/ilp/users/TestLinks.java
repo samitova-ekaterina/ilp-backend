@@ -51,7 +51,7 @@ public final class TestLinks {
         return new LinkSettings(SCREEN_ADDRESS, EMAIL_CONFIRMATION_LIFETIME, PASSWORD_RESET_LIFETIME);
     }
 
-    /** The value a person would send back after opening the link of this letter. */
+    /** The value a user would send back after opening the link of this letter. */
     public static String valueFrom(Mail letter) {
         Matcher found = VALUE_IN_A_LETTER.matcher(letter.text());
         if (!found.find()) {

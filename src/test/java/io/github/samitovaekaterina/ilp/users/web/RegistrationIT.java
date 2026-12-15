@@ -94,7 +94,7 @@ class RegistrationIT extends IntegrationTestBase {
     }
 
     @Test
-    void theRegisteredPersonIsAlreadySignedIn() throws Exception {
+    void theRegisteredUserIsAlreadySignedIn() throws Exception {
         MvcResult registered =
                 register(validForm()).andExpect(status().isCreated()).andReturn();
         Cookie session = registered.getResponse().getCookie("SESSION");

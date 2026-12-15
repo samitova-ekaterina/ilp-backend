@@ -9,7 +9,7 @@ import jakarta.persistence.Table;
 import java.time.Instant;
 import java.time.LocalDate;
 
-/** An account: the person, the sign-in data and the settings. */
+/** An account: the user, the sign-in data and the settings. */
 // Only the columns the code works with; the others keep the default values the database gives them.
 @Entity
 @Table(schema = "core", name = "app_user")

@@ -81,7 +81,7 @@ class ProfileServiceTest {
 
     @Test
     void aNameOfOneHundredCharactersIsAcceptedAndOneMoreCharacterIsTooMany() {
-        // One such sign takes two units of a Java string, and a person sees it as one character.
+        // One such sign takes two units of a Java string, and a user sees it as one character.
         String sign = "\uD83C\uDF3F";
         service.change(TestRegistration.ID_OF_THE_OWNER, session, sign.repeat(100), null, null);
         assertThat(owner.getDisplayName()).isEqualTo(sign.repeat(100));

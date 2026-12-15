@@ -42,7 +42,7 @@ class EmailConfirmationIT extends IntegrationTestBase {
     private Cookie session;
 
     @BeforeEach
-    void aPersonIsRegisteredAndSoSignedIn() throws Exception {
+    void aUserIsRegisteredAndSoSignedIn() throws Exception {
         // Letters of other test classes may still lie here: the queue is one for the whole run.
         queuedLetters.forgetLetters();
         Map<String, Object> form = new LinkedHashMap<>();
@@ -186,7 +186,7 @@ class EmailConfirmationIT extends IntegrationTestBase {
     }
 
     @Test
-    void aPersonWithAConfirmedAddressGetsNoLetterAgain() throws Exception {
+    void aUserWithAConfirmedAddressGetsNoLetterAgain() throws Exception {
         confirm(TestLinks.valueFrom(theOnlyLetter())).andExpect(status().isNoContent());
 
         askForTheLetterAgain()

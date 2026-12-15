@@ -176,7 +176,7 @@ class SignInServiceTest {
 
         String mark = service.signIn(EMAIL, PASSWORD).signInMark();
 
-        // With the mark of the new password the session would go on although the old password let the person in.
+        // With the mark of the new password the session would go on although the old password let the user in.
         assertThat(mark)
                 .isEqualTo(SignInMark.of(MarkingEncoder.CURRENT + PASSWORD, EMAIL))
                 .isNotEqualTo(SignInMark.of(owner));
@@ -255,7 +255,7 @@ class SignInServiceTest {
 
     @Test
     void theLongestAcceptedPasswordIsCheckedAsAPasswordAlsoWhenItsCharactersTakeTwoUnitsEach() {
-        // 128 characters as a person sees them, 256 units as Java stores them.
+        // 128 characters as a user sees them, 256 units as Java stores them.
         String longest = "\uD83C\uDF3F".repeat(128);
 
         assertRefused(EMAIL, longest, ErrorCode.INVALID_CREDENTIALS, null);
@@ -263,7 +263,7 @@ class SignInServiceTest {
 
     // The clock of these tests stands at 4 December 2026.
     @Test
-    void aPersonWhoseDayOfComingOfAgeHasPassedBecomesAnAdultAtSignIn() {
+    void aUserWhoseDayOfComingOfAgeHasPassedBecomesAnAdultAtSignIn() {
         under18UntilThe(LocalDate.of(2026, 12, 1));
 
         service.signIn(EMAIL, PASSWORD);

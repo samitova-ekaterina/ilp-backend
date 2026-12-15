@@ -65,7 +65,7 @@ The level of a learner on each of four scales is stored in `core.scale_level`, a
 
 The trigger `trg_scale_level__log_level_change` fires after an update of the current level and inserts the record: the previous level, the new one and the moment. It does not fire when the first level is set on a scale, since there is no previous level and nothing changed, nor when the same value is written again.
 
-The history also says who made the change, the system or a person, and a trigger cannot see who pressed a button. The application therefore states it for the transaction with `SET LOCAL ilp.changed_by = 'user'`; without this setting the change is attributed to the system. A wrong value is rejected by the check constraint of the history table.
+The history also says who made the change, the system or a user, and a trigger cannot see who pressed a button. The application therefore states it for the transaction with `SET LOCAL ilp.changed_by = 'user'`; without this setting the change is attributed to the system. A wrong value is rejected by the check constraint of the history table.
 
 ## The procedure of erasure
 
@@ -97,7 +97,7 @@ Each object was tested on a database with test data, every test inside a transac
 | Revision queue | A deferred record, an archived exercise and a closed link are left out; a closed link with access stays until the last day and leaves the queue the day after |
 | Masked views | The reading role sees masked values and is refused when it reads the columns directly |
 | Function | The four ratings from the same input give 1, 12, 25 and 33 days; the ease stops at 1.30; an unknown rating is refused |
-| Trigger | A change by the system and a change by a person are recorded with the right author; the first level and an unchanged value add nothing |
+| Trigger | A change by the system and a change by a user are recorded with the right author; the first level and an unchanged value add nothing |
 | Erasure | An unconfirmed request is refused; one link is erased while the others stay; a learner with a private topic and a teacher with open links and nested folders are erased, although a plain `DELETE` fails for both; a failure injected at the last step leaves every row in place |
 | Retention | Without a choice the material is kept seven days; with 0 it is erased at once; with 90 and 365 it is kept that long; 366 is refused; after the period the clean-up removes the material and the answers, and the levels remain |
 | Summary | A new event appears after the refresh; the reading role may read and may not refresh |

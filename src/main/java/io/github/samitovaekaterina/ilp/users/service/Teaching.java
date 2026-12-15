@@ -31,7 +31,7 @@ public class Teaching {
     public SignedInUser start(Long userId, RequestSession session) {
         SignedInUser teacher = SignedInUsers.of(accounts.startTeaching(userId, session.signInMark()));
         EVENTS.event(TEACHING_START, userId);
-        // The other devices of the person see the role at their next request, without a new sign-in.
+        // The other devices of the user see the role at their next request, without a new sign-in.
         userSessions.refreshOthers(teacher, session.id());
         return teacher;
     }

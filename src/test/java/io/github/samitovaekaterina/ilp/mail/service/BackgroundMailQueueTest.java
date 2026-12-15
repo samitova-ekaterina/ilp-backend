@@ -157,7 +157,7 @@ class BackgroundMailQueueTest {
             BackgroundMailQueue queue = new BackgroundMailQueue(sent);
             queue.destroy();
 
-            // Returns as at any other moment: the request is answered as usual, the person asks again later.
+            // Returns as at any other moment: the request is answered as usual, the user asks again later.
             queue.prepareLater(() -> done.add("prepared"));
 
             assertThat(log.lines()).containsExactly("WARN The application stops: a letter was not prepared");

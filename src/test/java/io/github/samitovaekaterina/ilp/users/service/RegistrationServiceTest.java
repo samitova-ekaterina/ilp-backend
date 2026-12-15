@@ -133,7 +133,7 @@ class RegistrationServiceTest {
     }
 
     @Test
-    void aPersonBelowTheAgeOfConsentIsRefused() {
+    void aUserBelowTheAgeOfConsentIsRefused() {
         Form form = validForm();
         form.ageGroup = "below-consent-age";
 
@@ -164,7 +164,7 @@ class RegistrationServiceTest {
 
     @Test
     void aMonthOfBirthThatDoesNotFitTheAgeGroupIsRefused() {
-        // 18 since November 2026, an adult from 1 December 2026: not a person under 18 any more.
+        // 18 since November 2026, an adult from 1 December 2026: not a user under 18 any more.
         assertRefused(validForm().bornIn(2008, 11), new Violation("birthMonth", "out-of-range"));
         // 14 only in January 2027: below the age of consent of the country.
         assertRefused(validForm().bornIn(2013, 1), new Violation("birthMonth", "out-of-range"));
@@ -302,7 +302,7 @@ class RegistrationServiceTest {
     }
 
     @Test
-    void aPersonUnder18WithoutARoleIsStillAskedForTheYearAndTheMonthOfBirth() {
+    void aUserUnder18WithoutARoleIsStillAskedForTheYearAndTheMonthOfBirth() {
         Form form = validForm();
         form.ageGroup = "14-17";
         form.role = null;

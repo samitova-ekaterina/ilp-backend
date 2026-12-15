@@ -23,7 +23,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
-/** Registration and what a signed-in person sees about the own account. */
+/** Registration and what a signed-in user sees about the own account. */
 @RestController
 @Tag(name = "Users")
 @RequestMapping("/api/v1/users")
@@ -60,7 +60,7 @@ public class UserController {
             HttpServletResponse response) {
         // The faults of the form are not answered at once: the service adds its rules, and one answer names all.
         SessionStart start = registrationService.register(body.toCommand(), FormFaults.of(checkOfTheForm));
-        // The person works at once after registration, without a separate sign-in.
+        // The user works at once after registration, without a separate sign-in.
         sessionSignIn.signIn(start, request, response);
         return ResponseEntity.created(URI.create(ADDRESS_OF_ME)).build();
     }

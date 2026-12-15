@@ -35,7 +35,7 @@ The database has two layers, and each is a schema of its own.
 | `core` | Operational data | Everything the product works with: users, materials, exercises, answers, levels | The application |
 | `stats` | Anonymous statistics | Events without personal data, and a monthly summary built from them | The application may only add events; nobody edits or deletes them |
 
-The requirement of the product is that statistics are kept apart from personal data and connected to them by a random code only. Separate schemas make this visible and enforceable: rights are granted per schema, and the table that maps a learning link to its random code lives in `core`, closed to the reading role, and is erased together with the link. After that the events in `stats` cannot be connected to a person by any query. The summary `stats.mv_statistics_summary` is the third step of the same flow: raw events are written once, and reports read the aggregated summary. The default schema `public` is not used, because everything tends to end up there by habit.
+The requirement of the product is that statistics are kept apart from personal data and connected to them by a random code only. Separate schemas make this visible and enforceable: rights are granted per schema, and the table that maps a learning link to its random code lives in `core`, closed to the reading role, and is erased together with the link. After that the events in `stats` cannot be connected to a user by any query. The summary `stats.mv_statistics_summary` is the third step of the same flow: raw events are written once, and reports read the aggregated summary. The default schema `public` is not used, because everything tends to end up there by habit.
 
 ## Structure is created by migrations only
 

@@ -13,7 +13,7 @@ class RefusalExceptionTest {
 
         assertThat(refusal.getErrorCode()).isEqualTo(ErrorCode.EMAIL_TAKEN);
         assertThat(refusal.getRetryAfter()).isNull();
-        // The text for the log names the reason and nothing the person has typed.
+        // The text for the log names the reason and nothing the user has typed.
         assertThat(refusal).hasMessage("user.email-taken");
     }
 

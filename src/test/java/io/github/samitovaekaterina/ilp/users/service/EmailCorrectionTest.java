@@ -124,7 +124,7 @@ class EmailCorrectionTest {
     }
 
     @Test
-    void theOtherSessionsOfThePersonAreClosedAndTheOneOfTheRequestGoesOn() {
+    void theOtherSessionsOfTheUserAreClosedAndTheOneOfTheRequestGoesOn() {
         registration.sessions.sessionOf(ANNA);
         String ofSomeoneElse = registration.sessions.sessionOf(TestRegistration.ID_OF_ANOTHER_ACCOUNT);
 
@@ -173,7 +173,7 @@ class EmailCorrectionTest {
     @Test
     void aSessionLetInByThePasswordBeforeItWasChangedOnAnotherDeviceCorrectsNoAddress() {
         String onAnotherDevice = registration.sessions.sessionOf(ANNA);
-        // The new password is known to the person: the form is right, the session is the one that is behind.
+        // The new password is known to the user: the form is right, the session is the one that is behind.
         anna.changePasswordHash("hashed:the password set on another device");
 
         assertRefused(

@@ -63,7 +63,7 @@ public class PasswordChange {
             String newPassword,
             RequestSession session,
             List<Violation> faultsOfTheForm) {
-        // A session may outlive its account by a moment; such a person is not signed in any more.
+        // A session may outlive its account by a moment; such a user is not signed in any more.
         AppUser user = accounts.findById(userId).orElseThrow(() -> new RefusalException(ErrorCode.UNAUTHENTICATED));
         // Both fields are looked at before the answer: one answer names everything that is wrong in the form.
         List<Violation> faults = new ArrayList<>(faultsOfTheForm);

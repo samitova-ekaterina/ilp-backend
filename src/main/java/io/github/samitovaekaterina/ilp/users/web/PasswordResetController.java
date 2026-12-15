@@ -11,7 +11,7 @@ import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
 /** A forgotten password: a letter with a link, and a new password set by that link. */
-// Both addresses are open without sign-in: a person who has forgotten the password cannot sign in.
+// Both addresses are open without sign-in: a user who has forgotten the password cannot sign in.
 @RestController
 @Tag(name = "Password reset")
 public class PasswordResetController {

@@ -47,7 +47,7 @@ class AccountsTest {
     }
 
     @Test
-    void aPersonUnder18IsMovedToTheAdultsAndTheStatisticsConsentIsWithdrawnAtThatMoment() {
+    void aUserUnder18IsMovedToTheAdultsAndTheStatisticsConsentIsWithdrawnAtThatMoment() {
         ReflectionTestUtils.setField(owner, "ageGroup", AgeGroup.FROM_14_TO_17);
         ReflectionTestUtils.setField(owner, "adultFrom", LocalDate.of(2026, 12, 1));
 
@@ -60,8 +60,8 @@ class AccountsTest {
     }
 
     @Test
-    void aSecondMoveOfTheSamePersonChangesNothingSoAnAnsweredQuestionIsNotAskedAgain() {
-        // An adult already: another request has moved the person, and the question has been answered since.
+    void aSecondMoveOfTheSameUserChangesNothingSoAnAnsweredQuestionIsNotAskedAgain() {
+        // An adult already: another request has moved the user, and the question has been answered since.
         accounts.moveToAdults(TestRegistration.ID_OF_THE_OWNER);
 
         assertThat(owner.isStatisticsConsentQuestionPending()).isFalse();
@@ -330,7 +330,7 @@ class AccountsTest {
     }
 
     @Test
-    void anAdultBeginsToTeachAndAPersonUnder18MayNot() {
+    void anAdultBeginsToTeachAndAUserUnder18MayNot() {
         assertThat(accounts.startTeaching(TestRegistration.ID_OF_THE_OWNER, session))
                 .isSameAs(owner);
         assertThat(owner.isTeaches()).isTrue();

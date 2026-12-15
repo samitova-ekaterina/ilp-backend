@@ -61,7 +61,7 @@ public class BackgroundMailQueue implements MailQueue, DisposableBean {
                 }
             });
         } catch (RejectedExecutionException stopping) {
-            // Nothing is done yet, so nothing is half done: the answer stays the same, and the person asks again later.
+            // Nothing is done yet, so nothing is half done: the answer stays the same, and the user asks again later.
             log.warn("The application stops: a letter was not prepared");
         }
     }

@@ -28,7 +28,7 @@ public class StatisticsConsent {
         try {
             accounts.answerAboutStatistics(userId, session.signInMark(), given, policyVersionId);
         } catch (DataIntegrityViolationException refusedByTheDatabase) {
-            // Two equal answers at once: the other request has saved the consent, and one is all a person has.
+            // Two equal answers at once: the other request has saved the consent, and one is all a user has.
             boolean savedByAnotherRequest = given
                     && accounts.findById(userId)
                             .map(accounts::hasStatisticsConsent)

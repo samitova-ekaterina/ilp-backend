@@ -77,7 +77,7 @@ public class EmailConfirmation {
      * every try during a pause. The earlier links stop working, and the letter is sent in the background.
      */
     public void sendAgain(Long userId) {
-        // A session may outlive its account by a moment; such a person is not signed in any more.
+        // A session may outlive its account by a moment; such a user is not signed in any more.
         AppUser user = accounts.findById(userId).orElseThrow(() -> new RefusalException(ErrorCode.UNAUTHENTICATED));
         // Answered at once and not counted; a confirmation finished after this reading is seen when the link is given.
         if (user.isEmailConfirmed()) {
@@ -88,7 +88,7 @@ public class EmailConfirmation {
         if (pause.isPresent()) {
             throw new RefusalException(ErrorCode.TOO_MANY_ATTEMPTS, pause.get());
         }
-        // Asked for by the person: an address confirmed in the meantime is answered as confirmed, not passed over.
+        // Asked for by the user: an address confirmed in the meantime is answered as confirmed, not passed over.
         linkLetters.send(user, LETTER);
     }
 }

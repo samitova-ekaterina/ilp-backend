@@ -101,6 +101,10 @@ On the back end the command runs the check of the code format, the fast tests, t
 
 `ArchitectureTest` checks the layers, the borders of the modules, what controllers return and the rule of one place. An account is changed only by `Accounts`, and a learning link or a membership only by `LearningLinks`. These classes lock a row before changing it; tests with the database check it is the right row. A rule that finds nothing may also be a rule that cannot find anything. So the rule of one place is also tried on an example that breaks it on purpose. The package `oneplaceexample` among the tests holds an example row and its one place. The one place changes the row once without the lock, and another class changes it past the one place. The test expects the rule to name both mistakes, but not the change under the lock or a reading.
 
+## The rules of the descriptions
+
+`JavadocRulesTest` checks the descriptions in the code of the server by the rules in [the code conventions](code-conventions.md). Unlike other fast tests, it reads files: the descriptions are only in the source files of `src/main/java`.
+
 ## Checks on every push
 
 The workflow `.github/workflows/checks.yml` runs on every push to any branch, on every pull request into `develop` or `main`, and by hand. A failed job makes the whole run fail, and a branch with a failed run is not merged. The jobs of the workflow, the order in which they run and the reports saved with a run are described in one place, [`pipeline.md`](pipeline.md); the check of the licences and of the known vulnerabilities is described in [`library-checks.md`](library-checks.md).

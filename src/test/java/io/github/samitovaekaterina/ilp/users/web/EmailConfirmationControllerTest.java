@@ -25,7 +25,7 @@ class EmailConfirmationControllerTest {
     private final AppUser anna = registration.alreadyRegistered(EMAIL, TestRegistration.ID_OF_RUSSIAN);
 
     @Test
-    void theLetterIsSentAgainToThePersonOfTheSession() {
+    void theLetterIsSentAgainToTheUserOfTheSession() {
         controller.sendConfirmationLetterAgain(signedIn(TestRegistration.ID_OF_THE_OWNER));
 
         assertThat(registration.queuedLetters.letters()).hasSize(1);

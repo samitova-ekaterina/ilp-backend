@@ -7,7 +7,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
-/** The version of the policy in force: a person consents to it at registration. */
+/** The version of the policy in force: a user consents to it at registration. */
 @RestController
 @Tag(name = "Policy versions")
 @RequestMapping("/api/v1/policy-versions")

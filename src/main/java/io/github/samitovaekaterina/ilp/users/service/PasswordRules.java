@@ -38,7 +38,7 @@ public class PasswordRules {
      * the list kept in the project lacks the password. Returns empty when the password fits.
      */
     public Optional<PasswordFault> faultOf(String password) {
-        // Counted in characters as a person sees them, not in the units Java stores a string in.
+        // Counted in characters as a user sees them, not in the units Java stores a string in.
         int length = password.codePointCount(0, password.length());
         if (length < MIN_LENGTH || length > MAX_LENGTH) {
             return Optional.of(PasswordFault.SIZE);

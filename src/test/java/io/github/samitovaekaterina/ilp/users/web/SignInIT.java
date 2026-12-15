@@ -78,7 +78,7 @@ class SignInIT extends IntegrationTestBase {
     }
 
     @Test
-    void theRightAddressAndPasswordOpenASessionAndTheNextRequestKnowsThePerson() throws Exception {
+    void theRightAddressAndPasswordOpenASessionAndTheNextRequestKnowsTheUser() throws Exception {
         MvcResult signedIn = signIn(EMAIL, PASSWORD)
                 .andExpect(status().isCreated())
                 .andExpect(header().string("Location", "/api/v1/sessions/current"))
@@ -212,7 +212,7 @@ class SignInIT extends IntegrationTestBase {
     }
 
     @Test
-    void aPersonWhoseDayOfComingOfAgeHasComeBecomesAnAdultAtSignInAndIsToBeAskedAboutStatisticsAnew() throws Exception {
+    void aUserWhoseDayOfComingOfAgeHasComeBecomesAnAdultAtSignInAndIsToBeAskedAboutStatisticsAnew() throws Exception {
         asOwner().update("""
                         INSERT INTO core.consent (app_user_id, consent_kind, given_at, policy_version_id)
                         SELECT u.id, 'statistics', u.registered_at, c.policy_version_id
@@ -249,7 +249,7 @@ class SignInIT extends IntegrationTestBase {
     }
 
     @Test
-    void aPersonWhoseDayOfComingOfAgeIsStillAheadStaysInTheGroupUnder18() throws Exception {
+    void aUserWhoseDayOfComingOfAgeIsStillAheadStaysInTheGroupUnder18() throws Exception {
         asOwner()
                 .update(
                         "UPDATE core.app_user SET age_group = '14-17', adult_from = date '2999-01-01' WHERE email = ?",

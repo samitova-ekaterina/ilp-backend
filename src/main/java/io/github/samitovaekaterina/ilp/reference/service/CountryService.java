@@ -7,7 +7,7 @@ import java.util.Optional;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-/** The countries a person may come from, read only. */
+/** The countries a user may come from, read only. */
 @Service
 @Transactional(readOnly = true)
 public class CountryService {

@@ -127,7 +127,7 @@ class ProfileSettingsIT extends IntegrationTestBase {
     }
 
     @Test
-    void aPersonFromTheGroupOf14To17MayNotTeach() throws Exception {
+    void aUserFromTheGroupOf14To17MayNotTeach() throws Exception {
         Cookie sessionOfTheMinor = register(MINOR, true);
 
         send(put(TEACHING), sessionOfTheMinor, null)
