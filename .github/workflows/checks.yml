@@ -531,7 +531,7 @@ jobs:
     environment:
       name: deployed
       url: ${{ env.SERVICE }}
-    # Up to 6 minutes for the request to Render, 20 for the new version after Render accepts it, a few for the choice and the tag.
+    # Up to 6 minutes for the request to Render, 20 for the new version, a few for the choice and the tag; deploy.bats checks the sum.
     timeout-minutes: 40
     # Writes only the tag develop in the registry of GitHub.
     permissions:

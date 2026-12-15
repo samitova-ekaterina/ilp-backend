@@ -126,8 +126,10 @@ breaks "a refusal of Render is passed over" deploy.sh "$tests/deploy.bats" \
   'if [[ "$status" -ne 0 ]]; then' 'if false; then'
 breaks "the step waits 10 minutes instead of 20" deploy.sh "$tests/deploy.bats" \
   'wait_seconds=1200' 'wait_seconds=600'
+breaks "the wait grows to 30 minutes and the time limit of the job stays" deploy.sh "$tests/deploy.bats" \
+  'wait_seconds=1200' 'wait_seconds=1800'
 breaks "the retries of the request to Render have no time limit" deploy.sh "$tests/deploy.bats" \
-  '--retry-max-time 300 ' ''
+  '--retry-max-time "$retry_seconds" ' ''
 breaks "the 20 minutes count from before the retries of the request" deploy.sh "$tests/deploy.bats" \
   'start=$(date +%s)' 'start=$(($(date +%s) - 330))'
 breaks "the step pauses 15 seconds instead of 30" deploy.sh "$tests/deploy.bats" \

@@ -10,6 +10,9 @@ commit="${COMMIT:-}"
 address="${ADDRESS:-}"
 wait_seconds=1200
 pause=30
+# A try of the request to Render waits a minute at most; no retry starts later than five minutes after the first try.
+try_seconds=60
+retry_seconds=300
 
 # commit_of_service: prints the commit that /actuator/info names, or nothing when the service gives no clear answer.
 commit_of_service() {
@@ -40,8 +43,8 @@ else
   encoded=$(jq -rn --arg value "$address" '$value | @uri')
   # curl retries 408, 429, 500, 502, 503, 504, a timeout and a refused connection, no try after 5 minutes: a repeat does no harm.
   status=0
-  answer=$(curl --silent --show-error --fail --max-time 60 --retry 3 --retry-delay 30 --retry-max-time 300 \
-    --retry-connrefused --data '' "$DEPLOY_HOOK&imgURL=$encoded") || status=$?
+  answer=$(curl --silent --show-error --fail --max-time "$try_seconds" --retry 3 --retry-delay 30 \
+    --retry-max-time "$retry_seconds" --retry-connrefused --data '' "$DEPLOY_HOOK&imgURL=$encoded") || status=$?
   if [[ "$status" -ne 0 ]]; then
     echo "Render did not confirm the deployment (curl exit code $status); whether a deployment started is not known."
     echo "deploy=unconfirmed" >> "$GITHUB_OUTPUT"

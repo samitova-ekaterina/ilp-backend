@@ -100,6 +100,22 @@ ENCODED="ghcr.io%2Fsamitova-ekaterina%2Filp-backend%40sha256%3A$(printf 'a%.0s' 
   assert_equal "$(grep -c -e '--fail --max-time 60 --retry 3 --retry-delay 30 --retry-max-time 300 --retry-connrefused --data ' "$FAKE_DOCKER/curl-arguments")" 1
 }
 
+@test "the time limit of the job Deploy to Render holds the request with its retries, the 20 minutes and ten minutes more" {
+  local workflow="$BATS_TEST_DIRNAME/../workflows/checks.yml" limit wait try retries needed
+  limit=$(awk '/^  [a-z-]+:$/ { job = $1 } job == "deploy:" && /^    timeout-minutes:/ { print $2 }' "$workflow")
+  wait=$(sed -n 's/^wait_seconds=\([0-9][0-9]*\)$/\1/p' "$DEPLOY")
+  try=$(sed -n 's/^try_seconds=\([0-9][0-9]*\)$/\1/p' "$DEPLOY")
+  retries=$(sed -n 's/^retry_seconds=\([0-9][0-9]*\)$/\1/p' "$DEPLOY")
+  if [[ ! "$limit" =~ ^[0-9]+$ || ! "$wait" =~ ^[0-9]+$ || ! "$try" =~ ^[0-9]+$ || ! "$retries" =~ ^[0-9]+$ ]]; then
+    fail "Not found: the time limit of the job deploy in checks.yml or wait_seconds, try_seconds, retry_seconds in deploy.sh"
+  fi
+  # A last try may begin when the retries end and take a whole try; ten minutes are for the choice, the tag and the setup.
+  needed=$((retries + try + wait + 600))
+  if ((limit * 60 < needed)); then
+    fail "The job Deploy to Render may run $limit minutes, but it needs up to $needed seconds"
+  fi
+}
+
 @test "the deploy address with its key never goes to the log, also when Render refuses" {
   service_says info 3 "$(info_naming "$GITHUB_SHA")"
   run bash "$DEPLOY"
