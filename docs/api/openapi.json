@@ -2129,7 +2129,7 @@
                 }
               }
             },
-            "description" : "The user is in the group already, and nothing has changed.",
+            "description" : "The user is in the group already.",
             "headers" : {
               "X-Request-Id" : {
                 "description" : "The number the server gave to this request.",

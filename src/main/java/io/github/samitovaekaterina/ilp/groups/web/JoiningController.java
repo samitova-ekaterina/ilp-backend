@@ -66,7 +66,7 @@ public class JoiningController {
 
     @PostMapping(MEMBERSHIPS)
     @ApiResponse(responseCode = "201", description = "The user has joined the group.")
-    @ApiResponse(responseCode = "200", description = "The user is in the group already, and nothing has changed.")
+    @ApiResponse(responseCode = "200", description = "The user is in the group already.")
     @Refuses({
         ErrorCode.BAD_REQUEST,
         ErrorCode.INVITATION_EXPIRED,

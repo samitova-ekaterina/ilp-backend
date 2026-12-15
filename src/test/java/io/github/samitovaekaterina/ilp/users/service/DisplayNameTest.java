@@ -14,19 +14,52 @@ class DisplayNameTest {
 
     private final List<Violation> faults = new ArrayList<>();
 
-    @Test
-    void aNameIsKeptWithoutTheSpacesAtItsEdges() {
-        assertThat(DisplayName.checked("displayName", "  Anna Petrova \t", faults))
-                .isEqualTo("Anna Petrova");
+    @ParameterizedTest
+    @ValueSource(
+            strings = {
+                "  Anna Petrova \t",
+                "\u00A0Anna Petrova\u2007",
+                "\u202FAnna Petrova\u3000",
+                "\u0085Anna Petrova\u2028"
+            })
+    void aNameIsKeptWithoutTheSpacesOfAnyKindAtItsEdges(String name) {
+        assertThat(DisplayName.checked("displayName", name, faults)).isEqualTo("Anna Petrova");
         assertThat(faults).isEmpty();
     }
 
     @ParameterizedTest
     @NullSource
-    @ValueSource(strings = {"", "   ", "\t\n", " "})
+    @ValueSource(
+            strings = {
+                "",
+                "   ",
+                "\t\n",
+                " ",
+                "\u00A0",
+                "\u2007",
+                "\u202F",
+                "\u00A0 \u2007\u202F",
+                "\u200B",
+                "\u2060\u00AD\uFEFF",
+                "\u200B \u200B",
+                "\u0085",
+                "\u0001"
+            })
     void aNameThatIsNotFilledInGivesNothingAndIsNamedWithItsField(String name) {
         assertThat(DisplayName.checked("name", name, faults)).isNull();
         assertThat(faults).containsExactly(new Violation("name", "not-blank"));
+    }
+
+    @Test
+    void theSignsInsideANameAndTheInvisibleOnesAtItsEdgesStayAsTyped() {
+        // The flag of England ends with signs that steer the text: cut at the edge, it would become a black flag.
+        String flag = new String(new int[] {0x1F3F4, 0xE0067, 0xE0062, 0xE0065, 0xE006E, 0xE0067, 0xE007F}, 0, 7);
+
+        assertThat(DisplayName.checked("displayName", "Anna " + flag, faults)).isEqualTo("Anna " + flag);
+        assertThat(DisplayName.checked("displayName", "Anna\u00A0Petrova", faults))
+                .isEqualTo("Anna\u00A0Petrova");
+        assertThat(DisplayName.checked("displayName", "\u200BAnna", faults)).isEqualTo("\u200BAnna");
+        assertThat(faults).isEmpty();
     }
 
     @Test

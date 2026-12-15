@@ -56,7 +56,7 @@ public class GroupJoining {
     /**
      * Makes the user a member of the group of the invitation. Refuses as the preview does, after counting the code. A
      * returning learner keeps the same learning link, with the time away as a break. Requires a name while the account
-     * has none and saves a name sent. Writes the membership to the event log and clears the count of codes. Gives a
+     * has none and saves a name sent. Only a new membership is written to the event log and clears the count. Gives a
      * user who did not learn before the role of a learner, as {@link Learning#begin} and {@link Learning#announce} do.
      */
     public Membership join(SignedInUser user, RequestSession session, String code, String displayName) {

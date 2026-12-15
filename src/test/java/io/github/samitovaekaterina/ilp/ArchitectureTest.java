@@ -9,7 +9,6 @@ import com.tngtech.archunit.core.domain.Dependency;
 import com.tngtech.archunit.core.domain.JavaClass;
 import com.tngtech.archunit.core.domain.JavaClasses;
 import com.tngtech.archunit.core.domain.JavaMethod;
-import com.tngtech.archunit.core.domain.JavaMethodCall;
 import com.tngtech.archunit.core.importer.ClassFileImporter;
 import com.tngtech.archunit.core.importer.ImportOption;
 import com.tngtech.archunit.lang.ArchCondition;
@@ -21,16 +20,25 @@ import io.github.samitovaekaterina.ilp.common.web.ApiDescriptionCustomizer;
 import io.github.samitovaekaterina.ilp.common.web.Refuses;
 import io.github.samitovaekaterina.ilp.groups.model.GroupMembership;
 import io.github.samitovaekaterina.ilp.groups.model.LearningLink;
+import io.github.samitovaekaterina.ilp.groups.repository.LearningLinkRepository;
+import io.github.samitovaekaterina.ilp.groups.repository.StudyGroupRepository;
 import io.github.samitovaekaterina.ilp.groups.service.LearningLinks;
 import io.github.samitovaekaterina.ilp.oneplaceexample.ChangePastTheOnePlace;
+import io.github.samitovaekaterina.ilp.oneplaceexample.ExampleGroups;
+import io.github.samitovaekaterina.ilp.oneplaceexample.ExampleMembership;
 import io.github.samitovaekaterina.ilp.oneplaceexample.ExampleOnePlace;
 import io.github.samitovaekaterina.ilp.oneplaceexample.ExampleRow;
+import io.github.samitovaekaterina.ilp.oneplaceexample.ExampleRows;
+import io.github.samitovaekaterina.ilp.oneplaceexample.ExampleTwoLocks;
 import io.github.samitovaekaterina.ilp.refusalsexample.AddressesWithACommonRefusal;
 import io.github.samitovaekaterina.ilp.refusalsexample.AddressesWithoutAList;
 import io.github.samitovaekaterina.ilp.users.model.AppUser;
+import io.github.samitovaekaterina.ilp.users.repository.AppUserRepository;
 import io.github.samitovaekaterina.ilp.users.service.Accounts;
 import jakarta.persistence.Entity;
+import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Set;
 import org.junit.jupiter.api.Test;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -107,19 +115,26 @@ class ArchitectureTest {
     @Test
     void anAccountIsChangedOnlyByAccountsAndUnderTheLockOfItsRow() {
         changedOnlyBy(Accounts.class, AppUser.class).check(CODE);
-        changesOnlyUnderTheLock(Accounts.class, AppUser.class).check(CODE);
+        changesOnlyUnderTheLock(Accounts.class, AppUser.class, AppUserRepository.class)
+                .check(CODE);
     }
 
     @Test
     void aLearningLinkIsChangedOnlyByLearningLinksAndUnderTheLockOfItsRow() {
         changedOnlyBy(LearningLinks.class, LearningLink.class).check(CODE);
-        changesOnlyUnderTheLock(LearningLinks.class, LearningLink.class).check(CODE);
+        changesOnlyUnderTheLock(LearningLinks.class, LearningLink.class, LearningLinkRepository.class)
+                .check(CODE);
     }
 
     @Test
     void aMembershipIsChangedOnlyByLearningLinksAndUnderTheLocksOfItsGroupAndItsLink() {
         changedOnlyBy(LearningLinks.class, GroupMembership.class).check(CODE);
-        changesOnlyUnderTheLock(LearningLinks.class, GroupMembership.class).check(CODE);
+        changesOnlyUnderTheLock(
+                        LearningLinks.class,
+                        GroupMembership.class,
+                        StudyGroupRepository.class,
+                        LearningLinkRepository.class)
+                .check(CODE);
     }
 
     @Test
@@ -137,12 +152,26 @@ class ArchitectureTest {
 
     @Test
     void theRuleOfOnePlaceNamesAChangeMadeWithoutTheLockAndNotTheOneMadeUnderIt() {
-        ArchRule rule = changesOnlyUnderTheLock(ExampleOnePlace.class, ExampleRow.class);
+        ArchRule rule = changesOnlyUnderTheLock(ExampleOnePlace.class, ExampleRow.class, ExampleRows.class);
 
         assertThatThrownBy(() -> rule.check(EXAMPLE))
                 .isInstanceOf(AssertionError.class)
                 .hasMessageContaining("changeWithoutTheLock")
                 .hasMessageNotContaining("changeUnderTheLock");
+    }
+
+    @Test
+    void theRuleOfTwoLocksNamesEachChangeThatForgetsOneOfThemAndSeesALockTakenByAReference() {
+        ArchRule rule = changesOnlyUnderTheLock(
+                ExampleTwoLocks.class, ExampleMembership.class, ExampleGroups.class, ExampleRows.class);
+
+        assertThatThrownBy(() -> rule.check(EXAMPLE))
+                .isInstanceOf(AssertionError.class)
+                .hasMessageContaining("leaveUnderTheGroupLockOnly")
+                .hasMessageContaining("without the lock of " + ExampleRows.class.getSimpleName())
+                .hasMessageContaining("leaveUnderTheRowLockOnly")
+                .hasMessageContaining("without the lock of " + ExampleGroups.class.getSimpleName())
+                .hasMessageNotContaining("leaveUnderBothLocks");
     }
 
     @Test
@@ -228,46 +257,64 @@ class ArchitectureTest {
                 .belongToAnyOf(onePlace, row);
     }
 
-    // The second half: a method of the one place that changes the row locks it, itself or through its own class.
-    private static ArchRule changesOnlyUnderTheLock(Class<?> onePlace, Class<?> row) {
-        return methods().that().areDeclaredIn(onePlace).should(lockTheRowItChanges(row));
+    // The second half: a method of the one place that changes the row takes every lock the change needs.
+    private static ArchRule changesOnlyUnderTheLock(Class<?> onePlace, Class<?> row, Class<?>... stores) {
+        return methods().that().areDeclaredIn(onePlace).should(lockTheRowsTheyChange(row, List.of(stores)));
     }
 
-    private static ArchCondition<JavaMethod> lockTheRowItChanges(Class<?> row) {
-        return new ArchCondition<>("lock the row they change") {
+    private static ArchCondition<JavaMethod> lockTheRowsTheyChange(Class<?> row, List<Class<?>> stores) {
+        return new ArchCondition<>("lock the rows they change") {
             @Override
             public void check(JavaMethod method, ConditionEvents events) {
-                boolean changes = method.getMethodCallsFromSelf().stream()
-                        .anyMatch(call -> call.getTargetOwner().isEquivalentTo(row)
-                                && !call.getTarget().getName().matches(READING));
-                if (changes && !reachesTheLock(method, new HashSet<>())) {
-                    events.add(SimpleConditionEvent.violated(
-                            method, method.getFullName() + " changes the row without locking it"));
+                boolean changes = usesOf(method).stream()
+                        .anyMatch(use ->
+                                use.owner().isEquivalentTo(row) && !use.name().matches(READING));
+                if (!changes) {
+                    return;
+                }
+                Set<String> locked = new HashSet<>();
+                collectLocks(method, new HashSet<>(), locked);
+                for (Class<?> store : stores) {
+                    if (!locked.contains(store.getName())) {
+                        events.add(SimpleConditionEvent.violated(
+                                method,
+                                method.getFullName() + " changes the row without the lock of "
+                                        + store.getSimpleName()));
+                    }
                 }
             }
         };
     }
 
     // Which row is locked the rule cannot see: that is checked by the tests with the database.
-    private static boolean reachesTheLock(JavaMethod method, Set<JavaMethod> seen) {
+    private static void collectLocks(JavaMethod method, Set<JavaMethod> seen, Set<String> locked) {
         if (!seen.add(method)) {
-            return false;
+            return;
         }
-        for (JavaMethodCall call : method.getMethodCallsFromSelf()) {
-            String called = call.getTarget().getName();
-            if (called.equals(LOCK)) {
-                return true;
-            }
-            if (call.getTargetOwner().equals(method.getOwner())) {
+        for (Use use : usesOf(method)) {
+            if (use.name().equals(LOCK)) {
+                locked.add(use.owner().getName());
+            } else if (use.owner().equals(method.getOwner())) {
                 for (JavaMethod own : method.getOwner().getMethods()) {
-                    if (own.getName().equals(called) && reachesTheLock(own, seen)) {
-                        return true;
+                    if (own.getName().equals(use.name())) {
+                        collectLocks(own, seen, locked);
                     }
                 }
             }
         }
-        return false;
     }
+
+    // A reference to a method, such as links::lockById, counts as a call: the method runs all the same.
+    private static List<Use> usesOf(JavaMethod method) {
+        List<Use> uses = new ArrayList<>();
+        method.getMethodCallsFromSelf()
+                .forEach(call -> uses.add(new Use(call.getTarget().getName(), call.getTargetOwner())));
+        method.getMethodReferencesFromSelf()
+                .forEach(reference -> uses.add(new Use(reference.getTarget().getName(), reference.getTargetOwner())));
+        return uses;
+    }
+
+    private record Use(String name, JavaClass owner) {}
 
     private static String moduleOf(JavaClass javaClass) {
         String name = javaClass.getPackageName();

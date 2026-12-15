@@ -12,15 +12,18 @@ public final class DisplayName {
     static final String NOT_BLANK = "not-blank";
     static final String SIZE = "size";
 
+    private static final int NEXT_LINE = 0x85;
+
     private DisplayName() {}
 
     /**
-     * Checks a name by the rule of names. Gives the name without the spaces at its edges, or null when it breaks the
-     * rule. Then the reason is added to the faults under the given field. No name at all counts as an empty one.
+     * Checks a name by the rule of names. Gives the name without the spaces of any kind at its edges, or null when it
+     * breaks the rule. A name of nothing but spaces and invisible characters, or no name at all, counts as empty. Then
+     * the reason is added to the faults under the given field.
      */
     public static String checked(String field, String name, List<Violation> faults) {
-        String kept = name == null ? "" : name.strip();
-        if (kept.isEmpty()) {
+        String kept = name == null ? "" : withoutSpacesAtTheEdges(name);
+        if (kept.codePoints().allMatch(DisplayName::isInvisible)) {
             faults.add(missing(field));
             return null;
         }
@@ -34,5 +37,29 @@ public final class DisplayName {
 
     public static Violation missing(String field) {
         return new Violation(field, NOT_BLANK);
+    }
+
+    // A loop, not a pattern: a pattern for the spaces before the end of a text is slow on a long row of spaces.
+    private static String withoutSpacesAtTheEdges(String name) {
+        int start = 0;
+        int end = name.length();
+        while (start < end && isSpace(name.codePointAt(start))) {
+            start += Character.charCount(name.codePointAt(start));
+        }
+        while (end > start && isSpace(name.codePointBefore(end))) {
+            end -= Character.charCount(name.codePointBefore(end));
+        }
+        return name.substring(start, end);
+    }
+
+    // The spaces of Unicode: alone, Java counts neither the no-break spaces nor the sign of the next line as spaces.
+    private static boolean isSpace(int character) {
+        return Character.isWhitespace(character) || Character.isSpaceChar(character) || character == NEXT_LINE;
+    }
+
+    // Besides the spaces, the signs that only steer the text, such as a zero-width space, and the control signs.
+    private static boolean isInvisible(int character) {
+        int type = Character.getType(character);
+        return isSpace(character) || type == Character.FORMAT || type == Character.CONTROL;
     }
 }

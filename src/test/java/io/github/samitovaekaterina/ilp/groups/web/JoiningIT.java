@@ -83,7 +83,7 @@ class JoiningIT extends IntegrationTestBase {
     }
 
     @Test
-    void aLearnerSeesTheInvitationJoinsWithANewLinkAndASecondJoiningChangesNothing() throws Exception {
+    void aLearnerSeesTheInvitationJoinsWithANewLinkAndASecondJoiningSavesOnlyTheName() throws Exception {
         JsonNode group = create(boris, "Tuesday evening");
         String id = group.path("id").asText();
         String code = codeOf(group);
@@ -120,10 +120,12 @@ class JoiningIT extends IntegrationTestBase {
                                 """, Integer.class, link, id, users.idOf("anna"), users.idOf("boris")))
                 .isEqualTo(1);
 
-        users.send(post(MEMBERSHIPS), anna, Map.of("code", code))
+        users.send(post(MEMBERSHIPS), anna, Map.of("code", code, "displayName", "Anna B"))
                 .andExpect(status().isOk())
                 .andExpect(header().doesNotExist("Location"))
                 .andExpect(jsonPath("$.learningLinkId").value(link));
+        users.send(get("/api/v1/users/me"), anna, null)
+                .andExpect(jsonPath("$.displayName").value("Anna B"));
         assertThat(linksOf("anna")).isEqualTo(1);
         assertThat(membershipsOf("anna")).isEqualTo(1);
     }
@@ -145,6 +147,23 @@ class JoiningIT extends IntegrationTestBase {
         users.send(get("/api/v1/users/me"), carl, null).andExpect(jsonPath("$.roles", contains("teacher", "learner")));
         users.send(get("/api/v1/users/me"), carlOnAnotherDevice, null)
                 .andExpect(jsonPath("$.roles", contains("teacher", "learner")));
+    }
+
+    @Test
+    void aNameOfANoBreakSpaceIsRefusedAndNothingIsKept() throws Exception {
+        Cookie carl = users.onlyTeacher("carl");
+        String code = codeOf(create(boris, "Tuesday evening"));
+
+        users.send(post(MEMBERSHIPS), carl, Map.of("code", code, "displayName", "\u00A0"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errors.length()").value(1))
+                .andExpect(jsonPath("$.errors[0].field").value("displayName"))
+                .andExpect(jsonPath("$.errors[0].code").value("not-blank"));
+
+        assertThat(learns("carl")).isFalse();
+        assertThat(nameOf("carl")).isNull();
+        assertThat(linksOf("carl")).isZero();
+        assertThat(membershipsOf("carl")).isZero();
     }
 
     @Test
@@ -271,6 +290,35 @@ class JoiningIT extends IntegrationTestBase {
         toTheSecond.get(TestLocks.AT_MOST.toSeconds(), TimeUnit.SECONDS).andExpect(status().isCreated());
         assertThat(linksOf("anna")).isEqualTo(1);
         assertThat(membershipsOf("anna")).isEqualTo(2);
+    }
+
+    @Test
+    void twoJoiningsOfOneUserByOneCodeAtOnceGiveOneMembershipAndOneLink() throws Exception {
+        String code = codeOf(create(boris, "Tuesday evening"));
+        Long idOfAnna = users.idOf("anna");
+        Future<?> holder = locks.holdTheRowAfter(() -> appUserRepository.lockById(idOfAnna));
+
+        Future<ResultActions> first =
+                locks.meanwhile(() -> users.send(post(MEMBERSHIPS), anna, Map.of("code", code, "displayName", "Anna")));
+        Future<ResultActions> second =
+                locks.meanwhile(() -> users.send(post(MEMBERSHIPS), anna, Map.of("code", code, "displayName", "Anna")));
+
+        // Both stand at the locked account: neither has looked for a membership yet.
+        locks.waitUntilWaiting(2);
+        assertThat(first).isNotDone();
+        assertThat(second).isNotDone();
+        locks.letTheFirstFinish();
+        holder.get(TestLocks.AT_MOST.toSeconds(), TimeUnit.SECONDS);
+        MvcResult one =
+                first.get(TestLocks.AT_MOST.toSeconds(), TimeUnit.SECONDS).andReturn();
+        MvcResult other =
+                second.get(TestLocks.AT_MOST.toSeconds(), TimeUnit.SECONDS).andReturn();
+        assertThat(List.of(one.getResponse().getStatus(), other.getResponse().getStatus()))
+                .containsExactlyInAnyOrder(201, 200);
+        assertThat(json(one).path("learningLinkId").asText())
+                .isEqualTo(json(other).path("learningLinkId").asText());
+        assertThat(linksOf("anna")).isEqualTo(1);
+        assertThat(membershipsOf("anna")).isEqualTo(1);
     }
 
     private JsonNode create(Cookie teacher, String name) throws Exception {
