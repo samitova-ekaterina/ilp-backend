@@ -8,6 +8,10 @@ FIND_IMAGE="${FIND_IMAGE:-$BATS_TEST_DIRNAME/../scripts/find-image.sh}"
 PUBLISH_IMAGE="${PUBLISH_IMAGE:-$BATS_TEST_DIRNAME/../scripts/publish-image.sh}"
 MOVE_DEVELOP_TAG="${MOVE_DEVELOP_TAG:-$BATS_TEST_DIRNAME/../scripts/move-develop-tag.sh}"
 REGISTRY="${REGISTRY:-$BATS_TEST_DIRNAME/../scripts/registry.sh}"
+CHOOSE_IMAGE="${CHOOSE_IMAGE:-$BATS_TEST_DIRNAME/../scripts/choose-image.sh}"
+DEPLOY="${DEPLOY:-$BATS_TEST_DIRNAME/../scripts/deploy.sh}"
+CHANGED_FILES="${CHANGED_FILES:-$BATS_TEST_DIRNAME/../scripts/changed-files.sh}"
+ALL_CHECKS="${ALL_CHECKS:-$BATS_TEST_DIRNAME/../scripts/all-checks.sh}"
 
 DIGEST_A="sha256:$(printf 'a%.0s' {1..64})"
 DIGEST_B="sha256:$(printf 'b%.0s' {1..64})"
@@ -51,6 +55,53 @@ use_fake_git() {
     > "$FAKE_DOCKER/bin/git"
   chmod +x "$FAKE_DOCKER/bin/git"
 }
+
+# The fake curl plays Render and the server for the deploy step; the fake clock moves with the pauses and with the calls.
+use_fake_curl() {
+  cp "$BATS_TEST_DIRNAME/fake-curl/curl" "$FAKE_DOCKER/bin/curl"
+  chmod +x "$FAKE_DOCKER/bin/curl"
+  mkdir -p "$FAKE_DOCKER/info" "$FAKE_DOCKER/readiness" "$FAKE_DOCKER/health"
+  touch "$FAKE_DOCKER/curl-calls" "$FAKE_DOCKER/curl-arguments"
+  echo 1000 > "$FAKE_DOCKER/clock"
+  # shellcheck disable=SC2016 # the lines of the fake commands keep their $ signs
+  printf '%s\n' '#!/usr/bin/env bash' \
+    'if [[ "$*" != +%s ]]; then echo "fake date: unexpected call: date $*" | tee -a "$FAKE_DOCKER/unexpected" >&2; exit 99; fi' \
+    'cat "$FAKE_DOCKER/clock"' > "$FAKE_DOCKER/bin/date"
+  chmod +x "$FAKE_DOCKER/bin/date"
+  # shellcheck disable=SC2016 # the line of the hook keeps its $ signs
+  printf '%s\n' 'echo $(($(cat "$FAKE_DOCKER/clock") + $(tail -n 1 "$FAKE_DOCKER/sleeps"))) > "$FAKE_DOCKER/clock"' \
+    > "$FAKE_DOCKER/sleep-hook"
+}
+
+# service_says <info, readiness or health> <call number> <text> [<HTTP code> [<curl exit code>]]: the answer to that call, HTTP
+# 200 unless given; later calls repeat the last answer; down: no answer; an exit code cuts the transfer after the text, like 18.
+service_says() {
+  printf '%s' "$3" > "$FAKE_DOCKER/$1/$2"
+  if [[ -n "${4:-}" ]]; then echo "$4" > "$FAKE_DOCKER/$1/$2.code"; fi
+  if [[ -n "${5:-}" ]]; then echo "$5" > "$FAKE_DOCKER/$1/$2.exit"; fi
+}
+
+# service_takes <info, readiness or health> <seconds>: how long each answer of the fake server takes; the fake clock moves by it.
+service_takes() { echo "$2" > "$FAKE_DOCKER/$1.delay"; }
+
+# question_starts_late <info, readiness or health> <call number> <seconds>: how late curl starts that question, and the later
+# ones that repeat its answer; the fake clock moves by it, and --max-time does not count it.
+question_starts_late() { echo "$3" > "$FAKE_DOCKER/$1/$2.start"; }
+
+# info_naming <commit>: the answer of /actuator/info of a server built from that commit.
+info_naming() { printf '{"build":{"name":"ilp-backend","version":"0.0.1-SNAPSHOT","commit":"%s"}}' "$1"; }
+
+# render_says <curl exit code> <text>: what the fake Render answers to the deploy address.
+render_says() {
+  echo "$1" > "$FAKE_DOCKER/render.code"
+  printf '%s' "$2" > "$FAKE_DOCKER/render.out"
+}
+
+# render_takes <seconds>: how long curl spends on retries before Render accepts the request; the fake clock moves by it.
+render_takes() { echo "$1" > "$FAKE_DOCKER/render.delay"; }
+
+curl_calls() { grep -c -e "$1" "$FAKE_DOCKER/curl-calls" || true; }
+pauses() { grep -c . "$FAKE_DOCKER/sleeps" || true; }
 
 # develop_history <commit>...: the commits of develop that the fake git gives, newest first.
 develop_history() { printf '%s\n' "$@" > "$FAKE_DOCKER/git-history"; }

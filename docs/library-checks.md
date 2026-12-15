@@ -1,6 +1,6 @@
 # Checks of the libraries
 
-Every library the application is shipped with is checked in two ways. Both checks run on every push; the licence check also runs locally as a part of `./gradlew check`.
+Every library the application is shipped with is checked in two ways. Both checks run on every push that changes more than `.md` files; the licence check also runs locally as a part of `./gradlew check`.
 
 ## Licences
 

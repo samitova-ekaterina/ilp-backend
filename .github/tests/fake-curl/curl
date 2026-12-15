@@ -1,0 +1,88 @@
+#!/usr/bin/env bash
+# A fake curl command for the tests of the deploy step: it plays Render and the server from the folder $FAKE_DOCKER
+# and logs every call with its method and address.
+set -eu
+
+dir="${FAKE_DOCKER:?the tests set FAKE_DOCKER}"
+url="${*: -1}"
+method=GET
+# Like the real curl: --data makes the request a POST.
+if [[ " $* " == *" --data "* ]]; then method=POST; fi
+echo "$method $url" >> "$dir/curl-calls"
+echo "$*" >> "$dir/curl-arguments"
+# The limit of --max-time and the format of --write-out, read from the arguments as the real curl reads them.
+max_time=""
+write_out=""
+previous=""
+for argument in "$@"; do
+  case "$previous" in
+    --max-time) max_time="$argument" ;;
+    --write-out) write_out="$argument" ;;
+  esac
+  previous="$argument"
+done
+
+# move_clock <seconds>: the time that the call takes moves the fake clock.
+move_clock() { echo $(($(cat "$dir/clock") + $1)) > "$dir/clock"; }
+
+# code_out <HTTP code>: what --write-out adds after the answer; the scripts ask only for the HTTP code on a line of its own.
+code_out() {
+  case "$write_out" in
+    '') ;;
+    '\n%{http_code}') printf '\n%s' "$1" ;;
+    *)
+      echo "fake curl: unexpected --write-out: $write_out" | tee -a "$dir/unexpected" >&2
+      exit 99
+      ;;
+  esac
+}
+
+# answer_from <folder> <pattern>: the answer numbered by the calls that match the pattern; after the last one the last repeats.
+answer_from() {
+  local n delay
+  n=$(grep -c -e "$2" "$dir/curl-calls")
+  while [[ "$n" -gt 1 && ! -f "$dir/$1/$n" ]]; do n=$((n - 1)); done
+  if [[ ! -f "$dir/$1/$n" ]]; then
+    echo "fake curl: the test gave no answer for: $method $url" | tee -a "$dir/unexpected" >&2
+    exit 99
+  fi
+  # A late start of curl on a busy machine moves the fake clock too; --max-time does not count it, like in the real curl.
+  move_clock "$(cat "$dir/$1/$n.start" 2> /dev/null || echo 0)"
+  # The time that the server takes moves the fake clock; past the limit of --max-time curl stops with code 28, like the real one.
+  delay=$(cat "$dir/$1.delay" 2> /dev/null || echo 0)
+  if [[ -n "$max_time" && "$delay" -gt "$max_time" ]]; then
+    move_clock "$max_time"
+    code_out 000
+    exit 28
+  fi
+  move_clock "$delay"
+  # The word down: the server does not answer, and curl fails as after a timeout.
+  if [[ "$(cat "$dir/$1/$n")" = down ]]; then
+    code_out 000
+    exit 28
+  fi
+  cat "$dir/$1/$n"
+  code_out "$(cat "$dir/$1/$n.code" 2> /dev/null || echo 200)"
+  # A transfer cut after this text: the real curl prints what came and the HTTP code, then ends with code 18.
+  if [[ -f "$dir/$1/$n.exit" ]]; then exit "$(cat "$dir/$1/$n.exit")"; fi
+}
+
+case "$method $url" in
+  "POST https://api.render.com/deploy/"*)
+    # The time that the retries of curl took before Render accepted the request moves the fake clock.
+    if [[ -f "$dir/render.delay" ]]; then move_clock "$(cat "$dir/render.delay")"; fi
+    code=$(cat "$dir/render.code")
+    if [[ "$code" -ne 0 ]]; then
+      echo "curl: ($code) The requested URL returned an error" >&2
+      exit "$code"
+    fi
+    cat "$dir/render.out"
+    ;;
+  "GET $SERVICE/actuator/info") answer_from info '/actuator/info$' ;;
+  "GET $SERVICE/actuator/health/readiness") answer_from readiness '/actuator/health/readiness$' ;;
+  "GET $SERVICE/actuator/health") answer_from health '/actuator/health$' ;;
+  *)
+    echo "fake curl: unexpected call: $method $url" | tee -a "$dir/unexpected" >&2
+    exit 99
+    ;;
+esac
