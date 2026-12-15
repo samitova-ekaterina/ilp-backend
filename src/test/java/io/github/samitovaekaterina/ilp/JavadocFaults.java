@@ -21,12 +21,10 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;
 import java.util.function.Predicate;
-import java.util.regex.Pattern;
 import java.util.stream.Stream;
 import javax.tools.Diagnostic;
 import javax.tools.DiagnosticCollector;
@@ -41,20 +39,8 @@ final class JavadocFaults {
     // A link or a piece of code stands as this one word, so it counts once and adds no colon or forbidden word.
     private static final String INLINE_TAG = " X ";
 
-    private static final Pattern SENTENCE_END = Pattern.compile("(?<=[.!?])\\s+(?=[A-Z\"(])");
-
-    private static final Pattern LETTER_OR_DIGIT = Pattern.compile("[\\p{L}\\p{N}]");
-
-    // "This method" and the like open a description about itself; "personal" is another word and stays.
-    private static final Pattern FORBIDDEN = Pattern.compile(
-            "(?i:\\b(person|persons|people)\\b)|\\bThis (method|class|endpoint)\\b|(?i:\\b(e\\.g|i\\.e)\\.)");
-
     private static final Set<String> MAPPINGS =
             Set.of("GetMapping", "PostMapping", "PutMapping", "PatchMapping", "DeleteMapping", "RequestMapping");
-
-    private static final int EM_DASH = 0x2014;
-
-    private static final int EN_DASH = 0x2013;
 
     // The same dashes written as HTML, by name or by number.
     private static final Set<String> DASH_ENTITIES = Set.of("mdash", "ndash", "#8212", "#8211", "#x2014", "#x2013");
@@ -126,7 +112,7 @@ final class JavadocFaults {
         for (Described d : described) {
             if (d.doc() != null) {
                 for (String sentence : sentences(d.doc())) {
-                    long count = words(sentence);
+                    long count = DescriptionTexts.words(sentence);
                     if (count > 20) {
                         faults.add(d.place() + " (" + count + " words)");
                     }
@@ -137,7 +123,7 @@ final class JavadocFaults {
     }
 
     List<String> methodsOver80Words() {
-        return places(d -> d.kind() == Kind.METHOD && d.doc() != null && words(plain(d.doc())) > 80);
+        return places(d -> d.kind() == Kind.METHOD && d.doc() != null && DescriptionTexts.words(plain(d.doc())) > 80);
     }
 
     List<String> blockTags() {
@@ -151,11 +137,12 @@ final class JavadocFaults {
     }
 
     List<String> methodsNotOpeningWithAVerb() {
-        return places(d -> d.kind() == Kind.METHOD && d.doc() != null && !opensWithAVerb(plain(d.doc())));
+        return places(
+                d -> d.kind() == Kind.METHOD && d.doc() != null && !DescriptionTexts.opensWithAVerb(plain(d.doc())));
     }
 
     List<String> forbiddenWords() {
-        return places(d -> d.doc() != null && FORBIDDEN.matcher(plain(d.doc())).find());
+        return places(d -> d.doc() != null && DescriptionTexts.hasForbiddenWord(plain(d.doc())));
     }
 
     List<String> dashes() {
@@ -187,21 +174,7 @@ final class JavadocFaults {
     }
 
     private static List<String> sentences(DocCommentTree doc) {
-        return Arrays.stream(SENTENCE_END.split(plain(doc)))
-                .filter(sentence -> !sentence.isBlank())
-                .toList();
-    }
-
-    private static long words(String text) {
-        return Arrays.stream(text.split("\\s+"))
-                .filter(word -> LETTER_OR_DIGIT.matcher(word).find())
-                .count();
-    }
-
-    // The summary says what the method does: "Saves" or "Is" fits, "Return" and "Refuses" do not.
-    private static boolean opensWithAVerb(String text) {
-        String first = text.split("\\s+")[0].replaceAll("[^\\p{L}]+$", "");
-        return first.endsWith("s") && !first.equals("Refuses");
+        return DescriptionTexts.sentences(plain(doc));
     }
 
     private static String plain(DocCommentTree doc) {
@@ -224,10 +197,12 @@ final class JavadocFaults {
                 case TEXT -> ((TextTree) part).getBody();
                 case CODE, LITERAL -> ((LiteralTree) part).getBody().getBody();
                 case ENTITY ->
-                    DASH_ENTITIES.contains(((EntityTree) part).getName().toString()) ? Character.toString(EM_DASH) : "";
+                    DASH_ENTITIES.contains(((EntityTree) part).getName().toString())
+                            ? Character.toString(DescriptionTexts.EM_DASH)
+                            : "";
                 default -> "";
             };
-            if (text.indexOf(EM_DASH) >= 0 || text.indexOf(EN_DASH) >= 0) {
+            if (DescriptionTexts.hasDash(text)) {
                 return true;
             }
         }

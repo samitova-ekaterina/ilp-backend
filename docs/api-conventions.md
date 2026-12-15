@@ -139,4 +139,6 @@ The one who works with the application is "the user"; the roles are "learner" an
 
 `@Operation` holds the summary and the description, `@ApiResponse` a success, `@Parameter` a parameter and `@Schema` a field.
 
+The test `ApiDescriptionIT` checks all of these rules that a program can check. Whether a text names only what the client sees, or a field needs a description, is checked in code review.
+
 The descriptions of classes and methods in the code follow [the code conventions](code-conventions.md).
