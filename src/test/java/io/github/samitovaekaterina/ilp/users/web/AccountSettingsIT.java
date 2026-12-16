@@ -52,7 +52,7 @@ class AccountSettingsIT extends IntegrationTestBase {
     private Cookie sessionOnAnotherDevice;
 
     @BeforeEach
-    void aPersonIsRegisteredAndSignedInOnTwoDevices() throws Exception {
+    void aUserIsRegisteredAndSignedInOnTwoDevices() throws Exception {
         // Letters of other test classes may still lie here: the queue is one for the whole run.
         queuedLetters.forgetLetters();
         session = register(EMAIL);

@@ -18,7 +18,7 @@ class UserSessionsTest {
     private final UserSessions userSessions = new UserSessions(store);
 
     @Test
-    void everySessionOfThePersonIsClosedAndTheSessionsOfOthersStay() {
+    void everySessionOfTheUserIsClosedAndTheSessionsOfOthersStay() {
         store.sessionOf(ANNA);
         String ofBoris = store.sessionOf(BORIS);
         store.sessionOf(ANNA);
@@ -29,7 +29,7 @@ class UserSessionsTest {
     }
 
     @Test
-    void closingTheSessionsOfAPersonWhoHasNoneChangesNothing() {
+    void closingTheSessionsOfAUserWhoHasNoneChangesNothing() {
         String ofBoris = store.sessionOf(BORIS);
 
         userSessions.closeAll(ANNA);
@@ -50,7 +50,7 @@ class UserSessionsTest {
     }
 
     @Test
-    void aPersonWithOneSessionKeepsItWhenTheOthersAreClosed() {
+    void aUserWithOneSessionKeepsItWhenTheOthersAreClosed() {
         String ofTheRequest = store.sessionOf(ANNA);
 
         userSessions.closeOthers(ANNA, ofTheRequest);
@@ -59,7 +59,7 @@ class UserSessionsTest {
     }
 
     @Test
-    void changedDataOfThePersonReachTheSessionsOnTheOtherDevices() {
+    void changedDataOfTheUserReachTheSessionsOnTheOtherDevices() {
         String onAnotherDevice = store.sessionOf(ANNA);
         String ofTheRequest = store.sessionOf(ANNA);
         String ofBoris = store.sessionOf(BORIS);
@@ -78,7 +78,7 @@ class UserSessionsTest {
     }
 
     @Test
-    void changedDataOfThePersonLeaveTheMarkOfThePasswordOfEverySessionAsItWas() {
+    void changedDataOfTheUserLeaveTheMarkOfThePasswordOfEverySessionAsItWas() {
         String onAnotherDevice = store.sessionOf(ANNA);
         String ofTheRequest = store.sessionOf(ANNA);
         MapSession kept = store.findById(onAnotherDevice);

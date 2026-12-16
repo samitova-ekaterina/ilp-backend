@@ -19,7 +19,10 @@ public record SignedInUser(Long id, String email, Set<Role> roles) implements Au
         roles = Set.copyOf(roles);
     }
 
-    /** Only for the authentication the sign-in of the application has put into the session. */
+    /**
+     * Gives the signed-in user of an authentication. Only for the authentication the sign-in of the application has put
+     * into the session.
+     */
     public static SignedInUser from(Authentication authentication) {
         return (SignedInUser) authentication.getPrincipal();
     }

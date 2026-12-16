@@ -56,10 +56,10 @@ public class EmailCorrection {
     }
 
     /**
-     * Refuses when the address is confirmed already or the new one is taken, and every try during a pause; a wrong
-     * current password comes in one list with the faults of the form. Closes the links sent to the earlier address and
-     * the other sessions of the person, writes the event to the log and sends the confirmation letter to the new
-     * address in the background.
+     * Corrects the unconfirmed e-mail address of the account. Refuses when the address is confirmed already or the new
+     * one is taken, and every try during a pause. A wrong current password comes in one list with the faults of the
+     * form. Closes the links sent to the earlier address and the other sessions of the user. Writes the event to the
+     * log and sends the confirmation letter to the new address in the background.
      */
     public SessionStart correct(
             Long userId,
@@ -67,7 +67,7 @@ public class EmailCorrection {
             String typedEmail,
             RequestSession session,
             List<Violation> faultsOfTheForm) {
-        // A session may outlive its account by a moment; such a person is not signed in any more.
+        // A session may outlive its account by a moment; such a user is not signed in any more.
         AppUser user = accounts.findById(userId).orElseThrow(() -> new RefusalException(ErrorCode.UNAUTHENTICATED));
         // Before the password is asked about: a confirmed address is not corrected here whatever the password.
         if (user.isEmailConfirmed()) {

@@ -50,6 +50,7 @@ class RegistrationServiceTest {
         assertThat(user.getAgeGroup()).isEqualTo(AgeGroup.ADULT);
         assertThat(user.getRegistrationRole()).isEqualTo(RegistrationRole.LEARNER);
         assertThat(user.isTeaches()).isFalse();
+        assertThat(user.isLearns()).isTrue();
         assertThat(user.getAdultFrom()).isNull();
         assertThat(field(user, "passwordHash")).isEqualTo("hashed:" + TestRegistration.GOOD_PASSWORD);
         assertThat(field(user, "countryId")).isEqualTo(TestRegistration.ID_OF_LITHUANIA);
@@ -103,6 +104,7 @@ class RegistrationServiceTest {
                 service.register(form.toCommand(), NO_FAULTS_OF_THE_FORM).user();
 
         assertThat(registration.savedUsers.get(0).isTeaches()).isTrue();
+        assertThat(registration.savedUsers.get(0).isLearns()).isFalse();
         assertThat(registration.savedUsers.get(0).getRegistrationRole()).isEqualTo(RegistrationRole.TEACHER);
         assertThat(signedIn.roles()).containsExactly(Role.TEACHER);
     }
@@ -131,7 +133,7 @@ class RegistrationServiceTest {
     }
 
     @Test
-    void aPersonBelowTheAgeOfConsentIsRefused() {
+    void aUserBelowTheAgeOfConsentIsRefused() {
         Form form = validForm();
         form.ageGroup = "below-consent-age";
 
@@ -162,7 +164,7 @@ class RegistrationServiceTest {
 
     @Test
     void aMonthOfBirthThatDoesNotFitTheAgeGroupIsRefused() {
-        // 18 since November 2026, an adult from 1 December 2026: not a person under 18 any more.
+        // 18 since November 2026, an adult from 1 December 2026: not a user under 18 any more.
         assertRefused(validForm().bornIn(2008, 11), new Violation("birthMonth", "out-of-range"));
         // 14 only in January 2027: below the age of consent of the country.
         assertRefused(validForm().bornIn(2013, 1), new Violation("birthMonth", "out-of-range"));
@@ -300,7 +302,7 @@ class RegistrationServiceTest {
     }
 
     @Test
-    void aPersonUnder18WithoutARoleIsStillAskedForTheYearAndTheMonthOfBirth() {
+    void aUserUnder18WithoutARoleIsStillAskedForTheYearAndTheMonthOfBirth() {
         Form form = validForm();
         form.ageGroup = "14-17";
         form.role = null;

@@ -6,7 +6,11 @@ import jakarta.validation.constraints.Size;
 
 /** The value from the link in the confirmation letter. */
 public record EmailConfirmationRequest(
-        @Schema(description = "The value from the link of the letter.") @NotBlank @Size(max = 100)
+        @Schema(
+                description = "The value from the link in the letter, and an unknown value is refused with the reason "
+                        + "unknown.")
+        @NotBlank
+        @Size(max = 100)
         String value) {
 
     // Without the value: this text may reach the log, and the value opens the link.

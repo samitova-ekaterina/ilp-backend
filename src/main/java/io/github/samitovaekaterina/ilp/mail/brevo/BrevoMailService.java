@@ -64,9 +64,12 @@ public class BrevoMailService implements MailService {
         }
     }
 
+    /** A letter as Brevo takes it: the sender, the recipients, the subject and the text. */
     record Message(Sender sender, List<Recipient> to, String subject, String textContent) {}
 
+    /** The sender of a letter: the name and the address the recipient sees. */
     record Sender(String name, String email) {}
 
+    /** The address of one recipient of a letter. */
     record Recipient(String email) {}
 }

@@ -90,7 +90,7 @@ class PasswordChangeTest {
     }
 
     @Test
-    void afterTheChangeTheOtherSessionsOfThePersonAreClosedAndTheOneOfTheRequestGoesOn() {
+    void afterTheChangeTheOtherSessionsOfTheUserAreClosedAndTheOneOfTheRequestGoesOn() {
         registration.sessions.sessionOf(ANNA);
         String ofSomeoneElse = registration.sessions.sessionOf(TestRegistration.ID_OF_ANOTHER_ACCOUNT);
 

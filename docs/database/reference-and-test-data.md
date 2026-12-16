@@ -22,7 +22,7 @@ Reference tables are filled by migrations `0019`-`0024` and `0037`, never by han
 
 Of the 32 exercise types, 25 are recognised in documents and 7 are only ways of showing an exercise that was recognised as another type: a learner who first chose an answer from the options later sees the options and types the answer, and finally types it without options. 28 types are checked automatically and 4 by a reviewer.
 
-The text of the policy is a draft written for the project and uses a placeholder contact address in the reserved domain `example.com`. It must be reviewed by a lawyer before the product is used by real people.
+The text of the policy is a draft written for the project and uses a placeholder contact address in the reserved domain `example.com`. It must be reviewed by a lawyer before the product is used by real users.
 
 ## Test data
 
@@ -30,9 +30,9 @@ Test data are added by seven migrations, `0026`-`0029`, `0039`, `0040` and `0050
 
 Everything in the test data is invented. No sentence comes from a textbook, the users do not exist and their addresses are in the domain `example.com`, which is reserved for examples. All five users have the password `TestPassword1`, of which the database stores only the Argon2id hash.
 
-After all migrations 57 of the 61 tables contain rows: 100 rows in the reference tables and 176 in the others. Four tables stay empty, because their rows appear only when somebody uses the application: the two session tables, the one-time links and the count of failed attempts.
+After all migrations 57 of the 62 tables contain rows: 100 rows in the reference tables and 176 in the others. The other 5 tables stay empty, because their rows appear only when somebody uses the application: the two session tables, the one-time links, the count of failed attempts and the breaks of learning links.
 
-### The people in the test data
+### The users in the test data
 
 | User | Role | What the user is there to show |
 |---|---|---|
@@ -59,11 +59,11 @@ The test data were written to exercise the rules of the database, not only to fi
 | Words | A word in two pronunciation variants; a word with a transcription and no audio; a learner without a chosen variant | Pronunciation per variant and the meaning of empty values |
 | Answers | A wrong answer and a correct one on the second attempt; an answer with two gaps of which one is wrong; a free text awaiting review and a reviewed one | Results, attempts and review |
 | Revision | A task scheduled per part: one gap is known, the other comes back the next day; a deferred record | Revision per part and deferral |
-| Levels | A level raised by the system and one changed by a person; a scale with no data | The history of changes and the meaning of an empty level |
+| Levels | A level raised by the system and one changed by a user; a scale with no data | The history of changes and the meaning of an empty level |
 | Lessons and homework | A lesson still in progress; homework made of whole exercises and homework made of separate tasks; an overdue assignment | The two ways a homework is composed |
 | Adaptation | A proposal without a decision and one modified by the user; a rejected item; an item added by the user | The states of a proposal |
 | Competitions | A competition in a lesson with teams and one outside a lesson still in progress; practice answers and scored answers | The rule that separates the two kinds of competition |
-| Statistics | An event without a topic, because the topic was private | Statistics keep nothing that describes a person |
+| Statistics | An event without a topic, because the topic was private | Statistics keep nothing that describes a user |
 
 Two cases are covered by tests and not by stored rows, because storing them would mean erasing a test user: a material retained after its owner erased the account, and the clean-up after the retention period. They are described in [database-objects.md](database-objects.md).
 

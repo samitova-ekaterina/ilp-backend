@@ -28,7 +28,9 @@ import io.github.samitovaekaterina.ilp.users.service.Accounts;
 import io.github.samitovaekaterina.ilp.users.service.CurrentPassword;
 import io.github.samitovaekaterina.ilp.users.service.EmailConfirmation;
 import io.github.samitovaekaterina.ilp.users.service.EmailCorrection;
+import io.github.samitovaekaterina.ilp.users.service.InvitationCodeAttempts;
 import io.github.samitovaekaterina.ilp.users.service.LeakedPasswordFile;
+import io.github.samitovaekaterina.ilp.users.service.Learning;
 import io.github.samitovaekaterina.ilp.users.service.LinkLetters;
 import io.github.samitovaekaterina.ilp.users.service.LinkSettings;
 import io.github.samitovaekaterina.ilp.users.service.PasswordChange;
@@ -46,6 +48,7 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.function.Consumer;
@@ -122,6 +125,9 @@ public final class TestRegistration {
     /** The numbers of the accounts whose rows were locked, in the order of the locks. */
     public final List<Long> lockedUsers = new ArrayList<>();
 
+    /** The readings of the table of languages by every service of the registration, each named by its method. */
+    public final List<String> languageReadings = new ArrayList<>();
+
     /** Set by a test: the work handed over to be done after the answer waits here until the test runs it. */
     public boolean preparationsWait;
 
@@ -163,7 +169,7 @@ public final class TestRegistration {
 
     public EmailConfirmation emailConfirmation(Clock clock, LinkSettings settings) {
         return new EmailConfirmation(
-                linkLetters(clock, settings), links.links(clock), accounts(clock), attempts.counter(clock), clock);
+                linkLetters(clock, settings), links.links(clock), accounts(clock), attempts.counter(clock));
     }
 
     /** The letters with a link on the same stand-ins: what is handed over lies in the queued letters. */
@@ -244,8 +250,8 @@ public final class TestRegistration {
     }
 
     public LanguageService languages() {
-        return new LanguageService(
-                TestLanguages.repositoryOf(language(1, "en", "English"), language(ID_OF_RUSSIAN, "ru", "Russian")));
+        return new LanguageService(TestLanguages.repositoryOf(
+                languageReadings::add, language(1, "en", "English"), language(ID_OF_RUSSIAN, "ru", "Russian")));
     }
 
     /** The accounts on the same stand-ins: what the registration saves, the sign-in finds. */
@@ -288,6 +294,16 @@ public final class TestRegistration {
     /** The switch "I teach" on the same stand-ins. */
     public Teaching teaching() {
         return new Teaching(accounts(), new UserSessions(sessions));
+    }
+
+    /** The role of a learner on the same stand-ins, with the clock the moments of the changes are read from. */
+    public Learning learning(Clock clock) {
+        return new Learning(accounts(clock), new UserSessions(sessions));
+    }
+
+    /** The count of the codes of invitations on the counter of this registration. */
+    public InvitationCodeAttempts invitationCodeAttempts(Clock clock) {
+        return new InvitationCodeAttempts(attempts.counter(clock));
     }
 
     /**
@@ -396,6 +412,13 @@ public final class TestRegistration {
             return Stream.concat(savedUsers.stream(), usersOfOthers.stream())
                     .filter(user -> id.equals(user.getId()))
                     .findFirst();
+        }
+
+        @Override
+        public List<AppUser> findByIdIn(Collection<Long> ids) {
+            return Stream.concat(savedUsers.stream(), usersOfOthers.stream())
+                    .filter(user -> ids.contains(user.getId()))
+                    .toList();
         }
 
         // A stand-in has no rows to lock: it remembers that the lock was asked for.

@@ -48,7 +48,7 @@ class PasswordResetIT extends IntegrationTestBase {
     private Cookie sessionOfTheRegistration;
 
     @BeforeEach
-    void aPersonIsRegisteredAndHasConfirmedTheAddress() throws Exception {
+    void aUserIsRegisteredAndHasConfirmedTheAddress() throws Exception {
         // Letters of other test classes may still lie here: the queue is one for the whole run.
         queuedLetters.forgetLetters();
         Map<String, Object> form = new LinkedHashMap<>();

@@ -82,7 +82,7 @@ What follows:
 
 - If these were starts after a stop, whoever opens the application after a pause waits two to three minutes for the first answer and several seconds more for the first data from the database. This has been seen twice.
 - The script used to wait 180 seconds for the first answer, and at 16:28 the answer came about 8 seconds before that limit. The script now waits up to 300 seconds.
-- Whether to warm the application at start-up, and what to tell the people who will open it, is decided before the submission to the experts.
+- Whether to warm the application at start-up, and what to tell the users who will open it, is decided before the submission to the experts.
 
 ## The time of a sign-in and the parameters of Argon2id
 

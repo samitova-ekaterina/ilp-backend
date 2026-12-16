@@ -87,7 +87,7 @@ class SessionSignInTest {
     }
 
     @Test
-    void theSessionKeepsTheMarkOfThePasswordThePersonWasLetInBy() {
+    void theSessionKeepsTheMarkOfThePasswordTheUserWasLetInBy() {
         signIn.signIn(start, request, response);
 
         assertThat(request.getSession(false).getAttribute(SessionCheckFilter.SESSION_ATTRIBUTE))

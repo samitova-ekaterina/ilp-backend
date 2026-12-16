@@ -24,7 +24,7 @@ class SessionAccountsTest {
     private final AppUser anna = registration.alreadyRegistered(EMAIL, TestRegistration.ID_OF_RUSSIAN);
 
     @Test
-    void aSessionShouldHoldThePersonWithTheRolesAndTheSignInDataOfThisMoment() {
+    void aSessionShouldHoldTheUserWithTheRolesAndTheSignInDataOfThisMoment() {
         assertThat(accounts.current(ANNA))
                 .contains(new SessionStart(
                         new SignedInUser(ANNA, EMAIL, Set.of(Role.LEARNER)),

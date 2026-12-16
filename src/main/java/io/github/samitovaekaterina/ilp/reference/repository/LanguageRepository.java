@@ -1,6 +1,7 @@
 package io.github.samitovaekaterina.ilp.reference.repository;
 
 import io.github.samitovaekaterina.ilp.reference.model.Language;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import org.springframework.data.repository.Repository;
@@ -13,4 +14,6 @@ public interface LanguageRepository extends Repository<Language, Long> {
     Optional<Language> findByCode(String code);
 
     Optional<Language> findById(Long id);
+
+    List<Language> findByIdIn(Collection<Long> ids);
 }

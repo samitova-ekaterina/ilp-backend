@@ -69,6 +69,9 @@ ilp:
     # The letters name these times in words: who changes a time here changes the texts of the letters too.
     email-confirmation-lifetime: 24h
     password-reset-lifetime: 1h
+  groups:
+    # Counted from the creation or the renewal of an invitation; after it the code no longer works.
+    invitation-lifetime: 14d
   mail:
     sender-address: ${ILP_MAIL_SENDER_ADDRESS:}
     sender-name: ILP

@@ -52,9 +52,10 @@ public class PasswordChange {
     }
 
     /**
-     * Refuses a wrong current password and a new password against the rules, in one list with the faults of the form,
-     * and every try during a pause. Ends the other sessions of the person, writes the event to the log and sends the
-     * owner a letter about the change in the background.
+     * Changes the password of the user in the settings. Refuses a wrong current password and a new password against the
+     * rules. These faults come in one list with the faults of the form. Refuses every try during a pause. Ends the
+     * other sessions of the user. Writes the event to the log and sends the owner a letter about the change in the
+     * background.
      */
     public SessionStart change(
             Long userId,
@@ -62,7 +63,7 @@ public class PasswordChange {
             String newPassword,
             RequestSession session,
             List<Violation> faultsOfTheForm) {
-        // A session may outlive its account by a moment; such a person is not signed in any more.
+        // A session may outlive its account by a moment; such a user is not signed in any more.
         AppUser user = accounts.findById(userId).orElseThrow(() -> new RefusalException(ErrorCode.UNAUTHENTICATED));
         // Both fields are looked at before the answer: one answer names everything that is wrong in the form.
         List<Violation> faults = new ArrayList<>(faultsOfTheForm);

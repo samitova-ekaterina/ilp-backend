@@ -11,7 +11,7 @@ import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
 import java.time.Instant;
 
-/** A link sent in a letter. Only the hash of its value is kept: a copy of the database opens no link. */
+/** A link sent in a letter; only its hash is kept, so a copy of the database opens no link. */
 @Entity
 @Table(schema = "core", name = "one_time_link")
 public class OneTimeLink extends BaseEntity {
@@ -54,7 +54,10 @@ public class OneTimeLink extends BaseEntity {
         return purpose;
     }
 
-    /** Also true for a link that a newer one has replaced: such a link opens nothing either. */
+    /**
+     * Tells whether the link is used. Returns true also for a link a newer one has replaced. Such a link opens nothing
+     * either.
+     */
     public boolean isUsed() {
         return usedAt != null;
     }

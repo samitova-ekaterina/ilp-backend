@@ -2,6 +2,7 @@ package io.github.samitovaekaterina.ilp.users.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.entry;
 
 import io.github.samitovaekaterina.ilp.common.error.ErrorCode;
 import io.github.samitovaekaterina.ilp.common.error.RefusalException;
@@ -14,6 +15,7 @@ import java.time.Duration;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.function.Consumer;
 import org.junit.jupiter.api.Test;
@@ -45,7 +47,7 @@ class AccountsTest {
     }
 
     @Test
-    void aPersonUnder18IsMovedToTheAdultsAndTheStatisticsConsentIsWithdrawnAtThatMoment() {
+    void aUserUnder18IsMovedToTheAdultsAndTheStatisticsConsentIsWithdrawnAtThatMoment() {
         ReflectionTestUtils.setField(owner, "ageGroup", AgeGroup.FROM_14_TO_17);
         ReflectionTestUtils.setField(owner, "adultFrom", LocalDate.of(2026, 12, 1));
 
@@ -58,8 +60,8 @@ class AccountsTest {
     }
 
     @Test
-    void aSecondMoveOfTheSamePersonChangesNothingSoAnAnsweredQuestionIsNotAskedAgain() {
-        // An adult already: another request has moved the person, and the question has been answered since.
+    void aSecondMoveOfTheSameUserChangesNothingSoAnAnsweredQuestionIsNotAskedAgain() {
+        // An adult already: another request has moved the user, and the question has been answered since.
         accounts.moveToAdults(TestRegistration.ID_OF_THE_OWNER);
 
         assertThat(owner.isStatisticsConsentQuestionPending()).isFalse();
@@ -139,17 +141,69 @@ class AccountsTest {
         accounts.findById(id);
         accounts.findByEmail(EMAIL);
         accounts.hasStatisticsConsent(owner);
+        accounts.displayNamesOf(List.of(id));
         assertThat(registration.lockedUsers).isEmpty();
 
         accounts.changeProfile(id, session, "Anna", null, null);
+        accounts.displayNameAfter(id, session, "Anna Petrova");
         accounts.startTeaching(id, session);
+        accounts.startLearning(id, session);
         accounts.answerAboutStatistics(id, session, false, TestRegistration.ID_OF_THE_POLICY);
         accounts.correctEmail(id, session, "anna.right@example.com", NOTHING_ELSE);
         accounts.changePassword(id, SignInMark.of(owner), "another-hash");
         accounts.replacePasswordHash(id, owner.getPasswordHash(), "a-stronger-hash");
         accounts.moveToAdults(id);
+        accounts.confirmEmail(id);
+        accounts.setPasswordByLink(id, "a-hash-set-by-a-link");
 
-        assertThat(registration.lockedUsers).containsExactly(id, id, id, id, id, id, id);
+        assertThat(registration.lockedUsers).containsExactly(id, id, id, id, id, id, id, id, id, id, id);
+    }
+
+    @Test
+    void anAddressIsConfirmedAtTheMomentReadAfterItsRowIsLocked() {
+        List<Integer> locksAtEachReading = new ArrayList<>();
+        clock.onEachReading(() -> locksAtEachReading.add(registration.lockedUsers.size()));
+        clock.advance(Duration.ofMinutes(10));
+
+        accounts.confirmEmail(TestRegistration.ID_OF_THE_OWNER);
+
+        assertThat(ReflectionTestUtils.getField(owner, "emailConfirmedAt"))
+                .isEqualTo(TestRegistration.NOW.plus(Duration.ofMinutes(10)));
+        assertThat(locksAtEachReading).containsExactly(1);
+    }
+
+    @Test
+    void anAddressConfirmedEarlierKeepsTheMomentOfItsFirstConfirmation() {
+        owner.confirmEmail(TestRegistration.NOW);
+        clock.advance(Duration.ofHours(1));
+
+        accounts.confirmEmail(TestRegistration.ID_OF_THE_OWNER);
+
+        assertThat(ReflectionTestUtils.getField(owner, "emailConfirmedAt")).isEqualTo(TestRegistration.NOW);
+    }
+
+    @Test
+    void aLinkFromALetterSetsThePasswordWithoutASessionOrAnEarlierHash() {
+        AppUser other = registration.anotherAccount("boris@example.com");
+        String hashOfTheOther = other.getPasswordHash();
+
+        accounts.setPasswordByLink(TestRegistration.ID_OF_THE_OWNER, "a-hash-set-by-a-link");
+
+        assertThat(owner.getPasswordHash()).isEqualTo("a-hash-set-by-a-link");
+        assertThat(other.getPasswordHash()).isEqualTo(hashOfTheOther);
+        assertThat(registration.lockedUsers).containsExactly(TestRegistration.ID_OF_THE_OWNER);
+    }
+
+    @Test
+    void aLinkOfAnAccountThatIsGoneChangesNothingAndIsNotAnError() {
+        String hashNow = owner.getPasswordHash();
+
+        accounts.confirmEmail(999L);
+        accounts.setPasswordByLink(999L, "a-hash-for-nobody");
+
+        assertThat(owner.isEmailConfirmed()).isFalse();
+        assertThat(owner.getPasswordHash()).isEqualTo(hashNow);
+        assertThat(registration.lockedUsers).containsExactly(999L, 999L);
     }
 
     @Test
@@ -183,7 +237,9 @@ class AccountsTest {
     @Test
     void anAccountThatIsGoneHasNothingToChange() {
         assertRefused(() -> accounts.changeProfile(999L, session, "Anna", null, null), ErrorCode.UNAUTHENTICATED);
+        assertRefused(() -> accounts.displayNameAfter(999L, session, "Anna"), ErrorCode.UNAUTHENTICATED);
         assertRefused(() -> accounts.startTeaching(999L, session), ErrorCode.UNAUTHENTICATED);
+        assertRefused(() -> accounts.startLearning(999L, session), ErrorCode.UNAUTHENTICATED);
         assertRefused(
                 () -> accounts.answerAboutStatistics(999L, session, true, TestRegistration.ID_OF_THE_POLICY),
                 ErrorCode.UNAUTHENTICATED);
@@ -262,7 +318,19 @@ class AccountsTest {
     }
 
     @Test
-    void anAdultBeginsToTeachAndAPersonUnder18MayNot() {
+    void aNameSentInAnOperationReplacesTheOneOfTheAccountAndTheAnswerIsTheNameTheAccountHasNow() {
+        long id = TestRegistration.ID_OF_THE_OWNER;
+
+        assertThat(accounts.displayNameAfter(id, session, null)).isNull();
+        assertThat(accounts.displayNameAfter(id, session, "Anna Petrova")).isEqualTo("Anna Petrova");
+        assertThat(owner.getDisplayName()).isEqualTo("Anna Petrova");
+        assertThat(accounts.displayNameAfter(id, session, null)).isEqualTo("Anna Petrova");
+        assertThat(owner.getDisplayName()).isEqualTo("Anna Petrova");
+        assertThat(registration.lockedUsers).containsExactly(id, id, id);
+    }
+
+    @Test
+    void anAdultBeginsToTeachAndAUserUnder18MayNot() {
         assertThat(accounts.startTeaching(TestRegistration.ID_OF_THE_OWNER, session))
                 .isSameAs(owner);
         assertThat(owner.isTeaches()).isTrue();
@@ -275,14 +343,43 @@ class AccountsTest {
         assertThat(minor.isTeaches()).isFalse();
     }
 
-    // The five changes asked for in a session, each with the mark the session was let in by before the change above.
+    @Test
+    void aUserBeginsToLearnOnceAndTheAnswerIsEmptyWhenTheAccountLearnsAlready() {
+        ReflectionTestUtils.setField(owner, "learns", false);
+
+        assertThat(accounts.startLearning(TestRegistration.ID_OF_THE_OWNER, session))
+                .containsSame(owner);
+        assertThat(owner.isLearns()).isTrue();
+        assertThat(accounts.startLearning(TestRegistration.ID_OF_THE_OWNER, session))
+                .isEmpty();
+        assertThat(owner.isLearns()).isTrue();
+    }
+
+    @Test
+    void theNamesOfSeveralAccountsAreReadAtOnceAndAnAccountThatIsGoneIsLeftOut() {
+        owner.changeDisplayName("Anna");
+        registration.anotherAccount("boris@example.com");
+
+        Map<Long, String> names = accounts.displayNamesOf(
+                List.of(TestRegistration.ID_OF_THE_OWNER, TestRegistration.ID_OF_ANOTHER_ACCOUNT, 999L));
+
+        assertThat(names)
+                .containsOnly(
+                        entry(TestRegistration.ID_OF_THE_OWNER, "Anna"),
+                        entry(TestRegistration.ID_OF_ANOTHER_ACCOUNT, null));
+    }
+
+    // The seven changes asked for in a session, each with the mark the session was let in by before the change above.
     private void assertEveryChangeOfTheSessionIsRefused(List<String> handedOver) {
         long id = TestRegistration.ID_OF_THE_OWNER;
         String hashNow = owner.getPasswordHash();
+        ReflectionTestUtils.setField(owner, "learns", false);
 
         assertRefused(
                 () -> accounts.changeProfile(id, session, "Anna", 1L, "Europe/Warsaw"), ErrorCode.UNAUTHENTICATED);
+        assertRefused(() -> accounts.displayNameAfter(id, session, "Anna"), ErrorCode.UNAUTHENTICATED);
         assertRefused(() -> accounts.startTeaching(id, session), ErrorCode.UNAUTHENTICATED);
+        assertRefused(() -> accounts.startLearning(id, session), ErrorCode.UNAUTHENTICATED);
         assertRefused(
                 () -> accounts.answerAboutStatistics(id, session, true, TestRegistration.ID_OF_THE_POLICY),
                 ErrorCode.UNAUTHENTICATED);
@@ -295,11 +392,12 @@ class AccountsTest {
         assertThat(owner.getInterfaceLanguageId()).isEqualTo(TestRegistration.ID_OF_RUSSIAN);
         assertThat(owner.getTimeZone()).isEqualTo("Europe/Vilnius");
         assertThat(owner.isTeaches()).isFalse();
+        assertThat(owner.isLearns()).isFalse();
         assertThat(registration.savedConsents).isEmpty();
         assertThat(owner.getPasswordHash()).isEqualTo(hashNow);
         assertThat(handedOver).isEmpty();
         // The mark is compared under the lock: a comparison before it could miss a change made a moment later.
-        assertThat(registration.lockedUsers).containsExactly(id, id, id, id, id);
+        assertThat(registration.lockedUsers).containsExactly(id, id, id, id, id, id, id);
     }
 
     private static void assertRefused(Runnable action, ErrorCode reason) {

@@ -34,7 +34,7 @@ class FormFaultsTest {
     }
 
     @Test
-    void theValueTypedByThePersonIsNotCarriedOn() {
+    void theValueTypedByTheUserIsNotCarriedOn() {
         checkOfTheForm.addError(fault("password", "Size", "a typed secret"));
 
         assertThat(FormFaults.of(checkOfTheForm).toString()).doesNotContain("a typed secret");

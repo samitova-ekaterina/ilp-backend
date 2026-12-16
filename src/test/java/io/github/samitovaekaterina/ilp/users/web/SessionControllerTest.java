@@ -49,7 +49,7 @@ class SessionControllerTest {
     }
 
     @Test
-    void aSignedInPersonGetsTheAddressOfTheSessionAndIsRememberedInIt() {
+    void aSignedInUserGetsTheAddressOfTheSessionAndIsRememberedInIt() {
         ResponseEntity<Void> answer =
                 controller.signIn(new SignInRequest(EMAIL, TestRegistration.PASSWORD_OF_THE_OWNER), request, response);
 
@@ -63,7 +63,7 @@ class SessionControllerTest {
     }
 
     @Test
-    void theSessionOfASignedInPersonKeepsTheMarkOfThePasswordOfTheAccount() {
+    void theSessionOfASignedInUserKeepsTheMarkOfThePasswordOfTheAccount() {
         controller.signIn(new SignInRequest(EMAIL, TestRegistration.PASSWORD_OF_THE_OWNER), request, response);
 
         assertThat(SessionMarks.keptBy(request.getSession(false)))

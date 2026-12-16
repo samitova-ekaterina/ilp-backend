@@ -9,7 +9,7 @@ import jakarta.persistence.Table;
 import java.time.Instant;
 import java.time.LocalDate;
 
-/** An account: the person, the sign-in data and the settings. */
+/** An account: the user, the sign-in data and the settings. */
 // Only the columns the code works with; the others keep the default values the database gives them.
 @Entity
 @Table(schema = "core", name = "app_user")
@@ -48,6 +48,9 @@ public class AppUser extends BaseEntity {
     @Column(nullable = false)
     private boolean teaches;
 
+    @Column(nullable = false)
+    private boolean learns;
+
     @Column(name = "adult_from")
     private LocalDate adultFrom;
 
@@ -79,6 +82,8 @@ public class AppUser extends BaseEntity {
         this.timeZone = timeZone;
         // Who registers as a teacher teaches from the first day.
         this.teaches = registrationRole == RegistrationRole.TEACHER;
+        // Who registers as a learner learns from the first day.
+        this.learns = registrationRole == RegistrationRole.LEARNER;
         this.adultFrom = adultFrom;
     }
 
@@ -86,7 +91,7 @@ public class AppUser extends BaseEntity {
         return email;
     }
 
-    /** Only while the address is not confirmed. */
+    /** Replaces the e-mail address of the account. Only while the address is not confirmed. */
     public void correctEmail(String email) {
         this.email = email;
     }
@@ -115,6 +120,10 @@ public class AppUser extends BaseEntity {
         return teaches;
     }
 
+    public boolean isLearns() {
+        return learns;
+    }
+
     public LocalDate getAdultFrom() {
         return adultFrom;
     }
@@ -139,9 +148,13 @@ public class AppUser extends BaseEntity {
         this.timeZone = timeZone;
     }
 
-    /** Only for an adult: the database refuses it for a person from the 14-17 group. */
+    /** Marks the account as teaching. Only for an adult. The database refuses it for a user from the 14-17 group. */
     public void startTeaching() {
         teaches = true;
+    }
+
+    public void startLearning() {
+        learns = true;
     }
 
     public boolean isEmailConfirmed() {
@@ -160,7 +173,10 @@ public class AppUser extends BaseEntity {
         statisticsConsentQuestionPending = false;
     }
 
-    /** Also erases the day of coming of age and asks the statistics consent anew. */
+    /**
+     * Moves the account to the adult group. Also erases the day of coming of age and asks about the statistics consent
+     * anew.
+     */
     public void becomeAdult() {
         ageGroup = AgeGroup.ADULT;
         adultFrom = null;

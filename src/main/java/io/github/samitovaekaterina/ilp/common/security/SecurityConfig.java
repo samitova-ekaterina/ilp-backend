@@ -17,7 +17,10 @@ import org.springframework.security.web.csrf.CookieCsrfTokenRepository;
 import org.springframework.security.web.csrf.CsrfTokenRepository;
 import org.springframework.security.web.savedrequest.NullRequestCache;
 
-/** The rules of access: which addresses are open, how sessions are checked and how forged requests are refused. */
+/**
+ * The rules of access: open addresses, addresses only for teachers, the check of sessions, the refusal of forged
+ * requests.
+ */
 @Configuration
 @EnableWebSecurity
 @EnableConfigurationProperties(SessionSettings.class)
@@ -40,6 +43,9 @@ public class SecurityConfig {
                     for (OpenAddresses.Address address : OpenAddresses.on(developerComputer)) {
                         requests.requestMatchers(address.method(), address.pattern())
                                 .permitAll();
+                    }
+                    for (String path : TeacherAddresses.paths()) {
+                        requests.requestMatchers(path).hasRole(Role.TEACHER.name());
                     }
                     requests.anyRequest().authenticated();
                 })

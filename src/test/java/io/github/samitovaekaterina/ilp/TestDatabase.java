@@ -56,6 +56,11 @@ final class TestDatabase {
         return ownerPassword;
     }
 
+    /** For a container that shares the network of this one and finds the database on its own localhost. */
+    String containerId() {
+        return container.getContainerId();
+    }
+
     DataSource ownerDataSource() {
         return new DriverManagerDataSource(jdbcUrl(), OWNER, ownerPassword);
     }

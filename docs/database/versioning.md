@@ -58,8 +58,10 @@ Together with Git this gives two views of the same history: Git answers who wrot
 | `0051` | Tables for the sessions of signed-in users, kept by the library Spring Session |
 | `0052`-`0054` | Registration and sign-in: the moment of e-mail confirmation, the mark of a teacher and the month of coming of age of a user; one-time links from letters; the count of failed attempts; the mark of the repeated question about the statistics consent; the removal of sessions at an erasure |
 | `0055` | E-mail, password and settings: two more kinds of counted attempts, a request for a letter and a wrong current password in the settings |
+| `0056` | Groups and invitations: a short random value that names a group and a learning link outside the server, a kind of counted attempt for the codes of invitations, the mark of a learner and at most one invitation of a group that is not revoked |
+| `0057` | Breaks of a learning link with a teacher and the view of the answers given outside them |
 
-In total there are 55 migration files with 141 changesets, of which 8 are test data.
+In total there are 57 migration files with 148 changesets, of which 8 are test data.
 
 ## How to check it
 
@@ -95,3 +97,13 @@ pg_dump -U ilp_owner --schema-only --no-owner --schema=core --schema=stats ilp >
 The script is derived and is regenerated after a migration; it is never edited by hand.
 
 A test keeps the script true. On every run of the checks `MigrationsIT` builds a database from the migrations with PostgreSQL 17.5 in a container, runs this command in it and compares the result with `schema.sql`. After a migration that changes the structure the test fails and leaves the new script in `build/database/schema.sql`; that file is copied over `docs/database/schema.sql` and committed together with the migration, so the pull request shows the whole change of the structure in one file.
+
+## The diagrams and the data dictionary
+
+The diagrams in [schema.md](schema.md) and the sections of the tables in [data-dictionary.md](data-dictionary.md) are derived from the structure as well and are never drawn or typed by hand. The program in [`tools/database-docs`](../../tools/database-docs/README.md) builds them from a database made by the migrations:
+
+```
+./gradlew databaseDocs
+```
+
+The command starts PostgreSQL 17.5 in a container, applies every migration with the test data, writes the files that changed and prints the counts this documentation quotes. It is run after a migration that changes the structure, and the files it changed are committed together with the migration. Unlike `schema.sql`, no test fails when they fall behind.

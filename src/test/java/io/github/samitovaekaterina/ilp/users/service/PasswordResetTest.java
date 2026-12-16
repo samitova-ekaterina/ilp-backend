@@ -214,7 +214,7 @@ class PasswordResetTest {
     }
 
     @Test
-    void afterTheChangeEverySessionOfThePersonIsClosedAndTheSessionsOfOthersStay() {
+    void afterTheChangeEverySessionOfTheUserIsClosedAndTheSessionsOfOthersStay() {
         long someoneElse = 999;
         registration.sessions.sessionOf(TestRegistration.ID_OF_THE_OWNER);
         registration.sessions.sessionOf(TestRegistration.ID_OF_THE_OWNER);

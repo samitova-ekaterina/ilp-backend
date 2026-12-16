@@ -191,3 +191,12 @@ tasks.register('pitest', JavaExec) {
 			'--mutationThreshold', '80'
 	}
 }
+
+tasks.register('databaseDocs', JavaExec) {
+	description = 'Draws the schema and writes the data dictionary from a database built by the migrations.'
+	group = 'documentation'
+	classpath = sourceSets.test.runtimeClasspath
+	mainClass = 'io.github.samitovaekaterina.ilp.DatabaseDocs'
+	javaLauncher = javaToolchains.launcherFor(java.toolchain)
+	args file('docs/database').path, file('tools/database-docs').path
+}

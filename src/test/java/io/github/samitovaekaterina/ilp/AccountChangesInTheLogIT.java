@@ -58,7 +58,7 @@ class AccountChangesInTheLogIT extends IntegrationTestBase {
     private Long idOfTheUser;
 
     @BeforeEach
-    void aPersonRegistersWithAMistypedAddress() throws Exception {
+    void aUserRegistersWithAMistypedAddress() throws Exception {
         // Letters of other test classes may still lie here: the queue is one for the whole run.
         queuedLetters.forgetLetters();
         Map<String, Object> form = new LinkedHashMap<>();

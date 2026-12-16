@@ -78,7 +78,7 @@ class SignInIT extends IntegrationTestBase {
     }
 
     @Test
-    void theRightAddressAndPasswordOpenASessionAndTheNextRequestKnowsThePerson() throws Exception {
+    void theRightAddressAndPasswordOpenASessionAndTheNextRequestKnowsTheUser() throws Exception {
         MvcResult signedIn = signIn(EMAIL, PASSWORD)
                 .andExpect(status().isCreated())
                 .andExpect(header().string("Location", "/api/v1/sessions/current"))
@@ -212,7 +212,7 @@ class SignInIT extends IntegrationTestBase {
     }
 
     @Test
-    void aPersonWhoseDayOfComingOfAgeHasComeBecomesAnAdultAtSignInAndIsToBeAskedAboutStatisticsAnew() throws Exception {
+    void aUserWhoseDayOfComingOfAgeHasComeBecomesAnAdultAtSignInAndIsToBeAskedAboutStatisticsAnew() throws Exception {
         asOwner().update("""
                         INSERT INTO core.consent (app_user_id, consent_kind, given_at, policy_version_id)
                         SELECT u.id, 'statistics', u.registered_at, c.policy_version_id
@@ -245,17 +245,22 @@ class SignInIT extends IntegrationTestBase {
                         """, String.class, EMAIL)).containsExactly("main false", "statistics true");
         mockMvc.perform(get("/api/v1/users/me").cookie(session))
                 .andExpect(status().isOk())
+                .andExpect(jsonPath("$.ageGroup").value("adult"))
                 .andExpect(jsonPath("$.statisticsConsentQuestionPending").value(true));
     }
 
     @Test
-    void aPersonWhoseDayOfComingOfAgeIsStillAheadStaysInTheGroupUnder18() throws Exception {
+    void aUserWhoseDayOfComingOfAgeIsStillAheadStaysInTheGroupUnder18() throws Exception {
         asOwner()
                 .update(
                         "UPDATE core.app_user SET age_group = '14-17', adult_from = date '2999-01-01' WHERE email = ?",
                         EMAIL);
 
-        signIn(EMAIL, PASSWORD).andExpect(status().isCreated());
+        Cookie session = signIn(EMAIL, PASSWORD)
+                .andExpect(status().isCreated())
+                .andReturn()
+                .getResponse()
+                .getCookie("SESSION");
 
         assertThat(asOwner()
                         .queryForObject(
@@ -264,6 +269,9 @@ class SignInIT extends IntegrationTestBase {
                                 String.class,
                                 EMAIL))
                 .isEqualTo("14-17 2999-01-01 false");
+        mockMvc.perform(get("/api/v1/users/me").cookie(session))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.ageGroup").value("14-17"));
     }
 
     @Test

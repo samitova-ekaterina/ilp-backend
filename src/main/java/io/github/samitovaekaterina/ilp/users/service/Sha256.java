@@ -5,7 +5,7 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.HexFormat;
 
-/** The SHA-256 hash of a text as lower-case hex: for values that are looked up but must not be stored as they are. */
+/** The SHA-256 hash of a text as lower-case hex, for values looked up but not stored as they are. */
 final class Sha256 {
 
     private Sha256() {}

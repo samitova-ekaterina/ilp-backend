@@ -5,16 +5,17 @@ These rules apply to every request the server accepts. They are checked in code 
 ## Addresses
 
 - Every address starts with `/api/v1`.
-- A resource is named by a plural noun in lower case; words are joined by a hyphen: `/api/v1/languages`, `/api/v1/study-groups`.
-- One item is addressed by its identifier: `/api/v1/materials/15`.
-- An action that is not one of the five methods below is named by a noun: approving an exercise is `POST /api/v1/exercises/15/approval`.
+- A resource is named by a plural noun in lower case; words are joined by a hyphen: `/api/v1/languages`, `/api/v1/learning-links`.
+- One item is addressed by its public code: `/api/v1/groups/Q4TZ8HN2CW`, see [Keys](database/architecture-decisions.md#keys).
+- An action that is not one of the five methods below is named by a noun: signing in is `POST /api/v1/sessions`, confirming an e-mail address is `POST /api/v1/email-confirmations`.
+- The code of an invitation and the value from a letter go in the body of a request, not in the address. An address reaches server logs, the browser history and the `Referer` header. In the link of an invitation the code stands after `#`, which a browser does not send to a server. Such a request uses `POST` even when it creates no item: the preview of an invitation is `POST /api/v1/invitation-previews`.
 
 ## Methods
 
 | Method | Meaning |
 |---|---|
 | `GET` | Reads; changes nothing |
-| `POST` | Creates |
+| `POST` | Creates; also carries a value that must not stand in the address, see "Addresses" |
 | `PUT` | Replaces an item as a whole |
 | `PATCH` | Changes a part of an item |
 | `DELETE` | Deletes |
@@ -43,7 +44,7 @@ An error is never returned with the code 200.
 - Field names are written in camel case: `createdAt`.
 - Dates and times are strings in the ISO 8601 format, in UTC: `2026-11-21T12:00:00Z`.
 - A long list is returned in pages: `?page=0&size=20&sort=createdAt,desc`. Reference lists, such as languages, are short and are returned as a whole.
-- A response always holds all its fields: a field without a value is sent as `null`, not left out. The generated description of the API therefore marks every field of a response as required. The error body is the exception: its fields `instance` and `errors` are not always sent.
+- A response always holds all its fields: a field without a value is sent as `null`, not left out. The generated description of the API therefore marks every field of a response as required. The error body is the exception: its fields `instance` and `errors` are not always sent. A field that may be `null` and has a schema of its own, such as the invitation of a group, is described as that schema or `null` (`anyOf`).
 
 ## Request number
 
@@ -55,17 +56,20 @@ An error is never returned with the code 200.
 
 - Every address requires sign-in, except the open ones. They are listed in one place, the class `OpenAddresses`: the health check, the build information, the description of the API with its page, the reference lists the registration form needs (languages, countries and the current policy version), the registration, `POST /api/v1/users`, the sign-in, `POST /api/v1/sessions`, the confirmation of an e-mail address by the value from a letter, `POST /api/v1/email-confirmations`, the request for a letter to change a forgotten password, `POST /api/v1/password-reset-letters`, and the new password by the value from that letter, `POST /api/v1/password-resets`. The metrics are open only on a developer's computer.
 - A visitor who is not signed in gets the answer 401 at every other address, also at one that does not exist: the answer does not tell which addresses exist.
-- The request for a letter to change a forgotten password is answered 204 for any address: the answer does not tell whether the address has an account. It is answered 204 also at the moment the application stops; the letter is then not written, the log says so, and the person asks again.
+- Only a teacher may use the groups of a teacher: `/api/v1/groups` and the addresses under it. The exception is `/api/v1/groups/{id}/membership`, by which a learner leaves a group. The paths are listed in one place, the class `TeacherAddresses`. A signed-in user without the role of a teacher gets 403 there, with any method.
+- A teacher who asks for a group of another teacher gets 404, as for a group that does not exist. The attempt is written to the log, and the answer does not tell which groups exist.
+- The request for a letter to change a forgotten password is answered 204 for any address: the answer does not tell whether the address has an account. It is answered 204 also at the moment the application stops; the letter is then not written, the log says so, and the user asks again.
 - A sign-in is counted before its password is looked at, also one with a password longer than any accepted: such a password is answered as invalid input without the slow check, and during a pause a sign-in for the address is answered 429 whatever the length of its password.
-- A new password ends sessions. Set by the value from a letter, it ends every session of the person; changed in the settings, it ends every session except the one of the request. A correction of the address in the settings ends the other sessions the same way. A session is let in only while the account has the password and the e-mail address the session was begun with: one that has outlived a change of either, such as a session begun by a sign-in that was still being checked during the change, gets 401 at its next request and is closed. A session whose roles have fallen behind those of the account gets them at its next request. The switch "I teach" ends no session: the new role is seen on every device at its next request.
-- A change in the settings (the profile, the password, the address, the switch "I teach", the answer about statistics) is saved only while the account has the password and the e-mail address the session of the request was let in by. A request whose session a new password or a corrected address has just left behind is answered 401 and changes nothing, also when it passed the check of the session a moment before that change.
+- Codes of invitations get no limit by the network address of the client, only the pauses for the account. A code has 8 characters of 31 kinds, about 39.6 bits. With 1,000 working invitations, a 1 % chance of a hit takes about 8.5 million guesses. A guessed code gives only a membership. The new learner sees the name of the group, its language and the name of the teacher. The teacher sees the new learner among the members and can remove them.
+- A new password ends sessions. Set by the value from a letter, it ends every session of the user; changed in the settings, it ends every session except the one of the request. A correction of the address in the settings ends the other sessions the same way. A session is let in only while the account has the password and the e-mail address the session was begun with: one that has outlived a change of either, such as a session begun by a sign-in that was still being checked during the change, gets 401 at its next request and is closed. A session whose roles have fallen behind those of the account gets them at its next request. The switches "I teach" and "I learn" and joining a group end no session: the new role is seen on every device at its next request.
+- A change in the settings (the profile, the password, the address, the switches "I teach" and "I learn", the answer about statistics) is saved only while the account has the password and the e-mail address the session of the request was let in by. The creation of a group and joining a group are saved under the same condition. Both may save the name to the account, and joining gives the role of a learner. A request whose session a new password or a corrected address has just left behind is answered 401 and changes nothing, also when it passed the check of the session a moment before that change. The code sent with a refused joining stays counted.
 - A changing request (`POST`, `PUT`, `PATCH`, `DELETE`) carries the anti-forgery token. The server gives the token in the cookie `XSRF-TOKEN` with its first answer; the front end returns the value of the cookie in the header `X-XSRF-TOKEN`. A reading request needs no token.
 
 | Code | Name of the error | When |
 |---|---|---|
 | 401 | `auth.unauthenticated` | The user is not signed in or the session has ended |
 | 401 | `auth.invalid-credentials` | A sign-in with a wrong e-mail address or a wrong password: one answer for both, so it does not tell whether the address has an account |
-| 403 | `auth.forbidden` | The role of the user does not allow the action. Also the answer to a person from the 14-17 age group who switches on "I teach" |
+| 403 | `auth.forbidden` | The role of the user does not allow the action. Also the answer to a user from the 14-17 age group who switches on "I teach" |
 | 403 | `auth.csrf` | A changing request has no anti-forgery token, or the token is wrong |
 
 The generated description of the API shows these rules as well: the answers 401 and 403 at every address outside the open list and the token header at every changing request. They are added in the class `ApiDescriptionCustomizer`.
@@ -92,7 +96,7 @@ Every error has the same body, in the format of RFC 9457 (Problem Details for HT
 | `requestId` | The number of the request, the same as in the `X-Request-Id` header. A user can quote it when reporting a problem |
 | `errors` | Only when the input is invalid: the list of form fields or request parameters to correct. Each item holds `field`, the name of the field or parameter, and `code`, the permanent name of the reason, such as `not-blank`, `email`, `min`, `type-mismatch` or `missing`. The entered value is never returned |
 
-A form is answered once: the faults of the form itself (a field that is not filled in, an address that does not look like an e-mail address) and the rules of the application it breaks come in one list. A field that is not filled in is named only as such. A body that cannot be read as the form at all, for example with letters where a number is expected, is answered without the list.
+A form is answered once: the faults of the form itself (a field that is not filled in, an address that does not look like an e-mail address) and the rules of the application it breaks come in one list. A field that is not filled in is named only as such. A body that cannot be read as the form at all, for example with letters where a number is expected, is answered without the list. A text with the zero character, which the database cannot store, is answered the same way.
 
 One form is answered in steps on purpose: the new password by a value from a letter, `POST /api/v1/password-resets`. Its address is open to everyone, so the rules of the password, which may ask an outside service, are checked only when the value opens a link; until then the answer names the value alone.
 
@@ -104,10 +108,37 @@ A refusal by a rule of the application has a name of its own:
 | 409 | `user.email-already-confirmed` | A request for one more confirmation letter when the e-mail address is already confirmed, also when it was confirmed while the request was being answered. A correction of the address in the settings when the address is confirmed before the correction is saved; an address confirmed after that ends the correction as a success, without a letter |
 | 409 | `auth.link-expired` | The value from a letter belongs to a link whose time has passed. A new letter gives a new link |
 | 409 | `auth.link-used` | The value from a letter belongs to a link that was already used or that a newer letter has replaced |
-| 429 | `auth.too-many-attempts` | Too many attempts in a row for one e-mail address: failed sign-ins, registrations with a taken address, requests for a letter or wrong current passwords in the settings. The `Retry-After` header holds the number of seconds until the next attempt is accepted |
+| 409 | `invitation.revoked` | The code belongs to an invitation the teacher has revoked, also when its time has passed as well |
+| 409 | `invitation.expired` | The code belongs to an invitation whose time has passed. The teacher can give a new one |
+| 409 | `invitation.own-group` | The teacher of a group sends the code of its own invitation: a teacher cannot join the own group |
+| 429 | `auth.too-many-attempts` | Too many attempts in a row for one e-mail address: failed sign-ins, registrations with a taken address, requests for a letter, wrong current passwords in the settings or codes of invitations without joining. The `Retry-After` header holds the number of seconds until the next attempt is accepted |
 
-A value that stands in no link is answered as invalid input: the field `value` with the reason `unknown`. A wrong current password in the settings is answered the same way, not as 401: the field `currentPassword` with the reason `incorrect`.
+A value that stands in no link is answered as invalid input: the field `value` with the reason `unknown`; a code that belongs to no invitation, the same way under the field `code`. A wrong current password in the settings is answered the same way, not as 401: the field `currentPassword` with the reason `incorrect`.
 
 The names of errors are kept in one place, the enum `ErrorCode`. The response never contains a stack trace, a class name or the text of a database query: these go to the log only.
 
 The generated description of the API shows both rules for every operation: the `X-Request-Id` header on every response and the error body as the `default` response, which stands for every status without a description of its own. They are added in one place, the class `ApiDescriptionCustomizer`, so a new address gets them without any extra code.
+
+Every address names its own refusals in the annotation `@Refuses`, such as `@Refuses({ErrorCode.NOT_FOUND})`. An address without them has `@Refuses({})`. `ApiDescriptionCustomizer` writes each of them under its status, with the name and the text from `ErrorCode`. The common 401 and 403 are not named there: the class adds them itself. A `429` answer also describes the `Retry-After` header. A test fails when an address has no `@Refuses` or names a common refusal in it.
+
+## Descriptions
+
+Every address has a summary and a description. The summary is a label in the imperative without a full stop, at most 60 characters: "Join a group".
+
+The description begins with what the address does and does not repeat the summary. Then it names only what the client sees: a role that changes, a letter that goes out, a name that is saved, a condition before the call.
+
+A description has at most 60 words, a sentence at most 20.
+
+Every response is described. A success says what comes back or what happened. A refusal stands under its own code with the name and the text from `ErrorCode`, as the answers 401 and 403 do.
+
+Every parameter is described. A field is described only when it may be refused or its name leaves its meaning, format or unit unclear. The description of a success, a parameter or a field is one sentence.
+
+In these texts, parts of a sentence are joined by words, not by a colon or a semicolon. Only a refusal has a colon, between its name and its text.
+
+The one who works with the application is "the user"; the roles are "learner" and "teacher". The words "person", "people", "This method", "This class", "This endpoint", "e.g." and "i.e." are not used; "personal" is allowed.
+
+`@Operation` holds the summary and the description, `@ApiResponse` a success, `@Parameter` a parameter and `@Schema` a field.
+
+The test `ApiDescriptionIT` checks all of these rules that a program can check. Whether a text names only what the client sees, or a field needs a description, is checked in code review.
+
+The descriptions of classes and methods in the code follow [the code conventions](code-conventions.md).

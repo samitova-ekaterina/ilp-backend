@@ -17,11 +17,7 @@ import org.springframework.stereotype.Service;
 @Service
 public class ProfileService {
 
-    static final int MAX_NAME_LENGTH = 100;
-
-    // The names of the reasons are the ones the check of a form gives: the front end has one text for each.
-    static final String NOT_BLANK = "not-blank";
-    static final String SIZE = "size";
+    // The name of the reason is the one the check of a form gives: the front end has one text for each.
     static final String UNKNOWN = "unknown";
 
     private final Accounts accounts;
@@ -33,15 +29,16 @@ public class ProfileService {
         this.languageService = languageService;
     }
 
-    /** Refuses a session whose account is gone. */
+    /** Gives the profile of the user. Refuses a session whose account is gone. */
     public Profile findProfile(Long userId) {
-        // A session may outlive its account by a moment; such a person is not signed in any more.
+        // A session may outlive its account by a moment; such a user is not signed in any more.
         AppUser user = accounts.findById(userId).orElseThrow(() -> new RefusalException(ErrorCode.UNAUTHENTICATED));
         String language =
                 languageService.findCodeById(user.getInterfaceLanguageId()).orElseThrow();
         return new Profile(
                 user.getEmail(),
                 user.getDisplayName(),
+                user.getAgeGroup(),
                 language,
                 user.getTimeZone(),
                 user.isEmailConfirmed(),
@@ -50,20 +47,14 @@ public class ProfileService {
     }
 
     /**
-     * A null value was not sent and stays as it is; every fault of what was sent comes in one answer. A session whose
-     * sign-in data the account no longer has is refused and written to the event log.
+     * Changes the name, the interface language and the time zone of the user. A null value was not sent and stays as it
+     * is. Every fault of what was sent comes in one answer. Refuses a session whose sign-in data the account no longer
+     * has and writes the refusal to the event log.
      */
     public void change(
             Long userId, RequestSession session, String displayName, String interfaceLanguage, String timeZone) {
         List<Violation> faults = new ArrayList<>();
-        String name = displayName == null ? null : displayName.strip();
-        if (name != null && name.isEmpty()) {
-            faults.add(new Violation("displayName", NOT_BLANK));
-        }
-        // Counted in characters as a person sees them, not in the units Java stores a string in.
-        if (name != null && name.codePointCount(0, name.length()) > MAX_NAME_LENGTH) {
-            faults.add(new Violation("displayName", SIZE));
-        }
+        String name = displayName == null ? null : DisplayName.checked("displayName", displayName, faults);
         Optional<Long> languageId =
                 interfaceLanguage == null ? Optional.empty() : languageService.findIdByCode(interfaceLanguage);
         if (interfaceLanguage != null && languageId.isEmpty()) {

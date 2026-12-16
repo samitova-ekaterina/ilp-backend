@@ -7,7 +7,7 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.web.client.RestClient;
 
-/** The HTTP client for the service Have I Been Pwned, with limits on the time to connect and to wait for an answer. */
+/** The HTTP client for Have I Been Pwned, with time limits to connect and to wait for an answer. */
 @Configuration
 @EnableConfigurationProperties(HibpSettings.class)
 public class HibpConfig {

@@ -2,7 +2,7 @@ package io.github.samitovaekaterina.ilp.common.security;
 
 import java.util.Locale;
 
-/** The roles of a signed-in person; one account may hold both. */
+/** The roles of a signed-in user; one account may hold both. */
 public enum Role {
     TEACHER,
     LEARNER;

@@ -12,6 +12,7 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.function.Function;
@@ -50,7 +51,7 @@ public final class TestLinks {
         return new LinkSettings(SCREEN_ADDRESS, EMAIL_CONFIRMATION_LIFETIME, PASSWORD_RESET_LIFETIME);
     }
 
-    /** The value a person would send back after opening the link of this letter. */
+    /** The value a user would send back after opening the link of this letter. */
     public static String valueFrom(Mail letter) {
         Matcher found = VALUE_IN_A_LETTER.matcher(letter.text());
         if (!found.find()) {
@@ -120,6 +121,11 @@ public final class TestLinks {
         @Override
         public Optional<AppUser> findById(Long id) {
             return Optional.empty();
+        }
+
+        @Override
+        public List<AppUser> findByIdIn(Collection<Long> ids) {
+            return List.of();
         }
 
         @Override

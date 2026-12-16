@@ -43,7 +43,7 @@ class StatisticsConsentIT extends IntegrationTestBase {
     private Cookie session;
 
     @BeforeEach
-    void aPersonIsRegisteredWithoutTheStatisticsConsent() throws Exception {
+    void aUserIsRegisteredWithoutTheStatisticsConsent() throws Exception {
         Map<String, Object> form = new LinkedHashMap<>();
         form.put("email", EMAIL);
         form.put("password", "a quiet walk before breakfast");
@@ -165,7 +165,7 @@ class StatisticsConsentIT extends IntegrationTestBase {
         assertThat(asOwner().queryForList(ROWS, EMAIL)).isEmpty();
     }
 
-    // What the sign-in does on the day a person comes of age.
+    // What the sign-in does on the day a user comes of age.
     private void theQuestionWaitsForAnAnswer() {
         asOwner().update("UPDATE core.app_user SET statistics_consent_question_pending = true WHERE email = ?", EMAIL);
     }

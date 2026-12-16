@@ -56,6 +56,16 @@ class ErrorCodeTest {
     }
 
     @Test
+    void theRefusalsOfAnInvitationHaveTheirOwnNames() {
+        assertThat(ErrorCode.INVITATION_EXPIRED.getCode()).isEqualTo("invitation.expired");
+        assertThat(ErrorCode.INVITATION_EXPIRED.getStatus()).isEqualTo(HttpStatus.CONFLICT);
+        assertThat(ErrorCode.INVITATION_REVOKED.getCode()).isEqualTo("invitation.revoked");
+        assertThat(ErrorCode.INVITATION_REVOKED.getStatus()).isEqualTo(HttpStatus.CONFLICT);
+        assertThat(ErrorCode.OWN_GROUP.getCode()).isEqualTo("invitation.own-group");
+        assertThat(ErrorCode.OWN_GROUP.getStatus()).isEqualTo(HttpStatus.CONFLICT);
+    }
+
+    @Test
     void otherClientErrorCountsAsBadRequest() {
         ErrorCode code = ErrorCode.forStatus(HttpStatus.NOT_ACCEPTABLE);
 

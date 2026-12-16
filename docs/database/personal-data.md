@@ -1,6 +1,6 @@
 # Personal data
 
-ILP is used by learners from the age of 14, so the handling of personal data is part of the design and not an addition to it. This document says which data are personal, who can see them, how they leave the system and why the statistics cannot be traced back to a person.
+ILP is used by learners from the age of 14, so the handling of personal data is part of the design and not an addition to it. This document says which data are personal, who can see them, how they leave the system and why the statistics cannot be traced back to a user.
 
 ## What is stored and what is not
 
@@ -35,7 +35,7 @@ Masking protects against a reader of the database. The application itself works 
 
 ## Sessions
 
-A session is the record that a browser is signed in. The library Spring Session keeps it in two tables, `core.spring_session` and `core.spring_session_attributes`: the id of the session, the moments of its creation, last request and expiry, who is signed in, and a mark of the sign-in data the person was let in by. The mark is a SHA-256 hash of the stored hash of the password together with the e-mail address: it only tells whether the account still has that password and that address, and neither the password, nor its stored hash, nor the address can be restored from it. A session holds no password.
+A session is the record that a browser is signed in. The library Spring Session keeps it in two tables, `core.spring_session` and `core.spring_session_attributes`: the id of the session, the moments of its creation, last request and expiry, who is signed in, and a mark of the sign-in data the user was let in by. The mark is a SHA-256 hash of the stored hash of the password together with the e-mail address: it only tells whether the account still has that password and that address, and neither the password, nor its stored hash, nor the address can be restored from it. A session holds no password.
 
 The id of a session is all a browser needs to act as the signed-in user, so both tables are closed to the reading role as a whole, without a masked view: a report needs nothing from a session. A session ends 30 days after it was created at the latest, and expired sessions are deleted by a clean-up that runs once an hour. When an account is erased, its sessions are deleted in the same transaction, so a browser that was signed in stops being signed in at once.
 
@@ -46,9 +46,9 @@ Two more tables serve sign-in and hold as little as their task allows.
 | Table | What it holds | What it does not hold |
 |---|---|---|
 | `core.one_time_link` | For a link sent in a letter: whose it is, what it is for, the moments of creation, expiry and use, and a hash of the random value in the link | The value itself: the link cannot be rebuilt from the database |
-| `core.failed_attempt` | The number of attempts in a row for an address (wrong passwords at sign-in and in the settings, registrations with a taken address, requests for a letter), the moment of the last one and the moment until which further attempts are refused | The address: only its SHA-256 hash, because the count is kept also for addresses of people who never registered |
+| `core.failed_attempt` | The number of attempts in a row for an address (wrong passwords at sign-in and in the settings, registrations with a taken address, requests for a letter, codes of invitations sent by a signed-in user), the moment of the last one and the moment until which further attempts are refused | The address: only its SHA-256 hash, because the count is kept also for addresses of users who never registered |
 
-Both tables are closed to the reading role as a whole. The count of wrong passwords for an address is removed at a successful sign-in and when a new password is set by a letter; the count of wrong current passwords is removed when the right one is named. Every count is removed by a clean-up that runs once an hour, when 24 hours have passed since the last failed attempt. The one-time links of a user are deleted with the account.
+Both tables are closed to the reading role as a whole. The count of wrong passwords for an address is removed at a successful sign-in and when a new password is set by a letter; the count of wrong current passwords is removed when the right one is named; the count of codes of invitations is removed when a code makes the user a member of a group. Every count is removed by a clean-up that runs once an hour, when 24 hours have passed since the last failed attempt. The one-time links of a user are deleted with the account.
 
 ## Erasure
 
@@ -70,7 +70,7 @@ A material of a teacher that learners worked with is the one exception, and it i
 
 | Question | Answer |
 |---|---|
-| Which materials are kept | Those for whose exercises another person has an answer or a revision record |
+| Which materials are kept | Those for whose exercises another user has an answer or a revision record |
 | For how long | Seven days by default. The teacher may choose from 0 to 365 days in the erasure request; 0 means "erase at once" |
 | What the learner can do meanwhile | See the history and go on revising what was already studied; the links closed by the erasure receive the same period of access |
 | How the learner knows | The view `core.v_material_expiring` lists, for every learning link, the materials that will be deleted, the last day and the number of answers and revision records that go with them |
@@ -96,14 +96,14 @@ Statistics are kept in a separate schema and contain no personal column at all. 
 
 | Measure | How it works |
 |---|---|
-| No reference to a person | `stats.statistics_event` has no foreign key to a user or a learning link. It holds a random `uuid`, a plain value |
+| No reference to a user | `stats.statistics_event` has no foreign key to a user or a learning link. It holds a random `uuid`, a plain value |
 | The key is kept elsewhere | `core.learning_link_pseudonym` maps a learning link to its code. It lives in the other schema and is closed to the reading role |
-| The key is destroyed with the data | The row of the mapping is deleted with the learning link. From that moment no query can connect the events to a person |
+| The key is destroyed with the data | The row of the mapping is deleted with the learning link. From that moment no query can connect the events to a user |
 | Coarse values | A day instead of a moment, a speed bucket instead of milliseconds, a level instead of a score |
 | Private topics | When a user is erased, events that pointed to the user's private topics lose the topic, since the name of a private topic could describe its owner |
 | Consent | The application writes events only for a user whose consent to statistics is in force |
 
-The events stay after an erasure. This is intended and is what the acceptance criterion of the product asks for: anonymous statistics are preserved without a way to link them to a person. The monthly summary `stats.mv_statistics_summary` shows for every group how many different learning links stand behind the number, so that a figure resting on one learner is not mistaken for a pattern.
+The events stay after an erasure. This is intended and is what the acceptance criterion of the product asks for: anonymous statistics are preserved without a way to link them to a user. The monthly summary `stats.mv_statistics_summary` shows for every group how many different learning links stand behind the number, so that a figure resting on one learner is not mistaken for a pattern.
 
 ## Backups
 

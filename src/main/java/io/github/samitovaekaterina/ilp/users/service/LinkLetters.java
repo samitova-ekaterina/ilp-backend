@@ -40,8 +40,9 @@ public class LinkLetters {
     }
 
     /**
-     * The earlier links of this kind stop working, and the letter is sent in the background; without the address of the
-     * front end nothing is sent. Refuses what {@link OneTimeLinks#issue} refuses.
+     * Sends the user a letter with a new link of the given kind. The earlier links of this kind stop working. The
+     * letter is sent in the background. Without the address of the front end nothing is sent. Refuses what
+     * {@link OneTimeLinks#issue} refuses.
      */
     public void send(AppUser user, LinkLetter letter) {
         if (!settings.hasScreenAddress()) {

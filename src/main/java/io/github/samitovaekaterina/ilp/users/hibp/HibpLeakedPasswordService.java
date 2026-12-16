@@ -6,7 +6,7 @@ import org.springframework.security.web.authentication.password.HaveIBeenPwnedRe
 import org.springframework.stereotype.Service;
 import org.springframework.web.client.RestClient;
 
-/** Asks the service Have I Been Pwned; only the first five characters of a hash of the password leave the server. */
+/** Asks Have I Been Pwned about a password; only the first five characters of its hash leave the server. */
 @Service
 public class HibpLeakedPasswordService implements LeakedPasswordService {
 

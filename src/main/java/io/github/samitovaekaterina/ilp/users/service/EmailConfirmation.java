@@ -6,7 +6,6 @@ import io.github.samitovaekaterina.ilp.common.log.EventLog;
 import io.github.samitovaekaterina.ilp.users.model.AppUser;
 import io.github.samitovaekaterina.ilp.users.model.AttemptKind;
 import io.github.samitovaekaterina.ilp.users.model.LinkPurpose;
-import java.time.Clock;
 import java.time.Duration;
 import java.util.Optional;
 import org.springframework.stereotype.Service;
@@ -36,24 +35,18 @@ public class EmailConfirmation {
 
     private final AttemptCounter attemptCounter;
 
-    private final Clock clock;
-
     public EmailConfirmation(
-            LinkLetters linkLetters,
-            OneTimeLinks oneTimeLinks,
-            Accounts accounts,
-            AttemptCounter attemptCounter,
-            Clock clock) {
+            LinkLetters linkLetters, OneTimeLinks oneTimeLinks, Accounts accounts, AttemptCounter attemptCounter) {
         this.linkLetters = linkLetters;
         this.oneTimeLinks = oneTimeLinks;
         this.accounts = accounts;
         this.attemptCounter = attemptCounter;
-        this.clock = clock;
     }
 
     /**
-     * The earlier links stop working, and the letter is sent in the background. An address confirmed in the meantime
-     * gets no letter and no refusal; an account removed in the meantime is refused.
+     * Sends a letter with a link to confirm the address of the account. The earlier links stop working, and the letter
+     * is sent in the background. An address confirmed in the meantime gets no letter and no refusal. Refuses an account
+     * removed in the meantime.
      */
     public void sendLetterTo(AppUser user) {
         try {
@@ -67,25 +60,24 @@ public class EmailConfirmation {
     }
 
     /**
-     * Refuses a link used or replaced and one whose time has passed; a value from no letter is a fault of its field.
-     * The link is used up in the same operation, and the confirmation is written to the event log.
+     * Confirms the e-mail address by the value from a letter. Refuses a link used or replaced and one whose time has
+     * passed. A value from no letter is a fault of its field. The link is used up in the same operation, and the
+     * confirmation is written to the event log.
      */
     @Transactional
     public void confirm(String value) {
         AppUser user = oneTimeLinks.use(value, LinkPurpose.EMAIL_CONFIRMATION);
         // The first moment stays: the address was confirmed then, and a link used later tells nothing new about it.
-        if (!user.isEmailConfirmed()) {
-            user.confirmEmail(clock.instant());
-        }
+        accounts.confirmEmail(user.getId());
         EVENTS.event(EMAIL_CONFIRMATION, user.getId());
     }
 
     /**
-     * Refuses when the address is confirmed already or the account is gone, and every try during a pause. The earlier
-     * links stop working, and the letter is sent in the background.
+     * Sends the confirmation letter again. Refuses when the address is confirmed already or the account is gone, and
+     * every try during a pause. The earlier links stop working, and the letter is sent in the background.
      */
     public void sendAgain(Long userId) {
-        // A session may outlive its account by a moment; such a person is not signed in any more.
+        // A session may outlive its account by a moment; such a user is not signed in any more.
         AppUser user = accounts.findById(userId).orElseThrow(() -> new RefusalException(ErrorCode.UNAUTHENTICATED));
         // Answered at once and not counted; a confirmation finished after this reading is seen when the link is given.
         if (user.isEmailConfirmed()) {
@@ -96,7 +88,7 @@ public class EmailConfirmation {
         if (pause.isPresent()) {
             throw new RefusalException(ErrorCode.TOO_MANY_ATTEMPTS, pause.get());
         }
-        // Asked for by the person: an address confirmed in the meantime is answered as confirmed, not passed over.
+        // Asked for by the user: an address confirmed in the meantime is answered as confirmed, not passed over.
         linkLetters.send(user, LETTER);
     }
 }

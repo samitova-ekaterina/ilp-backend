@@ -19,7 +19,7 @@ class ErasureRemovesSessionsIT extends IntegrationTestBase {
                     (SELECT id FROM core.language WHERE code = 'en'), now(), 'Europe/Vilnius')
             """;
 
-    // Filed under the number of the user, as the application files the session of a signed-in person.
+    // Filed under the number of the user, as the application files the session of a signed-in user.
     private static final String ADD_SESSION = """
             INSERT INTO core.spring_session (primary_id, session_id, creation_time, last_access_time,
                                              max_inactive_interval, expiry_time, principal_name)
@@ -30,7 +30,7 @@ class ErasureRemovesSessionsIT extends IntegrationTestBase {
     private Long request;
 
     @BeforeEach
-    void twoPeopleAreSignedIn() {
+    void twoUsersAreSignedIn() {
         asOwner().update(ADD_USER, ERASED);
         asOwner().update(ADD_USER, STAYS);
         asOwner().update(ADD_SESSION, ERASED);
@@ -50,7 +50,7 @@ class ErasureRemovesSessionsIT extends IntegrationTestBase {
     }
 
     @Test
-    void theErasureOfAnAccountRemovesEverySessionOfThatPersonAndNoSessionOfAnyoneElse() {
+    void theErasureOfAnAccountRemovesEverySessionOfThatUserAndNoSessionOfAnyoneElse() {
         request = asOwner().queryForObject("""
                         INSERT INTO core.erasure_request (app_user_id, requested_at, confirm_by, confirmed_at,
                                                           status, scope)
@@ -64,7 +64,7 @@ class ErasureRemovesSessionsIT extends IntegrationTestBase {
         assertThat(asOwner()
                         .queryForObject("SELECT count(*) FROM core.app_user WHERE email = ?", Integer.class, ERASED))
                 .isZero();
-        // One session and its one remembered value are left: those of the person who stays.
+        // One session and its one remembered value are left: those of the user who stays.
         assertThat(asOwner().queryForObject("SELECT count(*) FROM core.spring_session", Integer.class))
                 .isEqualTo(1);
         assertThat(asOwner().queryForObject("SELECT count(*) FROM core.spring_session_attributes", Integer.class))

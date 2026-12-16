@@ -48,7 +48,7 @@ class UserControllerTest {
     }
 
     @Test
-    void aRegisteredPersonGetsTheAddressOfMeAndIsAlreadySignedIn() {
+    void aRegisteredUserGetsTheAddressOfMeAndIsAlreadySignedIn() {
         RegistrationRequest form = form("a quiet walk before breakfast");
 
         ResponseEntity<Void> answer = controller.register(form, checked(form), request, response);
@@ -63,7 +63,7 @@ class UserControllerTest {
     }
 
     @Test
-    void theSessionOfARegisteredPersonKeepsTheMarkOfThePasswordOfTheNewAccount() {
+    void theSessionOfARegisteredUserKeepsTheMarkOfThePasswordOfTheNewAccount() {
         RegistrationRequest form = form("a quiet walk before breakfast");
 
         controller.register(form, checked(form), request, response);
@@ -168,6 +168,7 @@ class UserControllerTest {
                         "anna.learner@example.com",
                         null,
                         List.of("teacher", "learner"),
+                        "adult",
                         "ru",
                         "Europe/Vilnius",
                         false,

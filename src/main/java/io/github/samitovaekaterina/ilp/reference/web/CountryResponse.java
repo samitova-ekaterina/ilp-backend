@@ -8,7 +8,7 @@ public record CountryResponse(
         String code,
         String name,
 
-        @Schema(description = "In years: the age from which a person of this country may register.")
+        @Schema(description = "The age in years from which a user of this country may register.")
         int consentAge) {
 
     static CountryResponse from(Country country) {

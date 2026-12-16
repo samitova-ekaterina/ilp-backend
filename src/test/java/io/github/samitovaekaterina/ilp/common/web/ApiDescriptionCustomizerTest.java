@@ -2,11 +2,13 @@ package io.github.samitovaekaterina.ilp.common.web;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import io.github.samitovaekaterina.ilp.common.error.ErrorCode;
 import io.swagger.v3.oas.models.Components;
 import io.swagger.v3.oas.models.OpenAPI;
 import io.swagger.v3.oas.models.Operation;
 import io.swagger.v3.oas.models.PathItem;
 import io.swagger.v3.oas.models.Paths;
+import io.swagger.v3.oas.models.headers.Header;
 import io.swagger.v3.oas.models.media.ArraySchema;
 import io.swagger.v3.oas.models.media.Content;
 import io.swagger.v3.oas.models.media.MediaType;
@@ -21,6 +23,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.security.web.csrf.CookieCsrfTokenRepository;
+import org.springframework.web.method.HandlerMethod;
 
 class ApiDescriptionCustomizerTest {
 
@@ -54,7 +57,7 @@ class ApiDescriptionCustomizerTest {
         customizer.customise(description);
 
         ApiResponse error = answers(description, OPEN, PathItem.HttpMethod.GET).get("default");
-        assertThat(error.getDescription()).isEqualTo("Any error. The body is the same for every status.");
+        assertThat(error.getDescription()).isEqualTo("Any error, with the same body for every status.");
         assertThatItHasTheErrorBody(error);
     }
 
@@ -138,6 +141,83 @@ class ApiDescriptionCustomizerTest {
     }
 
     @Test
+    void theOwnRefusalsOfAnAddressStandUnderTheirStatuses() throws Exception {
+        OpenAPI description = describing(OPEN, PathItem.HttpMethod.GET);
+        Operation operation = operation(description, OPEN, PathItem.HttpMethod.GET);
+
+        Operation customized = customizer.customize(operation, address("missingOrWrong"));
+        customizer.customise(description);
+
+        assertThat(customized).isSameAs(operation);
+        ApiResponses answers = operation.getResponses();
+        assertThat(answers).containsOnlyKeys("200", "400", "404", "default");
+        assertThat(answers.get("400").getDescription())
+                .isEqualTo("common.bad-request: The request cannot be processed as it was sent.");
+        assertThat(answers.get("404").getDescription())
+                .isEqualTo("common.not-found: The requested address does not exist.");
+        assertThatItHasTheErrorBody(answers.get("400"));
+        assertThatItHasTheErrorBody(answers.get("404"));
+        assertThat(answers.get("404").getHeaders()).containsOnlyKeys("X-Request-Id");
+    }
+
+    @Test
+    void twoRefusalsOfOneStatusShareOneAnswerInTheOrderOfTheListOfErrors() throws Exception {
+        OpenAPI description = describing(OPEN, PathItem.HttpMethod.GET);
+        Operation operation = operation(description, OPEN, PathItem.HttpMethod.GET);
+
+        customizer.customize(operation, address("revokedOrExpired"));
+
+        assertThat(operation.getResponses()).containsOnlyKeys("200", "409");
+        assertThat(operation.getResponses().get("409").getDescription())
+                .isEqualTo("invitation.expired: The time of the invitation has passed."
+                        + " invitation.revoked: The teacher has revoked the invitation.");
+    }
+
+    @Test
+    void aRefusalThatPassesWithTimeDescribesTheRetryAfterHeader() throws Exception {
+        OpenAPI description = describing(OPEN, PathItem.HttpMethod.GET);
+        Operation operation = operation(description, OPEN, PathItem.HttpMethod.GET);
+
+        customizer.customize(operation, address("tooOften"));
+        customizer.customise(description);
+
+        ApiResponse answer = operation.getResponses().get("429");
+        assertThat(answer.getDescription())
+                .isEqualTo("auth.too-many-attempts: Too many attempts. Try again after a pause.");
+        assertThat(answer.getHeaders()).containsOnlyKeys("Retry-After", "X-Request-Id");
+        Header wait = answer.getHeaders().get("Retry-After");
+        assertThat(wait.getDescription()).isEqualTo("The number of whole seconds to wait before the next attempt.");
+        assertThat(wait.getRequired()).isTrue();
+        assertThat(wait.getSchema().getTypes()).containsExactly("integer");
+    }
+
+    @Test
+    void anAddressWithoutOwnRefusalsGetsNoMoreAnswers() throws Exception {
+        OpenAPI description = describing(OPEN, PathItem.HttpMethod.GET);
+        Operation operation = operation(description, OPEN, PathItem.HttpMethod.GET);
+
+        customizer.customize(operation, address("noOwnRefusals"));
+        customizer.customize(operation, address("notMarked"));
+
+        assertThat(operation.getResponses()).containsOnlyKeys("200");
+    }
+
+    @Test
+    void anOwnRefusalOfAClosedAddressJoinsTheCommonAnswerOfItsStatus() throws Exception {
+        OpenAPI description = describing(CLOSED, PathItem.HttpMethod.POST);
+        Operation operation = operation(description, CLOSED, PathItem.HttpMethod.POST);
+
+        customizer.customize(operation, address("wrongPassword"));
+        customizer.customise(description);
+
+        ApiResponse answer = operation.getResponses().get("401");
+        assertThat(answer.getDescription())
+                .isEqualTo("auth.unauthenticated: Sign in to continue."
+                        + " auth.invalid-credentials: The e-mail address or the password is wrong.");
+        assertThatItHasTheErrorBody(answer);
+    }
+
+    @Test
     void theHeaderInTheDescriptionIsTheOneSpringSecurityReads() {
         String expected = CookieCsrfTokenRepository.withHttpOnlyFalse()
                 .generateToken(new MockHttpServletRequest())
@@ -203,6 +283,50 @@ class ApiDescriptionCustomizerTest {
         assertThat(request.getRequired()).isNull();
     }
 
+    @Test
+    void aFieldThatRefersToAnotherSchemaAndMayBeNullIsThatSchemaOrNull() {
+        OpenAPI description = describing(OPEN, PathItem.HttpMethod.GET);
+        Schema<?> invitation = to("Invitation").description("Null when it is revoked.");
+        invitation.addType("object");
+        invitation.addType("null");
+        Schema<?> group = objectWith("name");
+        group.addProperty("invitation", invitation);
+        description.components(
+                new Components().addSchemas("Group", group).addSchemas("Invitation", objectWith("code")));
+        answers(description, OPEN, PathItem.HttpMethod.GET).get("200").content(json(to("Group")));
+
+        customizer.customise(description);
+
+        Schema<?> field = group.getProperties().get("invitation");
+        assertThat(field.get$ref()).isNull();
+        assertThat(field.getAnyOf())
+                .extracting(Schema::get$ref)
+                .containsExactly("#/components/schemas/Invitation", null);
+        assertThat(field.getAnyOf().get(1).getTypes()).containsExactly("null");
+        assertThat(field.getDescription()).isEqualTo("Null when it is revoked.");
+        assertThat(description.getComponents().getSchemas().get("Invitation").getRequired())
+                .containsExactly("code");
+    }
+
+    @Test
+    void aReferenceThatIsNeverNullAndAFieldThatMayBeNullWithoutAReferenceStayAsTheyAre() {
+        OpenAPI description = describing(OPEN, PathItem.HttpMethod.GET);
+        Schema<?> owner = to("Owner");
+        Schema<?> nickname = new Schema<>();
+        nickname.addType("string");
+        nickname.addType("null");
+        Schema<?> item = objectWith("code");
+        item.addProperty("owner", owner);
+        item.addProperty("nickname", nickname);
+        description.components(new Components().addSchemas("Item", item).addSchemas("Owner", objectWith("name")));
+        answers(description, OPEN, PathItem.HttpMethod.GET).get("200").content(json(to("Item")));
+
+        customizer.customise(description);
+
+        assertThat(item.getProperties().get("owner")).isSameAs(owner);
+        assertThat(item.getProperties().get("nickname")).isSameAs(nickname);
+    }
+
     private static void assertThatItHasTheErrorBody(ApiResponse answer) {
         assertThat(answer.getContent()).containsOnlyKeys("application/problem+json");
         assertThat(answer.getContent()
@@ -210,6 +334,10 @@ class ApiDescriptionCustomizerTest {
                         .getSchema()
                         .get$ref())
                 .isEqualTo("#/components/schemas/Problem");
+    }
+
+    private static HandlerMethod address(String name) throws NoSuchMethodException {
+        return new HandlerMethod(new Addresses(), name);
     }
 
     private static OpenAPI describing(String address, PathItem.HttpMethod method) {
@@ -241,5 +369,26 @@ class ApiDescriptionCustomizerTest {
 
     private static Content json(Schema<?> schema) {
         return new Content().addMediaType("application/json", new MediaType().schema(schema));
+    }
+
+    // Methods marked as the methods of addresses are: the customizer reads only the mark.
+    static class Addresses {
+
+        @Refuses({ErrorCode.NOT_FOUND, ErrorCode.BAD_REQUEST})
+        public void missingOrWrong() {}
+
+        @Refuses({ErrorCode.INVITATION_REVOKED, ErrorCode.INVITATION_EXPIRED})
+        public void revokedOrExpired() {}
+
+        @Refuses({ErrorCode.TOO_MANY_ATTEMPTS})
+        public void tooOften() {}
+
+        @Refuses({})
+        public void noOwnRefusals() {}
+
+        public void notMarked() {}
+
+        @Refuses({ErrorCode.INVALID_CREDENTIALS})
+        public void wrongPassword() {}
     }
 }

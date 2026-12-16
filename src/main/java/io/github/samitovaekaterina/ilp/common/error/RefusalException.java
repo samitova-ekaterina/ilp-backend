@@ -13,7 +13,7 @@ public class RefusalException extends RuntimeException {
         this(errorCode, null);
     }
 
-    /** A refusal that passes with time: the answer tells the client how long to wait. */
+    /** Creates a refusal that passes with time. The answer tells the client how long to wait. */
     public RefusalException(ErrorCode errorCode, Duration retryAfter) {
         super(errorCode.getCode());
         this.errorCode = errorCode;

@@ -97,7 +97,7 @@ class StatisticsConsentTest {
     }
 
     @Test
-    void theConsentOfOnePersonIsNotTheConsentOfAnother() {
+    void theConsentOfOneUserIsNotTheConsentOfAnother() {
         AppUser boris = registration.anotherAccount("boris@example.com");
 
         statisticsConsent.answer(ANNA, session, true);

@@ -10,6 +10,7 @@ import io.github.samitovaekaterina.ilp.common.error.RefusalException;
 import io.github.samitovaekaterina.ilp.common.security.RequestSession;
 import io.github.samitovaekaterina.ilp.common.time.TestClock;
 import io.github.samitovaekaterina.ilp.users.TestRegistration;
+import io.github.samitovaekaterina.ilp.users.model.AgeGroup;
 import io.github.samitovaekaterina.ilp.users.model.AppUser;
 import java.time.Instant;
 import org.junit.jupiter.api.Test;
@@ -31,7 +32,16 @@ class ProfileServiceTest {
     void aNewAccountHasNoNameAnUnconfirmedAddressAndNoQuestionWaiting() {
         Profile profile = service.findProfile(TestRegistration.ID_OF_THE_OWNER);
 
-        assertThat(profile).isEqualTo(new Profile(EMAIL, null, "ru", "Europe/Vilnius", false, false, false));
+        assertThat(profile)
+                .isEqualTo(new Profile(EMAIL, null, AgeGroup.ADULT, "ru", "Europe/Vilnius", false, false, false));
+    }
+
+    @Test
+    void theProfileOfAUserUnder18HasTheAgeGroup14To17() {
+        ReflectionTestUtils.setField(owner, "ageGroup", AgeGroup.FROM_14_TO_17);
+
+        assertThat(service.findProfile(TestRegistration.ID_OF_THE_OWNER).ageGroup())
+                .isEqualTo(AgeGroup.FROM_14_TO_17);
     }
 
     @Test
@@ -42,7 +52,8 @@ class ProfileServiceTest {
 
         Profile profile = service.findProfile(TestRegistration.ID_OF_THE_OWNER);
 
-        assertThat(profile).isEqualTo(new Profile(EMAIL, "Anna", "ru", "Europe/Vilnius", true, true, false));
+        assertThat(profile)
+                .isEqualTo(new Profile(EMAIL, "Anna", AgeGroup.ADULT, "ru", "Europe/Vilnius", true, true, false));
     }
 
     @Test
@@ -65,7 +76,7 @@ class ProfileServiceTest {
         service.change(TestRegistration.ID_OF_THE_OWNER, session, "  Anna  ", "en", "Europe/Warsaw");
 
         assertThat(service.findProfile(TestRegistration.ID_OF_THE_OWNER))
-                .isEqualTo(new Profile(EMAIL, "Anna", "en", "Europe/Warsaw", false, false, false));
+                .isEqualTo(new Profile(EMAIL, "Anna", AgeGroup.ADULT, "en", "Europe/Warsaw", false, false, false));
     }
 
     @Test
@@ -76,12 +87,12 @@ class ProfileServiceTest {
         service.change(TestRegistration.ID_OF_THE_OWNER, session, null, null, null);
 
         assertThat(service.findProfile(TestRegistration.ID_OF_THE_OWNER))
-                .isEqualTo(new Profile(EMAIL, "Anna", "en", "Europe/Warsaw", false, false, false));
+                .isEqualTo(new Profile(EMAIL, "Anna", AgeGroup.ADULT, "en", "Europe/Warsaw", false, false, false));
     }
 
     @Test
     void aNameOfOneHundredCharactersIsAcceptedAndOneMoreCharacterIsTooMany() {
-        // One such sign takes two units of a Java string, and a person sees it as one character.
+        // One such sign takes two units of a Java string, and a user sees it as one character.
         String sign = "\uD83C\uDF3F";
         service.change(TestRegistration.ID_OF_THE_OWNER, session, sign.repeat(100), null, null);
         assertThat(owner.getDisplayName()).isEqualTo(sign.repeat(100));
@@ -126,7 +137,7 @@ class ProfileServiceTest {
                 new Violation("timeZone", "unknown"));
 
         assertThat(service.findProfile(TestRegistration.ID_OF_THE_OWNER))
-                .isEqualTo(new Profile(EMAIL, null, "ru", "Europe/Vilnius", false, false, false));
+                .isEqualTo(new Profile(EMAIL, null, AgeGroup.ADULT, "ru", "Europe/Vilnius", false, false, false));
     }
 
     @Test

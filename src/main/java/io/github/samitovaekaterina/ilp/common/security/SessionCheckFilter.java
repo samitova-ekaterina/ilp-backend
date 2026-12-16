@@ -16,13 +16,11 @@ import org.springframework.security.web.context.HttpSessionSecurityContextReposi
 import org.springframework.web.filter.OncePerRequestFilter;
 
 /**
- * Compares a session with its account on every request. A session let in by a password or an address the account no
- * longer has is ended: closing the sessions at such a change is not enough, a sign-in that checked the old data may
- * create its session a moment later. A session whose roles have fallen behind gets the roles of the account.
+ * Compares a session with its account on every request: ends one with old sign-in data, updates roles that fell behind.
  */
 final class SessionCheckFilter extends OncePerRequestFilter {
 
-    /** Under this name a session keeps the mark of the sign-in data its person was let in by. */
+    /** Under this name a session keeps the mark of the sign-in data its user was let in by. */
     static final String SESSION_ATTRIBUTE = "ilp.sign-in-mark";
 
     static final String SESSION_CHECK = "session-check";
@@ -40,8 +38,9 @@ final class SessionCheckFilter extends OncePerRequestFilter {
             throws ServletException, IOException {
         HttpSession session = request.getSession(false);
         Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
-        // A person is signed in only through a session: without one there is no account to compare with.
+        // A user is signed in only through a session: without one there is no account to compare with.
         if (session != null && authentication != null && authentication.getPrincipal() instanceof SignedInUser user) {
+            // Closing sessions at a change misses a sign-in that checked the old data and saves its session later.
             Optional<SessionStart> current = accounts.current(user.id());
             // A session without a mark was begun before the marks appeared: it is ended like one with an old mark.
             if (current.isEmpty() || !current.get().signInMark().equals(session.getAttribute(SESSION_ATTRIBUTE))) {

@@ -17,8 +17,8 @@ public final class PauseRule {
     private PauseRule() {}
 
     /**
-     * The number counts the failures in a row, this one included: the first two bring no pause, the third a minute,
-     * every next one twice as long, up to the limit.
+     * Gives the pause after the given number of failures in a row. The number includes this failure. The first two
+     * failures bring no pause and the third a minute. Every next one doubles the pause, up to the limit.
      */
     public static Duration after(int failuresInARow) {
         if (failuresInARow < FAILURES_BEFORE_THE_FIRST_PAUSE) {

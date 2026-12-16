@@ -11,7 +11,7 @@ import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
 import java.time.Instant;
 
-/** A consent of a person to a version of the policy: the main one or the one to statistics. */
+/** A consent of a user to a version of the policy: the main one or the one to statistics. */
 @Entity
 @Table(schema = "core", name = "consent")
 public class Consent extends BaseEntity {

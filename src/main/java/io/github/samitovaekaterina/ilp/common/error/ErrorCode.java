@@ -3,7 +3,7 @@ package io.github.samitovaekaterina.ilp.common.error;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpStatusCode;
 
-/** The errors and refusals of the API: the status, the permanent name for the front end and the text for the person. */
+/** The errors and refusals of the API: status, permanent name for the front end and text for the user. */
 public enum ErrorCode {
     BAD_REQUEST(HttpStatus.BAD_REQUEST, "common.bad-request", "The request cannot be processed as it was sent."),
     UNAUTHENTICATED(HttpStatus.UNAUTHORIZED, "auth.unauthenticated", "Sign in to continue."),
@@ -25,6 +25,9 @@ public enum ErrorCode {
             HttpStatus.CONFLICT,
             "auth.link-used",
             "The link from the letter was already used or a newer letter has replaced it."),
+    INVITATION_EXPIRED(HttpStatus.CONFLICT, "invitation.expired", "The time of the invitation has passed."),
+    INVITATION_REVOKED(HttpStatus.CONFLICT, "invitation.revoked", "The teacher has revoked the invitation."),
+    OWN_GROUP(HttpStatus.CONFLICT, "invitation.own-group", "The teacher of the group cannot join it."),
     UNSUPPORTED_MEDIA_TYPE(
             HttpStatus.UNSUPPORTED_MEDIA_TYPE,
             "common.unsupported-media-type",

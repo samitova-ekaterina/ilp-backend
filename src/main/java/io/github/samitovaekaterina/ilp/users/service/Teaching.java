@@ -24,13 +24,14 @@ public class Teaching {
     }
 
     /**
-     * Refuses a person from the 14-17 group and a session whose sign-in data the account no longer has. Writes the
-     * event to the log; the other sessions of the person get the role at their next request.
+     * Gives the user the role of a teacher. Writes the start of teaching to the event log. The other sessions of the
+     * user get the role at their next request. Refuses a user from the 14-17 group. Refuses a session whose sign-in
+     * data the account no longer has and writes the refusal to the event log.
      */
     public SignedInUser start(Long userId, RequestSession session) {
         SignedInUser teacher = SignedInUsers.of(accounts.startTeaching(userId, session.signInMark()));
         EVENTS.event(TEACHING_START, userId);
-        // The other devices of the person see the role at their next request, without a new sign-in.
+        // The other devices of the user see the role at their next request, without a new sign-in.
         userSessions.refreshOthers(teacher, session.id());
         return teacher;
     }

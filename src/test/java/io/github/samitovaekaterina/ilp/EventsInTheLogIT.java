@@ -40,7 +40,7 @@ class EventsInTheLogIT extends IntegrationTestBase {
     private Long idOfTheUser;
 
     @BeforeEach
-    void aPersonRegisters() throws Exception {
+    void aUserRegisters() throws Exception {
         Map<String, Object> form = new LinkedHashMap<>();
         form.put("email", EMAIL);
         form.put("password", PASSWORD);
