@@ -12,6 +12,8 @@ public final class DisplayName {
     static final String NOT_BLANK = "not-blank";
     static final String SIZE = "size";
 
+    private static final int TAB = 0x09;
+    private static final int CARRIAGE_RETURN = 0x0D;
     private static final int NEXT_LINE = 0x85;
 
     private DisplayName() {}
@@ -52,9 +54,11 @@ public final class DisplayName {
         return name.substring(start, end);
     }
 
-    // The spaces of Unicode: alone, Java counts neither the no-break spaces nor the sign of the next line as spaces.
+    // The spaces of Unicode exactly: Java's own test misses the no-break spaces and takes four control signs too.
     private static boolean isSpace(int character) {
-        return Character.isWhitespace(character) || Character.isSpaceChar(character) || character == NEXT_LINE;
+        return Character.isSpaceChar(character)
+                || character >= TAB && character <= CARRIAGE_RETURN
+                || character == NEXT_LINE;
     }
 
     // Besides the spaces, the signs that only steer the text, such as a zero-width space, and the control signs.

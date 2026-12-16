@@ -20,7 +20,8 @@ class DisplayNameTest {
                 "  Anna Petrova \t",
                 "\u00A0Anna Petrova\u2007",
                 "\u202FAnna Petrova\u3000",
-                "\u0085Anna Petrova\u2028"
+                "\u0085Anna Petrova\u2028",
+                "\u000BAnna Petrova\r"
             })
     void aNameIsKeptWithoutTheSpacesOfAnyKindAtItsEdges(String name) {
         assertThat(DisplayName.checked("displayName", name, faults)).isEqualTo("Anna Petrova");
@@ -43,7 +44,11 @@ class DisplayNameTest {
                 "\u2060\u00AD\uFEFF",
                 "\u200B \u200B",
                 "\u0085",
-                "\u0001"
+                "\u0001",
+                "\u001C",
+                "\u001D",
+                "\u001E",
+                "\u001F"
             })
     void aNameThatIsNotFilledInGivesNothingAndIsNamedWithItsField(String name) {
         assertThat(DisplayName.checked("name", name, faults)).isNull();
@@ -59,6 +64,15 @@ class DisplayNameTest {
         assertThat(DisplayName.checked("displayName", "Anna\u00A0Petrova", faults))
                 .isEqualTo("Anna\u00A0Petrova");
         assertThat(DisplayName.checked("displayName", "\u200BAnna", faults)).isEqualTo("\u200BAnna");
+        assertThat(faults).isEmpty();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"\u001C", "\u001D", "\u001E", "\u001F"})
+    void theFourSeparatorSignsNextToANameStayAsTyped(String sign) {
+        // Java takes these four control signs for spaces, Unicode does not: by the rule of names they stay.
+        assertThat(DisplayName.checked("displayName", sign + "Anna" + sign, faults))
+                .isEqualTo(sign + "Anna" + sign);
         assertThat(faults).isEmpty();
     }
 
