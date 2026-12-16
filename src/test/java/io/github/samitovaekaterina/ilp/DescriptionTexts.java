@@ -36,7 +36,13 @@ final class DescriptionTexts {
     }
 
     static String firstWord(String text) {
-        return text.strip().split("\\s+")[0].replaceAll("[^\\p{L}]+$", "");
+        String word = text.strip().split("\\s+")[0];
+        int end = word.length();
+        // A loop, not a pattern: a pattern anchored to the end of the word is retried from every position in it.
+        while (end > 0 && !Character.isLetter(word.codePointBefore(end))) {
+            end -= Character.charCount(word.codePointBefore(end));
+        }
+        return word.substring(0, end);
     }
 
     // A description says what it does: "Saves" or "Is" fits, "Return" and "Refuses" do not.
