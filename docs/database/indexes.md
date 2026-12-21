@@ -8,7 +8,7 @@ An index makes reading faster and writing slower: every insert, update and delet
 |---|---|
 | A foreign key that points to a working table gets an index | These columns are what queries join on, and they are what the database searches when a parent row is deleted. Without the index, deleting a material or a learning link would read every child table from beginning to end |
 | A frequent query of the product that filters or sorts by other columns gets an index of its own | Each such index is tied to a named scenario |
-| A foreign key that points to a reference table gets no index | A reference table has from 2 to 32 rows and its rows are never deleted. A column with a handful of distinct values narrows a search very little, while its index would still be maintained on every write |
+| A foreign key that points to a reference table gets no index | A reference table that rows point to has from 1 to 34 rows and its rows are never deleted. A column with a handful of distinct values narrows a search very little, while its index would still be maintained on every write |
 
 No index was added "just in case" on text, dates or flags.
 
@@ -16,12 +16,12 @@ No index was added "just in case" on text, dates or flags.
 
 | What | How many |
 |---|---|
-| Foreign keys in the database | 122 |
-| Already served by the index of a primary key or a unique constraint whose first column is the foreign key | 23 |
-| Indexed by an `ix_` index | 68 |
-| Left without an index on purpose: references to reference tables | 31 |
+| Foreign keys in the database | 127 |
+| Already served by the index of a primary key or a unique constraint whose first column is the foreign key | 24 |
+| Indexed by an `ix_` index | 70 |
+| Left without an index on purpose: references to reference tables | 32 |
 | Indexes for queries | 8 |
-| All `ix_` indexes | 75 |
+| All `ix_` indexes | 77 |
 
 A check against the catalogue confirms that no foreign key to a working table is left without an index and that no `ix_` index repeats an index that already exists.
 

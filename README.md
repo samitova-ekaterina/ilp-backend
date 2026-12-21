@@ -12,7 +12,7 @@ The project is a diploma project at the European Humanities University, academic
 
 | Path | What it is |
 |---|---|
-| [`src/main/resources/db/changelog/migrations/`](src/main/resources/db/changelog/migrations/) | 57 Liquibase migrations in plain SQL: structure, reference data, roles, test data, indexes, views, functions and procedures |
+| [`src/main/resources/db/changelog/migrations/`](src/main/resources/db/changelog/migrations/) | 61 Liquibase migrations in plain SQL: structure, reference data, roles, test data, indexes, views, functions and procedures |
 | [`src/main/resources/db/changelog/db.changelog-master.yaml`](src/main/resources/db/changelog/db.changelog-master.yaml) | The order in which the migrations are applied |
 | [`docs/database/`](docs/database/) | The documentation of the database; start with its [README](docs/database/README.md) |
 | [`docs/database/data-dictionary.md`](docs/database/data-dictionary.md) | The data dictionary: every table and column |
@@ -23,7 +23,7 @@ The project is a diploma project at the European Humanities University, academic
 
 ## The database at a glance
 
-PostgreSQL 17, two schemas: `core` for operational data and `stats` for anonymous statistics. 62 tables, 122 foreign keys, 108 check constraints, 5 views and a materialized view, a trigger, 2 functions and 3 procedures.
+PostgreSQL 17, two schemas: `core` for operational data and `stats` for anonymous statistics. 65 tables, 127 foreign keys, 124 check constraints, 5 views and a materialized view, a trigger, 2 functions and 3 procedures.
 
 ## Roles
 
@@ -52,7 +52,7 @@ The steps assume PostgreSQL 17 and Liquibase 5 are installed. Neither the addres
    liquibase update
    ```
 
-   On an empty database the expected summary is `Run: 148, Previously run: 0`.
+   On an empty database the expected summary is `Run: 165, Previously run: 0`.
 
 3. To deploy without the test data, exclude the changesets marked with the context `test`:
 
@@ -60,7 +60,7 @@ The steps assume PostgreSQL 17 and Liquibase 5 are installed. Neither the addres
    liquibase update --context-filter="!test"
    ```
 
-   The expected summary is `Run: 140` and `Filtered out: 8`.
+   The expected summary is `Run: 157` and `Filtered out: 8`.
 
 4. Create the account of the application outside the repository and give it the writing role only:
 

@@ -4,7 +4,7 @@ A relational database should not turn into a store of documents, and the rubric 
 
 ## Why JSON is used at all
 
-ILP recognises 25 kinds of exercises in a PDF and shows them in 32 types, from choosing one option to filling a crossword. What a task consists of differs from type to type: a multiple-choice question has options and the labels of the correct ones, a gap-fill has positions in a sentence and accepted words, a word search has a grid and cells. Three ways of storing this were possible.
+ILP recognises 27 kinds of exercises in a PDF and shows them in 34 types, from choosing one option to filling a crossword. What a task consists of differs from type to type: a multiple-choice question has options and the labels of the correct ones, a gap-fill has positions in a sentence and accepted words, a word search has a grid and cells. Three ways of storing this were possible.
 
 | Way | What it would mean | Why it was not chosen |
 |---|---|---|
@@ -30,9 +30,13 @@ The design rests on one separation. The **body** describes the content taken fro
 
 The description of the structure is not kept in a separate document that could go out of date. It is data: every row of `core.exercise_type` carries in `body_schema` a JSON Schema with three sections, `shared_body`, `body` and `answer_content`. The application validates a JSON value against the schema of its type before writing it, and the same schema tells a reviewer exactly what a valid value looks like. The test tasks in the repository were validated against these schemas by a program.
 
+The keys inside the bodies are written in one style with the fields of the API, so that the screen gets one style in one answer: `isExample`, `clueNumber`, `givenLetters`, `rightItems`, `selectedPosition`; all other keys are one word. Migration `0059` renamed the five keys that were written with underscores in every schema, body and answer, and stopped with the name of the column if an old name was left at any depth or in a list `required`. The names of the three sections of a schema, `shared_body`, `body` and `answer_content`, keep the underscore: they are named after the columns of the database, and the screen does not get them.
+
+A draft written by parsing may differ from its schema in one way: a part whose answer the key did not give is saved with an empty list `key` and the flag `key_not_matched`. The body of such a task is not checked against the schema when parsing writes it; the author enters the answer or excludes the exercise, and an approved exercise always follows the schema of its type.
+
 JSON Schema was chosen because it is a widely used, published specification with validators for Java, so the rule is written once and is not tied to this project.
 
-The 32 types share 12 schemas, because several types differ in how the learner answers and not in what the task contains.
+The 34 types share 13 schemas, because several types differ in how the learner answers and not in what the task contains.
 
 | Family | Types | The key of a part |
 |---|---|---|
@@ -42,9 +46,10 @@ The 32 types share 12 schemas, because several types differ in how the learner a
 | Order | `ordering` | The place in the sequence |
 | Gap with a word bank | `gap_bank`, `image_labels_bank`, `gap_bank_typed`, `image_labels_bank_typed` | The word and its accepted variants |
 | Place on an image | `hotspot` | An area of the image |
-| Typed answer without a bank | `gap_no_bank`, `word`, `image_labels_no_bank`, `table_completion`, `diagram_completion` | The word and its accepted variants |
+| Typed answer without a bank | `gap_no_bank`, `word`, `sentence_transformation`, `image_labels_no_bank`, `table_completion`, `diagram_completion` | The word or the sentence and its accepted variants |
 | Open list | `word_list` | A set of accepted words |
 | Correction | `replace_marked`, `find_and_correct` | The fragment and its corrected text |
+| Marking in the text | `mark_in_text` | The places of the words to mark: position and length of each; the answer of the learner lists the places marked |
 | Grid | `crossword`, `word_search` | The word and the cells it occupies |
 | Composite | `composite`, `composite_reviewed` | Each part has its own kind and key |
 | Free answer | `free_text`, `drawing`, `spoken_answer` | No key; a sample answer is possible |
@@ -60,7 +65,7 @@ The exercise shares a bank of words in `exercise.shared_body`:
 A task with two gaps has two parts in `task.body`. The key is a list: the answer from the document comes first, and further accepted variants may follow. The position is the place of the gap in the text of the task, which is stored in its own column exactly as in the document.
 
 ```json
-{"parts": [{"id": "g1", "key": ["boots"], "position": 10, "is_example": false}, {"id": "g2", "key": ["slippers"], "position": 46, "is_example": false}]}
+{"parts": [{"id": "g1", "key": ["boots"], "position": 10, "isExample": false}, {"id": "g2", "key": ["slippers"], "position": 46, "isExample": false}]}
 ```
 
 The answer of a learner in `answer.content` refers to the parts by their identifiers. Here the first gap is right and the second is wrong:
@@ -89,7 +94,7 @@ The schema that all three values follow, stored in `exercise_type.body_schema` f
             "required": [
               "id",
               "key",
-              "is_example"
+              "isExample"
             ],
             "properties": {
               "id": {
@@ -142,10 +147,10 @@ The schema that all three values follow, stored in `exercise_type.body_schema` f
                 "type": "integer",
                 "minimum": 0
               },
-              "is_example": {
+              "isExample": {
                 "type": "boolean"
               },
-              "given_letters": {
+              "givenLetters": {
                 "type": "string"
               }
             }
@@ -225,7 +230,7 @@ The identifier of a part is the one value from inside a JSON body that relationa
 | `base_type` | The code of a type | For a type that is not recognised: the type it is shown from |
 | `bank` | `required`, `optional`, `absent` | Whether a word bank is expected |
 | `layout` | 17 values such as `text_with_gaps`, `two_columns`, `grid` | How the exercise is laid out on the page |
-| `key_shape` | 16 values such as `word_per_gap`, `pairs`, `option_label` | What the answer key looks like |
+| `key_shape` | 18 values such as `word_per_gap`, `pairs`, `option_label` | What the answer key looks like |
 | `instruction_keywords` | A list of words | Words in the instruction that point to the type |
 
 For the type `gap_bank` the value is:

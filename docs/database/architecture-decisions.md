@@ -18,6 +18,8 @@ The structure was brought to the third normal form table by table, by putting th
 
 The three places where a value is repeated on purpose, and why the copies cannot diverge, are listed in [integrity-and-transactions.md](integrity-and-transactions.md).
 
+One column is a deliberate exception to the answer of the first form: `parsing_run.pages_without_text` is a list of integers (`integer[]`), the numbers of the pages where no text was found. The list is written once, when the run completes, and read only as a whole, for one line of the report on the parsing; no page is searched for in it and no row refers to its elements. It holds at most 30 numbers, the limit of pages of an uploaded file. A link table of runs and pages would add a table, a diagram box and a relationship for one line of a report. The database still guards the list: `ck_parsing_run__pages_without_text_when_completed` lets only a run that completed have it, and `ck_parsing_run__pages_without_text_positive` lets in only page numbers above zero.
+
 ## PostgreSQL 17
 
 PostgreSQL is the database named in the technology stack of the project. Three of its features are used directly. The `jsonb` type stores the body of a task, whose shape depends on the exercise type, in a form the database can validate and index. Partial unique indexes express rules such as "one open membership per learner and group" that an ordinary unique constraint cannot express. The clause `NULLS NOT DISTINCT`, available since version 15, lets a unique rule treat an empty value as a value. The minimum version is 17, which is supported until November 2029. No feature of a particular hosting provider is used, so the database is deployed the same way on a laptop, on the machine of a reviewer and on any hosting.

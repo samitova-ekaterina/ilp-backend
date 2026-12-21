@@ -4,7 +4,7 @@ The database is delivered with two kinds of content, and the migrations keep the
 
 ## Reference data
 
-Reference tables are filled by migrations `0019`-`0024` and `0037`, never by hand and never by the application, which has no right to change them. A new value is a new migration, so the content of the reference tables has the same history and review as the structure.
+Reference tables are filled by migrations `0019`-`0024`, `0037`, `0059` and `0061`, never by hand and never by the application, which has no right to change them. A new value is a new migration, so the content of the reference tables has the same history and review as the structure.
 
 | Table | Rows | Content |
 |---|---|---|
@@ -12,17 +12,18 @@ Reference tables are filled by migrations `0019`-`0024` and `0037`, never by han
 | `core.language` | 2 | English and Russian. A language is used both as the language of the interface and as the language studied; the structure does not depend on a particular language |
 | `core.cefr_level` | 6 | A1, A2, B1, B2, C1, C2 |
 | `core.scale` | 4 | Vocabulary, Grammar, Writing, Speech: the four scales on which a level is kept |
-| `core.exercise_type` | 32 | The catalogue of exercise types. Each row carries the way the type is shown, whether it is checked automatically or by a reviewer, the features by which the parser recognises it and the JSON Schema of its body |
+| `core.exercise_type` | 34 | The catalogue of exercise types. Each row carries the way the type is shown, whether it is checked automatically or by a reviewer, the features by which the parser recognises it and the JSON Schema of its body |
 | `core.exercise_type_compatibility` | 37 | Which type may be shown as which, and whether the target is harder. This is what lets the system raise the difficulty of an exercise without a new exercise |
-| `core.flag_reason` | 9 | Why the parser or a user may flag a place in a material: an example instead of an answer, several acceptable answers, text inside an image, no text layer, dependence on a previous exercise, a key answer not matched, a type not recognised, manual entry needed, reported as wrong |
+| `core.flag_reason` | 11 | Why the parser or a user may flag a place in a material: an example instead of an answer, several acceptable answers, text inside an image, no text layer, dependence on a previous exercise, a key answer not matched, a type not recognised, manual entry needed, reported as wrong, a word of the bank used more than once, a supporting material not found |
+| `core.recognition_word` | 31 | English words and phrases by which parsing recognises places in a document: the start of an exercise, the answer key, a sample, "or" between answers, a word of the bank used more than once, a reference to another exercise, a picture, a supporting text, video or audio. Russian has no rows yet: a studied language opens only after its words and a measurement on a check file. The words of the scales are added with the next step, in the same table |
 | `core.error_type` | 4 | Spelling, Form, Word choice, Comprehension |
-| `core.policy_version` | 1 | Version 1.0 of the data processing policy with its text. A consent refers to the version it was given to |
+| `core.policy_version` | 2 | Version 1.0 of the data processing policy and version 1.1, the terms of use and data processing policy with the section about uploaded materials, each with its text. A consent refers to the version it was given to; a user who registered under 1.0 keeps that consent |
 | `core.visual_style` | 1 | The default style. Reward styles that open with progress are part of the product and will be added by a migration once they are named |
 | `core.pronunciation_variant` | 3 | British and American English, and one variant for Russian. Transcription and audio of a word are stored per variant |
 
-Of the 32 exercise types, 25 are recognised in documents and 7 are only ways of showing an exercise that was recognised as another type: a learner who first chose an answer from the options later sees the options and types the answer, and finally types it without options. 28 types are checked automatically and 4 by a reviewer.
+Of the 34 exercise types, 27 are recognised in documents and 7 are only ways of showing an exercise that was recognised as another type: a learner who first chose an answer from the options later sees the options and types the answer, and finally types it without options. 30 types are checked automatically and 4 by a reviewer.
 
-The text of the policy is a draft written for the project and uses a placeholder contact address in the reserved domain `example.com`. It must be reviewed by a lawyer before the product is used by real users.
+The texts of the policy are drafts written for the project. Version 1.0 uses a placeholder contact address in the reserved domain `example.com` and stays as it was accepted; version 1.1 gives the address of the project, which is also where a holder of rights sends a complaint. Both must be reviewed by a lawyer before the product is used by paying users.
 
 ## Test data
 
@@ -30,7 +31,7 @@ Test data are added by seven migrations, `0026`-`0029`, `0039`, `0040` and `0050
 
 Everything in the test data is invented. No sentence comes from a textbook, the users do not exist and their addresses are in the domain `example.com`, which is reserved for examples. All five users have the password `TestPassword1`, of which the database stores only the Argon2id hash.
 
-After all migrations 57 of the 62 tables contain rows: 100 rows in the reference tables and 176 in the others. The other 5 tables stay empty, because their rows appear only when somebody uses the application: the two session tables, the one-time links, the count of failed attempts and the breaks of learning links.
+After all migrations 58 of the 65 tables contain rows: 136 rows in the reference tables and 176 in the others. The other 7 tables stay empty, because their rows appear only when the application is used: the two session tables, the one-time links, the count of failed attempts, the breaks of learning links, the supporting materials and their links to exercises.
 
 ### The users in the test data
 
@@ -55,7 +56,7 @@ The test data were written to exercise the rules of the database, not only to fi
 | Materials | A scanned PDF without a text layer; a book split into two parts, the first at the limit of 30 pages; a parsing run that timed out followed by a successful one | The statuses of processing and the numbering of parts |
 | Exercises | An exercise whose type was not recognised; one whose type the author set by hand after the flag; an exercise that depends on another; an excluded exercise; one converted from another type | Flags, dependencies and the reference to the source exercise |
 | Tasks | A task that is an example; a task with two gaps; a key with two accepted variants | The body of a task as described in [json-structures.md](json-structures.md) |
-| Flags | All nine reasons, in the states pending, confirmed and corrected; flags on a task and on a whole exercise | "Exactly one target" and the life of a flag |
+| Flags | Nine of the eleven reasons, all but the two added for parsing in migration `0059`, in the states pending, confirmed and corrected; flags on a task and on a whole exercise | "Exactly one target" and the life of a flag |
 | Words | A word in two pronunciation variants; a word with a transcription and no audio; a learner without a chosen variant | Pronunciation per variant and the meaning of empty values |
 | Answers | A wrong answer and a correct one on the second attempt; an answer with two gaps of which one is wrong; a free text awaiting review and a reviewed one | Results, attempts and review |
 | Revision | A task scheduled per part: one gap is known, the other comes back the next day; a deferred record | Revision per part and deferral |

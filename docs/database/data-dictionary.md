@@ -1,8 +1,8 @@
 # Data dictionary
 
-This file is generated from the database catalogue after all migrations (`0001`-`0057`) by the program in [`tools/database-docs`](../../tools/database-docs/README.md): it writes the sections of the tables, while the text above them and the introductions of the blocks are written by hand. Table and column descriptions are the comments stored in the database itself (`COMMENT ON`), so the dictionary and the database cannot drift apart: when a migration changes a comment, the dictionary is regenerated with `./gradlew databaseDocs`.
+This file is generated from the database catalogue after all migrations (`0001`-`0061`) by the program in [`tools/database-docs`](../../tools/database-docs/README.md): it writes the sections of the tables, while the text above them and the introductions of the blocks are written by hand. Table and column descriptions are the comments stored in the database itself (`COMMENT ON`), so the dictionary and the database cannot drift apart: when a migration changes a comment, the dictionary is regenerated with `./gradlew databaseDocs`.
 
-The database has 62 tables in two schemas: `core` (61 tables: operational data and the two service tables of the session library) and `stats` (1 table, anonymous statistics). Views, functions and procedures are described in [database-objects.md](database-objects.md).
+The database has 65 tables in two schemas: `core` (64 tables: operational data and the two service tables of the session library) and `stats` (1 table, anonymous statistics). Views, functions and procedures are described in [database-objects.md](database-objects.md).
 
 ## How to read it
 
@@ -17,9 +17,9 @@ The database has 62 tables in two schemas: `core` (61 tables: operational data a
 
 | Block | Tables |
 |---|---|
-| [Reference data](#reference-data) | `country`, `language`, `cefr_level`, `scale`, `exercise_type`, `exercise_type_compatibility`, `flag_reason`, `error_type`, `policy_version`, `visual_style`, `pronunciation_variant` |
+| [Reference data](#reference-data) | `country`, `language`, `cefr_level`, `scale`, `exercise_type`, `exercise_type_compatibility`, `flag_reason`, `recognition_word`, `error_type`, `policy_version`, `visual_style`, `pronunciation_variant` |
 | [Users and access](#users-and-access) | `app_user`, `consent`, `course`, `study_group`, `learning_link`, `group_membership`, `invitation`, `erasure_request`, `export_request`, `summary_link`, `feature_toggle`, `shown_tooltip`, `pronunciation_choice`, `learning_link_pseudonym`, `one_time_link`, `failed_attempt`, `learning_link_break` |
-| [Materials and parsing](#materials-and-parsing) | `folder`, `material`, `parsing_run`, `topic`, `exercise`, `task`, `exercise_dependency`, `flag`, `image`, `presentation_item`, `word`, `word_pronunciation`, `task_target_word`, `exercise_target_word` |
+| [Materials and parsing](#materials-and-parsing) | `folder`, `material`, `parsing_run`, `topic`, `exercise`, `task`, `exercise_dependency`, `flag`, `support_material`, `exercise_support_material`, `image`, `presentation_item`, `word`, `word_pronunciation`, `task_target_word`, `exercise_target_word` |
 | [Lessons and homework](#lessons-and-homework) | `lesson`, `lesson_exercise`, `homework`, `homework_assignment`, `homework_exercise`, `homework_task` |
 | [Practice and revision](#practice-and-revision) | `answer`, `revision_record`, `topic_priority` |
 | [History and level](#history-and-level) | `scale_level`, `level_change`, `oral_error`, `note` |
@@ -122,7 +122,7 @@ Constraints:
 - `uq_exercise_type__code`: `UNIQUE (code)`
 - `uq_exercise_type__name`: `UNIQUE (name)`
 - `ck_exercise_type__checking_mode`: `CHECK ((checking_mode = ANY (ARRAY['automatic'::text, 'reviewer'::text])))`
-- `ck_exercise_type__display_mode`: `CHECK ((display_mode = ANY (ARRAY['choice'::text, 'inline_choice'::text, 'pairs'::text, 'grouping'::text, 'ordering'::text, 'gap_bank'::text, 'image_gap_bank'::text, 'hotspot'::text, 'gap_bank_typed'::text, 'image_gap_bank_typed'::text, 'grouping_typed'::text, 'choice_typed'::text, 'inline_choice_typed'::text, 'pairs_typed'::text, 'text_entry'::text, 'image_text_entry'::text, 'replace_marked'::text, 'find_and_correct'::text, 'table_entry'::text, 'crossword'::text, 'word_search'::text, 'composite'::text, 'extended_text'::text, 'drawing'::text, 'audio_recording'::text])))`
+- `ck_exercise_type__display_mode`: `CHECK ((display_mode = ANY (ARRAY['choice'::text, 'inline_choice'::text, 'pairs'::text, 'grouping'::text, 'ordering'::text, 'gap_bank'::text, 'image_gap_bank'::text, 'hotspot'::text, 'gap_bank_typed'::text, 'image_gap_bank_typed'::text, 'grouping_typed'::text, 'choice_typed'::text, 'inline_choice_typed'::text, 'pairs_typed'::text, 'text_entry'::text, 'image_text_entry'::text, 'replace_marked'::text, 'find_and_correct'::text, 'table_entry'::text, 'crossword'::text, 'word_search'::text, 'composite'::text, 'extended_text'::text, 'drawing'::text, 'audio_recording'::text, 'mark_in_text'::text])))`
 - `ck_exercise_type__reference_time_positive`: `CHECK ((reference_response_time_ms > 0))`
 
 ### core.exercise_type_compatibility
@@ -159,6 +159,31 @@ Constraints:
 - `pk_flag_reason`: `PRIMARY KEY (id)`
 - `uq_flag_reason__code`: `UNIQUE (code)`
 - `uq_flag_reason__name`: `UNIQUE (name)`
+
+### core.recognition_word
+
+Word or phrase by which parsing recognises a place in a document, by the language of the material: the start of an exercise, the answer key, a sample, a picture, a supporting material, a named scale.
+
+| Column | Type | Null | Key | Description |
+|---|---|---|---|---|
+| `id` | bigint, identity | no | PK | Surrogate key. |
+| `language_id` | bigint | no | FK → `core.language`, on delete RESTRICT | Language of the material the word is searched in. |
+| `purpose` | text | no |  | What the word tells: exercise_start, answer_key_start, example_word, example_phrase, alternative_answer, bank_word_repeat, exercise_reference, picture, support_text, support_video, support_audio, scale_named or grammar_construction. |
+| `phrase` | text | no |  | The word or phrase, searched as a whole word without letter case. |
+| `scale_id` | bigint | yes | FK → `core.scale`, on delete RESTRICT | Scale the word names. Filled only for scale_named; NULL for the other purposes. |
+
+Constraints:
+
+- `pk_recognition_word`: `PRIMARY KEY (id)`
+- `fk_recognition_word__language`: `FOREIGN KEY (language_id) REFERENCES core.language(id) ON DELETE RESTRICT`
+- `fk_recognition_word__scale`: `FOREIGN KEY (scale_id) REFERENCES core.scale(id) ON DELETE RESTRICT`
+- `ck_recognition_word__phrase_trimmed`: `CHECK (((phrase <> ''::text) AND (phrase = btrim(phrase))))`
+- `ck_recognition_word__purpose`: `CHECK ((purpose = ANY (ARRAY['exercise_start'::text, 'answer_key_start'::text, 'example_word'::text, 'example_phrase'::text, 'alternative_answer'::text, 'bank_word_repeat'::text, 'exercise_reference'::text, 'picture'::text, 'support_text'::text, 'support_video'::text, 'support_audio'::text, 'scale_named'::text, 'grammar_construction'::text])))`
+- `ck_recognition_word__scale_when_named`: `CHECK (((scale_id IS NOT NULL) = (purpose = 'scale_named'::text)))`
+
+Indexes besides those behind the constraints:
+
+- `uq_recognition_word__phrase` (unique): `(language_id, purpose, lower(phrase))`
 
 ### core.error_type
 
@@ -728,7 +753,7 @@ Uploaded PDF learning material. The file itself is stored outside the database.
 | `has_text_layer` | boolean | no |  | True when the PDF has a text layer. |
 | `cefr_level_id` | bigint | yes | FK → `core.cefr_level`, on delete RESTRICT | Level of the material, set by the uploader. NULL until set. |
 | `study_language_id` | bigint | no | FK → `core.language`, on delete RESTRICT | Language the material teaches. Dictionaries and audio depend on it. |
-| `processing_status` | text | no |  | Processing status: processing, parsed, text_not_extracted or not_parsed. |
+| `processing_status` | text | no |  | Processing status: processing, parsed, text_not_extracted or not_parsed. The application does not write text_not_extracted now: a file without text is refused at upload. |
 | `uploaded_at` | timestamp with time zone | no |  | Moment of upload. |
 | `course_id` | bigint | yes | FK → `core.course`, on delete SET NULL | Own course the material belongs to. NULL for a material of a teacher. |
 | `folder_id` | bigint | yes | FK → `core.folder`, on delete RESTRICT | Folder the material lies in. NULL when it lies outside folders. |
@@ -737,10 +762,13 @@ Uploaded PDF learning material. The file itself is stored outside the database.
 | `source_page_to` | integer | yes |  | Last page of the part in the source document. NULL for an ordinary material. |
 | `archived_at` | timestamp with time zone | yes |  | Moment the material was moved to the archive. NULL while it is in the library. |
 | `retained_until` | date | yes |  | Last day the material of an erased owner is kept for the learners who worked with it. NULL for a material with an owner. |
+| `public_code` | text | no | UQ | Short random value that names the material in addresses and answers of the API instead of id: ten characters from the digits 2-9 and the capital letters except I, L and O. Given by the application when the material is created. |
+| `rights_confirmed_at` | timestamp with time zone | no |  | Moment the user who uploaded the material confirmed having the right to upload it, set by the server at the upload. Read when a holder of rights complains; not shown in the answers of the API. |
 
 Constraints:
 
 - `pk_material`: `PRIMARY KEY (id)`
+- `uq_material__public_code`: `UNIQUE (public_code)`
 - `fk_material__cefr_level`: `FOREIGN KEY (cefr_level_id) REFERENCES core.cefr_level(id) ON DELETE RESTRICT`
 - `fk_material__course`: `FOREIGN KEY (course_id) REFERENCES core.course(id) ON DELETE SET NULL`
 - `fk_material__folder`: `FOREIGN KEY (folder_id) REFERENCES core.folder(id) ON DELETE RESTRICT`
@@ -751,6 +779,7 @@ Constraints:
 - `ck_material__page_count_positive`: `CHECK ((page_count > 0))`
 - `ck_material__part_number_positive`: `CHECK ((part_number > 0))`
 - `ck_material__processing_status`: `CHECK ((processing_status = ANY (ARRAY['processing'::text, 'parsed'::text, 'text_not_extracted'::text, 'not_parsed'::text])))`
+- `ck_material__public_code`: `CHECK ((public_code ~ '^[2-9A-HJKMNP-Z]{10}$'::text))`
 - `ck_material__source_pages`: `CHECK ((((source_page_from IS NULL) AND (source_page_to IS NULL)) OR ((source_page_from IS NOT NULL) AND (source_page_to IS NOT NULL) AND (source_page_from <= source_page_to))))`
 
 Indexes besides those behind the constraints:
@@ -771,18 +800,22 @@ One run of parsing a material into exercises.
 | `material_id` | bigint | no | FK → `core.material`, on delete CASCADE | Material that was parsed. |
 | `started_at` | timestamp with time zone | no |  | Moment the run started. |
 | `finished_at` | timestamp with time zone | yes |  | Moment the run finished. NULL while running. Distinguishes a running parse from a stalled one. |
-| `outcome` | text | yes |  | Outcome: completed, timed_out or text_not_extracted. NULL while running. |
+| `outcome` | text | yes |  | Outcome: completed, timed_out, text_not_extracted or failed (the run broke on an error after the material was accepted). NULL while running. The application does not write text_not_extracted now: a file without text is refused at upload. |
+| `pages_without_text` | integer[] | yes |  | Numbers of the pages of the file where no text was found; they were not parsed and the report names them. An empty list when every page has text. NULL unless the outcome is completed. |
 
 Constraints:
 
 - `pk_parsing_run`: `PRIMARY KEY (id)`
 - `fk_parsing_run__material`: `FOREIGN KEY (material_id) REFERENCES core.material(id) ON DELETE CASCADE`
 - `ck_parsing_run__finished_after_started`: `CHECK ((finished_at >= started_at))`
-- `ck_parsing_run__outcome`: `CHECK ((outcome = ANY (ARRAY['completed'::text, 'timed_out'::text, 'text_not_extracted'::text])))`
+- `ck_parsing_run__outcome`: `CHECK ((outcome = ANY (ARRAY['completed'::text, 'timed_out'::text, 'text_not_extracted'::text, 'failed'::text])))`
+- `ck_parsing_run__pages_without_text_positive`: `CHECK (((0 < ALL (pages_without_text)) AND (array_position(pages_without_text, NULL::integer) IS NULL)))`
+- `ck_parsing_run__pages_without_text_when_completed`: `CHECK (((pages_without_text IS NOT NULL) = (NOT (outcome IS DISTINCT FROM 'completed'::text))))`
 
 Indexes besides those behind the constraints:
 
 - `ix_parsing_run__material`: `(material_id)`
+- `uq_parsing_run__open` (unique): `(material_id) WHERE (outcome IS NULL)`
 
 ### core.topic
 
@@ -824,18 +857,23 @@ Exercise extracted from a material. Consists of tasks.
 | `source_exercise_id` | bigint | yes | FK → `core.exercise`, on delete SET NULL | Exercise this one was converted from. NULL for an exercise that was not converted. |
 | `archived_at` | timestamp with time zone | yes |  | Moment the exercise was moved to the archive. NULL while it is in the library. |
 | `is_typo_tolerated` | boolean, default `false` | no |  | Whether a typed answer with a typo is accepted. Set by the author of the material. |
+| `title` | text | yes |  | Title of the exercise as the document gives it, without the number: Gerund or Infinitive? from Exercise 12-Gerund or Infinitive? NULL when the document gives no title. |
+| `public_code` | text | no | UQ | Short random value that names the exercise in addresses and answers of the API instead of id: ten characters from the digits 2-9 and the capital letters except I, L and O. Given by the application when the exercise is created. |
 
 Constraints:
 
 - `pk_exercise`: `PRIMARY KEY (id)`
+- `uq_exercise__public_code`: `UNIQUE (public_code)`
 - `fk_exercise__exercise_type`: `FOREIGN KEY (exercise_type_id) REFERENCES core.exercise_type(id) ON DELETE RESTRICT`
 - `fk_exercise__parsing_run`: `FOREIGN KEY (parsing_run_id) REFERENCES core.parsing_run(id) ON DELETE CASCADE`
 - `fk_exercise__scale`: `FOREIGN KEY (scale_id) REFERENCES core.scale(id) ON DELETE RESTRICT`
 - `fk_exercise__source_exercise`: `FOREIGN KEY (source_exercise_id) REFERENCES core.exercise(id) ON DELETE SET NULL`
 - `fk_exercise__topic`: `FOREIGN KEY (topic_id) REFERENCES core.topic(id) ON DELETE RESTRICT`
 - `ck_exercise__approved_has_scale`: `CHECK (((status <> 'approved'::text) OR (scale_id IS NOT NULL)))`
+- `ck_exercise__public_code`: `CHECK ((public_code ~ '^[2-9A-HJKMNP-Z]{10}$'::text))`
 - `ck_exercise__source_page_positive`: `CHECK ((source_page > 0))`
 - `ck_exercise__status`: `CHECK ((status = ANY (ARRAY['draft'::text, 'approved'::text])))`
+- `ck_exercise__title_not_empty`: `CHECK ((title <> ''::text))`
 
 Indexes besides those behind the constraints:
 
@@ -905,15 +943,18 @@ Flag on a doubtful place of parsed material that the author must confirm or corr
 | `placed_by_user_id` | bigint | yes | FK → `core.app_user`, on delete SET NULL | User who placed the flag. NULL when the system placed it during parsing. |
 | `placed_at` | timestamp with time zone | no |  | Moment the flag was placed. |
 | `closed_at` | timestamp with time zone | yes |  | Moment the flag was closed. NULL while it is pending. |
+| `public_code` | text | no | UQ | Short random value that names the flag in addresses and answers of the API instead of id: ten characters from the digits 2-9 and the capital letters except I, L and O. Given by the application when the flag is created. |
 
 Constraints:
 
 - `pk_flag`: `PRIMARY KEY (id)`
+- `uq_flag__public_code`: `UNIQUE (public_code)`
 - `fk_flag__exercise`: `FOREIGN KEY (exercise_id) REFERENCES core.exercise(id) ON DELETE CASCADE`
 - `fk_flag__flag_reason`: `FOREIGN KEY (flag_reason_id) REFERENCES core.flag_reason(id) ON DELETE RESTRICT`
 - `fk_flag__placed_by_user`: `FOREIGN KEY (placed_by_user_id) REFERENCES core.app_user(id) ON DELETE SET NULL`
 - `fk_flag__task`: `FOREIGN KEY (task_id) REFERENCES core.task(id) ON DELETE CASCADE`
 - `ck_flag__one_target`: `CHECK ((num_nonnulls(task_id, exercise_id) = 1))`
+- `ck_flag__public_code`: `CHECK ((public_code ~ '^[2-9A-HJKMNP-Z]{10}$'::text))`
 - `ck_flag__status`: `CHECK ((status = ANY (ARRAY['pending'::text, 'confirmed'::text, 'corrected'::text])))`
 
 Indexes besides those behind the constraints:
@@ -921,6 +962,56 @@ Indexes besides those behind the constraints:
 - `ix_flag__exercise`: `(exercise_id)`
 - `ix_flag__placed_by_user`: `(placed_by_user_id)`
 - `ix_flag__task`: `(task_id)`
+
+### core.support_material
+
+Text, video or audio that an exercise rests on, kept once for the run of parsing that found it, however many exercises rest on it.
+
+| Column | Type | Null | Key | Description |
+|---|---|---|---|---|
+| `id` | bigint, identity | no | PK | Surrogate key. |
+| `parsing_run_id` | bigint | no | FK → `core.parsing_run`, on delete CASCADE | Run of parsing that found the supporting material or flagged it as missing; the material goes away with its runs. |
+| `kind` | text | no |  | What the supporting material is: text, video or audio. |
+| `origin` | text | no |  | Where it comes from: document (found in the document), missing (the instruction names it, parsing did not find it) or author (the author added a link). |
+| `title` | text | yes |  | Name the document or the instruction gives it, for example Stephanie's Story. Always filled when missing; NULL when it was found by its place right before the exercise and has no name. |
+| `content_text` | text | yes |  | The text itself, as the document gives it. Filled for the kind text; NULL for video and audio and when missing. |
+| `address` | text | yes |  | Address of the video or the audio; the file itself is not downloaded. Filled for video and audio; NULL for text and when missing. |
+| `source_page` | integer | yes |  | Page of the document where it was found. NULL when missing or added by the author. |
+
+Constraints:
+
+- `pk_support_material`: `PRIMARY KEY (id)`
+- `fk_support_material__parsing_run`: `FOREIGN KEY (parsing_run_id) REFERENCES core.parsing_run(id) ON DELETE CASCADE`
+- `ck_support_material__kind`: `CHECK ((kind = ANY (ARRAY['text'::text, 'video'::text, 'audio'::text])))`
+- `ck_support_material__missing_has_only_a_title`: `CHECK (((origin <> 'missing'::text) OR ((title IS NOT NULL) AND (content_text IS NULL) AND (address IS NULL))))`
+- `ck_support_material__origin`: `CHECK ((origin = ANY (ARRAY['document'::text, 'missing'::text, 'author'::text])))`
+- `ck_support_material__page_from_the_document`: `CHECK (((source_page IS NOT NULL) = (origin = 'document'::text)))`
+- `ck_support_material__source_page_positive`: `CHECK ((source_page > 0))`
+- `ck_support_material__text_or_address`: `CHECK (((origin = 'missing'::text) OR (((content_text IS NOT NULL) = (kind = 'text'::text)) AND ((address IS NOT NULL) = (kind <> 'text'::text)))))`
+- `ck_support_material__texts_not_empty`: `CHECK (((title <> ''::text) AND (content_text <> ''::text) AND (address <> ''::text)))`
+
+Indexes besides those behind the constraints:
+
+- `ix_support_material__parsing_run`: `(parsing_run_id)`
+
+### core.exercise_support_material
+
+Which exercise rests on which supporting material.
+
+| Column | Type | Null | Key | Description |
+|---|---|---|---|---|
+| `exercise_id` | bigint | no | PK; FK → `core.exercise`, on delete CASCADE | The exercise. |
+| `support_material_id` | bigint | no | PK; FK → `core.support_material`, on delete CASCADE | The supporting material the exercise rests on. |
+
+Constraints:
+
+- `pk_exercise_support_material`: `PRIMARY KEY (exercise_id, support_material_id)`
+- `fk_exercise_support_material__exercise`: `FOREIGN KEY (exercise_id) REFERENCES core.exercise(id) ON DELETE CASCADE`
+- `fk_exercise_support_material__support_material`: `FOREIGN KEY (support_material_id) REFERENCES core.support_material(id) ON DELETE CASCADE`
+
+Indexes besides those behind the constraints:
+
+- `ix_exercise_support_material__support_material`: `(support_material_id)`
 
 ### core.image
 
