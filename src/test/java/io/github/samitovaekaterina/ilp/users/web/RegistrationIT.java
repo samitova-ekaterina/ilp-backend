@@ -16,6 +16,7 @@ import io.github.samitovaekaterina.ilp.AntiForgery;
 import io.github.samitovaekaterina.ilp.IntegrationTestBase;
 import io.github.samitovaekaterina.ilp.mail.service.Mail;
 import io.github.samitovaekaterina.ilp.mail.service.RecordingMailService;
+import io.github.samitovaekaterina.ilp.reference.TestPolicyVersions;
 import io.github.samitovaekaterina.ilp.users.TestMailTexts;
 import jakarta.servlet.http.Cookie;
 import java.time.LocalDate;
@@ -24,6 +25,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
@@ -43,6 +45,13 @@ class RegistrationIT extends IntegrationTestBase {
 
     @Autowired
     private RecordingMailService sentLetters;
+
+    private String versionInForce;
+
+    @BeforeEach
+    void readTheVersionInForce() throws Exception {
+        versionInForce = TestPolicyVersions.inForce(mockMvc);
+    }
 
     @AfterEach
     void removeWhatTheTestRegistered() {
@@ -89,8 +98,9 @@ class RegistrationIT extends IntegrationTestBase {
         register(validForm()).andExpect(status().isCreated());
         register(withStatistics).andExpect(status().isCreated());
 
-        assertThat(consentsOf(EMAIL)).containsExactly("main 1.0");
-        assertThat(consentsOf("with.statistics@registration.test")).containsExactly("main 1.0", "statistics 1.0");
+        assertThat(consentsOf(EMAIL)).containsExactly("main " + versionInForce);
+        assertThat(consentsOf("with.statistics@registration.test"))
+                .containsExactly("main " + versionInForce, "statistics " + versionInForce);
     }
 
     @Test
@@ -134,6 +144,20 @@ class RegistrationIT extends IntegrationTestBase {
                 asOwner().queryForMap("SELECT age_group, adult_from::text FROM core.app_user WHERE email = ?", EMAIL);
         LocalDate adultFrom = sixteenYearsAgo.plusYears(18).plusMonths(1).withDayOfMonth(1);
         assertThat(user).containsEntry("age_group", "14-17").containsEntry("adult_from", adultFrom.toString());
+    }
+
+    @Test
+    void theVersionAcceptedBeforeTheCurrentOneIsRefusedAsOutdated() throws Exception {
+        Map<String, Object> form = validForm();
+        form.put("acceptedPolicyVersion", "1.0");
+
+        register(form)
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errors.length()").value(1))
+                .andExpect(jsonPath("$.errors[0].field").value("acceptedPolicyVersion"))
+                .andExpect(jsonPath("$.errors[0].code").value("outdated"));
+
+        assertThat(registeredUsers()).isZero();
     }
 
     @Test
@@ -311,14 +335,14 @@ class RegistrationIT extends IntegrationTestBase {
     }
 
     // An adult learner from Lithuania with everything in order; a test changes what it checks.
-    private static Map<String, Object> validForm() {
+    private Map<String, Object> validForm() {
         Map<String, Object> form = new LinkedHashMap<>();
         form.put("email", EMAIL);
         form.put("password", "a quiet walk before breakfast");
         form.put("countryCode", "LT");
         form.put("ageGroup", "adult");
         form.put("role", "learner");
-        form.put("acceptedPolicyVersion", "1.0");
+        form.put("acceptedPolicyVersion", versionInForce);
         form.put("statisticsConsent", false);
         form.put("interfaceLanguage", "ru");
         form.put("timeZone", "Europe/Vilnius");

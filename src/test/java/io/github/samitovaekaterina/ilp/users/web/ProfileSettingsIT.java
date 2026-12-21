@@ -12,6 +12,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.github.samitovaekaterina.ilp.AntiForgery;
 import io.github.samitovaekaterina.ilp.IntegrationTestBase;
+import io.github.samitovaekaterina.ilp.reference.TestPolicyVersions;
 import jakarta.servlet.http.Cookie;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
@@ -162,7 +163,7 @@ class ProfileSettingsIT extends IntegrationTestBase {
             form.put("birthMonth", sixteenYearsAgo.getMonthValue());
         }
         form.put("role", "learner");
-        form.put("acceptedPolicyVersion", "1.0");
+        form.put("acceptedPolicyVersion", TestPolicyVersions.inForce(mockMvc));
         form.put("statisticsConsent", false);
         form.put("interfaceLanguage", "ru");
         form.put("timeZone", "Europe/Vilnius");

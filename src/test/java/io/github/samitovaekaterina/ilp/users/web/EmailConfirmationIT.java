@@ -12,6 +12,7 @@ import io.github.samitovaekaterina.ilp.AntiForgery;
 import io.github.samitovaekaterina.ilp.IntegrationTestBase;
 import io.github.samitovaekaterina.ilp.mail.service.Mail;
 import io.github.samitovaekaterina.ilp.mail.service.RecordingMailQueue;
+import io.github.samitovaekaterina.ilp.reference.TestPolicyVersions;
 import io.github.samitovaekaterina.ilp.users.TestLinks;
 import io.github.samitovaekaterina.ilp.users.TestMailTexts;
 import jakarta.servlet.http.Cookie;
@@ -51,7 +52,7 @@ class EmailConfirmationIT extends IntegrationTestBase {
         form.put("countryCode", "LT");
         form.put("ageGroup", "adult");
         form.put("role", "learner");
-        form.put("acceptedPolicyVersion", "1.0");
+        form.put("acceptedPolicyVersion", TestPolicyVersions.inForce(mockMvc));
         form.put("statisticsConsent", false);
         form.put("interfaceLanguage", "ru");
         form.put("timeZone", "Europe/Vilnius");

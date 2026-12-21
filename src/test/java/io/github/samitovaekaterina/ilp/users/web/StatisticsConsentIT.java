@@ -10,6 +10,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.github.samitovaekaterina.ilp.AntiForgery;
 import io.github.samitovaekaterina.ilp.IntegrationTestBase;
+import io.github.samitovaekaterina.ilp.reference.TestPolicyVersions;
 import jakarta.servlet.http.Cookie;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -50,7 +51,7 @@ class StatisticsConsentIT extends IntegrationTestBase {
         form.put("countryCode", "LT");
         form.put("ageGroup", "adult");
         form.put("role", "learner");
-        form.put("acceptedPolicyVersion", "1.0");
+        form.put("acceptedPolicyVersion", TestPolicyVersions.inForce(mockMvc));
         form.put("statisticsConsent", false);
         form.put("interfaceLanguage", "ru");
         form.put("timeZone", "Europe/Vilnius");
@@ -81,7 +82,9 @@ class StatisticsConsentIT extends IntegrationTestBase {
                 .andExpect(jsonPath("$.statisticsConsent").value(true));
         List<Map<String, Object>> rows = asOwner().queryForList(ROWS, EMAIL);
         assertThat(rows).hasSize(1);
-        assertThat(rows.get(0)).containsEntry("in_force", true).containsEntry("version_number", "1.0");
+        assertThat(rows.get(0))
+                .containsEntry("in_force", true)
+                .containsEntry("version_number", TestPolicyVersions.inForce(mockMvc));
     }
 
     @Test

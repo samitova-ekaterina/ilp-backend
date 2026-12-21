@@ -8,6 +8,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.github.samitovaekaterina.ilp.mail.service.Mail;
 import io.github.samitovaekaterina.ilp.mail.service.RecordingMailQueue;
+import io.github.samitovaekaterina.ilp.reference.TestPolicyVersions;
 import io.github.samitovaekaterina.ilp.users.TestLinks;
 import jakarta.servlet.http.Cookie;
 import java.util.ArrayList;
@@ -67,7 +68,7 @@ class AccountChangesInTheLogIT extends IntegrationTestBase {
         form.put("countryCode", "LT");
         form.put("ageGroup", "adult");
         form.put("role", "learner");
-        form.put("acceptedPolicyVersion", "1.0");
+        form.put("acceptedPolicyVersion", TestPolicyVersions.inForce(mockMvc));
         form.put("statisticsConsent", false);
         form.put("interfaceLanguage", "en");
         form.put("timeZone", "Europe/Vilnius");

@@ -234,9 +234,9 @@ class ParsingTablesIT {
         Long material = owner.queryForObject("""
                 INSERT INTO core.material (owner_user_id, name, file_location, file_size_bytes, page_count,
                                            has_text_layer, study_language_id, processing_status, uploaded_at,
-                                           public_code)
+                                           public_code, rights_confirmed_at)
                 SELECT owner_user_id, 'To be deleted', 'materials/to-be-deleted.pdf', 1000, 2, true,
-                       study_language_id, 'parsed', now(), 'PRSTBXDEK2'
+                       study_language_id, 'parsed', now(), 'PRSTBXDEK2', now()
                   FROM core.material WHERE id = %s
                 RETURNING id
                 """.formatted(THE_FIRST_MATERIAL), Long.class);
@@ -265,6 +265,15 @@ class ParsingTablesIT {
         } finally {
             owner.update("DELETE FROM core.material WHERE id = ?", material);
         }
+    }
+
+    @Test
+    void aMaterialKeepsTheMomentItsRightsWereConfirmedAndTheMaterialsThatExistedGotTheirUploadTime() {
+        assertThat(rowsWhere("core.material", "rights_confirmed_at = uploaded_at"))
+                .isEqualTo(5);
+        assertRejected(
+                "UPDATE core.material SET rights_confirmed_at = NULL WHERE id = " + THE_FIRST_MATERIAL,
+                "rights_confirmed_at");
     }
 
     @Test

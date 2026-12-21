@@ -3507,6 +3507,7 @@ CREATE TABLE core.material (
     archived_at timestamp with time zone,
     retained_until date,
     public_code text NOT NULL,
+    rights_confirmed_at timestamp with time zone NOT NULL,
     CONSTRAINT ck_material__file_size_positive CHECK ((file_size_bytes > 0)),
     CONSTRAINT ck_material__ownerless_is_retained CHECK (((owner_user_id IS NULL) = (retained_until IS NOT NULL))),
     CONSTRAINT ck_material__page_count_positive CHECK ((page_count > 0)),
@@ -3655,6 +3656,13 @@ COMMENT ON COLUMN core.material.retained_until IS 'Last day the material of an e
 --
 
 COMMENT ON COLUMN core.material.public_code IS 'Short random value that names the material in addresses and answers of the API instead of id: ten characters from the digits 2-9 and the capital letters except I, L and O. Given by the application when the material is created.';
+
+
+--
+-- Name: COLUMN material.rights_confirmed_at; Type: COMMENT; Schema: core; Owner: -
+--
+
+COMMENT ON COLUMN core.material.rights_confirmed_at IS 'Moment the user who uploaded the material confirmed having the right to upload it, set by the server at the upload. Read when a holder of rights complains; not shown in the answers of the API.';
 
 
 --

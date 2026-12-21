@@ -179,3 +179,6 @@ databaseChangeLog:
   - include:
       file: migrations/0060_support_material.sql
       relativeToChangelogFile: true
+  - include:
+      file: migrations/0061_policy_version_1_1.sql
+      relativeToChangelogFile: true
