@@ -16,7 +16,9 @@ The structure was brought to the third normal form table by table, by putting th
 | Second | Does every column depend on the whole key and not on a part of it? | The question matters for tables with a composite key, the link tables. Their extra columns describe the pair itself: `homework_exercise.sort_order` is the place of this exercise in this homework, not a property of the exercise or of the homework |
 | Third | Does a column depend on another column that is not the key? | A fact about a thing lives in the table of that thing. An answer stores its task and reaches the exercise and the material through it; the consent age belongs to the country, not to the user. A value that can be computed is not stored: the number of scored tasks of a competition held in a lesson follows from the exercise, and whether a word bank contains similar words follows from the bank |
 
-The three places where a value is repeated on purpose, and why the copies cannot diverge, are listed in [integrity-and-transactions.md](integrity-and-transactions.md).
+The four places where a value is repeated on purpose, and why the copies cannot diverge, are listed in [integrity-and-transactions.md](integrity-and-transactions.md).
+
+One column is a deliberate exception to the answer of the first form: `parsing_run.pages_without_text` is a list of integers (`integer[]`), the numbers of the pages where no text was found. The list is written once, when the run completes, and read only as a whole, for one line of the report on the parsing; no page is searched for in it and no row refers to its elements. It holds at most 30 numbers, the limit of pages of an uploaded file. A link table of runs and pages would add a table, a diagram box and a relationship for one line of a report. The database still guards the list: `ck_parsing_run__pages_without_text_when_completed` lets only a run that completed have it, and `ck_parsing_run__pages_without_text_positive` lets in only page numbers above zero.
 
 ## PostgreSQL 17
 

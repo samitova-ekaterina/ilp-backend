@@ -16,6 +16,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import io.github.samitovaekaterina.ilp.AntiForgery;
 import io.github.samitovaekaterina.ilp.IntegrationTestBase;
+import io.github.samitovaekaterina.ilp.reference.TestPolicyVersions;
 import jakarta.servlet.http.Cookie;
 import java.time.Duration;
 import java.util.LinkedHashMap;
@@ -56,7 +57,7 @@ class SignInIT extends IntegrationTestBase {
         form.put("countryCode", "LT");
         form.put("ageGroup", "adult");
         form.put("role", "learner");
-        form.put("acceptedPolicyVersion", "1.0");
+        form.put("acceptedPolicyVersion", TestPolicyVersions.inForce(mockMvc));
         form.put("statisticsConsent", false);
         form.put("interfaceLanguage", "en");
         form.put("timeZone", "Europe/Vilnius");

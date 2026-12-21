@@ -1,5 +1,7 @@
 package io.github.samitovaekaterina.ilp.reference.web;
 
+import static org.hamcrest.Matchers.containsString;
+import static org.hamcrest.Matchers.not;
 import static org.hamcrest.Matchers.startsWith;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -20,30 +22,35 @@ class PolicyVersionControllerIT extends IntegrationTestBase {
 
     @AfterEach
     void removeTheAddedVersions() {
-        asOwner().update("DELETE FROM core.policy_version WHERE version_number IN ('1.1', '2.0')");
+        asOwner().update("DELETE FROM core.policy_version WHERE version_number IN ('9.1', '9.2')");
     }
 
     @Test
-    void theVersionAddedByTheMigrationsIsCurrentAndIsReadWithoutSignIn() throws Exception {
+    void theLatestVersionAddedByTheMigrationsIsCurrentAndIsReadWithoutSignIn() throws Exception {
         mockMvc.perform(get("/api/v1/policy-versions/current"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.versionNumber").value("1.0"))
-                .andExpect(jsonPath("$.effectiveFrom").value("2026-11-16"))
-                .andExpect(jsonPath("$.policyText").value(startsWith("ILP Personal Data Processing Policy.")))
+                .andExpect(jsonPath("$.versionNumber").value("1.1"))
+                .andExpect(jsonPath("$.effectiveFrom").value("2026-12-21"))
+                .andExpect(jsonPath("$.policyText")
+                        .value(startsWith("ILP Terms of Use and Personal Data Processing Policy. Version 1.1.")))
+                .andExpect(jsonPath("$.policyText").value(containsString("11. Uploaded materials.")))
+                .andExpect(jsonPath("$.policyText").value(not(containsString("example.com"))))
                 .andExpect(jsonPath("$.length()").value(3));
     }
 
     @Test
     void theLatestVersionAlreadyInForceIsCurrentAndAFutureOneWaits() throws Exception {
         LocalDate today = LocalDate.now(ZoneOffset.UTC);
-        // A day of margin on both sides: the result must not depend on midnight passing while the test runs.
-        addVersion("1.1", today.minusDays(1));
-        addVersion("2.0", today.plusDays(2));
+        // Today, not yesterday: a version of the migrations may start today, and of two versions of one day the one
+        // added later is current. Midnight passing while the test runs leaves today in force; the future one has two
+        // days of margin.
+        addVersion("9.1", today);
+        addVersion("9.2", today.plusDays(2));
 
         mockMvc.perform(get("/api/v1/policy-versions/current"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.versionNumber").value("1.1"))
-                .andExpect(jsonPath("$.effectiveFrom").value(today.minusDays(1).toString()));
+                .andExpect(jsonPath("$.versionNumber").value("9.1"))
+                .andExpect(jsonPath("$.effectiveFrom").value(today.toString()));
     }
 
     private static void addVersion(String number, LocalDate effectiveFrom) {

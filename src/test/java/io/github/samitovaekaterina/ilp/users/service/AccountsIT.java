@@ -7,6 +7,7 @@ import static org.assertj.core.api.Assertions.catchThrowable;
 import io.github.samitovaekaterina.ilp.IntegrationTestBase;
 import io.github.samitovaekaterina.ilp.common.error.ErrorCode;
 import io.github.samitovaekaterina.ilp.common.error.RefusalException;
+import io.github.samitovaekaterina.ilp.reference.service.PolicyVersionService;
 import io.github.samitovaekaterina.ilp.users.model.AgeGroup;
 import io.github.samitovaekaterina.ilp.users.model.AppUser;
 import io.github.samitovaekaterina.ilp.users.model.ConsentKind;
@@ -30,6 +31,9 @@ class AccountsIT extends IntegrationTestBase {
     private static final String EMAIL = "carla@account-creation.test";
 
     private static final Instant MOMENT = Instant.parse("2026-12-04T10:00:00Z");
+
+    @Autowired
+    private PolicyVersionService policyVersions;
 
     @Autowired
     private Accounts accounts;
@@ -219,7 +223,8 @@ class AccountsIT extends IntegrationTestBase {
         return asOwner().queryForObject("SELECT id FROM " + table + " WHERE code = ?", Long.class, code);
     }
 
-    private static Long idOfThePolicy() {
-        return asOwner().queryForObject("SELECT id FROM core.policy_version WHERE version_number = '1.0'", Long.class);
+    // The version in force, as registration takes it: a new version of the policy does not break the test.
+    private Long idOfThePolicy() {
+        return policyVersions.findCurrentInfo().id();
     }
 }

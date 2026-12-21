@@ -19,6 +19,7 @@ import io.github.samitovaekaterina.ilp.common.security.SessionMarks;
 import io.github.samitovaekaterina.ilp.common.security.SessionStart;
 import io.github.samitovaekaterina.ilp.mail.service.Mail;
 import io.github.samitovaekaterina.ilp.mail.service.RecordingMailQueue;
+import io.github.samitovaekaterina.ilp.reference.TestPolicyVersions;
 import io.github.samitovaekaterina.ilp.users.TestLinks;
 import io.github.samitovaekaterina.ilp.users.model.AppUser;
 import io.github.samitovaekaterina.ilp.users.service.Accounts;
@@ -89,7 +90,7 @@ class ChangesInTheMeantimeIT extends IntegrationTestBase {
         form.put("countryCode", "LT");
         form.put("ageGroup", "adult");
         form.put("role", "learner");
-        form.put("acceptedPolicyVersion", "1.0");
+        form.put("acceptedPolicyVersion", TestPolicyVersions.inForce(mockMvc));
         form.put("statisticsConsent", false);
         form.put("interfaceLanguage", "ru");
         form.put("timeZone", "Europe/Vilnius");

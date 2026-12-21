@@ -425,6 +425,8 @@ def counts(cur, blocks, tables):
     keys = cur.fetchall()
     found.append(("foreign keys served by a primary or unique key", sum(1 for _, key, _, _ in keys if key)))
     found.append(("foreign keys served by an ix_ index", sum(1 for _, key, ix, _ in keys if ix and not key)))
+    other = sum(1 for _, key, ix, any_index in keys if any_index and not key and not ix)
+    found.append(("foreign keys served by another index", other))
     unserved = [target for target, _, _, any_index in keys if not any_index]
     found.append(("foreign keys to reference tables without an index", sum(1 for t in unserved if t in reference)))
     found.append(("foreign keys to working tables without an index", sum(1 for t in unserved if t not in reference)))

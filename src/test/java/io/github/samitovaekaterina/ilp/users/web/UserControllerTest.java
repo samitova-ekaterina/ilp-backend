@@ -154,15 +154,17 @@ class UserControllerTest {
     }
 
     @Test
-    void whoAmITellsTheDataOfTheAccountAndTheRolesKeptInTheSession() {
-        registration.alreadyRegistered("anna.learner@example.com", TestRegistration.ID_OF_RUSSIAN);
-        SignedInUser signedIn = new SignedInUser(
-                TestRegistration.ID_OF_THE_OWNER, "anna.learner@example.com", Set.of(Role.LEARNER, Role.TEACHER));
+    void whoAmITellsTheRolesOfTheAccountAndNotTheOnesOfTheSession() {
+        registration
+                .alreadyRegistered("anna.learner@example.com", TestRegistration.ID_OF_RUSSIAN)
+                .startTeaching();
+        SignedInUser signedIn =
+                new SignedInUser(TestRegistration.ID_OF_THE_OWNER, "anna.learner@example.com", Set.of(Role.LEARNER));
 
         MeResponse me = controller.findMe(
                 UsernamePasswordAuthenticationToken.authenticated(signedIn, null, signedIn.authorities()));
 
-        // The roles go in the order of their list, whatever the order in the session.
+        // The account teaches and learns, the session has not caught up yet; the roles go in the order of their list.
         assertThat(me)
                 .isEqualTo(new MeResponse(
                         "anna.learner@example.com",

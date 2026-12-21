@@ -69,7 +69,7 @@ public class UserController {
         return ResponseEntity.created(URI.create(ADDRESS_OF_ME)).build();
     }
 
-    // The roles are the ones collected at sign-in and kept in the session; the rest is read from the database.
+    // The roles come from the same read of the account as the rest, not from the session.
     @GetMapping("/me")
     @ApiResponse(responseCode = "200", description = "The account of the signed-in user.")
     @Refuses({})
@@ -79,6 +79,6 @@ public class UserController {
                     + "settings.")
     public MeResponse findMe(Authentication authentication) {
         SignedInUser signedIn = SignedInUser.from(authentication);
-        return MeResponse.from(profileService.findProfile(signedIn.id()), signedIn.roles());
+        return MeResponse.from(profileService.findProfile(signedIn.id()));
     }
 }

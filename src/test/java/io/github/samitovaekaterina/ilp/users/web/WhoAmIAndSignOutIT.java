@@ -13,15 +13,25 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.github.samitovaekaterina.ilp.AntiForgery;
 import io.github.samitovaekaterina.ilp.IntegrationTestBase;
+import io.github.samitovaekaterina.ilp.TestLocks;
+import io.github.samitovaekaterina.ilp.reference.TestPolicyVersions;
 import jakarta.servlet.http.Cookie;
+import java.nio.charset.StandardCharsets;
+import java.sql.Connection;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.datasource.SingleConnectionDataSource;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.MvcResult;
+import org.springframework.transaction.PlatformTransactionManager;
 
 class WhoAmIAndSignOutIT extends IntegrationTestBase {
 
@@ -34,6 +44,9 @@ class WhoAmIAndSignOutIT extends IntegrationTestBase {
     @Autowired
     private MockMvc mockMvc;
 
+    @Autowired
+    private PlatformTransactionManager transactionManager;
+
     private Cookie session;
 
     @BeforeEach
@@ -44,7 +57,7 @@ class WhoAmIAndSignOutIT extends IntegrationTestBase {
         form.put("countryCode", "LT");
         form.put("ageGroup", "adult");
         form.put("role", "teacher");
-        form.put("acceptedPolicyVersion", "1.0");
+        form.put("acceptedPolicyVersion", TestPolicyVersions.inForce(mockMvc));
         form.put("statisticsConsent", false);
         form.put("interfaceLanguage", "ru");
         form.put("timeZone", "Europe/Vilnius");
@@ -96,6 +109,40 @@ class WhoAmIAndSignOutIT extends IntegrationTestBase {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.displayName").value("Anna"))
                 .andExpect(jsonPath("$.emailConfirmed").value(true));
+    }
+
+    @Test
+    void whoAmIIsReadFromOneSnapshotWhenANameARoleAndAnAnswerAboutStatisticsAreSavedBetweenItsReads() throws Exception {
+        String before = answerOf(mockMvc.perform(get(ME).cookie(session)).andReturn());
+
+        String during;
+        try (TestLocks locks = new TestLocks(transactionManager);
+                Connection connection = asOwner().getDataSource().getConnection()) {
+            connection.setAutoCommit(false);
+            JdbcTemplate owner = new JdbcTemplate(new SingleConnectionDataSource(connection, true));
+            // The owner locks the consents: the request stops where it reads them, with the account read already.
+            owner.execute("LOCK TABLE core.consent IN ACCESS EXCLUSIVE MODE");
+            Future<MvcResult> answer = locks.meanwhile(
+                    () -> mockMvc.perform(get(ME).cookie(session)).andReturn());
+            // The database shows the request waiting for the consents: the change is saved between its reads.
+            locks.waitUntilWaiting(1);
+            owner.update("UPDATE core.app_user SET display_name = 'Anna', learns = true WHERE email = ?", EMAIL);
+            owner.update("""
+                    INSERT INTO core.consent (app_user_id, consent_kind, given_at, policy_version_id)
+                    SELECT c.app_user_id, 'statistics', c.given_at, c.policy_version_id
+                      FROM core.consent c JOIN core.app_user u ON u.id = c.app_user_id
+                     WHERE u.email = ? AND c.consent_kind = 'main'
+                    """, EMAIL);
+            connection.commit();
+            during = answerOf(answer.get(TestLocks.AT_MOST.toSeconds(), TimeUnit.SECONDS));
+        }
+
+        assertThat(before).contains("\"displayName\":null", "\"roles\":[\"teacher\"]", "\"statisticsConsent\":false");
+        assertThat(during).isEqualTo(before);
+        mockMvc.perform(get(ME).cookie(session))
+                .andExpect(jsonPath("$.displayName").value("Anna"))
+                .andExpect(jsonPath("$.roles.length()").value(2))
+                .andExpect(jsonPath("$.statisticsConsent").value(true));
     }
 
     @Test
@@ -160,5 +207,10 @@ class WhoAmIAndSignOutIT extends IntegrationTestBase {
                 .andExpect(status().isNoContent());
 
         mockMvc.perform(get(ME).cookie(sessionOnAnotherDevice)).andExpect(status().isOk());
+    }
+
+    private static String answerOf(MvcResult result) throws Exception {
+        assertThat(result.getResponse().getStatus()).isEqualTo(200);
+        return result.getResponse().getContentAsString(StandardCharsets.UTF_8);
     }
 }

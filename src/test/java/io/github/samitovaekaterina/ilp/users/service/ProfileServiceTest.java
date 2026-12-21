@@ -8,11 +8,13 @@ import io.github.samitovaekaterina.ilp.common.error.InvalidInputException;
 import io.github.samitovaekaterina.ilp.common.error.InvalidInputException.Violation;
 import io.github.samitovaekaterina.ilp.common.error.RefusalException;
 import io.github.samitovaekaterina.ilp.common.security.RequestSession;
+import io.github.samitovaekaterina.ilp.common.security.Role;
 import io.github.samitovaekaterina.ilp.common.time.TestClock;
 import io.github.samitovaekaterina.ilp.users.TestRegistration;
 import io.github.samitovaekaterina.ilp.users.model.AgeGroup;
 import io.github.samitovaekaterina.ilp.users.model.AppUser;
 import java.time.Instant;
+import java.util.Set;
 import org.junit.jupiter.api.Test;
 import org.springframework.test.util.ReflectionTestUtils;
 
@@ -33,7 +35,16 @@ class ProfileServiceTest {
         Profile profile = service.findProfile(TestRegistration.ID_OF_THE_OWNER);
 
         assertThat(profile)
-                .isEqualTo(new Profile(EMAIL, null, AgeGroup.ADULT, "ru", "Europe/Vilnius", false, false, false));
+                .isEqualTo(new Profile(
+                        EMAIL,
+                        null,
+                        Set.of(Role.LEARNER),
+                        AgeGroup.ADULT,
+                        "ru",
+                        "Europe/Vilnius",
+                        false,
+                        false,
+                        false));
     }
 
     @Test
@@ -53,7 +64,24 @@ class ProfileServiceTest {
         Profile profile = service.findProfile(TestRegistration.ID_OF_THE_OWNER);
 
         assertThat(profile)
-                .isEqualTo(new Profile(EMAIL, "Anna", AgeGroup.ADULT, "ru", "Europe/Vilnius", true, true, false));
+                .isEqualTo(new Profile(
+                        EMAIL,
+                        "Anna",
+                        Set.of(Role.LEARNER),
+                        AgeGroup.ADULT,
+                        "ru",
+                        "Europe/Vilnius",
+                        true,
+                        true,
+                        false));
+    }
+
+    @Test
+    void theRolesOfTheProfileAreTheOnesTheAccountHoldsNow() {
+        owner.startTeaching();
+
+        assertThat(service.findProfile(TestRegistration.ID_OF_THE_OWNER).roles())
+                .containsExactlyInAnyOrder(Role.LEARNER, Role.TEACHER);
     }
 
     @Test
@@ -76,7 +104,16 @@ class ProfileServiceTest {
         service.change(TestRegistration.ID_OF_THE_OWNER, session, "  Anna  ", "en", "Europe/Warsaw");
 
         assertThat(service.findProfile(TestRegistration.ID_OF_THE_OWNER))
-                .isEqualTo(new Profile(EMAIL, "Anna", AgeGroup.ADULT, "en", "Europe/Warsaw", false, false, false));
+                .isEqualTo(new Profile(
+                        EMAIL,
+                        "Anna",
+                        Set.of(Role.LEARNER),
+                        AgeGroup.ADULT,
+                        "en",
+                        "Europe/Warsaw",
+                        false,
+                        false,
+                        false));
     }
 
     @Test
@@ -87,7 +124,16 @@ class ProfileServiceTest {
         service.change(TestRegistration.ID_OF_THE_OWNER, session, null, null, null);
 
         assertThat(service.findProfile(TestRegistration.ID_OF_THE_OWNER))
-                .isEqualTo(new Profile(EMAIL, "Anna", AgeGroup.ADULT, "en", "Europe/Warsaw", false, false, false));
+                .isEqualTo(new Profile(
+                        EMAIL,
+                        "Anna",
+                        Set.of(Role.LEARNER),
+                        AgeGroup.ADULT,
+                        "en",
+                        "Europe/Warsaw",
+                        false,
+                        false,
+                        false));
     }
 
     @Test
@@ -137,7 +183,16 @@ class ProfileServiceTest {
                 new Violation("timeZone", "unknown"));
 
         assertThat(service.findProfile(TestRegistration.ID_OF_THE_OWNER))
-                .isEqualTo(new Profile(EMAIL, null, AgeGroup.ADULT, "ru", "Europe/Vilnius", false, false, false));
+                .isEqualTo(new Profile(
+                        EMAIL,
+                        null,
+                        Set.of(Role.LEARNER),
+                        AgeGroup.ADULT,
+                        "ru",
+                        "Europe/Vilnius",
+                        false,
+                        false,
+                        false));
     }
 
     @Test
