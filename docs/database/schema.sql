@@ -1474,9 +1474,13 @@ CREATE TABLE core.exercise (
     source_exercise_id bigint,
     archived_at timestamp with time zone,
     is_typo_tolerated boolean DEFAULT false NOT NULL,
+    title text,
+    public_code text NOT NULL,
     CONSTRAINT ck_exercise__approved_has_scale CHECK (((status <> 'approved'::text) OR (scale_id IS NOT NULL))),
+    CONSTRAINT ck_exercise__public_code CHECK ((public_code ~ '^[2-9A-HJKMNP-Z]{10}$'::text)),
     CONSTRAINT ck_exercise__source_page_positive CHECK ((source_page > 0)),
-    CONSTRAINT ck_exercise__status CHECK ((status = ANY (ARRAY['draft'::text, 'approved'::text])))
+    CONSTRAINT ck_exercise__status CHECK ((status = ANY (ARRAY['draft'::text, 'approved'::text]))),
+    CONSTRAINT ck_exercise__title_not_empty CHECK ((title <> ''::text))
 );
 
 
@@ -1583,6 +1587,20 @@ COMMENT ON COLUMN core.exercise.archived_at IS 'Moment the exercise was moved to
 --
 
 COMMENT ON COLUMN core.exercise.is_typo_tolerated IS 'Whether a typed answer with a typo is accepted. Set by the author of the material.';
+
+
+--
+-- Name: COLUMN exercise.title; Type: COMMENT; Schema: core; Owner: -
+--
+
+COMMENT ON COLUMN core.exercise.title IS 'Title of the exercise as the document gives it, without the number: Gerund or Infinitive? from Exercise 12-Gerund or Infinitive? NULL when the document gives no title.';
+
+
+--
+-- Name: COLUMN exercise.public_code; Type: COMMENT; Schema: core; Owner: -
+--
+
+COMMENT ON COLUMN core.exercise.public_code IS 'Short random value that names the exercise in addresses and answers of the API instead of id: ten characters from the digits 2-9 and the capital letters except I, L and O. Given by the application when the exercise is created.';
 
 
 --
@@ -2109,7 +2127,9 @@ CREATE TABLE core.flag (
     placed_by_user_id bigint,
     placed_at timestamp with time zone NOT NULL,
     closed_at timestamp with time zone,
+    public_code text NOT NULL,
     CONSTRAINT ck_flag__one_target CHECK ((num_nonnulls(task_id, exercise_id) = 1)),
+    CONSTRAINT ck_flag__public_code CHECK ((public_code ~ '^[2-9A-HJKMNP-Z]{10}$'::text)),
     CONSTRAINT ck_flag__status CHECK ((status = ANY (ARRAY['pending'::text, 'confirmed'::text, 'corrected'::text])))
 );
 
@@ -2189,6 +2209,13 @@ COMMENT ON COLUMN core.flag.placed_at IS 'Moment the flag was placed.';
 --
 
 COMMENT ON COLUMN core.flag.closed_at IS 'Moment the flag was closed. NULL while it is pending.';
+
+
+--
+-- Name: COLUMN flag.public_code; Type: COMMENT; Schema: core; Owner: -
+--
+
+COMMENT ON COLUMN core.flag.public_code IS 'Short random value that names the flag in addresses and answers of the API instead of id: ten characters from the digits 2-9 and the capital letters except I, L and O. Given by the application when the flag is created.';
 
 
 --
@@ -3448,11 +3475,13 @@ CREATE TABLE core.material (
     source_page_to integer,
     archived_at timestamp with time zone,
     retained_until date,
+    public_code text NOT NULL,
     CONSTRAINT ck_material__file_size_positive CHECK ((file_size_bytes > 0)),
     CONSTRAINT ck_material__ownerless_is_retained CHECK (((owner_user_id IS NULL) = (retained_until IS NOT NULL))),
     CONSTRAINT ck_material__page_count_positive CHECK ((page_count > 0)),
     CONSTRAINT ck_material__part_number_positive CHECK ((part_number > 0)),
     CONSTRAINT ck_material__processing_status CHECK ((processing_status = ANY (ARRAY['processing'::text, 'parsed'::text, 'text_not_extracted'::text, 'not_parsed'::text]))),
+    CONSTRAINT ck_material__public_code CHECK ((public_code ~ '^[2-9A-HJKMNP-Z]{10}$'::text)),
     CONSTRAINT ck_material__source_pages CHECK ((((source_page_from IS NULL) AND (source_page_to IS NULL)) OR ((source_page_from IS NOT NULL) AND (source_page_to IS NOT NULL) AND (source_page_from <= source_page_to))))
 );
 
@@ -3531,7 +3560,7 @@ COMMENT ON COLUMN core.material.study_language_id IS 'Language the material teac
 -- Name: COLUMN material.processing_status; Type: COMMENT; Schema: core; Owner: -
 --
 
-COMMENT ON COLUMN core.material.processing_status IS 'Processing status: processing, parsed, text_not_extracted or not_parsed.';
+COMMENT ON COLUMN core.material.processing_status IS 'Processing status: processing, parsed, text_not_extracted or not_parsed. The application does not write text_not_extracted now: a file without text is refused at upload.';
 
 
 --
@@ -3588,6 +3617,13 @@ COMMENT ON COLUMN core.material.archived_at IS 'Moment the material was moved to
 --
 
 COMMENT ON COLUMN core.material.retained_until IS 'Last day the material of an erased owner is kept for the learners who worked with it. NULL for a material with an owner.';
+
+
+--
+-- Name: COLUMN material.public_code; Type: COMMENT; Schema: core; Owner: -
+--
+
+COMMENT ON COLUMN core.material.public_code IS 'Short random value that names the material in addresses and answers of the API instead of id: ten characters from the digits 2-9 and the capital letters except I, L and O. Given by the application when the material is created.';
 
 
 --
@@ -3872,8 +3908,11 @@ CREATE TABLE core.parsing_run (
     started_at timestamp with time zone NOT NULL,
     finished_at timestamp with time zone,
     outcome text,
+    pages_without_text integer[],
     CONSTRAINT ck_parsing_run__finished_after_started CHECK ((finished_at >= started_at)),
-    CONSTRAINT ck_parsing_run__outcome CHECK ((outcome = ANY (ARRAY['completed'::text, 'timed_out'::text, 'text_not_extracted'::text])))
+    CONSTRAINT ck_parsing_run__outcome CHECK ((outcome = ANY (ARRAY['completed'::text, 'timed_out'::text, 'text_not_extracted'::text, 'failed'::text]))),
+    CONSTRAINT ck_parsing_run__pages_without_text_positive CHECK (((0 < ALL (pages_without_text)) AND (array_position(pages_without_text, NULL::integer) IS NULL))),
+    CONSTRAINT ck_parsing_run__pages_without_text_when_completed CHECK (((pages_without_text IS NOT NULL) = (NOT (outcome IS DISTINCT FROM 'completed'::text))))
 );
 
 
@@ -3916,7 +3955,14 @@ COMMENT ON COLUMN core.parsing_run.finished_at IS 'Moment the run finished. NULL
 -- Name: COLUMN parsing_run.outcome; Type: COMMENT; Schema: core; Owner: -
 --
 
-COMMENT ON COLUMN core.parsing_run.outcome IS 'Outcome: completed, timed_out or text_not_extracted. NULL while running.';
+COMMENT ON COLUMN core.parsing_run.outcome IS 'Outcome: completed, timed_out, text_not_extracted or failed (the run broke on an error after the material was accepted). NULL while running. The application does not write text_not_extracted now: a file without text is refused at upload.';
+
+
+--
+-- Name: COLUMN parsing_run.pages_without_text; Type: COMMENT; Schema: core; Owner: -
+--
+
+COMMENT ON COLUMN core.parsing_run.pages_without_text IS 'Numbers of the pages of the file where no text was found; they were not parsed and the report names them. An empty list when every page has text. NULL unless the outcome is completed.';
 
 
 --
@@ -6098,6 +6144,14 @@ ALTER TABLE ONLY core.error_type
 
 
 --
+-- Name: exercise uq_exercise__public_code; Type: CONSTRAINT; Schema: core; Owner: -
+--
+
+ALTER TABLE ONLY core.exercise
+    ADD CONSTRAINT uq_exercise__public_code UNIQUE (public_code);
+
+
+--
 -- Name: exercise_dependency uq_exercise_dependency__pair; Type: CONSTRAINT; Schema: core; Owner: -
 --
 
@@ -6151,6 +6205,14 @@ ALTER TABLE ONLY core.feature_toggle
 
 ALTER TABLE ONLY core.feature_toggle
     ADD CONSTRAINT uq_feature_toggle__link_feature UNIQUE (learning_link_id, feature);
+
+
+--
+-- Name: flag uq_flag__public_code; Type: CONSTRAINT; Schema: core; Owner: -
+--
+
+ALTER TABLE ONLY core.flag
+    ADD CONSTRAINT uq_flag__public_code UNIQUE (public_code);
 
 
 --
@@ -6247,6 +6309,14 @@ ALTER TABLE ONLY core.learning_link_pseudonym
 
 ALTER TABLE ONLY core.learning_link_pseudonym
     ADD CONSTRAINT uq_learning_link_pseudonym__link UNIQUE (learning_link_id);
+
+
+--
+-- Name: material uq_material__public_code; Type: CONSTRAINT; Schema: core; Owner: -
+--
+
+ALTER TABLE ONLY core.material
+    ADD CONSTRAINT uq_material__public_code UNIQUE (public_code);
 
 
 --
@@ -6984,6 +7054,20 @@ CREATE UNIQUE INDEX uq_learning_link__open_triple ON core.learning_link USING bt
 --
 
 CREATE UNIQUE INDEX uq_material__folder_part ON core.material USING btree (folder_id, part_number) WHERE (part_number IS NOT NULL);
+
+
+--
+-- Name: uq_parsing_run__open; Type: INDEX; Schema: core; Owner: -
+--
+
+CREATE UNIQUE INDEX uq_parsing_run__open ON core.parsing_run USING btree (material_id) WHERE (outcome IS NULL);
+
+
+--
+-- Name: INDEX uq_parsing_run__open; Type: COMMENT; Schema: core; Owner: -
+--
+
+COMMENT ON INDEX core.uq_parsing_run__open IS 'At most one run of a material has no outcome yet; finished runs are kept in any number.';
 
 
 --
