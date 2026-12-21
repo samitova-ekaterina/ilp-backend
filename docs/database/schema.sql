@@ -1672,6 +1672,37 @@ ALTER TABLE core.exercise ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
 
 
 --
+-- Name: exercise_support_material; Type: TABLE; Schema: core; Owner: -
+--
+
+CREATE TABLE core.exercise_support_material (
+    exercise_id bigint NOT NULL,
+    support_material_id bigint NOT NULL
+);
+
+
+--
+-- Name: TABLE exercise_support_material; Type: COMMENT; Schema: core; Owner: -
+--
+
+COMMENT ON TABLE core.exercise_support_material IS 'Which exercise rests on which supporting material.';
+
+
+--
+-- Name: COLUMN exercise_support_material.exercise_id; Type: COMMENT; Schema: core; Owner: -
+--
+
+COMMENT ON COLUMN core.exercise_support_material.exercise_id IS 'The exercise.';
+
+
+--
+-- Name: COLUMN exercise_support_material.support_material_id; Type: COMMENT; Schema: core; Owner: -
+--
+
+COMMENT ON COLUMN core.exercise_support_material.support_material_id IS 'The supporting material the exercise rests on.';
+
+
+--
 -- Name: exercise_target_word; Type: TABLE; Schema: core; Owner: -
 --
 
@@ -1716,7 +1747,7 @@ CREATE TABLE core.exercise_type (
     reference_response_time_ms integer,
     body_schema jsonb NOT NULL,
     CONSTRAINT ck_exercise_type__checking_mode CHECK ((checking_mode = ANY (ARRAY['automatic'::text, 'reviewer'::text]))),
-    CONSTRAINT ck_exercise_type__display_mode CHECK ((display_mode = ANY (ARRAY['choice'::text, 'inline_choice'::text, 'pairs'::text, 'grouping'::text, 'ordering'::text, 'gap_bank'::text, 'image_gap_bank'::text, 'hotspot'::text, 'gap_bank_typed'::text, 'image_gap_bank_typed'::text, 'grouping_typed'::text, 'choice_typed'::text, 'inline_choice_typed'::text, 'pairs_typed'::text, 'text_entry'::text, 'image_text_entry'::text, 'replace_marked'::text, 'find_and_correct'::text, 'table_entry'::text, 'crossword'::text, 'word_search'::text, 'composite'::text, 'extended_text'::text, 'drawing'::text, 'audio_recording'::text]))),
+    CONSTRAINT ck_exercise_type__display_mode CHECK ((display_mode = ANY (ARRAY['choice'::text, 'inline_choice'::text, 'pairs'::text, 'grouping'::text, 'ordering'::text, 'gap_bank'::text, 'image_gap_bank'::text, 'hotspot'::text, 'gap_bank_typed'::text, 'image_gap_bank_typed'::text, 'grouping_typed'::text, 'choice_typed'::text, 'inline_choice_typed'::text, 'pairs_typed'::text, 'text_entry'::text, 'image_text_entry'::text, 'replace_marked'::text, 'find_and_correct'::text, 'table_entry'::text, 'crossword'::text, 'word_search'::text, 'composite'::text, 'extended_text'::text, 'drawing'::text, 'audio_recording'::text, 'mark_in_text'::text]))),
     CONSTRAINT ck_exercise_type__reference_time_positive CHECK ((reference_response_time_ms > 0))
 );
 
@@ -4260,6 +4291,78 @@ ALTER TABLE core.pronunciation_variant ALTER COLUMN id ADD GENERATED ALWAYS AS I
 
 
 --
+-- Name: recognition_word; Type: TABLE; Schema: core; Owner: -
+--
+
+CREATE TABLE core.recognition_word (
+    id bigint NOT NULL,
+    language_id bigint NOT NULL,
+    purpose text NOT NULL,
+    phrase text NOT NULL,
+    scale_id bigint,
+    CONSTRAINT ck_recognition_word__phrase_trimmed CHECK (((phrase <> ''::text) AND (phrase = btrim(phrase)))),
+    CONSTRAINT ck_recognition_word__purpose CHECK ((purpose = ANY (ARRAY['exercise_start'::text, 'answer_key_start'::text, 'example_word'::text, 'example_phrase'::text, 'alternative_answer'::text, 'bank_word_repeat'::text, 'exercise_reference'::text, 'picture'::text, 'support_text'::text, 'support_video'::text, 'support_audio'::text, 'scale_named'::text, 'grammar_construction'::text]))),
+    CONSTRAINT ck_recognition_word__scale_when_named CHECK (((scale_id IS NOT NULL) = (purpose = 'scale_named'::text)))
+);
+
+
+--
+-- Name: TABLE recognition_word; Type: COMMENT; Schema: core; Owner: -
+--
+
+COMMENT ON TABLE core.recognition_word IS 'Word or phrase by which parsing recognises a place in a document, by the language of the material: the start of an exercise, the answer key, a sample, a picture, a supporting material, a named scale.';
+
+
+--
+-- Name: COLUMN recognition_word.id; Type: COMMENT; Schema: core; Owner: -
+--
+
+COMMENT ON COLUMN core.recognition_word.id IS 'Surrogate key.';
+
+
+--
+-- Name: COLUMN recognition_word.language_id; Type: COMMENT; Schema: core; Owner: -
+--
+
+COMMENT ON COLUMN core.recognition_word.language_id IS 'Language of the material the word is searched in.';
+
+
+--
+-- Name: COLUMN recognition_word.purpose; Type: COMMENT; Schema: core; Owner: -
+--
+
+COMMENT ON COLUMN core.recognition_word.purpose IS 'What the word tells: exercise_start, answer_key_start, example_word, example_phrase, alternative_answer, bank_word_repeat, exercise_reference, picture, support_text, support_video, support_audio, scale_named or grammar_construction.';
+
+
+--
+-- Name: COLUMN recognition_word.phrase; Type: COMMENT; Schema: core; Owner: -
+--
+
+COMMENT ON COLUMN core.recognition_word.phrase IS 'The word or phrase, searched as a whole word without letter case.';
+
+
+--
+-- Name: COLUMN recognition_word.scale_id; Type: COMMENT; Schema: core; Owner: -
+--
+
+COMMENT ON COLUMN core.recognition_word.scale_id IS 'Scale the word names. Filled only for scale_named; NULL for the other purposes.';
+
+
+--
+-- Name: recognition_word_id_seq; Type: SEQUENCE; Schema: core; Owner: -
+--
+
+ALTER TABLE core.recognition_word ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME core.recognition_word_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
+
+
+--
 -- Name: revision_record; Type: TABLE; Schema: core; Owner: -
 --
 
@@ -4789,6 +4892,106 @@ COMMENT ON COLUMN core.summary_link.revoked_at IS 'Moment the link was revoked. 
 
 ALTER TABLE core.summary_link ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
     SEQUENCE NAME core.summary_link_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
+
+
+--
+-- Name: support_material; Type: TABLE; Schema: core; Owner: -
+--
+
+CREATE TABLE core.support_material (
+    id bigint NOT NULL,
+    parsing_run_id bigint NOT NULL,
+    kind text NOT NULL,
+    origin text NOT NULL,
+    title text,
+    content_text text,
+    address text,
+    source_page integer,
+    CONSTRAINT ck_support_material__kind CHECK ((kind = ANY (ARRAY['text'::text, 'video'::text, 'audio'::text]))),
+    CONSTRAINT ck_support_material__missing_has_only_a_title CHECK (((origin <> 'missing'::text) OR ((title IS NOT NULL) AND (content_text IS NULL) AND (address IS NULL)))),
+    CONSTRAINT ck_support_material__origin CHECK ((origin = ANY (ARRAY['document'::text, 'missing'::text, 'author'::text]))),
+    CONSTRAINT ck_support_material__page_from_the_document CHECK (((source_page IS NOT NULL) = (origin = 'document'::text))),
+    CONSTRAINT ck_support_material__source_page_positive CHECK ((source_page > 0)),
+    CONSTRAINT ck_support_material__text_or_address CHECK (((origin = 'missing'::text) OR (((content_text IS NOT NULL) = (kind = 'text'::text)) AND ((address IS NOT NULL) = (kind <> 'text'::text))))),
+    CONSTRAINT ck_support_material__texts_not_empty CHECK (((title <> ''::text) AND (content_text <> ''::text) AND (address <> ''::text)))
+);
+
+
+--
+-- Name: TABLE support_material; Type: COMMENT; Schema: core; Owner: -
+--
+
+COMMENT ON TABLE core.support_material IS 'Text, video or audio that an exercise rests on, kept once for the run of parsing that found it, however many exercises rest on it.';
+
+
+--
+-- Name: COLUMN support_material.id; Type: COMMENT; Schema: core; Owner: -
+--
+
+COMMENT ON COLUMN core.support_material.id IS 'Surrogate key.';
+
+
+--
+-- Name: COLUMN support_material.parsing_run_id; Type: COMMENT; Schema: core; Owner: -
+--
+
+COMMENT ON COLUMN core.support_material.parsing_run_id IS 'Run of parsing that found the supporting material or flagged it as missing; the material goes away with its runs.';
+
+
+--
+-- Name: COLUMN support_material.kind; Type: COMMENT; Schema: core; Owner: -
+--
+
+COMMENT ON COLUMN core.support_material.kind IS 'What the supporting material is: text, video or audio.';
+
+
+--
+-- Name: COLUMN support_material.origin; Type: COMMENT; Schema: core; Owner: -
+--
+
+COMMENT ON COLUMN core.support_material.origin IS 'Where it comes from: document (found in the document), missing (the instruction names it, parsing did not find it) or author (the author added a link).';
+
+
+--
+-- Name: COLUMN support_material.title; Type: COMMENT; Schema: core; Owner: -
+--
+
+COMMENT ON COLUMN core.support_material.title IS 'Name the document or the instruction gives it, for example Stephanie''s Story. Always filled when missing; NULL when it was found by its place right before the exercise and has no name.';
+
+
+--
+-- Name: COLUMN support_material.content_text; Type: COMMENT; Schema: core; Owner: -
+--
+
+COMMENT ON COLUMN core.support_material.content_text IS 'The text itself, as the document gives it. Filled for the kind text; NULL for video and audio and when missing.';
+
+
+--
+-- Name: COLUMN support_material.address; Type: COMMENT; Schema: core; Owner: -
+--
+
+COMMENT ON COLUMN core.support_material.address IS 'Address of the video or the audio; the file itself is not downloaded. Filled for video and audio; NULL for text and when missing.';
+
+
+--
+-- Name: COLUMN support_material.source_page; Type: COMMENT; Schema: core; Owner: -
+--
+
+COMMENT ON COLUMN core.support_material.source_page IS 'Page of the document where it was found. NULL when missing or added by the author.';
+
+
+--
+-- Name: support_material_id_seq; Type: SEQUENCE; Schema: core; Owner: -
+--
+
+ALTER TABLE core.support_material ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME core.support_material_id_seq
     START WITH 1
     INCREMENT BY 1
     NO MINVALUE
@@ -5696,6 +5899,14 @@ ALTER TABLE ONLY core.exercise_dependency
 
 
 --
+-- Name: exercise_support_material pk_exercise_support_material; Type: CONSTRAINT; Schema: core; Owner: -
+--
+
+ALTER TABLE ONLY core.exercise_support_material
+    ADD CONSTRAINT pk_exercise_support_material PRIMARY KEY (exercise_id, support_material_id);
+
+
+--
 -- Name: exercise_target_word pk_exercise_target_word; Type: CONSTRAINT; Schema: core; Owner: -
 --
 
@@ -5952,6 +6163,14 @@ ALTER TABLE ONLY core.pronunciation_variant
 
 
 --
+-- Name: recognition_word pk_recognition_word; Type: CONSTRAINT; Schema: core; Owner: -
+--
+
+ALTER TABLE ONLY core.recognition_word
+    ADD CONSTRAINT pk_recognition_word PRIMARY KEY (id);
+
+
+--
 -- Name: revision_record pk_revision_record; Type: CONSTRAINT; Schema: core; Owner: -
 --
 
@@ -6013,6 +6232,14 @@ ALTER TABLE ONLY core.study_group
 
 ALTER TABLE ONLY core.summary_link
     ADD CONSTRAINT pk_summary_link PRIMARY KEY (id);
+
+
+--
+-- Name: support_material pk_support_material; Type: CONSTRAINT; Schema: core; Owner: -
+--
+
+ALTER TABLE ONLY core.support_material
+    ADD CONSTRAINT pk_support_material PRIMARY KEY (id);
 
 
 --
@@ -6637,6 +6864,13 @@ CREATE INDEX ix_exercise_dependency__prerequisite_exercise ON core.exercise_depe
 
 
 --
+-- Name: ix_exercise_support_material__support_material; Type: INDEX; Schema: core; Owner: -
+--
+
+CREATE INDEX ix_exercise_support_material__support_material ON core.exercise_support_material USING btree (support_material_id);
+
+
+--
 -- Name: ix_exercise_target_word__word; Type: INDEX; Schema: core; Owner: -
 --
 
@@ -6987,6 +7221,13 @@ CREATE INDEX ix_summary_link__learning_link ON core.summary_link USING btree (le
 
 
 --
+-- Name: ix_support_material__parsing_run; Type: INDEX; Schema: core; Owner: -
+--
+
+CREATE INDEX ix_support_material__parsing_run ON core.support_material USING btree (parsing_run_id);
+
+
+--
 -- Name: ix_task_target_word__word; Type: INDEX; Schema: core; Owner: -
 --
 
@@ -7068,6 +7309,13 @@ CREATE UNIQUE INDEX uq_parsing_run__open ON core.parsing_run USING btree (materi
 --
 
 COMMENT ON INDEX core.uq_parsing_run__open IS 'At most one run of a material has no outcome yet; finished runs are kept in any number.';
+
+
+--
+-- Name: uq_recognition_word__phrase; Type: INDEX; Schema: core; Owner: -
+--
+
+CREATE UNIQUE INDEX uq_recognition_word__phrase ON core.recognition_word USING btree (language_id, purpose, lower(phrase));
 
 
 --
@@ -7382,6 +7630,22 @@ ALTER TABLE ONLY core.exercise_dependency
 
 ALTER TABLE ONLY core.exercise_dependency
     ADD CONSTRAINT fk_exercise_dependency__prerequisite_exercise FOREIGN KEY (prerequisite_exercise_id) REFERENCES core.exercise(id) ON DELETE CASCADE;
+
+
+--
+-- Name: exercise_support_material fk_exercise_support_material__exercise; Type: FK CONSTRAINT; Schema: core; Owner: -
+--
+
+ALTER TABLE ONLY core.exercise_support_material
+    ADD CONSTRAINT fk_exercise_support_material__exercise FOREIGN KEY (exercise_id) REFERENCES core.exercise(id) ON DELETE CASCADE;
+
+
+--
+-- Name: exercise_support_material fk_exercise_support_material__support_material; Type: FK CONSTRAINT; Schema: core; Owner: -
+--
+
+ALTER TABLE ONLY core.exercise_support_material
+    ADD CONSTRAINT fk_exercise_support_material__support_material FOREIGN KEY (support_material_id) REFERENCES core.support_material(id) ON DELETE CASCADE;
 
 
 --
@@ -7897,6 +8161,22 @@ ALTER TABLE ONLY core.pronunciation_variant
 
 
 --
+-- Name: recognition_word fk_recognition_word__language; Type: FK CONSTRAINT; Schema: core; Owner: -
+--
+
+ALTER TABLE ONLY core.recognition_word
+    ADD CONSTRAINT fk_recognition_word__language FOREIGN KEY (language_id) REFERENCES core.language(id) ON DELETE RESTRICT;
+
+
+--
+-- Name: recognition_word fk_recognition_word__scale; Type: FK CONSTRAINT; Schema: core; Owner: -
+--
+
+ALTER TABLE ONLY core.recognition_word
+    ADD CONSTRAINT fk_recognition_word__scale FOREIGN KEY (scale_id) REFERENCES core.scale(id) ON DELETE RESTRICT;
+
+
+--
 -- Name: revision_record fk_revision_record__learning_link; Type: FK CONSTRAINT; Schema: core; Owner: -
 --
 
@@ -7982,6 +8262,14 @@ ALTER TABLE ONLY core.study_group
 
 ALTER TABLE ONLY core.summary_link
     ADD CONSTRAINT fk_summary_link__learning_link FOREIGN KEY (learning_link_id) REFERENCES core.learning_link(id) ON DELETE CASCADE;
+
+
+--
+-- Name: support_material fk_support_material__parsing_run; Type: FK CONSTRAINT; Schema: core; Owner: -
+--
+
+ALTER TABLE ONLY core.support_material
+    ADD CONSTRAINT fk_support_material__parsing_run FOREIGN KEY (parsing_run_id) REFERENCES core.parsing_run(id) ON DELETE CASCADE;
 
 
 --
@@ -8440,6 +8728,15 @@ GRANT ALL ON TABLE core.exercise_dependency TO ilp_admin;
 
 
 --
+-- Name: TABLE exercise_support_material; Type: ACL; Schema: core; Owner: -
+--
+
+GRANT ALL ON TABLE core.exercise_support_material TO ilp_admin;
+GRANT SELECT ON TABLE core.exercise_support_material TO ilp_read;
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE core.exercise_support_material TO ilp_write;
+
+
+--
 -- Name: TABLE exercise_target_word; Type: ACL; Schema: core; Owner: -
 --
 
@@ -8779,6 +9076,15 @@ GRANT SELECT ON TABLE core.pronunciation_variant TO ilp_write;
 
 
 --
+-- Name: TABLE recognition_word; Type: ACL; Schema: core; Owner: -
+--
+
+GRANT ALL ON TABLE core.recognition_word TO ilp_admin;
+GRANT SELECT ON TABLE core.recognition_word TO ilp_read;
+GRANT SELECT ON TABLE core.recognition_word TO ilp_write;
+
+
+--
 -- Name: TABLE revision_record; Type: ACL; Schema: core; Owner: -
 --
 
@@ -8880,6 +9186,15 @@ GRANT SELECT(valid_until) ON TABLE core.summary_link TO ilp_read;
 --
 
 GRANT SELECT(revoked_at) ON TABLE core.summary_link TO ilp_read;
+
+
+--
+-- Name: TABLE support_material; Type: ACL; Schema: core; Owner: -
+--
+
+GRANT ALL ON TABLE core.support_material TO ilp_admin;
+GRANT SELECT ON TABLE core.support_material TO ilp_read;
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE core.support_material TO ilp_write;
 
 
 --

@@ -183,6 +183,104 @@ class ParsingTablesIT {
         assertThat(addedRunsOf(THE_FIRST_MATERIAL)).isEqualTo(1);
     }
 
+    @Test
+    void aSupportingMaterialHoldsWhatItsKindAndOriginNeed() {
+        Long run = anAddedRun();
+        String rule = "ck_support_material__text_or_address";
+        assertRejected(support(run, "'text'", "'document'", "NULL", "NULL", "NULL", "3"), rule);
+        assertRejected(support(run, "'video'", "'document'", "NULL", "'Some text'", "NULL", "3"), rule);
+        assertRejected(support(run, "'audio'", "'author'", "NULL", "NULL", "NULL", "NULL"), rule);
+        String page = "ck_support_material__page_from_the_document";
+        assertRejected(support(run, "'video'", "'document'", "NULL", "NULL", "'https://example.com/v'", "NULL"), page);
+        assertRejected(support(run, "'video'", "'author'", "NULL", "NULL", "'https://example.com/v'", "3"), page);
+        assertRejected(
+                support(run, "'text'", "'document'", "NULL", "'Some text'", "NULL", "0"),
+                "ck_support_material__source_page_positive");
+        assertRejected(
+                support(run, "'text'", "'document'", "''", "'Some text'", "NULL", "3"),
+                "ck_support_material__texts_not_empty");
+        // Every other rule holds for these two rows, so the refusal can come only from the list of values.
+        assertRejected(
+                support(run, "'picture'", "'document'", "NULL", "NULL", "'https://example.com/p'", "3"),
+                "ck_support_material__kind");
+        assertRejected(
+                support(run, "'text'", "'found'", "NULL", "'Some text'", "NULL", "NULL"),
+                "ck_support_material__origin");
+
+        owner.update(support(run, "'text'", "'document'", "NULL", "'Some text'", "NULL", "3"));
+        owner.update(support(run, "'video'", "'document'", "'A talk'", "NULL", "'https://example.com/v'", "4"));
+        owner.update(support(run, "'audio'", "'author'", "NULL", "NULL", "'https://example.com/a'", "NULL"));
+
+        assertThat(supportsOf(run)).isEqualTo(3);
+    }
+
+    @Test
+    void aMissingSupportingMaterialIsKnownOnlyByItsTitle() {
+        Long run = anAddedRun();
+        String rule = "ck_support_material__missing_has_only_a_title";
+        assertRejected(support(run, "'text'", "'missing'", "NULL", "NULL", "NULL", "NULL"), rule);
+        assertRejected(
+                support(run, "'text'", "'missing'", "'Stephanie''s Story'", "'Some text'", "NULL", "NULL"), rule);
+        assertRejected(
+                support(run, "'video'", "'missing'", "'A talk'", "NULL", "'https://example.com/v'", "NULL"), rule);
+
+        owner.update(support(run, "'text'", "'missing'", "'Stephanie''s Story'", "NULL", "NULL", "NULL"));
+
+        assertThat(supportsOf(run)).isEqualTo(1);
+    }
+
+    @Test
+    void anExerciseRestsOnASupportingMaterialOnceAndBothGoAwayWithTheMaterial() {
+        Long material = owner.queryForObject("""
+                INSERT INTO core.material (owner_user_id, name, file_location, file_size_bytes, page_count,
+                                           has_text_layer, study_language_id, processing_status, uploaded_at,
+                                           public_code)
+                SELECT owner_user_id, 'To be deleted', 'materials/to-be-deleted.pdf', 1000, 2, true,
+                       study_language_id, 'parsed', now(), 'PRSTBXDEK2'
+                  FROM core.material WHERE id = %s
+                RETURNING id
+                """.formatted(THE_FIRST_MATERIAL), Long.class);
+        try {
+            Long run = owner.queryForObject(
+                    runOf(String.valueOf(material), "'completed'", "'{}'") + " RETURNING id", Long.class);
+            Long exercise = owner.queryForObject("""
+                    INSERT INTO core.exercise (parsing_run_id, status, instruction_text, source_page, public_code)
+                    VALUES (?, 'draft', 'Read the passage below and answer the questions.', 1, 'PRSTBXEXR2')
+                    RETURNING id
+                    """, Long.class, run);
+            Long support = owner.queryForObject(
+                    support(run, "'text'", "'document'", "NULL", "'Some text'", "NULL", "1") + " RETURNING id",
+                    Long.class);
+            String link = "INSERT INTO core.exercise_support_material (exercise_id, support_material_id) VALUES ("
+                    + exercise + ", " + support + ")";
+            owner.update(link);
+            assertRejected(link, "pk_exercise_support_material");
+
+            owner.update("DELETE FROM core.material WHERE id = ?", material);
+
+            assertThat(rowsWhere("core.support_material", "id = " + support)).isZero();
+            assertThat(rowsWhere("core.exercise_support_material", "support_material_id = " + support))
+                    .isZero();
+            assertThat(rowsWhere("core.exercise", "id = " + exercise)).isZero();
+        } finally {
+            owner.update("DELETE FROM core.material WHERE id = ?", material);
+        }
+    }
+
+    @Test
+    void theApplicationWritesTheSupportingMaterialsAndTheReadingRoleOnlyReadsThem() {
+        for (String table : List.of("core.support_material", "core.exercise_support_material")) {
+            for (String action : List.of("SELECT", "INSERT", "UPDATE", "DELETE")) {
+                assertThat(mayDo("ilp_write", table, action))
+                        .as(table + " " + action)
+                        .isTrue();
+                assertThat(mayDo("ilp_read", table, action))
+                        .as(table + " " + action)
+                        .isEqualTo(action.equals("SELECT"));
+            }
+        }
+    }
+
     private static String runOf(String material, String outcome, String pages) {
         // A run with an outcome has finished; one without has not.
         String finishedAt = outcome.equals("NULL") ? "NULL" : ADDED_RUNS_START + " + interval '1 minute'";
@@ -201,6 +299,31 @@ class ParsingTablesIT {
                 "SELECT count(*) FROM core.parsing_run WHERE material_id = " + material + " AND started_at >= "
                         + ADDED_RUNS_START,
                 Integer.class);
+    }
+
+    private static Long anAddedRun() {
+        return owner.queryForObject(runOf(THE_FIRST_MATERIAL, "'completed'", "'{}'") + " RETURNING id", Long.class);
+    }
+
+    private static String support(
+            Long run, String kind, String origin, String title, String text, String address, String page) {
+        return """
+                INSERT INTO core.support_material (parsing_run_id, kind, origin, title, content_text, address,
+                                                   source_page)
+                VALUES (%s, %s, %s, %s, %s, %s, %s)
+                """.formatted(run, kind, origin, title, text, address, page);
+    }
+
+    private static Integer supportsOf(Long run) {
+        return rowsWhere("core.support_material", "parsing_run_id = " + run);
+    }
+
+    private static Integer rowsWhere(String table, String condition) {
+        return owner.queryForObject("SELECT count(*) FROM " + table + " WHERE " + condition, Integer.class);
+    }
+
+    private static Boolean mayDo(String role, String table, String action) {
+        return owner.queryForObject("SELECT has_table_privilege(?, ?, ?)", Boolean.class, role, table, action);
     }
 
     private static List<String> publicCodesOf(String table) {

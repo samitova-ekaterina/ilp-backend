@@ -173,3 +173,9 @@ databaseChangeLog:
   - include:
       file: migrations/0058_parsing_run_and_exercise_columns.sql
       relativeToChangelogFile: true
+  - include:
+      file: migrations/0059_catalogue_and_recognition_words.sql
+      relativeToChangelogFile: true
+  - include:
+      file: migrations/0060_support_material.sql
+      relativeToChangelogFile: true
