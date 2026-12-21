@@ -8,7 +8,7 @@ The rule behind this database is that a wrong row should be impossible to store,
 |---|---|---|---|
 | Primary key | 65, one per table | Every row can be addressed | `pk_answer` |
 | Foreign key | 127 | A row cannot point to something that does not exist | `fk_answer__task`: an answer always belongs to an existing task |
-| `NOT NULL` | 304 of 433 columns | A value that must be known is known | `answer.answered_at` |
+| `NOT NULL` | 305 of 434 columns | A value that must be known is known | `answer.answered_at` |
 | Unique constraint | 55 | What is unique by meaning stays unique | `uq_app_user__email` |
 | Partial unique index | 8 | Uniqueness that holds only for some rows | `uq_group_membership__active`: one open membership per learner and group |
 | Check constraint | 125 | Values and combinations of values make sense | `ck_homework__due_after_assigned` |
@@ -80,7 +80,7 @@ The structure is in the third normal form with four deliberate exceptions, each 
 | Where | What is repeated | Why it is safe |
 |---|---|---|
 | `pronunciation_choice.language_id`, `word_pronunciation.language_id` | The language of the pronunciation variant and of the word | The column takes part in composite foreign keys, so the database rejects a British variant attached to a Russian word. The repetition also makes "one choice per language" enforceable |
-| `exercise_support_material.parsing_run_id` | The run of parsing of the exercise and of the supporting material | Both foreign keys of the link take the column together with the exercise and with the supporting material, so the database refuses a link between an exercise and a supporting material of two different runs, also of the same document |
+| `exercise_support_material.parsing_run_id`, `exercise_dependency.parsing_run_id` | The run of parsing of the two linked rows | Both foreign keys of each link take the column together with the row they point to, so the database refuses a link between a supporting material and an exercise, or a dependency between two exercises, of two different runs, also of the same document |
 | `stats.statistics_event` | Exercise type, scale and level at the moment of the event | An event is a snapshot. It must keep the level the learner had then, and it must not refer to the learning link at all |
 | `stats.mv_statistics_summary` | Aggregates of the events | A materialized view is derived data by definition and is rebuilt from the events |
 

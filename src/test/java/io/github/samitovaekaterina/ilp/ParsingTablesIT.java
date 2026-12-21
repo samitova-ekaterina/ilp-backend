@@ -290,6 +290,36 @@ class ParsingTablesIT {
     }
 
     @Test
+    void anExerciseDependsOnlyOnAnExerciseOfItsOwnRunAndTheDependenciesThatExistedGotTheirRun() {
+        assertThat(rowsWhere(
+                        "core.exercise_dependency d",
+                        "d.parsing_run_id = (SELECT e.parsing_run_id FROM core.exercise e"
+                                + " WHERE e.id = d.dependent_exercise_id)"))
+                .isEqualTo(rowsWhere("core.exercise_dependency", "true"))
+                .isPositive();
+        Long exerciseRun = owner.queryForObject(
+                "SELECT min(id) FROM core.parsing_run WHERE material_id = " + THE_FIRST_MATERIAL, Long.class);
+        Long prerequisite = owner.queryForObject(
+                "SELECT min(id) FROM core.exercise WHERE parsing_run_id = ?", Long.class, exerciseRun);
+        Long laterRunOfTheSameDocument = anAddedRun();
+        Long runOfAnotherDocument =
+                owner.queryForObject(runOf(THE_LAST_MATERIAL, "'completed'", "'{}'") + " RETURNING id", Long.class);
+
+        for (Long run : List.of(laterRunOfTheSameDocument, runOfAnotherDocument)) {
+            Long dependent = owner.queryForObject(
+                    """
+                    INSERT INTO core.exercise (parsing_run_id, status, instruction_text, source_page, public_code)
+                    VALUES (?, 'draft', 'Use the words from Exercise 3.', 1, ?)
+                    RETURNING id
+                    """, Long.class, run, run.equals(laterRunOfTheSameDocument) ? "PRSTBXDEP2" : "PRSTBXDEP3");
+            // Named with either run, the dependency misses one of its two exercises.
+            assertRejected(
+                    dependency(dependent, prerequisite, exerciseRun), "fk_exercise_dependency__dependent_exercise");
+            assertRejected(dependency(dependent, prerequisite, run), "fk_exercise_dependency__prerequisite_exercise");
+        }
+    }
+
+    @Test
     void aMaterialKeepsTheMomentItsRightsWereConfirmedAndTheMaterialsThatExistedGotTheirUploadTime() {
         assertThat(rowsWhere("core.material", "rights_confirmed_at = uploaded_at"))
                 .isEqualTo(5);
@@ -343,6 +373,11 @@ class ParsingTablesIT {
                                                    source_page)
                 VALUES (%s, %s, %s, %s, %s, %s, %s)
                 """.formatted(run, kind, origin, title, text, address, page);
+    }
+
+    private static String dependency(Long dependent, Long prerequisite, Long run) {
+        return "INSERT INTO core.exercise_dependency (dependent_exercise_id, prerequisite_exercise_id, parsing_run_id)"
+                + " VALUES (%s, %s, %s)".formatted(dependent, prerequisite, run);
     }
 
     private static String link(Long exercise, Long support, Long run) {

@@ -12,7 +12,7 @@ The project is a diploma project at the European Humanities University, academic
 
 | Path | What it is |
 |---|---|
-| [`src/main/resources/db/changelog/migrations/`](src/main/resources/db/changelog/migrations/) | 61 Liquibase migrations in plain SQL: structure, reference data, roles, test data, indexes, views, functions and procedures |
+| [`src/main/resources/db/changelog/migrations/`](src/main/resources/db/changelog/migrations/) | 62 Liquibase migrations in plain SQL: structure, reference data, roles, test data, indexes, views, functions and procedures |
 | [`src/main/resources/db/changelog/db.changelog-master.yaml`](src/main/resources/db/changelog/db.changelog-master.yaml) | The order in which the migrations are applied |
 | [`docs/database/`](docs/database/) | The documentation of the database; start with its [README](docs/database/README.md) |
 | [`docs/database/data-dictionary.md`](docs/database/data-dictionary.md) | The data dictionary: every table and column |
@@ -52,7 +52,7 @@ The steps assume PostgreSQL 17 and Liquibase 5 are installed. Neither the addres
    liquibase update
    ```
 
-   On an empty database the expected summary is `Run: 166, Previously run: 0`.
+   On an empty database the expected summary is `Run: 167, Previously run: 0`.
 
 3. To deploy without the test data, exclude the changesets marked with the context `test`:
 
@@ -60,7 +60,7 @@ The steps assume PostgreSQL 17 and Liquibase 5 are installed. Neither the addres
    liquibase update --context-filter="!test"
    ```
 
-   The expected summary is `Run: 158` and `Filtered out: 8`.
+   The expected summary is `Run: 159` and `Filtered out: 8`.
 
 4. Create the account of the application outside the repository and give it the writing role only:
 

@@ -1611,6 +1611,7 @@ CREATE TABLE core.exercise_dependency (
     id bigint NOT NULL,
     dependent_exercise_id bigint NOT NULL,
     prerequisite_exercise_id bigint NOT NULL,
+    parsing_run_id bigint NOT NULL,
     CONSTRAINT ck_exercise_dependency__different_exercises CHECK ((dependent_exercise_id <> prerequisite_exercise_id))
 );
 
@@ -1641,6 +1642,13 @@ COMMENT ON COLUMN core.exercise_dependency.dependent_exercise_id IS 'Exercise th
 --
 
 COMMENT ON COLUMN core.exercise_dependency.prerequisite_exercise_id IS 'Exercise it depends on.';
+
+
+--
+-- Name: COLUMN exercise_dependency.parsing_run_id; Type: COMMENT; Schema: core; Owner: -
+--
+
+COMMENT ON COLUMN core.exercise_dependency.parsing_run_id IS 'Run of parsing of both exercises, repeated so that the database refuses a dependency across two runs.';
 
 
 --
@@ -7654,7 +7662,7 @@ ALTER TABLE ONLY core.exercise
 --
 
 ALTER TABLE ONLY core.exercise_dependency
-    ADD CONSTRAINT fk_exercise_dependency__dependent_exercise FOREIGN KEY (dependent_exercise_id) REFERENCES core.exercise(id) ON DELETE CASCADE;
+    ADD CONSTRAINT fk_exercise_dependency__dependent_exercise FOREIGN KEY (dependent_exercise_id, parsing_run_id) REFERENCES core.exercise(id, parsing_run_id) ON DELETE CASCADE;
 
 
 --
@@ -7662,7 +7670,7 @@ ALTER TABLE ONLY core.exercise_dependency
 --
 
 ALTER TABLE ONLY core.exercise_dependency
-    ADD CONSTRAINT fk_exercise_dependency__prerequisite_exercise FOREIGN KEY (prerequisite_exercise_id) REFERENCES core.exercise(id) ON DELETE CASCADE;
+    ADD CONSTRAINT fk_exercise_dependency__prerequisite_exercise FOREIGN KEY (prerequisite_exercise_id, parsing_run_id) REFERENCES core.exercise(id, parsing_run_id) ON DELETE CASCADE;
 
 
 --

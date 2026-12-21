@@ -1,6 +1,6 @@
 # Data dictionary
 
-This file is generated from the database catalogue after all migrations (`0001`-`0061`) by the program in [`tools/database-docs`](../../tools/database-docs/README.md): it writes the sections of the tables, while the text above them and the introductions of the blocks are written by hand. Table and column descriptions are the comments stored in the database itself (`COMMENT ON`), so the dictionary and the database cannot drift apart: when a migration changes a comment, the dictionary is regenerated with `./gradlew databaseDocs`.
+This file is generated from the database catalogue after all migrations (`0001`-`0062`) by the program in [`tools/database-docs`](../../tools/database-docs/README.md): it writes the sections of the tables, while the text above them and the introductions of the blocks are written by hand. Table and column descriptions are the comments stored in the database itself (`COMMENT ON`), so the dictionary and the database cannot drift apart: when a migration changes a comment, the dictionary is regenerated with `./gradlew databaseDocs`.
 
 The database has 65 tables in two schemas: `core` (64 tables: operational data and the two service tables of the session library) and `stats` (1 table, anonymous statistics). Views, functions and procedures are described in [database-objects.md](database-objects.md).
 
@@ -913,15 +913,16 @@ Dependency between exercises: one exercise relies on another.
 | Column | Type | Null | Key | Description |
 |---|---|---|---|---|
 | `id` | bigint, identity | no | PK | Surrogate key. |
-| `dependent_exercise_id` | bigint | no | FK → `core.exercise`, on delete CASCADE | Exercise that depends on another one. |
-| `prerequisite_exercise_id` | bigint | no | FK → `core.exercise`, on delete CASCADE | Exercise it depends on. |
+| `dependent_exercise_id` | bigint | no | FK part → `core.exercise` | Exercise that depends on another one. |
+| `prerequisite_exercise_id` | bigint | no | FK part → `core.exercise` | Exercise it depends on. |
+| `parsing_run_id` | bigint | no | FK part → `core.exercise`; FK part → `core.exercise` | Run of parsing of both exercises, repeated so that the database refuses a dependency across two runs. |
 
 Constraints:
 
 - `pk_exercise_dependency`: `PRIMARY KEY (id)`
 - `uq_exercise_dependency__pair`: `UNIQUE (dependent_exercise_id, prerequisite_exercise_id)`
-- `fk_exercise_dependency__dependent_exercise`: `FOREIGN KEY (dependent_exercise_id) REFERENCES core.exercise(id) ON DELETE CASCADE`
-- `fk_exercise_dependency__prerequisite_exercise`: `FOREIGN KEY (prerequisite_exercise_id) REFERENCES core.exercise(id) ON DELETE CASCADE`
+- `fk_exercise_dependency__dependent_exercise`: `FOREIGN KEY (dependent_exercise_id, parsing_run_id) REFERENCES core.exercise(id, parsing_run_id) ON DELETE CASCADE`
+- `fk_exercise_dependency__prerequisite_exercise`: `FOREIGN KEY (prerequisite_exercise_id, parsing_run_id) REFERENCES core.exercise(id, parsing_run_id) ON DELETE CASCADE`
 - `ck_exercise_dependency__different_exercises`: `CHECK ((dependent_exercise_id <> prerequisite_exercise_id))`
 
 Indexes besides those behind the constraints:
