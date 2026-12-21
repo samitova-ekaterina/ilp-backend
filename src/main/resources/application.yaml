@@ -81,6 +81,11 @@ ilp:
       base-url: https://api.brevo.com/v3
       connect-timeout: 2s
       read-timeout: 5s
+  storage:
+    # Where uploaded files lie: disk is a folder on the computer that runs the application.
+    kind: ${ILP_STORAGE_KIND:disk}
+    disk:
+      folder: ${ILP_STORAGE_FOLDER:${java.io.tmpdir}/ilp-files}
 springdoc:
   default-produces-media-type: application/json
 logging:

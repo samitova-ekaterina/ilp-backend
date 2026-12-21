@@ -1,0 +1,87 @@
+package io.github.samitovaekaterina.ilp.storage.disk;
+
+import io.github.samitovaekaterina.ilp.storage.service.FileKind;
+import io.github.samitovaekaterina.ilp.storage.service.FileStorage;
+import io.github.samitovaekaterina.ilp.storage.service.StorageException;
+import io.github.samitovaekaterina.ilp.storage.service.StoredFileNotFoundException;
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.file.Files;
+import java.nio.file.NoSuchFileException;
+import java.nio.file.Path;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.core.io.Resource;
+
+/** Keeps files in a folder on disk: for the computer of a developer and for tests. */
+public class DiskFileStorage implements FileStorage {
+
+    private static final Logger log = LoggerFactory.getLogger(DiskFileStorage.class);
+
+    private final Path folder;
+
+    /** Creates the folder when it is not there yet. */
+    public DiskFileStorage(Path folder) {
+        this.folder = folder;
+        try {
+            Files.createDirectories(folder);
+        } catch (IOException e) {
+            throw new StorageException("The folder of the file storage could not be created: " + folder, e);
+        }
+    }
+
+    @Override
+    public String put(FileKind kind, Resource content) {
+        String key = kind.newKey();
+        Path file = folder.resolve(key);
+        try (InputStream bytes = content.getInputStream()) {
+            Files.createDirectories(file.getParent());
+            Files.copy(bytes, file);
+            return key;
+        } catch (IOException e) {
+            deleteThePart(file);
+            throw new StorageException("A file could not be stored", e);
+        }
+    }
+
+    @Override
+    public InputStream open(String key) {
+        FileKind.requireKey(key);
+        try {
+            return Files.newInputStream(folder.resolve(key));
+        } catch (NoSuchFileException e) {
+            throw new StoredFileNotFoundException(key, e);
+        } catch (IOException e) {
+            throw new StorageException("The stored file " + key + " could not be opened", e);
+        }
+    }
+
+    @Override
+    public void delete(String key) {
+        FileKind.requireKey(key);
+        try {
+            Files.deleteIfExists(folder.resolve(key));
+        } catch (IOException e) {
+            throw new StorageException("The stored file " + key + " could not be deleted", e);
+        }
+    }
+
+    @Override
+    public void checkAccess() {
+        if (!Files.isDirectory(folder)) {
+            throw new StorageException("The folder of the file storage is missing: " + folder);
+        }
+        if (!Files.isWritable(folder)) {
+            throw new StorageException("The folder of the file storage cannot be written to: " + folder);
+        }
+    }
+
+    // The key of a file cut in the middle is known to nobody, so nobody else would ever delete the part.
+    private static void deleteThePart(Path file) {
+        try {
+            Files.deleteIfExists(file);
+        } catch (IOException e) {
+            log.warn("A part of a file that was not stored could not be deleted: {}", file);
+        }
+    }
+}

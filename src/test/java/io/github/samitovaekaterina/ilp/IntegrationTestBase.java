@@ -2,6 +2,10 @@ package io.github.samitovaekaterina.ilp;
 
 import io.github.samitovaekaterina.ilp.mail.TestMailConfiguration;
 import io.github.samitovaekaterina.ilp.users.TestLeakedPasswordConfiguration;
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import org.junit.jupiter.api.Tag;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
@@ -19,6 +23,7 @@ public abstract class IntegrationTestBase {
 
     private static TestDatabase database;
     private static String applicationPassword;
+    private static Path storageFolder;
 
     @DynamicPropertySource
     static void connectToTheContainer(DynamicPropertyRegistry registry) {
@@ -28,6 +33,9 @@ public abstract class IntegrationTestBase {
         registry.add("spring.liquibase.password", started::ownerPassword);
         // Without the address of the front end the letters with a link would not be written at all.
         registry.add("ilp.links.screen-address", () -> "https://ilp.test");
+        // Even when a developer has the variables of a real storage set, the tests keep their files on this computer.
+        registry.add("ilp.storage.kind", () -> "disk");
+        registry.add("ilp.storage.disk.folder", () -> storageFolder().toString());
     }
 
     /** For a test that prepares reference data: the account of the application may not change it. */
@@ -42,5 +50,18 @@ public abstract class IntegrationTestBase {
             applicationPassword = database.createApplicationAccount();
         }
         return database;
+    }
+
+    // A new folder for every run, inside the build folder: a clean build deletes it with everything else.
+    private static synchronized Path storageFolder() {
+        if (storageFolder == null) {
+            try {
+                Path parent = Files.createDirectories(Path.of("build", "tmp", "stored-files"));
+                storageFolder = Files.createTempDirectory(parent, "run-").toAbsolutePath();
+            } catch (IOException e) {
+                throw new UncheckedIOException(e);
+            }
+        }
+        return storageFolder;
     }
 }
