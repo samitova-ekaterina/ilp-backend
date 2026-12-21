@@ -8,10 +8,10 @@ The rule behind this database is that a wrong row should be impossible to store,
 |---|---|---|---|
 | Primary key | 65, one per table | Every row can be addressed | `pk_answer` |
 | Foreign key | 127 | A row cannot point to something that does not exist | `fk_answer__task`: an answer always belongs to an existing task |
-| `NOT NULL` | 303 of 432 columns | A value that must be known is known | `answer.answered_at` |
-| Unique constraint | 53 | What is unique by meaning stays unique | `uq_app_user__email` |
+| `NOT NULL` | 304 of 433 columns | A value that must be known is known | `answer.answered_at` |
+| Unique constraint | 55 | What is unique by meaning stays unique | `uq_app_user__email` |
 | Partial unique index | 8 | Uniqueness that holds only for some rows | `uq_group_membership__active`: one open membership per learner and group |
-| Check constraint | 124 | Values and combinations of values make sense | `ck_homework__due_after_assigned` |
+| Check constraint | 125 | Values and combinations of values make sense | `ck_homework__due_after_assigned` |
 
 ### Empty values have a meaning
 
@@ -39,7 +39,7 @@ Many rules concern a combination of columns, and these are the ones an applicati
 | Active time is not longer than response time | `ck_answer__active_time_within_response` | An impossible measurement |
 | The ease factor does not fall below 1.30 and the interval below one day | `ck_revision_record__ease_min`, `ck_revision_record__interval_positive` | A broken state of spaced repetition |
 | Only a run of parsing that completed has the list of pages without text, and the list holds only page numbers above zero | `ck_parsing_run__pages_without_text_when_completed`, `ck_parsing_run__pages_without_text_positive` | A list on a run that is still going or broke, read as "every page has text", or a page 0 or an empty element in the list |
-| A supporting material holds what its kind and origin need: a text has its text, a video or an audio its address, one that was not found only its name; only one found in the document has a page | `ck_support_material__text_or_address`, `ck_support_material__missing_has_only_a_title`, `ck_support_material__page_from_the_document` | A video without an address shown to a learner, or a missing material that pretends to have content |
+| A supporting material holds what its kind and origin need: a text has its text, a video or an audio its address, one that was not found only its name; only one found in the document has a page; the author adds only a link to a video or an audio | `ck_support_material__text_or_address`, `ck_support_material__missing_has_only_a_title`, `ck_support_material__page_from_the_document`, `ck_support_material__author_gives_a_link` | A video without an address shown to a learner, a missing material that pretends to have content, or a text in the place of the link the author was to add |
 | Only a word that names a scale has a scale | `ck_recognition_word__scale_when_named` | A word of parsing that would also change the scales of an exercise |
 
 ### Uniqueness that depends on a condition
@@ -75,11 +75,12 @@ In everyday work nothing is deleted at all: an exercise is archived or excluded,
 
 ### Values repeated on purpose
 
-The structure is in the third normal form with three deliberate exceptions, each guarded so that the copies cannot diverge or are not meant to stay equal.
+The structure is in the third normal form with four deliberate exceptions, each guarded so that the copies cannot diverge or are not meant to stay equal.
 
 | Where | What is repeated | Why it is safe |
 |---|---|---|
 | `pronunciation_choice.language_id`, `word_pronunciation.language_id` | The language of the pronunciation variant and of the word | The column takes part in composite foreign keys, so the database rejects a British variant attached to a Russian word. The repetition also makes "one choice per language" enforceable |
+| `exercise_support_material.parsing_run_id` | The run of parsing of the exercise and of the supporting material | Both foreign keys of the link take the column together with the exercise and with the supporting material, so the database refuses a link between an exercise and a supporting material of two different runs, also of the same document |
 | `stats.statistics_event` | Exercise type, scale and level at the moment of the event | An event is a snapshot. It must keep the level the learner had then, and it must not refer to the learning link at all |
 | `stats.mv_statistics_summary` | Aggregates of the events | A materialized view is derived data by definition and is rebuilt from the events |
 

@@ -1677,7 +1677,8 @@ ALTER TABLE core.exercise ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
 
 CREATE TABLE core.exercise_support_material (
     exercise_id bigint NOT NULL,
-    support_material_id bigint NOT NULL
+    support_material_id bigint NOT NULL,
+    parsing_run_id bigint NOT NULL
 );
 
 
@@ -1700,6 +1701,13 @@ COMMENT ON COLUMN core.exercise_support_material.exercise_id IS 'The exercise.';
 --
 
 COMMENT ON COLUMN core.exercise_support_material.support_material_id IS 'The supporting material the exercise rests on.';
+
+
+--
+-- Name: COLUMN exercise_support_material.parsing_run_id; Type: COMMENT; Schema: core; Owner: -
+--
+
+COMMENT ON COLUMN core.exercise_support_material.parsing_run_id IS 'Run of parsing of both the exercise and the supporting material, repeated so that the database refuses a link across two runs.';
 
 
 --
@@ -4921,6 +4929,7 @@ CREATE TABLE core.support_material (
     content_text text,
     address text,
     source_page integer,
+    CONSTRAINT ck_support_material__author_gives_a_link CHECK (((origin <> 'author'::text) OR (kind <> 'text'::text))),
     CONSTRAINT ck_support_material__kind CHECK ((kind = ANY (ARRAY['text'::text, 'video'::text, 'audio'::text]))),
     CONSTRAINT ck_support_material__missing_has_only_a_title CHECK (((origin <> 'missing'::text) OR ((title IS NOT NULL) AND (content_text IS NULL) AND (address IS NULL)))),
     CONSTRAINT ck_support_material__origin CHECK ((origin = ANY (ARRAY['document'::text, 'missing'::text, 'author'::text]))),
@@ -4963,7 +4972,7 @@ COMMENT ON COLUMN core.support_material.kind IS 'What the supporting material is
 -- Name: COLUMN support_material.origin; Type: COMMENT; Schema: core; Owner: -
 --
 
-COMMENT ON COLUMN core.support_material.origin IS 'Where it comes from: document (found in the document), missing (the instruction names it, parsing did not find it) or author (the author added a link).';
+COMMENT ON COLUMN core.support_material.origin IS 'Where it comes from: document (found in the document), missing (the instruction names it, parsing did not find it) or author (the author added a link to a video or an audio).';
 
 
 --
@@ -6379,6 +6388,14 @@ ALTER TABLE ONLY core.error_type
 
 
 --
+-- Name: exercise uq_exercise__id_parsing_run; Type: CONSTRAINT; Schema: core; Owner: -
+--
+
+ALTER TABLE ONLY core.exercise
+    ADD CONSTRAINT uq_exercise__id_parsing_run UNIQUE (id, parsing_run_id);
+
+
+--
 -- Name: exercise uq_exercise__public_code; Type: CONSTRAINT; Schema: core; Owner: -
 --
 
@@ -6664,6 +6681,14 @@ ALTER TABLE ONLY core.study_group
 
 ALTER TABLE ONLY core.summary_link
     ADD CONSTRAINT uq_summary_link__code UNIQUE (code);
+
+
+--
+-- Name: support_material uq_support_material__id_parsing_run; Type: CONSTRAINT; Schema: core; Owner: -
+--
+
+ALTER TABLE ONLY core.support_material
+    ADD CONSTRAINT uq_support_material__id_parsing_run UNIQUE (id, parsing_run_id);
 
 
 --
@@ -7645,7 +7670,7 @@ ALTER TABLE ONLY core.exercise_dependency
 --
 
 ALTER TABLE ONLY core.exercise_support_material
-    ADD CONSTRAINT fk_exercise_support_material__exercise FOREIGN KEY (exercise_id) REFERENCES core.exercise(id) ON DELETE CASCADE;
+    ADD CONSTRAINT fk_exercise_support_material__exercise FOREIGN KEY (exercise_id, parsing_run_id) REFERENCES core.exercise(id, parsing_run_id) ON DELETE CASCADE;
 
 
 --
@@ -7653,7 +7678,7 @@ ALTER TABLE ONLY core.exercise_support_material
 --
 
 ALTER TABLE ONLY core.exercise_support_material
-    ADD CONSTRAINT fk_exercise_support_material__support_material FOREIGN KEY (support_material_id) REFERENCES core.support_material(id) ON DELETE CASCADE;
+    ADD CONSTRAINT fk_exercise_support_material__support_material FOREIGN KEY (support_material_id, parsing_run_id) REFERENCES core.support_material(id, parsing_run_id) ON DELETE CASCADE;
 
 
 --

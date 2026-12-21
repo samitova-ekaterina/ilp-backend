@@ -199,6 +199,10 @@ class ParsingTablesIT {
         assertRejected(
                 support(run, "'text'", "'document'", "''", "'Some text'", "NULL", "3"),
                 "ck_support_material__texts_not_empty");
+        // A text with its text and no page holds every other rule: only the rule of the author refuses it.
+        assertRejected(
+                support(run, "'text'", "'author'", "NULL", "'Some text'", "NULL", "NULL"),
+                "ck_support_material__author_gives_a_link");
         // Every other rule holds for these two rows, so the refusal can come only from the list of values.
         assertRejected(
                 support(run, "'picture'", "'document'", "NULL", "NULL", "'https://example.com/p'", "3"),
@@ -251,10 +255,8 @@ class ParsingTablesIT {
             Long support = owner.queryForObject(
                     support(run, "'text'", "'document'", "NULL", "'Some text'", "NULL", "1") + " RETURNING id",
                     Long.class);
-            String link = "INSERT INTO core.exercise_support_material (exercise_id, support_material_id) VALUES ("
-                    + exercise + ", " + support + ")";
-            owner.update(link);
-            assertRejected(link, "pk_exercise_support_material");
+            owner.update(link(exercise, support, run));
+            assertRejected(link(exercise, support, run), "pk_exercise_support_material");
 
             owner.update("DELETE FROM core.material WHERE id = ?", material);
 
@@ -264,6 +266,26 @@ class ParsingTablesIT {
             assertThat(rowsWhere("core.exercise", "id = " + exercise)).isZero();
         } finally {
             owner.update("DELETE FROM core.material WHERE id = ?", material);
+        }
+    }
+
+    @Test
+    void anExerciseRestsOnlyOnWhatItsOwnRunFoundEvenInAnotherRunOfTheSameDocument() {
+        Long exerciseRun = owner.queryForObject(
+                "SELECT min(id) FROM core.parsing_run WHERE material_id = " + THE_FIRST_MATERIAL, Long.class);
+        Long exercise = owner.queryForObject(
+                "SELECT min(id) FROM core.exercise WHERE parsing_run_id = ?", Long.class, exerciseRun);
+        Long laterRunOfTheSameDocument = anAddedRun();
+        Long runOfAnotherDocument =
+                owner.queryForObject(runOf(THE_LAST_MATERIAL, "'completed'", "'{}'") + " RETURNING id", Long.class);
+
+        for (Long run : List.of(laterRunOfTheSameDocument, runOfAnotherDocument)) {
+            Long support = owner.queryForObject(
+                    support(run, "'text'", "'document'", "NULL", "'Some text'", "NULL", "1") + " RETURNING id",
+                    Long.class);
+            // Named with either run, the link misses one of its two sides.
+            assertRejected(link(exercise, support, exerciseRun), "fk_exercise_support_material__support_material");
+            assertRejected(link(exercise, support, run), "fk_exercise_support_material__exercise");
         }
     }
 
@@ -321,6 +343,11 @@ class ParsingTablesIT {
                                                    source_page)
                 VALUES (%s, %s, %s, %s, %s, %s, %s)
                 """.formatted(run, kind, origin, title, text, address, page);
+    }
+
+    private static String link(Long exercise, Long support, Long run) {
+        return "INSERT INTO core.exercise_support_material (exercise_id, support_material_id, parsing_run_id)"
+                + " VALUES (%s, %s, %s)".formatted(exercise, support, run);
     }
 
     private static Integer supportsOf(Long run) {

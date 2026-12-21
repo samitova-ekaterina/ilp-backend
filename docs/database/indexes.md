@@ -19,6 +19,7 @@ No index was added "just in case" on text, dates or flags.
 | Foreign keys in the database | 127 |
 | Already served by the index of a primary key or a unique constraint whose first column is the foreign key | 24 |
 | Indexed by an `ix_` index | 70 |
+| Served by a unique index besides the constraints whose first column is the foreign key: `uq_recognition_word__phrase` serves `recognition_word.language_id` | 1 |
 | Left without an index on purpose: references to reference tables | 32 |
 | Indexes for queries | 8 |
 | All `ix_` indexes | 77 |
@@ -70,6 +71,7 @@ Indexes are the part of a database most worth revisiting with real data. When th
 | `core.exercise` | `ix_exercise__source_exercise` | `source_exercise_id` | `core.exercise` |
 | `core.exercise` | `ix_exercise__topic` | `topic_id` | `core.topic` |
 | `core.exercise_dependency` | `ix_exercise_dependency__prerequisite_exercise` | `prerequisite_exercise_id` | `core.exercise` |
+| `core.exercise_support_material` | `ix_exercise_support_material__support_material` | `support_material_id` | `core.support_material` |
 | `core.exercise_target_word` | `ix_exercise_target_word__word` | `word_id` | `core.word` |
 | `core.export_request` | `ix_export_request__app_user` | `app_user_id` | `core.app_user` |
 | `core.export_request` | `ix_export_request__learning_link` | `learning_link_id` | `core.learning_link` |
@@ -116,6 +118,7 @@ Indexes are the part of a database most worth revisiting with real data. When th
 | `stats.statistics_event` | `ix_statistics_event__topic` | `topic_id` | `core.topic` |
 | `core.study_group` | `ix_study_group__teacher_user` | `teacher_user_id` | `core.app_user` |
 | `core.summary_link` | `ix_summary_link__learning_link` | `learning_link_id` | `core.learning_link` |
+| `core.support_material` | `ix_support_material__parsing_run` | `parsing_run_id` | `core.parsing_run` |
 | `core.task_target_word` | `ix_task_target_word__word` | `word_id` | `core.word` |
 | `core.topic_priority` | `ix_topic_priority__learning_link` | `learning_link_id` | `core.learning_link` |
 | `core.topic_priority` | `ix_topic_priority__topic` | `topic_id` | `core.topic` |

@@ -5,8 +5,16 @@
 -- In a schema of a type a key is named twice: as a key and as a string in a list required, so both are renamed.
 CREATE FUNCTION pg_temp.renamed(p_value jsonb, p_names jsonb, p_in_schema boolean, p_key text) RETURNS jsonb
 LANGUAGE plpgsql IMMUTABLE AS $$
+DECLARE
+    v_name text;
 BEGIN
     IF jsonb_typeof(p_value) = 'object' THEN
+        -- Two keys of one object that would get one name would keep one value: the change stops instead.
+        SELECT coalesce(p_names ->> e.key, e.key) INTO v_name
+          FROM jsonb_each(p_value) e GROUP BY 1 HAVING count(*) > 1 LIMIT 1;
+        IF v_name IS NOT NULL THEN
+            RAISE EXCEPTION 'Two keys of one object would get the name %', v_name;
+        END IF;
         RETURN coalesce((SELECT jsonb_object_agg(coalesce(p_names ->> e.key, e.key),
                                                  pg_temp.renamed(e.value, p_names, p_in_schema, e.key))
                            FROM jsonb_each(p_value) e), '{}'::jsonb);
@@ -59,8 +67,16 @@ END
 $check$;
 --rollback CREATE FUNCTION pg_temp.renamed(p_value jsonb, p_names jsonb, p_in_schema boolean, p_key text) RETURNS jsonb
 --rollback LANGUAGE plpgsql IMMUTABLE AS $$
+--rollback DECLARE
+--rollback     v_name text;
 --rollback BEGIN
 --rollback     IF jsonb_typeof(p_value) = 'object' THEN
+--rollback         -- Two keys of one object that would get one name would keep one value: the change stops instead.
+--rollback         SELECT coalesce(p_names ->> e.key, e.key) INTO v_name
+--rollback           FROM jsonb_each(p_value) e GROUP BY 1 HAVING count(*) > 1 LIMIT 1;
+--rollback         IF v_name IS NOT NULL THEN
+--rollback             RAISE EXCEPTION 'Two keys of one object would get the name %', v_name;
+--rollback         END IF;
 --rollback         RETURN coalesce((SELECT jsonb_object_agg(coalesce(p_names ->> e.key, e.key),
 --rollback                                                  pg_temp.renamed(e.value, p_names, p_in_schema, e.key))
 --rollback                            FROM jsonb_each(p_value) e), '{}'::jsonb);

@@ -863,6 +863,7 @@ Exercise extracted from a material. Consists of tasks.
 Constraints:
 
 - `pk_exercise`: `PRIMARY KEY (id)`
+- `uq_exercise__id_parsing_run`: `UNIQUE (id, parsing_run_id)`
 - `uq_exercise__public_code`: `UNIQUE (public_code)`
 - `fk_exercise__exercise_type`: `FOREIGN KEY (exercise_type_id) REFERENCES core.exercise_type(id) ON DELETE RESTRICT`
 - `fk_exercise__parsing_run`: `FOREIGN KEY (parsing_run_id) REFERENCES core.parsing_run(id) ON DELETE CASCADE`
@@ -972,7 +973,7 @@ Text, video or audio that an exercise rests on, kept once for the run of parsing
 | `id` | bigint, identity | no | PK | Surrogate key. |
 | `parsing_run_id` | bigint | no | FK → `core.parsing_run`, on delete CASCADE | Run of parsing that found the supporting material or flagged it as missing; the material goes away with its runs. |
 | `kind` | text | no |  | What the supporting material is: text, video or audio. |
-| `origin` | text | no |  | Where it comes from: document (found in the document), missing (the instruction names it, parsing did not find it) or author (the author added a link). |
+| `origin` | text | no |  | Where it comes from: document (found in the document), missing (the instruction names it, parsing did not find it) or author (the author added a link to a video or an audio). |
 | `title` | text | yes |  | Name the document or the instruction gives it, for example Stephanie's Story. Always filled when missing; NULL when it was found by its place right before the exercise and has no name. |
 | `content_text` | text | yes |  | The text itself, as the document gives it. Filled for the kind text; NULL for video and audio and when missing. |
 | `address` | text | yes |  | Address of the video or the audio; the file itself is not downloaded. Filled for video and audio; NULL for text and when missing. |
@@ -981,7 +982,9 @@ Text, video or audio that an exercise rests on, kept once for the run of parsing
 Constraints:
 
 - `pk_support_material`: `PRIMARY KEY (id)`
+- `uq_support_material__id_parsing_run`: `UNIQUE (id, parsing_run_id)`
 - `fk_support_material__parsing_run`: `FOREIGN KEY (parsing_run_id) REFERENCES core.parsing_run(id) ON DELETE CASCADE`
+- `ck_support_material__author_gives_a_link`: `CHECK (((origin <> 'author'::text) OR (kind <> 'text'::text)))`
 - `ck_support_material__kind`: `CHECK ((kind = ANY (ARRAY['text'::text, 'video'::text, 'audio'::text])))`
 - `ck_support_material__missing_has_only_a_title`: `CHECK (((origin <> 'missing'::text) OR ((title IS NOT NULL) AND (content_text IS NULL) AND (address IS NULL))))`
 - `ck_support_material__origin`: `CHECK ((origin = ANY (ARRAY['document'::text, 'missing'::text, 'author'::text])))`
@@ -1000,14 +1003,15 @@ Which exercise rests on which supporting material.
 
 | Column | Type | Null | Key | Description |
 |---|---|---|---|---|
-| `exercise_id` | bigint | no | PK; FK → `core.exercise`, on delete CASCADE | The exercise. |
-| `support_material_id` | bigint | no | PK; FK → `core.support_material`, on delete CASCADE | The supporting material the exercise rests on. |
+| `exercise_id` | bigint | no | PK; FK part → `core.exercise` | The exercise. |
+| `support_material_id` | bigint | no | PK; FK part → `core.support_material` | The supporting material the exercise rests on. |
+| `parsing_run_id` | bigint | no | FK part → `core.exercise`; FK part → `core.support_material` | Run of parsing of both the exercise and the supporting material, repeated so that the database refuses a link across two runs. |
 
 Constraints:
 
 - `pk_exercise_support_material`: `PRIMARY KEY (exercise_id, support_material_id)`
-- `fk_exercise_support_material__exercise`: `FOREIGN KEY (exercise_id) REFERENCES core.exercise(id) ON DELETE CASCADE`
-- `fk_exercise_support_material__support_material`: `FOREIGN KEY (support_material_id) REFERENCES core.support_material(id) ON DELETE CASCADE`
+- `fk_exercise_support_material__exercise`: `FOREIGN KEY (exercise_id, parsing_run_id) REFERENCES core.exercise(id, parsing_run_id) ON DELETE CASCADE`
+- `fk_exercise_support_material__support_material`: `FOREIGN KEY (support_material_id, parsing_run_id) REFERENCES core.support_material(id, parsing_run_id) ON DELETE CASCADE`
 
 Indexes besides those behind the constraints:
 

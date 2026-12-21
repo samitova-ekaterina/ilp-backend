@@ -62,10 +62,10 @@ Together with Git this gives two views of the same history: Git answers who wrot
 | `0057` | Breaks of a learning link with a teacher and the view of the answers given outside them |
 | `0058` | Upload and parsing: the outcome `failed` of a run, at most one run without an outcome per material, the pages without text of a completed run, the title of an exercise and a short random value that names a material, an exercise and a flag outside the server |
 | `0059` | The keys inside the bodies in one style with the API, checked inside the migration; two reasons of flags; the types "sentence transformation" and "mark words in the text" with a new way of showing; the words by which parsing recognises places in a document, by language |
-| `0060` | Supporting materials of exercises: a text, a video or an audio found in the document, missing or added by the author, and the link of an exercise to them |
+| `0060` | Supporting materials of exercises: a text, a video or an audio found in the document, missing or added by the author, and the link of an exercise to them within one run of parsing |
 | `0061` | Version 1.1 of the policy, the terms of use with the section about uploaded materials, and the moment the rights to a material were confirmed |
 
-In total there are 61 migration files with 165 changesets, of which 8 are test data.
+In total there are 61 migration files with 166 changesets, of which 8 are test data.
 
 ## How to check it
 
@@ -73,7 +73,7 @@ In total there are 61 migration files with 165 changesets, of which 8 are test d
 
 **Rollback.** Every migration from `0021` on was also rolled back and applied again on a test database by hand, and the structure after the rollback was compared with the structure before the migration. Now a test does this: on every run of the checks `MigrationsIT` rolls back every migration from `0048` on through Liquibase, compares the structure with that of a database to which these migrations were never applied, and applies them again. It does so twice: on a database with the test data and on one built without them, as the working database is. The check by hand had not noticed two faults in the rollbacks of the procedure of erasure, which the test found; they are recorded in [the list of defects found by tests](../defects-found-by-tests.md).
 
-A rollback never changes data silently. The rollbacks of `0058` and `0059` stop with an error of the database while a value they would remove is in use: a run with the outcome `failed`, a flag with one of the two new reasons, an exercise of one of the two new types, a type shown as `mark_in_text`. A test runs the rollback of the outcome `failed` on a database with such a run and expects the refusal.
+The rollbacks of `0058`-`0061` do one of two things, and which one is known in advance. Some stop with an error of the database while a value they would remove is in use: the outcome `failed` while a run has it, the two new reasons of flags while a flag has one, the two new exercise types while an exercise, an answer or a statistics event refers to one, version 1.1 of the policy while a consent refers to it, and the renaming of keys back when one object has both names. The others remove what their migration added, because the earlier structure has no place for it: the titles of exercises, the lists of pages without text, the short codes of materials, exercises and flags, the supporting materials with their links to exercises, the moments the rights to a material were confirmed and the recognition words. Rolled back on a working database, they lose these data; they are meant for a database where the data are not used yet. Tests run the rollback of the outcome `failed` on a database with such a run, and the renaming of keys back on objects with both names, and expect the refusal.
 
 Two things follow from these faults for every changeset that creates or replaces a procedure or a function. Its header says `rollbackSplitStatements:false`, or Liquibase cuts the text of the rollback at every semicolon inside the body. And the body in its rollback has no comments: Liquibase removes comments from what it applies and keeps them in a rollback, so a rollback with comments would restore a procedure whose text differs from the one the earlier migration created.
 

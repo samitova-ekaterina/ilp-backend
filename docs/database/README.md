@@ -10,15 +10,15 @@ The database runs on PostgreSQL 17 and is created only by Liquibase migrations k
 |---|---|
 | Schemas | 2: `core` for operational data and `stats` for anonymous statistics |
 | Tables | 65 |
-| Columns | 432, of which 303 do not accept an empty value |
+| Columns | 433, of which 304 do not accept an empty value |
 | Foreign keys | 127 |
-| Check constraints | 124 |
-| Unique constraints and unique indexes | 62 |
+| Check constraints | 125 |
+| Unique constraints and unique indexes | 64 |
 | Indexes added for performance | 77 |
 | Views | 5 and 1 materialized view |
 | Functions, procedures, triggers | 2 functions, 3 procedures, 1 trigger |
 | Roles | 3 |
-| Migrations | 61 files, 165 changesets |
+| Migrations | 61 files, 166 changesets |
 
 The numbers are counted in a database built by the migrations: the command `./gradlew databaseDocs` prints them, see [`tools/database-docs`](../../tools/database-docs/README.md).
 

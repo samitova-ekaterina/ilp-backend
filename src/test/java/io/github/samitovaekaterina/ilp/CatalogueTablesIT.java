@@ -6,7 +6,10 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.sql.Connection;
+import java.sql.SQLException;
 import java.util.List;
+import java.util.function.Consumer;
 import javax.sql.DataSource;
 import liquibase.exception.LiquibaseException;
 import liquibase.integration.spring.SpringLiquibase;
@@ -18,6 +21,7 @@ import org.springframework.core.io.DefaultResourceLoader;
 import org.springframework.dao.DataAccessException;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.datasource.SingleConnectionDataSource;
 
 @Tag("integration")
 class CatalogueTablesIT {
@@ -37,6 +41,40 @@ class CatalogueTablesIT {
             "support_text",
             "support_video",
             "support_audio");
+
+    // The 31 English words of the decisions, each with its purpose: a lost or a changed one is seen by name.
+    private static final List<String> ENGLISH_WORDS = List.of(
+            "exercise_start: Exercise",
+            "exercise_start: EX",
+            "answer_key_start: Answer Key",
+            "example_word: Example",
+            "example_phrase: done for you",
+            "example_phrase: as an example",
+            "alternative_answer: or",
+            "bank_word_repeat: more than once",
+            "bank_word_repeat: more than one time",
+            "bank_word_repeat: can be repeated",
+            "bank_word_repeat: may be repeated",
+            "exercise_reference: Exercise",
+            "exercise_reference: Ex",
+            "picture: picture",
+            "picture: pictures",
+            "picture: photo",
+            "picture: photos",
+            "picture: photograph",
+            "picture: image",
+            "picture: images",
+            "picture: illustration",
+            "support_text: Reading",
+            "support_text: based on",
+            "support_text: Read the passage below",
+            "support_text: Look back at",
+            "support_video: Watch the video",
+            "support_video: Watch this video",
+            "support_audio: Listen to",
+            "support_audio: Follow this link for the listening",
+            "support_audio: Listening Practice",
+            "support_audio: (Listening Exercise)");
 
     private static final String MIGRATION = "db/changelog/migrations/0059_catalogue_and_recognition_words.sql";
 
@@ -130,6 +168,75 @@ class CatalogueTablesIT {
     }
 
     @Test
+    void theRollbackGivesEveryOldNameBackInEachColumnAndTheMigrationTakesTheBodiesBackExactly() throws IOException {
+        // All five names, deep in a list, as a value and in a list required outside a schema: only keys are names.
+        String body = """
+                {"parts": [{"id": "p1", "isExample": true, "clueNumber": 2, "givenLetters": "ab", "rightItems": ["x"],
+                            "selectedPosition": 1, "note": "isExample", "required": ["clueNumber"]}],
+                 "deep": {"list": [{"rightItems": [{"givenLetters": "c"}]}]}}""";
+        String old = body.replace("\"isExample\": true", "\"is_example\": true")
+                .replace("\"clueNumber\": 2", "\"clue_number\": 2")
+                .replace("\"givenLetters\"", "\"given_letters\"")
+                .replace("\"rightItems\"", "\"right_items\"")
+                .replace("\"selectedPosition\"", "\"selected_position\"");
+        String schema = """
+                {"type": "object",
+                 "required": ["isExample", "clueNumber", "givenLetters", "rightItems", "selectedPosition"],
+                 "properties": {"isExample": {"type": "boolean"}, "clueNumber": {"type": "integer"},
+                                "givenLetters": {"type": "string"}, "rightItems": {"type": "array"},
+                                "selectedPosition": {"type": "integer"}}}""";
+        String oldSchema = schema.replace("isExample", "is_example")
+                .replace("clueNumber", "clue_number")
+                .replace("givenLetters", "given_letters")
+                .replace("rightItems", "right_items")
+                .replace("selectedPosition", "selected_position");
+        List<String[]> columns = List.of(
+                new String[] {"core.exercise_type", "body_schema", schema, oldSchema},
+                new String[] {"core.exercise", "shared_body", body, old},
+                new String[] {"core.task", "body", body, old},
+                new String[] {"core.answer", "content", body, old});
+        String rollback = theRenamingInTheMigration(true);
+        String migration = theRenamingInTheMigration(false);
+
+        inATransactionThatIsUndone(database -> {
+            for (String[] column : columns) {
+                database.update(
+                        "UPDATE %s SET %s = ?::jsonb WHERE id = (SELECT min(id) FROM %s)"
+                                .formatted(column[0], column[1], column[0]),
+                        column[2]);
+            }
+            database.execute(rollback);
+            for (String[] column : columns) {
+                assertThat(theFirstValue(database, column[0], column[1], column[3]))
+                        .as(column[0])
+                        .isTrue();
+            }
+            database.execute(migration);
+            for (String[] column : columns) {
+                assertThat(theFirstValue(database, column[0], column[1], column[2]))
+                        .as(column[0])
+                        .isTrue();
+            }
+        });
+    }
+
+    @Test
+    void theRenamingStopsWhenAnObjectHasBothTheOldAndTheNewName() throws IOException {
+        // Either way, one of the two values would be lost under one name.
+        for (boolean back : List.of(false, true)) {
+            String renaming = theRenamingInTheMigration(back);
+            inATransactionThatIsUndone(database -> {
+                database.update("UPDATE core.task SET body = jsonb_set(body, '{parts,0,is_example}', 'false')"
+                        + " WHERE id = (SELECT min(id) FROM core.task)");
+                assertThatThrownBy(() -> database.execute(renaming))
+                        .isInstanceOf(DataAccessException.class)
+                        .hasMessageContaining(
+                                "Two keys of one object would get the name " + (back ? "is_example" : "isExample"));
+            });
+        }
+    }
+
+    @Test
     void theTwoNewReasonsOfFlagsMakeEleven() {
         assertThat(owner.queryForObject("SELECT count(*) FROM core.flag_reason", Integer.class))
                 .isEqualTo(11);
@@ -160,6 +267,10 @@ class CatalogueTablesIT {
     @Test
     void eachNewTypeHasFeaturesNoOtherTypeHas() {
         for (String code : List.of("sentence_transformation", "mark_in_text")) {
+            // Without the row the comparison below would find nothing to compare and pass.
+            assertThat(rowsWhere("core.exercise_type", "code = '" + code + "'"))
+                    .as(code)
+                    .isEqualTo(1);
             Integer same = owner.queryForObject("""
                     SELECT count(*)
                       FROM core.exercise_type o, core.exercise_type n
@@ -187,6 +298,24 @@ class CatalogueTablesIT {
         assertRejected(
                 "UPDATE core.exercise_type SET display_mode = 'mark_words' WHERE code = 'mark_in_text'",
                 "ck_exercise_type__display_mode");
+        // A marked place is a position from 0 and a length from 1, in the key of a task and in the answer alike.
+        String place = "{\"type\": \"object\", \"required\": [\"position\", \"length\"], \"properties\": "
+                + "{\"position\": {\"type\": \"integer\", \"minimum\": 0}, "
+                + "\"length\": {\"type\": \"integer\", \"minimum\": 1}}}";
+        String part = "body_schema #> '{properties,%s,properties,parts,items}'";
+        assertThat(owner.queryForObject(
+                        """
+                        SELECT (%1$s -> 'required') = '["id", "key", "isExample"]'
+                           AND (%1$s #> '{properties,key,items}') = ?::jsonb
+                           AND (%1$s #> '{properties,key,minItems}') = '1'
+                           AND (%2$s -> 'required') = '["id", "marked"]'
+                           AND (%2$s #> '{properties,marked,items}') = ?::jsonb
+                          FROM core.exercise_type WHERE code = 'mark_in_text'
+                        """.formatted(part.formatted("body"), part.formatted("answer_content")),
+                        Boolean.class,
+                        place,
+                        place))
+                .isTrue();
     }
 
     @Test
@@ -195,6 +324,10 @@ class CatalogueTablesIT {
                         "SELECT DISTINCT purpose FROM core.recognition_word WHERE language_id = " + ENGLISH,
                         String.class))
                 .containsExactlyInAnyOrderElementsOf(PURPOSES_OF_PARSING);
+        assertThat(owner.queryForList(
+                        "SELECT purpose || ': ' || phrase FROM core.recognition_word WHERE language_id = " + ENGLISH,
+                        String.class))
+                .containsExactlyInAnyOrderElementsOf(ENGLISH_WORDS);
         assertThat(rowsWhere("core.recognition_word", "language_id = (SELECT id FROM core.language WHERE code = 'ru')"))
                 .isZero();
         // The words of the scales are rows of the next step; here there is only room for them.
@@ -271,6 +404,44 @@ class CatalogueTablesIT {
         int end = text.indexOf("$check$;", start + "DO $check$".length());
         assertThat(start).as("the check in %s", MIGRATION).isNotNegative();
         return text.substring(start, end + "$check$".length()).replace("\r\n", "\n");
+    }
+
+    // The renaming as the migration file writes it: the change itself, or its rollback without the prefix.
+    private static String theRenamingInTheMigration(boolean rollback) throws IOException {
+        String text = new ClassPathResource(MIGRATION)
+                .getContentAsString(StandardCharsets.UTF_8)
+                .replace("\r\n", "\n");
+        String changeSet = text.split("--changeset ")[1];
+        StringBuilder sql = new StringBuilder();
+        for (String line : changeSet.substring(changeSet.indexOf('\n') + 1).split("\n")) {
+            if (rollback && line.startsWith("--rollback")) {
+                sql.append(line.replaceFirst("^--rollback ?", "")).append('\n');
+            } else if (!rollback && !line.startsWith("--rollback")) {
+                sql.append(line).append('\n');
+            }
+        }
+        return sql.toString();
+    }
+
+    // One connection whose work is rolled back at the end, whatever happens: the database stays as the test found it.
+    private static void inATransactionThatIsUndone(Consumer<JdbcTemplate> work) {
+        try (Connection connection = owner.getDataSource().getConnection()) {
+            connection.setAutoCommit(false);
+            try {
+                work.accept(new JdbcTemplate(new SingleConnectionDataSource(connection, true)));
+            } finally {
+                connection.rollback();
+            }
+        } catch (SQLException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    private static Boolean theFirstValue(JdbcTemplate database, String table, String column, String expected) {
+        return database.queryForObject(
+                "SELECT %s = ?::jsonb FROM %s WHERE id = (SELECT min(id) FROM %s)".formatted(column, table, table),
+                Boolean.class,
+                expected);
     }
 
     private static Integer rowsWhere(String table, String condition) {

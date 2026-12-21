@@ -23,7 +23,7 @@ The project is a diploma project at the European Humanities University, academic
 
 ## The database at a glance
 
-PostgreSQL 17, two schemas: `core` for operational data and `stats` for anonymous statistics. 65 tables, 127 foreign keys, 124 check constraints, 5 views and a materialized view, a trigger, 2 functions and 3 procedures.
+PostgreSQL 17, two schemas: `core` for operational data and `stats` for anonymous statistics. 65 tables, 127 foreign keys, 125 check constraints, 5 views and a materialized view, a trigger, 2 functions and 3 procedures.
 
 ## Roles
 
@@ -52,7 +52,7 @@ The steps assume PostgreSQL 17 and Liquibase 5 are installed. Neither the addres
    liquibase update
    ```
 
-   On an empty database the expected summary is `Run: 165, Previously run: 0`.
+   On an empty database the expected summary is `Run: 166, Previously run: 0`.
 
 3. To deploy without the test data, exclude the changesets marked with the context `test`:
 
@@ -60,7 +60,7 @@ The steps assume PostgreSQL 17 and Liquibase 5 are installed. Neither the addres
    liquibase update --context-filter="!test"
    ```
 
-   The expected summary is `Run: 157` and `Filtered out: 8`.
+   The expected summary is `Run: 158` and `Filtered out: 8`.
 
 4. Create the account of the application outside the repository and give it the writing role only:
 
