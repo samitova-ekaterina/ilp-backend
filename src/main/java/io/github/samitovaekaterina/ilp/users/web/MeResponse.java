@@ -4,7 +4,6 @@ import io.github.samitovaekaterina.ilp.common.security.Role;
 import io.github.samitovaekaterina.ilp.users.service.Profile;
 import io.swagger.v3.oas.annotations.media.Schema;
 import java.util.List;
-import java.util.Set;
 
 /** What a signed-in user sees about the own account. */
 // Neither the number of the row nor the hash of the password: the screen needs neither.
@@ -36,11 +35,11 @@ public record MeResponse(
         @Schema(description = "Whether the consent to statistics is in force now.")
         boolean statisticsConsent) {
 
-    static MeResponse from(Profile profile, Set<Role> roles) {
+    static MeResponse from(Profile profile) {
         return new MeResponse(
                 profile.email(),
                 profile.displayName(),
-                roles.stream().sorted().map(Role::word).toList(),
+                profile.roles().stream().sorted().map(Role::word).toList(),
                 profile.ageGroup().getWord(),
                 profile.interfaceLanguage(),
                 profile.timeZone(),

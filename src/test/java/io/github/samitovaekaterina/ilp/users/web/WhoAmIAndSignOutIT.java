@@ -112,7 +112,7 @@ class WhoAmIAndSignOutIT extends IntegrationTestBase {
     }
 
     @Test
-    void whoAmIIsReadFromOneSnapshotWhenAnAnswerAboutStatisticsIsSavedBetweenItsReads() throws Exception {
+    void whoAmIIsReadFromOneSnapshotWhenANameARoleAndAnAnswerAboutStatisticsAreSavedBetweenItsReads() throws Exception {
         String before = answerOf(mockMvc.perform(get(ME).cookie(session)).andReturn());
 
         String during;
@@ -126,7 +126,7 @@ class WhoAmIAndSignOutIT extends IntegrationTestBase {
                     () -> mockMvc.perform(get(ME).cookie(session)).andReturn());
             // The database shows the request waiting for the consents: the change is saved between its reads.
             locks.waitUntilWaiting(1);
-            owner.update("UPDATE core.app_user SET display_name = 'Anna' WHERE email = ?", EMAIL);
+            owner.update("UPDATE core.app_user SET display_name = 'Anna', learns = true WHERE email = ?", EMAIL);
             owner.update("""
                     INSERT INTO core.consent (app_user_id, consent_kind, given_at, policy_version_id)
                     SELECT c.app_user_id, 'statistics', c.given_at, c.policy_version_id
@@ -137,10 +137,11 @@ class WhoAmIAndSignOutIT extends IntegrationTestBase {
             during = answerOf(answer.get(TestLocks.AT_MOST.toSeconds(), TimeUnit.SECONDS));
         }
 
-        assertThat(before).contains("\"displayName\":null", "\"statisticsConsent\":false");
+        assertThat(before).contains("\"displayName\":null", "\"roles\":[\"teacher\"]", "\"statisticsConsent\":false");
         assertThat(during).isEqualTo(before);
         mockMvc.perform(get(ME).cookie(session))
                 .andExpect(jsonPath("$.displayName").value("Anna"))
+                .andExpect(jsonPath("$.roles.length()").value(2))
                 .andExpect(jsonPath("$.statisticsConsent").value(true));
     }
 

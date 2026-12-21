@@ -5,6 +5,9 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.sql.Connection;
+import java.sql.SQLException;
+import java.sql.Statement;
 import java.util.ArrayList;
 import java.util.List;
 import javax.sql.DataSource;
@@ -146,13 +149,20 @@ class ParsingTablesIT {
     @Test
     void aPublicCodeOfAnotherFormIsRejected() {
         for (String table : List.of("material", "exercise", "flag")) {
-            // The capital letter O and the digit 1 are not in the alphabet; eight characters are a code of an
-            // invitation.
-            for (String code : List.of("K7WQM2XR1O", "K7WQM2XR", "k7wqm2xr23")) {
-                assertRejected(
-                        "UPDATE core.%1$s SET public_code = '%2$s' WHERE id = (SELECT min(id) FROM core.%1$s)"
-                                .formatted(table, code),
-                        "ck_" + table + "__public_code");
+            String change = "UPDATE core.%1$s SET public_code = '%2$s' WHERE id = (SELECT min(id) FROM core.%1$s)";
+            // A code of the right form passes, so each refusal below comes from its one changed character.
+            assertAccepted(change.formatted(table, "K7WQM2XR23"));
+            // 0, 1, I, L, O and small letters are not in the alphabet; eight characters are a code of an invitation.
+            for (String code : List.of(
+                    "K7WQM2XR20",
+                    "K7WQM2XR21",
+                    "K7WQM2XR2I",
+                    "K7WQM2XR2L",
+                    "K7WQM2XR2O",
+                    "K7WQM2XR2a",
+                    "K7WQM2XR",
+                    "K7WQM2XR234")) {
+                assertRejected(change.formatted(table, code), "ck_" + table + "__public_code");
             }
         }
     }
@@ -421,6 +431,20 @@ class ParsingTablesIT {
             }
         }
         return statements;
+    }
+
+    // The change is undone at once: the database stays as the test found it.
+    private static void assertAccepted(String statement) {
+        try (Connection connection = owner.getDataSource().getConnection()) {
+            connection.setAutoCommit(false);
+            try (Statement change = connection.createStatement()) {
+                assertThat(change.executeUpdate(statement)).isEqualTo(1);
+            } finally {
+                connection.rollback();
+            }
+        } catch (SQLException e) {
+            throw new IllegalStateException(e);
+        }
     }
 
     private static void assertRejected(String statement, String nameInTheRefusal) {

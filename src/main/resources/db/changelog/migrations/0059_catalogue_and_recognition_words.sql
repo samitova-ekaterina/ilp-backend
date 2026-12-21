@@ -19,6 +19,14 @@ BEGIN
                                                  pg_temp.renamed(e.value, p_names, p_in_schema, e.key))
                            FROM jsonb_each(p_value) e), '{}'::jsonb);
     ELSIF jsonb_typeof(p_value) = 'array' THEN
+        -- Two names of one list required that would become one leave the schema invalid: the change stops instead.
+        IF p_in_schema AND p_key = 'required' THEN
+            SELECT coalesce(p_names ->> (a.value #>> '{}'), a.value #>> '{}') INTO v_name
+              FROM jsonb_array_elements(p_value) a WHERE jsonb_typeof(a.value) = 'string' GROUP BY 1 HAVING count(*) > 1 LIMIT 1;
+            IF v_name IS NOT NULL THEN
+                RAISE EXCEPTION 'Two names of one list required would become %', v_name;
+            END IF;
+        END IF;
         RETURN coalesce((SELECT jsonb_agg(CASE
                                               WHEN p_in_schema AND p_key = 'required' AND jsonb_typeof(a.value) = 'string'
                                                    AND p_names ? (a.value #>> '{}')
@@ -71,7 +79,6 @@ $check$;
 --rollback     v_name text;
 --rollback BEGIN
 --rollback     IF jsonb_typeof(p_value) = 'object' THEN
---rollback         -- Two keys of one object that would get one name would keep one value: the change stops instead.
 --rollback         SELECT coalesce(p_names ->> e.key, e.key) INTO v_name
 --rollback           FROM jsonb_each(p_value) e GROUP BY 1 HAVING count(*) > 1 LIMIT 1;
 --rollback         IF v_name IS NOT NULL THEN
@@ -81,6 +88,13 @@ $check$;
 --rollback                                                  pg_temp.renamed(e.value, p_names, p_in_schema, e.key))
 --rollback                            FROM jsonb_each(p_value) e), '{}'::jsonb);
 --rollback     ELSIF jsonb_typeof(p_value) = 'array' THEN
+--rollback         IF p_in_schema AND p_key = 'required' THEN
+--rollback             SELECT coalesce(p_names ->> (a.value #>> '{}'), a.value #>> '{}') INTO v_name
+--rollback               FROM jsonb_array_elements(p_value) a WHERE jsonb_typeof(a.value) = 'string' GROUP BY 1 HAVING count(*) > 1 LIMIT 1;
+--rollback             IF v_name IS NOT NULL THEN
+--rollback                 RAISE EXCEPTION 'Two names of one list required would become %', v_name;
+--rollback             END IF;
+--rollback         END IF;
 --rollback         RETURN coalesce((SELECT jsonb_agg(CASE
 --rollback                                               WHEN p_in_schema AND p_key = 'required' AND jsonb_typeof(a.value) = 'string'
 --rollback                                                    AND p_names ? (a.value #>> '{}')

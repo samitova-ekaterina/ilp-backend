@@ -237,6 +237,26 @@ class CatalogueTablesIT {
     }
 
     @Test
+    void theRenamingStopsWhenTwoNamesOfOneListRequiredWouldBecomeOne() throws IOException {
+        // A schema whose list required names one key twice is refused by the schema check of the bodies.
+        for (boolean back : List.of(false, true)) {
+            String renaming = theRenamingInTheMigration(back);
+            inATransactionThatIsUndone(database -> {
+                database.update(
+                        "UPDATE core.exercise_type SET body_schema = jsonb_set(body_schema,"
+                                + " '{properties,body,properties,parts,items,required}',"
+                                + " (body_schema #> '{properties,body,properties,parts,items,required}') || '[\"is_example\"]')"
+                                + " WHERE id = (SELECT min(id) FROM core.exercise_type"
+                                + " WHERE body_schema #> '{properties,body,properties,parts,items,required}' @> '[\"isExample\"]')");
+                assertThatThrownBy(() -> database.execute(renaming))
+                        .isInstanceOf(DataAccessException.class)
+                        .hasMessageContaining(
+                                "Two names of one list required would become " + (back ? "is_example" : "isExample"));
+            });
+        }
+    }
+
+    @Test
     void theTwoNewReasonsOfFlagsMakeEleven() {
         assertThat(owner.queryForObject("SELECT count(*) FROM core.flag_reason", Integer.class))
                 .isEqualTo(11);
@@ -262,6 +282,19 @@ class CatalogueTablesIT {
                         "SELECT count(DISTINCT recognition_features ->> 'layout') FROM core.exercise_type",
                         Integer.class))
                 .isEqualTo(17);
+    }
+
+    @Test
+    void eachNewTypeIsRecognisedByTheWordsAndTheFeaturesOfThePlan() {
+        // The whole object is compared: features swapped between the two types or a feature left out are seen.
+        assertThat(featuresAre("sentence_transformation", """
+                        {"recognizable": true, "instruction_keywords": ["change", "rewrite", "combine", "negative"],
+                         "bank": "absent", "layout": "sentences", "key_shape": "sentence_per_item"}
+                        """)).isTrue();
+        assertThat(featuresAre("mark_in_text", """
+                        {"recognizable": true, "instruction_keywords": ["underline", "circle", "identify", "highlight"],
+                         "bank": "absent", "layout": "sentences", "key_shape": "marked_fragments"}
+                        """)).isTrue();
     }
 
     @Test
@@ -298,23 +331,27 @@ class CatalogueTablesIT {
         assertRejected(
                 "UPDATE core.exercise_type SET display_mode = 'mark_words' WHERE code = 'mark_in_text'",
                 "ck_exercise_type__display_mode");
-        // A marked place is a position from 0 and a length from 1, in the key of a task and in the answer alike.
-        String place = "{\"type\": \"object\", \"required\": [\"position\", \"length\"], \"properties\": "
-                + "{\"position\": {\"type\": \"integer\", \"minimum\": 0}, "
-                + "\"length\": {\"type\": \"integer\", \"minimum\": 1}}}";
-        String part = "body_schema #> '{properties,%s,properties,parts,items}'";
+        // The whole schema is compared: a list turned into an object or a required section left out are seen.
         assertThat(owner.queryForObject(
-                        """
-                        SELECT (%1$s -> 'required') = '["id", "key", "isExample"]'
-                           AND (%1$s #> '{properties,key,items}') = ?::jsonb
-                           AND (%1$s #> '{properties,key,minItems}') = '1'
-                           AND (%2$s -> 'required') = '["id", "marked"]'
-                           AND (%2$s #> '{properties,marked,items}') = ?::jsonb
-                          FROM core.exercise_type WHERE code = 'mark_in_text'
-                        """.formatted(part.formatted("body"), part.formatted("answer_content")),
+                        "SELECT body_schema = ?::jsonb FROM core.exercise_type WHERE code = 'mark_in_text'",
                         Boolean.class,
-                        place,
-                        place))
+                        """
+                        {"$schema": "https://json-schema.org/draft/2020-12/schema", "type": "object", "properties": {
+                          "body": {"type": "object", "required": ["parts"], "properties": {
+                            "parts": {"type": "array", "minItems": 1, "items": {
+                              "type": "object", "required": ["id", "key", "isExample"], "properties": {
+                                "id": {"type": "string"},
+                                "key": {"type": "array", "minItems": 1, "items": %1$s},
+                                "isExample": {"type": "boolean"}}}}}},
+                          "answer_content": {"type": "object", "required": ["parts"], "properties": {
+                            "parts": {"type": "array", "items": {
+                              "type": "object", "required": ["id", "marked"], "properties": {
+                                "id": {"type": "string"},
+                                "marked": {"type": "array", "items": %1$s}}}}}}}}
+                        """.formatted("""
+                                {"type": "object", "required": ["position", "length"], "properties": {
+                                  "position": {"type": "integer", "minimum": 0},
+                                  "length": {"type": "integer", "minimum": 1}}}""".strip())))
                 .isTrue();
     }
 
@@ -421,6 +458,14 @@ class CatalogueTablesIT {
             }
         }
         return sql.toString();
+    }
+
+    private static Boolean featuresAre(String code, String features) {
+        return owner.queryForObject(
+                "SELECT recognition_features = ?::jsonb FROM core.exercise_type WHERE code = ?",
+                Boolean.class,
+                features,
+                code);
     }
 
     // One connection whose work is rolled back at the end, whatever happens: the database stays as the test found it.

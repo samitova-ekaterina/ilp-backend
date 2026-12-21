@@ -32,7 +32,7 @@ public class ProfileService {
     }
 
     /** Gives the profile of the user. Refuses a session whose account is gone. */
-    // One snapshot: an answer about statistics saved between the reads cannot mix the old account and the new consent.
+    // One snapshot: a change saved between the reads cannot mix the old account with a new consent, name or role.
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public Profile findProfile(Long userId) {
         // A session may outlive its account by a moment; such a user is not signed in any more.
@@ -42,6 +42,7 @@ public class ProfileService {
         return new Profile(
                 user.getEmail(),
                 user.getDisplayName(),
+                SignedInUsers.of(user).roles(),
                 user.getAgeGroup(),
                 language,
                 user.getTimeZone(),
