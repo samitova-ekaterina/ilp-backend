@@ -12,6 +12,8 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
+import org.springframework.transaction.annotation.Transactional;
 
 /** The data of the own account, read from the database at every request: a change is seen at once. */
 @Service
@@ -30,6 +32,8 @@ public class ProfileService {
     }
 
     /** Gives the profile of the user. Refuses a session whose account is gone. */
+    // One snapshot: an answer about statistics saved between the reads cannot mix the old account and the new consent.
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public Profile findProfile(Long userId) {
         // A session may outlive its account by a moment; such a user is not signed in any more.
         AppUser user = accounts.findById(userId).orElseThrow(() -> new RefusalException(ErrorCode.UNAUTHENTICATED));
