@@ -8,10 +8,7 @@ import io.github.samitovaekaterina.ilp.storage.service.FileKind;
 import io.github.samitovaekaterina.ilp.storage.service.FileStorage;
 import io.github.samitovaekaterina.ilp.storage.service.FileStorageContract;
 import io.github.samitovaekaterina.ilp.storage.service.StorageException;
-import java.io.ByteArrayInputStream;
 import java.io.IOException;
-import java.io.InputStream;
-import java.io.SequenceInputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
@@ -19,8 +16,8 @@ import java.util.stream.Stream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
-import org.springframework.core.io.AbstractResource;
-import org.springframework.core.io.Resource;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
 
 class DiskFileStorageTest extends FileStorageContract {
 
@@ -54,12 +51,22 @@ class DiskFileStorageTest extends FileStorageContract {
         assertThat(folder.resolve(key)).hasBinaryContent(text("a lesson"));
     }
 
-    @Test
-    void aFileCutInTheMiddleIsAFailureAndLeavesNothingBehind() throws IOException {
-        assertThatThrownBy(() -> storage.put(FileKind.MATERIAL, cutInTheMiddle()))
+    @ParameterizedTest
+    @MethodSource("failuresOfReading")
+    void aFileCutInTheMiddleLeavesNothingBehindAndKeepsTheReason(Exception failure) throws IOException {
+        assertThatThrownBy(() -> storage.put(FileKind.MATERIAL, cutInTheMiddle(failure)))
                 .isInstanceOf(StorageException.class)
                 .hasMessageMatching("The file materials/\\S+\\.pdf could not be stored")
                 .hasRootCauseMessage("The connection was cut");
+        assertThat(filesIn(folder)).isEmpty();
+    }
+
+    @Test
+    void aFailureOfAnyOtherKindLeavesNothingBehindEither() throws IOException {
+        IllegalStateException failure = new IllegalStateException("The content broke");
+
+        assertThatThrownBy(() -> storage.put(FileKind.MATERIAL, cutInTheMiddle(failure)))
+                .isSameAs(failure);
         assertThat(filesIn(folder)).isEmpty();
     }
 
@@ -105,26 +112,5 @@ class DiskFileStorageTest extends FileStorageContract {
         try (Stream<Path> paths = Files.walk(folder)) {
             return paths.filter(Files::isRegularFile).toList();
         }
-    }
-
-    // Gives the beginning of a file and then fails, as a lost connection does.
-    private static Resource cutInTheMiddle() {
-        return new AbstractResource() {
-            @Override
-            public String getDescription() {
-                return "a file cut in the middle";
-            }
-
-            @Override
-            public InputStream getInputStream() {
-                InputStream cut = new InputStream() {
-                    @Override
-                    public int read() throws IOException {
-                        throw new IOException("The connection was cut");
-                    }
-                };
-                return new SequenceInputStream(new ByteArrayInputStream(new byte[100_000]), cut);
-            }
-        };
     }
 }

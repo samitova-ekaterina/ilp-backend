@@ -28,8 +28,8 @@ public enum FileKind {
     }
 
     /**
-     * Checks that the key has the form of a key made by the server. Any other key, such as a path that leads out of
-     * the storage, ends in {@link StorageKeyException}.
+     * Checks that the key has the form of a key made by the server. Refuses any other key, such as a path that leads
+     * out of the storage, with {@link StorageKeyException}.
      */
     public static void requireKey(String key) {
         if (key == null

@@ -93,7 +93,8 @@ ilp:
       bucket: ${ILP_STORAGE_BUCKET:}
       access-key: ${ILP_STORAGE_ACCESS_KEY:}
       secret-key: ${ILP_STORAGE_SECRET_KEY:}
-      # For one operation with all its attempts: a file of the largest size has to be sent in this time.
+      # For one request with all its attempts: a file of the largest size has to be sent in this time. A stored file has
+      # to be opened in it; reading the opened file may take longer.
       call-timeout: 60s
       # Short: the general health address waits for this answer.
       check-timeout: 5s

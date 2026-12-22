@@ -42,7 +42,7 @@ class StorageConfigTest {
         try (CapturedLog log = CapturedLog.of(StorageConfig.class)) {
             FileStorage storage = new StorageConfig().fileStorage(new StorageSettings(StorageKind.S3, null, outside));
 
-            assertThat(storage).isInstanceOf(S3FileStorage.class);
+            assertThat(storage).isInstanceOfSatisfying(S3FileStorage.class, S3FileStorage::close);
             assertThat(log.lines()).containsExactly("INFO Files are stored in a storage with the S3 interface");
         }
     }

@@ -6,6 +6,7 @@ import io.github.samitovaekaterina.ilp.storage.service.StorageException;
 import io.github.samitovaekaterina.ilp.storage.service.StoredFileNotFoundException;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
@@ -32,15 +33,20 @@ public class DiskFileStorage implements FileStorage {
 
     @Override
     public String put(FileKind kind, Resource content) {
+        FileStorage.requireReadableAgain(content);
         String key = kind.newKey();
         Path file = folder.resolve(key);
-        try (InputStream bytes = content.getInputStream()) {
-            Files.createDirectories(file.getParent());
-            Files.copy(bytes, file);
+        boolean stored = false;
+        try {
+            copy(content, file);
+            stored = true;
             return key;
-        } catch (IOException e) {
-            deleteThePart(file);
+        } catch (IOException | UncheckedIOException e) {
             throw new StorageException("The file " + key + " could not be stored", e);
+        } finally {
+            if (!stored) {
+                deleteThePart(file);
+            }
         }
     }
 
@@ -50,7 +56,7 @@ public class DiskFileStorage implements FileStorage {
         try {
             return Files.newInputStream(folder.resolve(key));
         } catch (NoSuchFileException e) {
-            throw new StoredFileNotFoundException(key, e);
+            throw new StoredFileNotFoundException(key);
         } catch (IOException e) {
             throw new StorageException("The stored file " + key + " could not be opened", e);
         }
@@ -73,6 +79,13 @@ public class DiskFileStorage implements FileStorage {
         }
         if (!Files.isWritable(folder)) {
             throw new StorageException("The folder of the file storage cannot be written to: " + folder);
+        }
+    }
+
+    private static void copy(Resource content, Path file) throws IOException {
+        try (InputStream bytes = content.getInputStream()) {
+            Files.createDirectories(file.getParent());
+            Files.copy(bytes, file);
         }
     }
 

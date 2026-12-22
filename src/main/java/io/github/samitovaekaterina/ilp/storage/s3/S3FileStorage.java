@@ -8,6 +8,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
 import java.net.URI;
+import org.springframework.core.NestedExceptionUtils;
 import org.springframework.core.io.Resource;
 import org.springframework.http.MediaType;
 import software.amazon.awssdk.auth.credentials.AwsBasicCredentials;
@@ -23,7 +24,7 @@ import software.amazon.awssdk.services.s3.S3Client;
 import software.amazon.awssdk.services.s3.model.NoSuchKeyException;
 
 /** Keeps files in a storage with the S3 interface: for the hosting platform, whose own disk is emptied. */
-public class S3FileStorage implements FileStorage {
+public class S3FileStorage implements FileStorage, AutoCloseable {
 
     private final S3Client client;
 
@@ -36,6 +37,7 @@ public class S3FileStorage implements FileStorage {
 
     @Override
     public String put(FileKind kind, Resource content) {
+        FileStorage.requireReadableAgain(content);
         String key = kind.newKey();
         try {
             // Opened anew for every attempt: a repeated request sends the file from its beginning.
@@ -59,7 +61,7 @@ public class S3FileStorage implements FileStorage {
         try {
             return client.getObject(request -> request.bucket(settings.bucket()).key(key));
         } catch (NoSuchKeyException e) {
-            throw new StoredFileNotFoundException(key, e);
+            throw new StoredFileNotFoundException(key);
         } catch (SdkException e) {
             throw failure("The stored file " + key + " could not be opened", e);
         }
@@ -70,6 +72,8 @@ public class S3FileStorage implements FileStorage {
         FileKind.requireKey(key);
         try {
             client.deleteObject(request -> request.bucket(settings.bucket()).key(key));
+        } catch (NoSuchKeyException e) {
+            // Nothing to do: some storages answer so to a file that is not there, others as if they had deleted it.
         } catch (SdkException e) {
             throw failure("The stored file " + key + " could not be deleted", e);
         }
@@ -83,6 +87,12 @@ public class S3FileStorage implements FileStorage {
         } catch (SdkException e) {
             throw failure("The bucket of the file storage cannot be reached", e);
         }
+    }
+
+    /** Closes the connections to the storage. Spring calls it when the application stops. */
+    @Override
+    public void close() {
+        client.close();
     }
 
     private static S3Client clientFor(S3Settings settings) {
@@ -108,11 +118,14 @@ public class S3FileStorage implements FileStorage {
         }
     }
 
-    // Only the code of the answer is named: the text of the library may hold the address of the storage.
+    // Without the exception of the library as the cause: its text may hold the address, and the log prints every cause.
     private static StorageException failure(String what, SdkException e) {
         String why = e instanceof SdkServiceException answer
                 ? "the storage answered " + answer.statusCode()
-                : "the storage did not answer";
-        return new StorageException(what + ": " + why, e);
+                : "the storage did not answer, "
+                        + NestedExceptionUtils.getMostSpecificCause(e)
+                                .getClass()
+                                .getSimpleName();
+        return new StorageException(what + ": " + why);
     }
 }

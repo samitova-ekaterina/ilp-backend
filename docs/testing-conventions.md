@@ -77,7 +77,7 @@ On the back end the command runs the check of the code format, the fast tests, t
 
 What a file storage must do is written once, in `FileStorageContract`: `DiskFileStorageTest`, `S3FileStorageIT` and `S3FileStorageTrial` extend it, so the folder on disk, S3Mock and a real storage pass the same tests. A new implementation gets a test class that extends it too.
 
-`./gradlew storageTrial` runs the set against the real storage named by the five variables `ILP_STORAGE_ENDPOINT`, `ILP_STORAGE_REGION`, `ILP_STORAGE_BUCKET`, `ILP_STORAGE_ACCESS_KEY` and `ILP_STORAGE_SECRET_KEY`. The values are typed in the window that runs the command and are not written to a file. Every test deletes the files it stored. The trial is run before another storage is taken to the platform.
+`./gradlew storageTrial` runs the set against the real storage named by the five variables `ILP_STORAGE_ENDPOINT`, `ILP_STORAGE_REGION`, `ILP_STORAGE_BUCKET`, `ILP_STORAGE_ACCESS_KEY` and `ILP_STORAGE_SECRET_KEY`. The values are typed in the window that runs the command and are not written to a file. Every test tries to delete every file it stored, also when one of the deletions fails. Neither the messages nor the reports of the trial hold the values: a failure names the operation, the key of the file and the code of the answer. The trial is run before another storage is taken to the platform.
 
 ## Coverage
 

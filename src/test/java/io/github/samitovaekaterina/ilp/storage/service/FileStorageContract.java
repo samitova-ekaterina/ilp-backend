@@ -3,24 +3,36 @@ package io.github.samitovaekaterina.ilp.storage.service;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.junit.jupiter.api.Assertions.assertAll;
 
+import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.SequenceInputStream;
+import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.NullAndEmptySource;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.core.io.AbstractResource;
 import org.springframework.core.io.ByteArrayResource;
+import org.springframework.core.io.InputStreamResource;
 import org.springframework.core.io.Resource;
+import org.springframework.mock.web.MockMultipartFile;
 
 /** What every file storage must do: the tests of each implementation extend this class and pass the same set. */
 public abstract class FileStorageContract {
 
     private static final String UUID_OF_NO_FILE = "3f2b8c1e-5d47-4a90-8b6e-0c9d1a2b3c4d";
+
+    // More than the buffers on the way hold: the beginning of a cut file has left before the failure.
+    private static final int BEGINNING = 100_000;
 
     private final List<String> stored = new ArrayList<>();
 
@@ -29,7 +41,8 @@ public abstract class FileStorageContract {
     // One of the storages is a real one, outside this computer: a test leaves no files there.
     @AfterEach
     void deleteWhatWasStored() {
-        stored.forEach(storage()::delete);
+        // One deletion that fails does not keep the others from being tried.
+        assertAll(stored.stream().map(key -> () -> storage().delete(key)));
     }
 
     @Test
@@ -102,6 +115,37 @@ public abstract class FileStorageContract {
         assertThatCode(() -> storage.delete(neverStored)).doesNotThrowAnyException();
     }
 
+    // The upload of a file gives such a resource, and Spring says of it that it is already open.
+    @Test
+    void theFileOfAnUploadIsStored() throws IOException {
+        Resource uploaded = new MockMultipartFile("file", text("a lesson")).getResource();
+
+        String key = store(uploaded);
+
+        assertThat(read(key)).isEqualTo(text("a lesson"));
+    }
+
+    @Test
+    void aContentThatIsReadOnlyOnceIsRefusedBeforeItIsRead() throws IOException {
+        InputStream once = new ByteArrayInputStream(text("a lesson"));
+
+        assertThatThrownBy(() -> store(new InputStreamResource(once))).isInstanceOf(IllegalArgumentException.class);
+        assertThat(once.readAllBytes()).isEqualTo(text("a lesson"));
+    }
+
+    @ParameterizedTest
+    @MethodSource("failuresOfReading")
+    void aFileThatCannotBeReadToItsEndIsAFailureThatNamesItsKey(Exception failure) {
+        assertThatThrownBy(() -> store(cutInTheMiddle(failure)))
+                .isExactlyInstanceOf(StorageException.class)
+                .hasMessageMatching("The file materials/\\S+\\.pdf could not be .*");
+    }
+
+    protected static Stream<Exception> failuresOfReading() {
+        IOException cut = new IOException("The connection was cut");
+        return Stream.of(cut, new UncheckedIOException(cut));
+    }
+
     // Each key breaks the form in one place; the same key without the fault is read in the test of a missing file.
     @ParameterizedTest
     @NullAndEmptySource
@@ -144,6 +188,35 @@ public abstract class FileStorageContract {
 
     protected static Resource file(byte[] content) {
         return new ByteArrayResource(content);
+    }
+
+    /** Gives the beginning of a file and then fails, as a lost connection does. */
+    protected static Resource cutInTheMiddle(Exception failure) {
+        return new AbstractResource() {
+            @Override
+            public String getDescription() {
+                return "a file cut in the middle";
+            }
+
+            @Override
+            public long contentLength() {
+                return 2 * BEGINNING;
+            }
+
+            @Override
+            public InputStream getInputStream() {
+                InputStream cut = new InputStream() {
+                    @Override
+                    public int read() throws IOException {
+                        if (failure instanceof IOException checked) {
+                            throw checked;
+                        }
+                        throw (RuntimeException) failure;
+                    }
+                };
+                return new SequenceInputStream(new ByteArrayInputStream(new byte[BEGINNING]), cut);
+            }
+        };
     }
 
     protected static byte[] text(String content) {

@@ -18,7 +18,7 @@ public class StorageHealthIndicator implements HealthIndicator {
         this.storage = storage;
     }
 
-    /** Answers whether files can be stored now. A storage that cannot is written to the log. */
+    /** Answers whether the storage can be reached now. A storage that cannot is written to the log. */
     @Override
     public Health health() {
         try {

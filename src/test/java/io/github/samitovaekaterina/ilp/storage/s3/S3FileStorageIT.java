@@ -28,7 +28,7 @@ class S3FileStorageIT extends FileStorageContract {
             .withEnv("COM_ADOBE_TESTING_S3MOCK_STORE_INITIAL_BUCKETS", BUCKET)
             .waitingFor(Wait.forHttp("/favicon.ico").forPort(PORT));
 
-    private static FileStorage storage;
+    private static S3FileStorage storage;
 
     @BeforeAll
     static void startTheStorage() {
@@ -38,6 +38,9 @@ class S3FileStorageIT extends FileStorageContract {
 
     @AfterAll
     static void stopTheStorage() {
+        if (storage != null) {
+            storage.close();
+        }
         S3_MOCK.stop();
     }
 
@@ -48,12 +51,14 @@ class S3FileStorageIT extends FileStorageContract {
 
     @Test
     void withoutItsBucketTheStorageDoesNotPassTheCheckOfAccess() {
-        assertThatThrownBy(() -> storageWith("another").checkAccess())
-                .isInstanceOf(StorageException.class)
-                .hasMessage("The bucket of the file storage cannot be reached: the storage answered 404");
+        try (S3FileStorage withoutBucket = storageWith("another")) {
+            assertThatThrownBy(withoutBucket::checkAccess)
+                    .isInstanceOf(StorageException.class)
+                    .hasMessage("The bucket of the file storage cannot be reached: the storage answered 404");
+        }
     }
 
-    private static FileStorage storageWith(String bucket) {
+    private static S3FileStorage storageWith(String bucket) {
         String address = "http://" + S3_MOCK.getHost() + ":" + S3_MOCK.getMappedPort(PORT);
         return new S3FileStorage(new S3Settings(address, "eu-central-1", bucket, "any-key", "any-key", LIMIT, LIMIT));
     }
