@@ -105,6 +105,9 @@ render_says() {
 # render_takes <seconds>: how long curl spends on retries before Render accepts the request; the fake clock moves by it.
 render_takes() { echo "$1" > "$FAKE_DOCKER/render.delay"; }
 
+# refuses <image>: the fake docker gives a refusal of the registry for this image.
+refuses() { touch "$FAKE_DOCKER/refuses-$(tr '/:' '__' <<< "$1")"; }
+
 curl_calls() { grep -c -e "$1" "$FAKE_DOCKER/curl-calls" || true; }
 pauses() { grep -c . "$FAKE_DOCKER/sleeps" || true; }
 

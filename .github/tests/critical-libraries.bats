@@ -52,9 +52,9 @@ tomcat='{"VulnerabilityID":"CVE-2026-118028","PkgName":"org.apache.tomcat.embed:
   assert_success
 }
 
-@test "two vulnerabilities of one library in the second part of the report are both counted and named" {
-  report_with 60
-  jq --argjson one "$tomcat" '.Results += [{Vulnerabilities: [$one, ($one | .VulnerabilityID = "CVE-2")]}]' "$report" > "$report.new"
+@test "two vulnerabilities of one library in two parts of the report are both counted and named" {
+  report_with 60 "$tomcat"
+  jq --argjson one "$tomcat" '.Results += [{Vulnerabilities: [$one | .VulnerabilityID = "CVE-2"]}]' "$report" > "$report.new"
   mv "$report.new" "$report"
   run bash "$CRITICAL_LIBRARIES" "$report"
   assert_failure
@@ -62,6 +62,13 @@ tomcat='{"VulnerabilityID":"CVE-2026-118028","PkgName":"org.apache.tomcat.embed:
   assert_line --partial "- CVE-2026-118028: "
   assert_line --partial "- CVE-2: "
   assert_regex "$(grep '^names=' "$GITHUB_OUTPUT")" "^names=CVE-2026-118028: .*; CVE-2: "
+}
+
+@test "the libraries of every part of the report are counted" {
+  jq -n '{Results: [range(2) | {Packages: [range(30) | {Name: "library-\(.)"}]}]}' > "$report"
+  run bash "$CRITICAL_LIBRARIES" "$report"
+  assert_success
+  assert_equal "$(step_output)" "$(printf 'libraries=60\ncritical=0\nnames=')"
 }
 
 @test "a missing report or a report that is not JSON fails the check" {

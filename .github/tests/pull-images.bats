@@ -10,8 +10,6 @@ setup() {
 
 teardown() { check_fake_commands; }
 
-# refuses <image>: the registry refuses this image.
-refuses() { touch "$FAKE_DOCKER/refuses-$(tr '/:' '__' <<< "$1")"; }
 all_calls() { cat "$FAKE_DOCKER/calls"; }
 
 @test "Docker Hub gives the image: the second registry is not asked" {
