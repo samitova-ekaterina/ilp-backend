@@ -138,10 +138,15 @@ jobs:
           restore-keys: gradle-${{ github.job }}-
       - name: Run the fast tests
         run: ./gradlew test
+      - name: Take the image of PostgreSQL
+        # The name stands in the tests; an image that is already on the machine is not downloaded by them again.
+        run: sed -n 's/.*"\(postgres:[^"]*\)".*/\1/p' src/test/java/io/github/samitovaekaterina/ilp/TestDatabase.java | xargs bash .github/scripts/pull-images.sh
       - name: Run the tests with a real PostgreSQL
-        # The application writes its log in the same JSON format as on the hosting platform.
+        # The application writes its log in the same JSON format as on the hosting platform. Ryuk, a helper of Testcontainers from
+        # Docker Hub, removes the containers after the tests; here the whole machine is removed after the job.
         env:
           SPRING_PROFILES_ACTIVE: json-logs
+          TESTCONTAINERS_RYUK_DISABLED: 'true'
         run: ./gradlew integrationTest
       - name: Check that the coverage is not below the threshold
         # The tests have just run in the two steps above; their data is reused, they are not started again.
@@ -154,6 +159,14 @@ jobs:
         env:
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
         run: ./gradlew sonar -x test -Dsonar.qualitygate.wait=${{ github.event_name == 'pull_request' }}
+      - name: Check that the pull request brings no new issues
+        id: new-issues
+        # Runs also after a negative verdict: the list says what to fix. It reads the public page of the project and gets no key.
+        if: ${{ !cancelled() && github.event_name == 'pull_request' && (steps.analysis.outcome == 'success' || steps.analysis.outcome == 'failure') }}
+        env:
+          PROJECT: samitova-ekaterina_ilp-backend
+          PULL_REQUEST: ${{ github.event.pull_request.number }}
+        run: bash .github/scripts/new-issues.sh
       - name: Save the test and coverage reports
         if: always()
         uses: actions/upload-artifact@v7
@@ -169,6 +182,8 @@ jobs:
         shell: bash
         env:
           ANALYSIS: ${{ steps.analysis.outcome }}
+          NEW_ISSUES: ${{ steps.new-issues.outcome }}
+          ISSUES: ${{ steps.new-issues.outputs.issues }}
           FROM_FORK: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository }}
         run: java .github/scripts/RunSummary.java tests | tee -a "$GITHUB_STEP_SUMMARY"
 
@@ -240,14 +255,7 @@ jobs:
           mkdir -p build/trivy
           docker run --rm -v "$PWD/build/libs:/scan:ro" -v "$PWD/build/trivy:/out" ghcr.io/aquasecurity/trivy:0.76.1 \
             rootfs --scanners vuln --severity CRITICAL --list-all-pkgs --format json --output /out/report.json --no-progress /scan
-          libraries=$(jq '[.Results[]?.Packages[]?] | length' build/trivy/report.json)
-          critical=$(jq '[.Results[]?.Vulnerabilities[]?] | length' build/trivy/report.json)
-          echo "Libraries read by Trivy: $libraries. Critical vulnerabilities: $critical."
-          echo "libraries=$libraries" >> "$GITHUB_OUTPUT"
-          echo "critical=$critical" >> "$GITHUB_OUTPUT"
-          # Fewer than this means that Trivy did not read the libraries inside the application file.
-          test "$libraries" -ge 50
-          test "$critical" -eq 0
+          bash .github/scripts/critical-libraries.sh build/trivy/report.json
       - name: Save the licence and vulnerability reports
         if: always()
         uses: actions/upload-artifact@v7
@@ -264,6 +272,7 @@ jobs:
           LICENCES: ${{ steps.licences.outcome }}
           LIBRARIES: ${{ steps.trivy.outputs.libraries }}
           CRITICAL: ${{ steps.trivy.outputs.critical }}
+          VULNERABILITIES: ${{ steps.trivy.outputs.names }}
         run: java .github/scripts/RunSummary.java libraries | tee -a "$GITHUB_STEP_SUMMARY"
 
   image:
@@ -286,6 +295,8 @@ jobs:
         with:
           name: application
           path: build/libs
+      - name: Take the images that the Dockerfile starts from
+        run: sed -nE 's/^[[:space:]]*FROM[[:space:]]+([^[:space:]]+).*/\1/Ip' Dockerfile | sort -u | xargs bash .github/scripts/pull-images.sh
       - name: Build the image
         id: build
         # The label links the image to this repository in the registry; the time of the build goes to the summary.
@@ -383,14 +394,14 @@ jobs:
         # These tests need no WireMock, so they run before it is downloaded.
         run: |
           mkdir -p build/pipeline-tests/fake-commands
-          bats --print-output-on-failure --report-formatter junit --output build/pipeline-tests/fake-commands .github/tests/registry.bats .github/tests/find-image.bats .github/tests/publish-image.bats .github/tests/choose-image.bats .github/tests/deploy.bats .github/tests/move-develop-tag.bats
-      - name: Test the choice of the jobs with real git and the rule of All checks
+          bats --print-output-on-failure --report-formatter junit --output build/pipeline-tests/fake-commands .github/tests/registry.bats .github/tests/find-image.bats .github/tests/publish-image.bats .github/tests/choose-image.bats .github/tests/deploy.bats .github/tests/move-develop-tag.bats .github/tests/new-issues.bats .github/tests/pull-images.bats
+      - name: Test the choice of the jobs with real git, the rule of All checks, the names of vulnerabilities and the summary
         id: run-rules
         # These tests need neither docker nor WireMock; they run also when the tests before them have failed.
         if: ${{ !cancelled() }}
         run: |
           mkdir -p build/pipeline-tests/run-rules
-          bats --print-output-on-failure --report-formatter junit --output build/pipeline-tests/run-rules .github/tests/changed-files.bats .github/tests/all-checks.bats
+          bats --print-output-on-failure --report-formatter junit --output build/pipeline-tests/run-rules .github/tests/changed-files.bats .github/tests/all-checks.bats .github/tests/critical-libraries.bats .github/tests/run-summary.bats
       - name: Download WireMock
         id: wiremock
         if: ${{ !cancelled() && env.WIREMOCK_VERSION != '' }}
@@ -416,7 +427,7 @@ jobs:
         run: |
           docker buildx version
           mkdir -p build/pipeline-tests/fake-registry
-          bats --print-output-on-failure --report-formatter junit --output build/pipeline-tests/fake-registry .github/tests/registry-answers.bats
+          bats --print-output-on-failure --report-formatter junit --output build/pipeline-tests/fake-registry .github/tests/registry-answers.bats .github/tests/local-image.bats
       - name: Check that the tests fail on broken copies of the steps
         id: broken-copies
         run: bash .github/tests/broken-copies.sh

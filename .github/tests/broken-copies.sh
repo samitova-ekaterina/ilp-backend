@@ -34,6 +34,8 @@ breaks() {
     MOVE_DEVELOP_TAG="$work/$copies/move-develop-tag.sh" REGISTRY="$work/$copies/registry.sh" \
     CHOOSE_IMAGE="$work/$copies/choose-image.sh" DEPLOY="$work/$copies/deploy.sh" \
     CHANGED_FILES="$work/$copies/changed-files.sh" ALL_CHECKS="$work/$copies/all-checks.sh" \
+    NEW_ISSUES="$work/$copies/new-issues.sh" PULL_IMAGES="$work/$copies/pull-images.sh" \
+    CRITICAL_LIBRARIES="$work/$copies/critical-libraries.sh" \
     bats --formatter tap $files 2>&1) || true
   # Only the failures of the tests themselves count: a test file that could not be prepared or closed is not a catch.
   failed=$(grep '^not ok ' <<< "$out" | grep -c -v -e 'setup_file failed' -e 'teardown_file failed' || true)
@@ -198,6 +200,50 @@ breaks "a skipped job is accepted in a full run" all-checks.sh "$tests/all-check
   "rule='all(.[]; .result == \"success\")'" "rule='all(.[]; .result == \"success\" or .result == \"skipped\")'"
 breaks "results without the job Changed files are accepted" all-checks.sh "$tests/all-checks.bats" \
   "if ! jq -e 'has(\"changes\")' <<< \"\$RESULTS\" > /dev/null; then" 'if false; then'
+
+# The new issues of a pull request.
+breaks "new issues do not fail the pull request" new-issues.sh "$tests/new-issues.bats" \
+  'if [[ "$issues" -eq 0 ]]; then' 'if true; then'
+breaks "a pull request that the service does not know passes" new-issues.sh "$tests/new-issues.bats" \
+  '.pullRequest == $number' 'true'
+breaks "a failed question about the issues passes" new-issues.sh "$tests/new-issues.bats" \
+  '--fail --max-time 30 "$service$1")' '--max-time 30 "$service$1" || true)'
+breaks "text after the JSON counts as an answer" new-issues.sh "$tests/new-issues.bats" \
+  "'length == 1 and" "'length >= 1 and"
+breaks "a refusal is not asked for again" new-issues.sh "$tests/new-issues.bats" \
+  'for try in 1 2 3 4 5; do' 'for try in 1; do'
+breaks "a missing number of the new issues is taken for none" new-issues.sh "$tests/new-issues.bats" \
+  "| .[0] // empty' <<<" "| .[0] // 0' <<<"
+breaks "a list without the number of the issues passes" new-issues.sh "$tests/new-issues.bats" \
+  'if [[ ! "$listed" =~ ^[0-9]+$ ]]; then' 'listed=${listed:-0}; if false; then'
+breaks "only the list is counted" new-issues.sh "$tests/new-issues.bats" \
+  'issues=$((listed > counted ? listed : counted))' 'issues=$listed'
+breaks "only the number of the service is counted" new-issues.sh "$tests/new-issues.bats" \
+  'issues=$((listed > counted ? listed : counted))' 'issues=$counted'
+breaks "a message of an issue can give a command to the runner" new-issues.sh "$tests/new-issues.bats" \
+  '| gsub("##\\["; "## [")' ''
+# The images from the second registry.
+breaks "the second registry is not asked" pull-images.sh "$tests/pull-images.bats" \
+  'if ! docker pull --quiet "$second/$image"; then' 'if true; then'
+breaks "the image from the second registry keeps its long name" pull-images.sh "$tests/pull-images.bats" \
+  'docker tag "$second/$image" "$image"' ':'
+breaks "a refusal of both registries passes" pull-images.sh "$tests/pull-images.bats" \
+  'if ! docker pull --quiet "$second/$image"; then' 'if ! docker pull --quiet "$second/$image" && false; then'
+breaks "an empty list of images passes" pull-images.sh "$tests/pull-images.bats" \
+  'if [[ $# -eq 0 ]]; then' 'if false; then'
+breaks "an image that is not official is taken" pull-images.sh "$tests/pull-images.bats" \
+  'if [[ ! "$image" =~' 'if false && [[ ! "$image" =~'
+breaks "only the first image is taken" pull-images.sh "$tests/pull-images.bats" \
+  '    continue' '    exit 0'
+# The critical vulnerabilities.
+breaks "only the first part of the report is read" critical-libraries.sh "$tests/critical-libraries.bats" \
+  "critical=\$(jq '[.Results[]?" "critical=\$(jq '[.Results[0]?"
+breaks "a critical vulnerability passes" critical-libraries.sh "$tests/critical-libraries.bats" \
+  '[[ "$critical" -eq 0 ]]' 'true'
+breaks "a report without the libraries passes" critical-libraries.sh "$tests/critical-libraries.bats" \
+  'if [[ "$libraries" -lt 50 ]]; then' 'if false; then'
+breaks "the vulnerabilities are not named" critical-libraries.sh "$tests/critical-libraries.bats" \
+  'if [[ -n "$names" ]]; then' 'names=""; if false; then'
 
 # A copy that is not checked is not a success either: the job fails until every copy is caught.
 if [[ "$unchecked" -gt 0 ]]; then

@@ -39,6 +39,17 @@ case "$*" in
     echo "Pushed (fake)"
     exit "$(code_of push)"
     ;;
+  "pull --quiet "*)
+    # A file refuses-<image>, with _ for every / and :, makes the registry refuse that image.
+    if [[ -f "$dir/refuses-$(tr '/:' '__' <<< "$3")" ]]; then
+      echo "Error response from daemon: toomanyrequests: You have reached your unauthenticated pull rate limit." >&2
+      exit 1
+    fi
+    echo "$3"
+    ;;
+  "tag "*)
+    exit "$(code_of tag)"
+    ;;
   "buildx imagetools create "*)
     exit "$(code_of create)"
     ;;

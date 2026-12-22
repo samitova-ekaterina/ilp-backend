@@ -30,13 +30,14 @@ public class RunSummary {
                             new Row("Fast tests", tests(Path.of("build/test-results/test"))),
                             new Row("Tests with a real PostgreSQL", tests(Path.of("build/test-results/integrationTest"))),
                             new Row("Coverage of lines", coverage(Path.of("build/reports/jacoco"))),
-                            new Row("Code analysis: SonarQube Cloud", analysis()));
+                            new Row("Code analysis: SonarQube Cloud", analysis()),
+                            new Row("New issues in the pull request: SonarQube Cloud", newIssues()));
                     case "mutation" -> List.of(new Row(
                             "Mutants detected by the tests", mutants(Path.of("build/reports/pitest/mutations.xml"))));
                     case "libraries" -> List.of(
                             new Row("Licences of the libraries", outcome("LICENCES")),
                             new Row("Libraries read by Trivy", number("LIBRARIES")),
-                            new Row("Critical vulnerabilities", number("CRITICAL")));
+                            new Row("Critical vulnerabilities", vulnerabilities()));
                     case "image" -> List.of(
                             new Row("Image build", imageBuild()),
                             new Row("Start of the image without settings", outcome("START")));
@@ -53,7 +54,7 @@ public class RunSummary {
                                     tests(Path.of("build/pipeline-tests/fake-commands"))),
                             new Row("Tests with the real docker buildx and a fake registry", lookupTests()),
                             new Row(
-                                    "Tests of the choice of the jobs and of the rule of All checks",
+                                    "Tests of the jobs to run, of All checks, of the vulnerabilities and of the summary",
                                     tests(Path.of("build/pipeline-tests/run-rules"))),
                             new Row("Broken copies of the steps caught by the tests", caught()));
                     default -> throw new IllegalArgumentException(
@@ -104,6 +105,25 @@ public class RunSummary {
                         ? "not run: a pull request from a fork gets no key of the service"
                         : "not run";
         };
+    }
+
+    /** Only a pull request has new issues: they are counted after its analysis, also when the verdict is negative. */
+    private static String newIssues() {
+        String issues = System.getenv("ISSUES");
+        return switch (String.valueOf(System.getenv("NEW_ISSUES"))) {
+            // After a failed analysis the service may still hold the one before it.
+            case SUCCESS -> SUCCESS.equals(System.getenv("ANALYSIS")) ? "none" : "none in the last analysis of the service";
+            case "failure" -> issues == null || issues.isBlank() ? "not read: the log says why" : issues + ", see the log";
+            case "cancelled" -> "cancelled";
+            default -> "not run";
+        };
+    }
+
+    /** The number alone does not say which library to raise, so the names stand next to it. */
+    private static String vulnerabilities() {
+        String names = System.getenv("VULNERABILITIES");
+        String critical = number("CRITICAL");
+        return names == null || names.isBlank() ? critical : critical + ": " + names;
     }
 
     private static String imageBuild() {
