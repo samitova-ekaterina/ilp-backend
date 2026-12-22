@@ -108,7 +108,13 @@ What a file storage must do is written once, in `FileStorageContract`: `DiskFile
 
 ## The rules of the architecture
 
-`ArchitectureTest` checks the layers, the borders of the modules, what controllers return and the rule of one place. An account is changed only by `Accounts`, and a learning link or a membership only by `LearningLinks`. These classes lock a row before changing it; tests with the database check it is the right row. A rule that finds nothing may also be a rule that cannot find anything. So the rule of one place is also tried on an example that breaks it on purpose. The package `oneplaceexample` among the tests holds an example row and its one place. The one place changes the row once without the lock, and another class changes it past the one place. The test expects the rule to name both mistakes, but not the change under the lock or a reading.
+`ArchitectureTest` checks the layers, the borders of the modules, what controllers return, the rule of one place and the rule of the clock. An account is changed only by `Accounts`, and a learning link or a membership only by `LearningLinks`. These classes lock a row before changing it; tests with the database check it is the right row. A rule that finds nothing may also be a rule that cannot find anything. So the rule of one place is also tried on an example that breaks it on purpose. The package `oneplaceexample` among the tests holds an example row and its one place. The one place changes the row once without the lock, and another class changes it past the one place. The test expects the rule to name both mistakes, but not the change under the lock or a reading.
+
+The rule of the clock: a class takes the present moment only from the clock it was given, the one of `ClockConfig`. Then a test can move the time, and every moment has the precision of the database. `Instant.now()`, `System.currentTimeMillis()`, a new `Date` and a field that Hibernate fills with the time break the rule; `System.nanoTime()` is free, because it only measures how long something took. The class `TimePastTheClock` in the package `timeexample` among the tests goes past the clock in these and other ways, and the test expects the rule to name each of them. The rule does not see the functions of time inside the text of a query.
+
+## The words of the database
+
+When a table class has a column with a fixed list of words, the field is an enum, and each value of the enum names its word in the database. `DatabaseWordsIT` finds the enum fields that stand directly in the table classes and compares the words of each enum with the check constraint of its column. A word missing on either side fails the test, so a new enum needs no test of this kind of its own. The test does not look into a group of fields such as `MaterialFile`, and a column that no class describes yet is not compared.
 
 ## The rules of the descriptions
 

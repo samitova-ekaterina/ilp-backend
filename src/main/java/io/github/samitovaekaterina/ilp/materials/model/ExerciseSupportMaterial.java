@@ -1,0 +1,98 @@
+package io.github.samitovaekaterina.ilp.materials.model;
+
+import jakarta.persistence.Column;
+import jakarta.persistence.Embeddable;
+import jakarta.persistence.EmbeddedId;
+import jakarta.persistence.Entity;
+import jakarta.persistence.FetchType;
+import jakarta.persistence.JoinColumn;
+import jakarta.persistence.ManyToOne;
+import jakarta.persistence.MapsId;
+import jakarta.persistence.PostLoad;
+import jakarta.persistence.PostPersist;
+import jakarta.persistence.Table;
+import jakarta.persistence.Transient;
+import java.io.Serializable;
+import org.springframework.data.domain.Persistable;
+
+/** An exercise that rests on a supporting material of the same run of parsing. */
+@Entity
+@Table(schema = "core", name = "exercise_support_material")
+public class ExerciseSupportMaterial implements Persistable<ExerciseSupportMaterial.Key> {
+
+    /** The key of the link: the numbers of the two rows it joins. */
+    @Embeddable
+    public record Key(
+            @Column(name = "exercise_id") Long exerciseId,
+            @Column(name = "support_material_id") Long supportMaterialId) implements Serializable {}
+
+    @EmbeddedId
+    private Key id;
+
+    @MapsId("exerciseId")
+    @ManyToOne(fetch = FetchType.LAZY, optional = false)
+    @JoinColumn(name = "exercise_id", nullable = false)
+    private Exercise exercise;
+
+    @MapsId("supportMaterialId")
+    @ManyToOne(fetch = FetchType.LAZY, optional = false)
+    @JoinColumn(name = "support_material_id", nullable = false)
+    private SupportMaterial supportMaterial;
+
+    // Repeated from both rows: with it the database refuses a link across two runs.
+    @ManyToOne(fetch = FetchType.LAZY, optional = false)
+    @JoinColumn(name = "parsing_run_id", nullable = false)
+    private ParsingRun parsingRun;
+
+    // The key is known before saving, so Spring Data cannot tell a new link by an empty key as it does elsewhere.
+    @Transient
+    private boolean isNew = true;
+
+    protected ExerciseSupportMaterial() {}
+
+    /** Creates a link. Expects both rows to be saved, because the key is made of their numbers. */
+    public ExerciseSupportMaterial(Exercise exercise, SupportMaterial supportMaterial) {
+        this.id = new Key(exercise.getId(), supportMaterial.getId());
+        this.exercise = exercise;
+        this.supportMaterial = supportMaterial;
+        this.parsingRun = exercise.getParsingRun();
+    }
+
+    @Override
+    public Key getId() {
+        return id;
+    }
+
+    @Override
+    public boolean isNew() {
+        return isNew;
+    }
+
+    public Exercise getExercise() {
+        return exercise;
+    }
+
+    public SupportMaterial getSupportMaterial() {
+        return supportMaterial;
+    }
+
+    public ParsingRun getParsingRun() {
+        return parsingRun;
+    }
+
+    @PostLoad
+    @PostPersist
+    void remember() {
+        isNew = false;
+    }
+
+    @Override
+    public boolean equals(Object other) {
+        return other instanceof ExerciseSupportMaterial link && getId().equals(link.getId());
+    }
+
+    @Override
+    public int hashCode() {
+        return getId().hashCode();
+    }
+}

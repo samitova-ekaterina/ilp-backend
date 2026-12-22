@@ -5,9 +5,12 @@ import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.methods;
 import static com.tngtech.archunit.library.Architectures.layeredArchitecture;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.tngtech.archunit.core.domain.AccessTarget.CodeUnitAccessTarget;
 import com.tngtech.archunit.core.domain.Dependency;
 import com.tngtech.archunit.core.domain.JavaClass;
 import com.tngtech.archunit.core.domain.JavaClasses;
+import com.tngtech.archunit.core.domain.JavaCodeUnitAccess;
+import com.tngtech.archunit.core.domain.JavaField;
 import com.tngtech.archunit.core.domain.JavaMethod;
 import com.tngtech.archunit.core.importer.ClassFileImporter;
 import com.tngtech.archunit.core.importer.ImportOption;
@@ -16,6 +19,7 @@ import com.tngtech.archunit.lang.ArchRule;
 import com.tngtech.archunit.lang.ConditionEvents;
 import com.tngtech.archunit.lang.SimpleConditionEvent;
 import io.github.samitovaekaterina.ilp.common.error.ErrorCode;
+import io.github.samitovaekaterina.ilp.common.time.ClockConfig;
 import io.github.samitovaekaterina.ilp.common.web.ApiDescriptionCustomizer;
 import io.github.samitovaekaterina.ilp.common.web.Refuses;
 import io.github.samitovaekaterina.ilp.groups.model.GroupMembership;
@@ -32,14 +36,22 @@ import io.github.samitovaekaterina.ilp.oneplaceexample.ExampleRows;
 import io.github.samitovaekaterina.ilp.oneplaceexample.ExampleTwoLocks;
 import io.github.samitovaekaterina.ilp.refusalsexample.AddressesWithACommonRefusal;
 import io.github.samitovaekaterina.ilp.refusalsexample.AddressesWithoutAList;
+import io.github.samitovaekaterina.ilp.timeexample.TimePastTheClock;
 import io.github.samitovaekaterina.ilp.users.model.AppUser;
 import io.github.samitovaekaterina.ilp.users.repository.AppUserRepository;
 import io.github.samitovaekaterina.ilp.users.service.Accounts;
 import jakarta.persistence.Entity;
+import java.lang.annotation.Annotation;
+import java.time.Clock;
 import java.util.ArrayList;
+import java.util.Date;
+import java.util.GregorianCalendar;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import org.hibernate.annotations.CreationTimestamp;
+import org.hibernate.annotations.CurrentTimestamp;
+import org.hibernate.annotations.UpdateTimestamp;
 import org.junit.jupiter.api.Test;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -69,6 +81,25 @@ class ArchitectureTest {
     // Example addresses that break the rules of refusals on purpose; they lie with the tests too.
     private static final JavaClasses ADDRESSES_EXAMPLE =
             new ClassFileImporter().importPackages(AddressesWithoutAList.class.getPackageName());
+
+    // An example that learns the present moment past the common clock; it lies with the tests too.
+    private static final JavaClasses TIME_EXAMPLE = new ClassFileImporter().importClasses(TimePastTheClock.class);
+
+    // The calls that answer with the present moment of the system though their name is not "now".
+    private static final Set<String> CLOCKS_OF_THE_SYSTEM = Set.of(
+            "java.time.Clock.system",
+            "java.time.Clock.systemUTC",
+            "java.time.Clock.systemDefaultZone",
+            "java.time.Clock.tickMillis",
+            "java.time.Clock.tickSeconds",
+            "java.time.Clock.tickMinutes",
+            "java.time.InstantSource.system",
+            "java.lang.System.currentTimeMillis",
+            "java.util.Calendar.getInstance");
+
+    // With these on a field Hibernate or the database sets the moment, and a test cannot move it.
+    private static final List<Class<? extends Annotation>> TIME_SET_BY_HIBERNATE =
+            List.of(CreationTimestamp.class, UpdateTimestamp.class, CurrentTimestamp.class);
 
     @Test
     void layersDependOnlyDownwards() {
@@ -202,6 +233,71 @@ class ArchitectureTest {
                 .hasMessageContaining(ErrorCode.CSRF.getCode())
                 .hasMessageNotContaining("namesOnlyItsOwnRefusals")
                 .hasMessageNotContaining("withTheList");
+    }
+
+    @Test
+    void theTimeIsTakenOnlyFromTheCommonClock() {
+        timeComesFromTheCommonClock().check(CODE);
+    }
+
+    @Test
+    void theRuleOfTheClockNamesTheWaysPastItAndNotTheTimeOfAGivenClock() {
+        assertThatThrownBy(() -> timeComesFromTheCommonClock().check(TIME_EXAMPLE))
+                .isInstanceOf(AssertionError.class)
+                .hasMessageContaining("setAtTheCreation")
+                .hasMessageContaining("setAtEveryChange")
+                .hasMessageContaining("setByTheDatabase")
+                .hasMessageContaining("byItself")
+                .hasMessageContaining("inAZone")
+                .hasMessageContaining("byAReference")
+                .hasMessageContaining("insideALambda")
+                .hasMessageContaining("inMilliseconds")
+                .hasMessageContaining("asADate")
+                .hasMessageContaining("byACalendar")
+                .hasMessageContaining("byANewCalendar")
+                .hasMessageContaining("byAClockOfItsOwn")
+                .hasMessageContaining("byATickingClock")
+                .hasMessageContaining("byASource")
+                .hasMessageNotContaining("byTheGivenClock");
+    }
+
+    private static ArchRule timeComesFromTheCommonClock() {
+        return classes()
+                .that()
+                .doNotHaveFullyQualifiedName(ClockConfig.class.getName())
+                .should(askOnlyAGivenClock());
+    }
+
+    private static ArchCondition<JavaClass> askOnlyAGivenClock() {
+        return new ArchCondition<>("take the present moment only from a clock they were given") {
+            @Override
+            public void check(JavaClass origin, ConditionEvents events) {
+                for (JavaCodeUnitAccess<?> use : origin.getCodeUnitAccessesFromSelf()) {
+                    if (asksTheSystem(use.getTarget())) {
+                        events.add(SimpleConditionEvent.violated(use, use.getDescription()));
+                    }
+                }
+                for (JavaField field : origin.getFields()) {
+                    if (TIME_SET_BY_HIBERNATE.stream().anyMatch(field::isAnnotatedWith)) {
+                        events.add(SimpleConditionEvent.violated(
+                                field, field.getFullName() + " gets its moment from Hibernate or the database"));
+                    }
+                }
+            }
+        };
+    }
+
+    // System.nanoTime is free: it measures how long something took and does not say what time it is.
+    private static boolean asksTheSystem(CodeUnitAccessTarget target) {
+        List<JavaClass> parameters = target.getRawParameterTypes();
+        boolean now = target.getOwner().getPackageName().startsWith("java.time")
+                && target.getName().equals("now")
+                && parameters.stream().noneMatch(parameter -> parameter.isEquivalentTo(Clock.class));
+        boolean newDate = target.getName().equals("<init>")
+                && parameters.isEmpty()
+                && (target.getOwner().isEquivalentTo(Date.class)
+                        || target.getOwner().isEquivalentTo(GregorianCalendar.class));
+        return now || newDate || CLOCKS_OF_THE_SYSTEM.contains(target.getOwner().getName() + "." + target.getName());
     }
 
     // A method with any of these marks is an address, and the API description lists its refusals.
