@@ -46,9 +46,10 @@ public class S3FileStorage implements FileStorage {
                             bytes, content.contentLength(), MediaType.APPLICATION_OCTET_STREAM_VALUE));
             return key;
         } catch (SdkException e) {
-            throw failure("A file could not be stored", e);
+            // The key is named: the storage may have kept the file although its answer was lost.
+            throw failure("The file " + key + " could not be stored", e);
         } catch (IOException | UncheckedIOException e) {
-            throw new StorageException("A file could not be read to be stored", e);
+            throw new StorageException("The file " + key + " could not be read to be stored", e);
         }
     }
 

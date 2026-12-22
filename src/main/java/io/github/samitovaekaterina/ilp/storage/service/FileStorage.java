@@ -12,7 +12,10 @@ public interface FileStorage {
      */
     String put(FileKind kind, Resource content);
 
-    /** Opens a stored file for reading. The caller closes the stream. */
+    /**
+     * Opens a stored file for reading. The caller closes the stream. A connection lost while the file is read ends in
+     * an {@link java.io.IOException} of the stream.
+     */
     InputStream open(String key);
 
     /** Deletes a stored file. A file that is not there any more is not a mistake. */

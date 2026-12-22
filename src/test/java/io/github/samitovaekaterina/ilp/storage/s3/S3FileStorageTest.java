@@ -134,12 +134,21 @@ class S3FileStorageTest {
     }
 
     @Test
-    void aRefusalToStoreNamesTheCodeOfTheAnswer() {
+    void aRefusalToStoreNamesTheFileAndTheCodeOfTheAnswer() {
         s3.stubFor(put(anyUrl()).willReturn(refusal(403, "AccessDenied")));
 
         assertThatThrownBy(() -> storage.put(FileKind.MATERIAL, new ByteArrayResource(LESSON)))
                 .isExactlyInstanceOf(StorageException.class)
-                .hasMessage("A file could not be stored: the storage answered 403");
+                .hasMessageMatching("The file materials/\\S+\\.pdf could not be stored: the storage answered 403");
+    }
+
+    @Test
+    void aFileWhoseAnswerWasLostIsNamedBecauseTheStorageMayHaveKeptIt() {
+        s3.stubFor(put(anyUrl()).willReturn(aResponse().withFault(Fault.CONNECTION_RESET_BY_PEER)));
+
+        assertThatThrownBy(() -> storage.put(FileKind.MATERIAL, new ByteArrayResource(LESSON)))
+                .isExactlyInstanceOf(StorageException.class)
+                .hasMessageMatching("The file materials/\\S+\\.pdf could not be stored: the storage did not answer");
     }
 
     @Test

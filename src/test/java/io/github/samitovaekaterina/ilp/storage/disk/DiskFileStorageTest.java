@@ -58,6 +58,7 @@ class DiskFileStorageTest extends FileStorageContract {
     void aFileCutInTheMiddleIsAFailureAndLeavesNothingBehind() throws IOException {
         assertThatThrownBy(() -> storage.put(FileKind.MATERIAL, cutInTheMiddle()))
                 .isInstanceOf(StorageException.class)
+                .hasMessageMatching("The file materials/\\S+\\.pdf could not be stored")
                 .hasRootCauseMessage("The connection was cut");
         assertThat(filesIn(folder)).isEmpty();
     }

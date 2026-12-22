@@ -1,6 +1,6 @@
 package io.github.samitovaekaterina.ilp.storage.service;
 
-/** The storage could not do its work; every failure of an implementation reaches the caller as this one. */
+/** The storage could not do what it was asked for; the message says what that was. */
 public class StorageException extends RuntimeException {
 
     public StorageException(String message) {

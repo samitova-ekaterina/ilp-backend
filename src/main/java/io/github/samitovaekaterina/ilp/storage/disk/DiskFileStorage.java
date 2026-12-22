@@ -40,7 +40,7 @@ public class DiskFileStorage implements FileStorage {
             return key;
         } catch (IOException e) {
             deleteThePart(file);
-            throw new StorageException("A file could not be stored", e);
+            throw new StorageException("The file " + key + " could not be stored", e);
         }
     }
 
