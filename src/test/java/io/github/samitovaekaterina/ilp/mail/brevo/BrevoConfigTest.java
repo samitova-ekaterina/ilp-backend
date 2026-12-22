@@ -50,6 +50,15 @@ class BrevoConfigTest {
         assertThat(Duration.between(start, Instant.now())).isLessThan(Duration.ofMillis(2500));
     }
 
+    @Test
+    void theSettingsDoNotShowTheKeyWhenTheyArePrinted() {
+        MailSettings.Brevo reached = new MailSettings.Brevo("the-api-key", "https://mail.example/v3", LIMIT, LIMIT);
+
+        assertThat(new MailSettings("sender@example.com", "ILP", reached).toString())
+                .contains("Brevo[...]")
+                .doesNotContain("the-api-key");
+    }
+
     // The limit for connecting stays long: a slow answer can be cut only by the limit for waiting for it.
     private static RestClient clientWithin(Duration limit) {
         String address = brevo.getRuntimeInfo().getHttpBaseUrl() + "/v3";
