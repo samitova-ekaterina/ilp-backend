@@ -17,12 +17,17 @@ import org.slf4j.LoggerFactory;
 @Tag("trial")
 class S3FileStorageTrial extends FileStorageContract {
 
+    private static final Logger ROOT_LOG = (Logger) LoggerFactory.getLogger(Logger.ROOT_LOGGER_NAME);
+
+    private static Level levelBefore;
+
     private static S3FileStorage storage;
 
     @BeforeAll
     static void startWithTheStorageOfTheVariables() {
         // Without the application the log is at DEBUG: the library would write the address and the key to the report.
-        ((Logger) LoggerFactory.getLogger(Logger.ROOT_LOGGER_NAME)).setLevel(Level.OFF);
+        levelBefore = ROOT_LOG.getLevel();
+        ROOT_LOG.setLevel(Level.OFF);
         // The settings check themselves, as at the start of the application: an error names no value.
         StorageSettings settings = new StorageSettings(
                 StorageKind.S3,
@@ -39,9 +44,13 @@ class S3FileStorageTrial extends FileStorageContract {
     }
 
     @AfterAll
-    static void closeTheStorage() {
-        if (storage != null) {
-            storage.close();
+    static void closeTheStorageAndSwitchTheLogOnAgain() {
+        try {
+            if (storage != null) {
+                storage.close();
+            }
+        } finally {
+            ROOT_LOG.setLevel(levelBefore);
         }
     }
 

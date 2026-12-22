@@ -56,6 +56,7 @@ public class DiskFileStorage implements FileStorage {
         try {
             return Files.newInputStream(folder.resolve(key));
         } catch (NoSuchFileException e) {
+            requireFolder();
             throw new StoredFileNotFoundException(key);
         } catch (IOException e) {
             throw new StorageException("The stored file " + key + " could not be opened", e);
@@ -66,7 +67,9 @@ public class DiskFileStorage implements FileStorage {
     public void delete(String key) {
         FileKind.requireKey(key);
         try {
-            Files.deleteIfExists(folder.resolve(key));
+            if (!Files.deleteIfExists(folder.resolve(key))) {
+                requireFolder();
+            }
         } catch (IOException e) {
             throw new StorageException("The stored file " + key + " could not be deleted", e);
         }
@@ -74,11 +77,16 @@ public class DiskFileStorage implements FileStorage {
 
     @Override
     public void checkAccess() {
-        if (!Files.isDirectory(folder)) {
-            throw new StorageException("The folder of the file storage is missing: " + folder);
-        }
+        requireFolder();
         if (!Files.isWritable(folder)) {
             throw new StorageException("The folder of the file storage cannot be written to: " + folder);
+        }
+    }
+
+    // Without the folder nothing is known of its files: they may all be there again when the folder comes back.
+    private void requireFolder() {
+        if (!Files.isDirectory(folder)) {
+            throw new StorageException("The folder of the file storage is missing: " + folder);
         }
     }
 

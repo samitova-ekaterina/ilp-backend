@@ -8,6 +8,7 @@ import io.github.samitovaekaterina.ilp.storage.service.FileKind;
 import io.github.samitovaekaterina.ilp.storage.service.FileStorage;
 import io.github.samitovaekaterina.ilp.storage.service.FileStorageContract;
 import io.github.samitovaekaterina.ilp.storage.service.StorageException;
+import io.github.samitovaekaterina.ilp.storage.service.StoredFileNotFoundException;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -97,6 +98,31 @@ class DiskFileStorageTest extends FileStorageContract {
         assertThatThrownBy(storage::checkAccess)
                 .isInstanceOf(StorageException.class)
                 .hasMessageContaining("missing");
+    }
+
+    @Test
+    void withoutItsFolderTheStorageDoesNotSayThatAFileIsGone() throws IOException {
+        String key = store(file(text("a lesson")));
+        Path away = folder.resolveSibling("away");
+        Files.move(folder, away);
+
+        assertThatThrownBy(() -> storage.open(key))
+                .isExactlyInstanceOf(StorageException.class)
+                .hasMessageContaining("missing");
+        assertThatThrownBy(() -> storage.delete(key))
+                .isExactlyInstanceOf(StorageException.class)
+                .hasMessageContaining("missing");
+
+        Files.move(away, folder);
+        assertThat(read(key)).isEqualTo(text("a lesson"));
+    }
+
+    @Test
+    void inAFolderWithoutAnyFileAFileIsNotFoundAndDeletingItIsNotAMistake() {
+        String key = FileKind.MATERIAL.newKey();
+
+        assertThatThrownBy(() -> storage.open(key)).isInstanceOf(StoredFileNotFoundException.class);
+        assertThatCode(() -> storage.delete(key)).doesNotThrowAnyException();
     }
 
     @Test
