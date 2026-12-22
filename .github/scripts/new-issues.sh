@@ -12,8 +12,9 @@ fi
 service=https://sonarcloud.io
 page="$service/project/issues?id=$PROJECT&pullRequest=$PULL_REQUEST&resolved=false"
 
-# json_of <address>: prints the answer when it is one whole JSON object. Any other answer is asked for again, five questions at most:
-# right after an analysis the service can say for a short time that it does not know the pull request. The retries are made here
+# json_of <address>: prints the answer when it is one whole JSON object. A failed request and any other answer are tried again, five
+# times in all: right after an analysis the service can answer for a short time with an error that it does not know the pull
+# request. What a JSON object says is judged once, below. The retries are made here
 # and not by curl, because curl leaves the beginning of a cut answer in front of the next one.
 json_of() {
   local body try
@@ -34,30 +35,57 @@ if ! measures=$(json_of "/api/measures/component?component=$PROJECT&pullRequest=
   echo "SonarQube Cloud did not show the pull request $PULL_REQUEST; whether it has new issues is not known."
   exit 1
 fi
-if ! list=$(json_of "/api/issues/search?componentKeys=$PROJECT&pullRequest=$PULL_REQUEST&resolved=false&ps=100"); then
-  echo "SonarQube Cloud did not give the list of the issues; whether the pull request has new issues is not known."
+# The service counts the issues in two places, the measure and the list, and the list also holds the issues themselves. A pull
+# request passes only when all of them are there and say zero; the largest number counts, so an incomplete answer hides nothing.
+missing=()
+numbers=()
+# take_number <what it is> <value>: keeps the number for the comparison, or names what the service did not give.
+take_number() {
+  if [[ "$2" =~ ^(0|[1-9][0-9]{0,8})$ ]]; then numbers+=("$2"); else missing+=("$1"); fi
+}
+# take_numbers <what it is> <jq filter> <answer>: the same for every value that the filter finds; no value at all is missing too.
+take_numbers() {
+  local value values
+  values=$(jq -r "[$2 | select(. != null)] | if length == 0 then \"none\" else .[] | tostring
+    | if test(\"\\\\A[0-9]+\\\\z\") then . else \"not a number\" end end" <<< "$3")
+  while IFS= read -r value; do take_number "$1" "$value"; done <<< "$values"
+}
+# The value of a measure stands in one of three fields; every one that is there counts.
+take_numbers "the count of the new issues" \
+  '.component.measures[]? | select(.metric? == "new_violations") | .periods[]?.value?, .period?.value?, .value?' "$measures"
+found=0
+if list=$(json_of "/api/issues/search?componentKeys=$PROJECT&pullRequest=$PULL_REQUEST&resolved=false&ps=100"); then
+  # The number of the list stands in two fields; each one that is there counts.
+  take_numbers "the number of the issues in the list" '.paging?.total?, .total?' "$list"
+  found=$(jq -r 'if (.issues | type) == "array" then .issues | length else "none" end' <<< "$list")
+  take_number "the issues of the list" "$found"
+else
+  missing+=("the list of the issues")
+fi
+issues=0
+for number in "${numbers[@]}"; do
+  if [[ "$number" -gt "$issues" ]]; then issues="$number"; fi
+done
+
+# The questions name the pull request and not the analysis, so the service answers by its last one. After a successful analysis it is
+# the one just made, because the runs of one pull request do this job in turn; after a failed one it can be older.
+if [[ "$issues" -gt 0 ]]; then
+  echo "New issues in the last analysis of the pull request $PULL_REQUEST by SonarQube Cloud: $issues. Fix them, or accept one in the service with a reason:"
+  # One line per issue: a line of the log that starts with :: or holds ##[ would be a command for the runner.
+  if [[ "$found" =~ ^[1-9] ]]; then
+    jq -r '.issues[] | if type == "object" then
+        "- \(.severity // "no severity"), \(.rule), \(.component // "" | tostring | sub("^[^:]*:"; "")):\(.line // "whole file"): \(.message)"
+      else "- \(tojson)" end
+      | gsub("[[:cntrl:]]+"; " ") | gsub("##\\["; "## [")' <<< "$list"
+  fi
+  echo "Listed above: ${found/none/0} of $issues. All of them are on the page $page"
+fi
+if [[ "${#missing[@]}" -gt 0 ]]; then
+  if [[ "$issues" -gt 0 ]]; then echo "issues=at least $issues" >> "$GITHUB_OUTPUT"; fi
+  printf 'SonarQube Cloud did not give %s.\n' "${missing[@]}"
+  echo "How many new issues the pull request has is not known, so the check fails."
   exit 1
 fi
-listed=$(jq -r '.paging.total? // .total? // empty' <<< "$list")
-if [[ ! "$listed" =~ ^[0-9]+$ ]]; then
-  echo "The list of the issues has no number of them; whether the pull request has new issues is not known."
-  exit 1
-fi
-# The service counts the issues in a second place too; the larger number counts, so an incomplete list hides nothing.
-counted=$(jq -r '[.component.measures[]? | select(.metric == "new_violations") | .periods[0]?.value // .period?.value // .value] | .[0] // empty' <<< "$measures")
-if [[ ! "$counted" =~ ^[0-9]+$ ]]; then
-  echo "SonarQube Cloud did not count the new issues; whether the pull request has new issues is not known."
-  exit 1
-fi
-issues=$((listed > counted ? listed : counted))
 echo "issues=$issues" >> "$GITHUB_OUTPUT"
-if [[ "$issues" -eq 0 ]]; then
-  echo "SonarQube Cloud found no new issues in the pull request $PULL_REQUEST."
-  exit 0
-fi
-echo "New issues that SonarQube Cloud found in the pull request $PULL_REQUEST: $issues. Fix them, or accept one in the service with a reason:"
-# One line per issue: a line of the log that starts with :: or holds ##[ would be a command for the runner.
-jq -r '.issues[]? | "- \(.severity // "no severity"), \(.rule), \(.component // "" | sub("^[^:]*:"; "")):\(.line // "whole file"): \(.message)"
-  | gsub("[[:cntrl:]]+"; " ") | gsub("##\\["; "## [")' <<< "$list"
-echo "Listed above: $(jq '.issues | length' <<< "$list") of $issues. All of them are on the page $page"
-exit 1
+if [[ "$issues" -gt 0 ]]; then exit 1; fi
+echo "SonarQube Cloud found no new issues in its last analysis of the pull request $PULL_REQUEST."

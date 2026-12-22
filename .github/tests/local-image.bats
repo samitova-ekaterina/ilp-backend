@@ -3,22 +3,31 @@
 
 setup() {
   load helpers
-  # Port 9 of the machine itself: nothing answers there.
-  base=localhost:9/base:1
+  # Port 9 of the machine itself: nothing answers there. The names are new for every test, so no image of anyone else is touched.
+  registry=localhost:9
+  tag="$(basename "$BATS_RUN_TMPDIR" | tr -c 'A-Za-z0-9\n' - | sed 's/^-*//')-$BATS_TEST_NUMBER-$$"
+  created=()
   cd "$BATS_TEST_TMPDIR" || return 1
 }
 
-teardown() { docker image rm --force "$base" localhost:9/built:1 > /dev/null 2>&1 || true; }
+teardown() {
+  local image
+  for image in "${created[@]}"; do docker image rm --force "$image" > /dev/null 2>&1 || true; done
+}
 
 @test "a build starts from an image on the machine although the registry does not answer" {
+  local base="$registry/base:$tag" built="$registry/built:$tag"
+  created+=("$base" "$built")
   printf 'FROM scratch\nLABEL part=base\n' | docker build --quiet --tag "$base" -
   run docker pull --quiet "$base"
   assert_failure
-  printf 'FROM %s\nLABEL layer=second\n' "$base" | docker build --quiet --tag localhost:9/built:1 -
-  assert_equal "$(docker image inspect --format '{{ index .Config.Labels "part" }}' localhost:9/built:1)" base
+  printf 'FROM %s\nLABEL layer=second\n' "$base" | docker build --quiet --tag "$built" -
+  assert_equal "$(docker image inspect --format '{{ index .Config.Labels "part" }}' "$built")" base
 }
 
 @test "a build from an image that is nowhere fails" {
-  run bash -c "echo 'FROM localhost:9/missing:1' | docker build --quiet -"
+  run bash -c "echo 'FROM $registry/missing:$tag' | docker build --quiet -"
   assert_failure
+  # Not another failure, such as a machine without docker.
+  assert_output --partial "failed to resolve source metadata for $registry/missing:$tag"
 }

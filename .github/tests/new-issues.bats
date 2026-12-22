@@ -31,7 +31,7 @@ issue() { jq -n -c --arg message "$1" '{severity: "MAJOR", rule: "java:S106", co
 @test "a pull request without new issues passes, and the number goes to the summary" {
   run bash "$NEW_ISSUES"
   assert_success
-  assert_output "SonarQube Cloud found no new issues in the pull request 7."
+  assert_output "SonarQube Cloud found no new issues in its last analysis of the pull request 7."
   assert_equal "$(step_output)" "issues=0"
   assert_equal "$(curl_calls 'GET https://sonarcloud.io/')" 2
 }
@@ -64,13 +64,114 @@ issue() { jq -n -c --arg message "$1" '{severity: "MAJOR", rule: "java:S106", co
 }
 
 @test "a pull request whose new issues the service did not count fails the check" {
-  for measures in '[]' 'null' '[{"metric":"new_violations"}]' '[{"metric":"new_violations","periods":[{"index":1,"value":"many"}]}]'; do
+  for measures in '[]' 'null' '[{"metric":"new_violations"}]' '[{"metric":"new_violations","periods":[{"index":1,"value":"many"}]}]' \
+    '[{"metric":"new_violations","value":"-1"}]' '[{"metric":"new_violations","value":"08"}]' '[{"metric":"new_violations","value":1.5}]' \
+    '[{"metric":"new_violations","value":"99999999999999999999"}]' '[{"metric":"new_violations","value":""}]' '[{"metric":"new_violations","value":[]}]'; do
     printf '{"component":{"key":"the_project","measures":%s,"pullRequest":"7"}}' "$measures" > "$FAKE_DOCKER/sonar-measures"
     run bash "$NEW_ISSUES"
     assert_failure
-    assert_output --partial "did not count the new issues"
+    assert_line "SonarQube Cloud did not give the count of the new issues."
   done
   assert_equal "$(step_output)" ""
+}
+
+@test "a count is missing, but the list has an issue: the check fails and still shows the issue" {
+  echo '{"component":{"key":"the_project","measures":[],"pullRequest":"7"}}' > "$FAKE_DOCKER/sonar-measures"
+  issues_are 1 "$(issue text)"
+  run bash "$NEW_ISSUES"
+  assert_failure
+  assert_line "- MAJOR, java:S106, src/main/java/A.java:12: text"
+  assert_line --partial "https://sonarcloud.io/project/issues?id=the_project&pullRequest=7&resolved=false"
+  assert_line "SonarQube Cloud did not give the count of the new issues."
+  assert_equal "$(step_output)" "issues=at least 1"
+}
+
+@test "the list has an issue, but no number of them: the check fails and still shows the issue" {
+  measures_of 7 1
+  printf '{"issues":[%s]}' "$(issue text)" > "$FAKE_DOCKER/sonar-issues"
+  run bash "$NEW_ISSUES"
+  assert_failure
+  assert_line "- MAJOR, java:S106, src/main/java/A.java:12: text"
+  assert_line --partial "https://sonarcloud.io/project/issues?id=the_project&pullRequest=7&resolved=false"
+  assert_line "SonarQube Cloud did not give the number of the issues in the list."
+  assert_equal "$(step_output)" "issues=at least 1"
+}
+
+@test "the list is refused, but the service counted issues: the check fails and still says how many" {
+  measures_of 7 3
+  echo 22 > "$FAKE_DOCKER/sonar-issues.code"
+  run bash "$NEW_ISSUES"
+  assert_failure
+  assert_line --partial "by SonarQube Cloud: 3."
+  assert_line --partial "Listed above: 0 of 3."
+  assert_line "SonarQube Cloud did not give the list of the issues."
+  assert_equal "$(step_output)" "issues=at least 3"
+}
+
+@test "an issue in the list fails the pull request although both numbers are zero" {
+  issues_are 0 "$(issue text)"
+  run bash "$NEW_ISSUES"
+  assert_failure
+  assert_line "- MAJOR, java:S106, src/main/java/A.java:12: text"
+  assert_equal "$(step_output)" "issues=1"
+}
+
+@test "every value of the count is read: the largest one counts" {
+  for measures in '[{"metric":"new_violations","value":"0"},{"metric":"new_violations","value":"5"}]' \
+    '[{"metric":"new_violations","periods":[{"index":1,"value":"0"},{"index":2,"value":"5"}]}]' \
+    '[{"metric":"new_violations","periods":[{"index":1,"value":"0"}],"value":"5"}]' '[{"metric":"new_violations","period":{"value":"5"}}]' \
+    '[{"metric":"coverage","value":"90.5"},{"metric":"new_violations","value":"5"}]'; do
+    printf '{"component":{"key":"the_project","measures":%s,"pullRequest":"7"}}' "$measures" > "$FAKE_DOCKER/sonar-measures"
+    : > "$GITHUB_OUTPUT"
+    run bash "$NEW_ISSUES"
+    assert_failure
+    assert_equal "$(step_output)" "issues=5"
+  done
+}
+
+@test "an empty text instead of a number of the list fails the check" {
+  for answer in '{"total":"","paging":{"total":0},"issues":[]}' '{"total":0,"paging":{"total":""},"issues":[]}'; do
+    echo "$answer" > "$FAKE_DOCKER/sonar-issues"
+    run bash "$NEW_ISSUES"
+    assert_failure
+    assert_line "SonarQube Cloud did not give the number of the issues in the list."
+  done
+}
+
+@test "each of the two numbers of the list fails the pull request alone" {
+  for answer in '{"total":1,"paging":{"total":0},"issues":[]}' '{"total":0,"paging":{"total":1},"issues":[]}'; do
+    echo "$answer" > "$FAKE_DOCKER/sonar-issues"
+    : > "$GITHUB_OUTPUT"
+    run bash "$NEW_ISSUES"
+    assert_failure
+    assert_equal "$(step_output)" "issues=1"
+  done
+}
+
+@test "one number of the list is enough, and an empty list with it passes" {
+  for answer in '{"total":0,"issues":[]}' '{"paging":{"total":0},"issues":[]}'; do
+    echo "$answer" > "$FAKE_DOCKER/sonar-issues"
+    run bash "$NEW_ISSUES"
+    assert_success
+  done
+}
+
+@test "a number of the list without the issues themselves fails the check" {
+  for answer in '{"total":0}' '{"total":0,"issues":null}' '{"total":0,"issues":{}}'; do
+    echo "$answer" > "$FAKE_DOCKER/sonar-issues"
+    run bash "$NEW_ISSUES"
+    assert_failure
+    assert_line "SonarQube Cloud did not give the issues of the list."
+  done
+  assert_equal "$(step_output)" ""
+}
+
+@test "an issue of an unknown form is shown as it is" {
+  measures_of 7 1
+  issues_are 1 '"only text"'
+  run bash "$NEW_ISSUES"
+  assert_failure
+  assert_line '- "only text"'
 }
 
 @test "a cut first answer is asked for again, and its beginning is not mixed with the next one" {
@@ -124,28 +225,28 @@ issue() { jq -n -c --arg message "$1" '{severity: "MAJOR", rule: "java:S106", co
   echo 22 > "$FAKE_DOCKER/sonar-issues.code"
   run bash "$NEW_ISSUES"
   assert_failure
-  assert_output --partial "did not give the list of the issues"
+  assert_line "SonarQube Cloud did not give the list of the issues."
 }
 
 @test "an answer with text after the JSON fails the check" {
   echo 'an error' >> "$FAKE_DOCKER/sonar-issues"
   run bash "$NEW_ISSUES"
   assert_failure
-  assert_output --partial "did not give the list of the issues"
+  assert_line "SonarQube Cloud did not give the list of the issues."
 }
 
 @test "two JSON objects in one answer fail the check" {
   echo '{}' >> "$FAKE_DOCKER/sonar-issues"
   run bash "$NEW_ISSUES"
   assert_failure
-  assert_output --partial "did not give the list of the issues"
+  assert_line "SonarQube Cloud did not give the list of the issues."
 }
 
 @test "a list without the number of the issues fails the check" {
   echo '{"issues":[]}' > "$FAKE_DOCKER/sonar-issues"
   run bash "$NEW_ISSUES"
   assert_failure
-  assert_output --partial "has no number of them"
+  assert_line "SonarQube Cloud did not give the number of the issues in the list."
 }
 
 @test "a message of an issue gives no command to the runner" {
@@ -173,13 +274,4 @@ issue() { jq -n -c --arg message "$1" '{severity: "MAJOR", rule: "java:S106", co
   run bash "$NEW_ISSUES"
   assert_failure
   assert_equal "$(curl_calls GET)" 0
-}
-
-@test "the workflow runs the check after the analysis of a pull request, also after a negative verdict" {
-  local step
-  step=$(awk '/^      - name: / { step = "" } { step = step $0 "\n" } /run: bash .github\/scripts\/new-issues.sh$/ { print step }' \
-    "$BATS_TEST_DIRNAME/../workflows/checks.yml")
-  assert_regex "$step" "id: new-issues"
-  assert_regex "$step" "github.event_name == 'pull_request' && \(steps.analysis.outcome == 'success' \|\| steps.analysis.outcome == 'failure'\)"
-  assert_regex "$step" "PULL_REQUEST: .{3} github.event.pull_request.number"
 }

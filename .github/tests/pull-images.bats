@@ -37,6 +37,7 @@ tag $second/postgres:17.5 postgres:17.5"
   run bash "$PULL_IMAGES" postgres:17.5
   assert_failure
   assert_line "Neither Docker Hub nor $second gave postgres:17.5."
+  refute_output --partial "is taken from"
   assert_equal "$(calls_of '^tag ')" 0
 }
 
@@ -45,6 +46,7 @@ tag $second/postgres:17.5 postgres:17.5"
   echo 1 > "$FAKE_DOCKER/tag.code"
   run bash "$PULL_IMAGES" postgres:17.5
   assert_failure
+  refute_output --partial "is taken from"
 }
 
 @test "every image is taken, each from the registry that gives it" {
@@ -76,31 +78,4 @@ tag $second/postgres:17.5 postgres:17.5"
   assert_success
   assert_line "eclipse-temurin:25-jre is taken from Docker Hub."
   assert_line "postgres:17.5 is taken from $second."
-}
-
-@test "the steps of the workflow take the images that the tests and the Dockerfile name" {
-  local root="$BATS_TEST_DIRNAME/../.." commands command
-  mapfile -t commands < <(sed -n 's/^        run: \(.*xargs bash .github\/scripts\/pull-images.sh\)$/\1/p' "$root/.github/workflows/checks.yml")
-  assert_equal "${#commands[@]}" 2
-  cd "$root" || return 1
-  for command in "${commands[@]}"; do
-    run bash -e -c "$command"
-    assert_success
-  done
-  assert_equal "$(all_calls | sort)" "$(grep -h -o -E 'eclipse-temurin:[^ ]+|postgres:[^"]+' Dockerfile src/test/java/io/github/samitovaekaterina/ilp/TestDatabase.java | sort -u | sed 's/^/pull --quiet /')"
-}
-
-@test "the step of the Dockerfile finds every form of FROM" {
-  local command
-  command=$(sed -n 's/^        run: \(.*Dockerfile.*xargs\) bash .github\/scripts\/pull-images.sh$/\1 echo/p' "$BATS_TEST_DIRNAME/../workflows/checks.yml")
-  cd "$BATS_TEST_TMPDIR" || return 1
-  printf 'FROM a:1 AS x\nfrom b:2\n  FROM\tc:3\nCOPY --from=x /a /a\n# FROM d:4\n' > Dockerfile
-  run bash -e -c "$command"
-  assert_output "a:1 b:2 c:3"
-}
-
-@test "Ryuk is off in the step that runs the tests with a real PostgreSQL" {
-  local step
-  step=$(sed -n '/- name: Run the tests with a real PostgreSQL/,/^        run:/p' "$BATS_TEST_DIRNAME/../workflows/checks.yml")
-  assert_regex "$step" "TESTCONTAINERS_RYUK_DISABLED: 'true'"
 }

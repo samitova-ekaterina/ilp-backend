@@ -110,10 +110,12 @@ public class RunSummary {
     /** Only a pull request has new issues: they are counted after its analysis, also when the verdict is negative. */
     private static String newIssues() {
         String issues = System.getenv("ISSUES");
+        // After a failed analysis the service may still hold the one before it.
+        String whose = SUCCESS.equals(System.getenv("ANALYSIS")) ? "" : " in the last analysis that the service has";
         return switch (String.valueOf(System.getenv("NEW_ISSUES"))) {
-            // After a failed analysis the service may still hold the one before it.
-            case SUCCESS -> SUCCESS.equals(System.getenv("ANALYSIS")) ? "none" : "none in the last analysis of the service";
-            case "failure" -> issues == null || issues.isBlank() ? "not read: the log says why" : issues + ", see the log";
+            case SUCCESS -> "none" + whose;
+            case "failure" ->
+                issues == null || issues.isBlank() ? "not read: the log says why" : issues + whose + ", see the log";
             case "cancelled" -> "cancelled";
             default -> "not run";
         };

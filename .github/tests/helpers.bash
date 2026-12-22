@@ -16,6 +16,7 @@ NEW_ISSUES="${NEW_ISSUES:-$BATS_TEST_DIRNAME/../scripts/new-issues.sh}"
 PULL_IMAGES="${PULL_IMAGES:-$BATS_TEST_DIRNAME/../scripts/pull-images.sh}"
 CRITICAL_LIBRARIES="${CRITICAL_LIBRARIES:-$BATS_TEST_DIRNAME/../scripts/critical-libraries.sh}"
 RUN_SUMMARY="${RUN_SUMMARY:-$BATS_TEST_DIRNAME/../scripts/RunSummary.java}"
+WORKFLOW="${WORKFLOW:-$BATS_TEST_DIRNAME/../workflows/checks.yml}"
 
 DIGEST_A="sha256:$(printf 'a%.0s' {1..64})"
 DIGEST_B="sha256:$(printf 'b%.0s' {1..64})"

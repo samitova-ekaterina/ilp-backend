@@ -1,0 +1,190 @@
+#!/usr/bin/env bats
+# The steps of the workflow that call the scripts for the new issues, the images and the vulnerabilities: their conditions, their
+# values and their order. The text of a step is compared whole, so a step that is switched off or gets another value fails a test.
+
+setup() {
+  load helpers
+  prepare_step
+  use_fake_docker
+}
+
+teardown() { check_fake_commands; }
+
+# job_text <job>: the lines of the job without the comments.
+job_text() { awk -v job="$1:" '/^  [^ #]/ { here = ($1 == job) } here && !/^ *#/' "$WORKFLOW"; }
+
+# step_text <job> <name of the step>: the lines of the step without the comments.
+step_text() { job_text "$1" | awk -v name="      - name: $2" '/^      - / { here = ($0 == name) } here && NF'; }
+
+# job_head <job>: the lines of the job before its steps.
+job_head() { job_text "$1" | sed '/^    steps:$/,$d'; }
+
+# assert_order <job> <text>...: every text stands in the job once, one after another.
+assert_order() {
+  local job="$1" before=0 text lines
+  shift
+  for text in "$@"; do
+    lines=$(job_text "$job" | grep -n -F -e "$text" | cut -d : -f 1)
+    if [[ ! "$lines" =~ ^[0-9]+$ || "$lines" -le "$before" ]]; then
+      fail "In the job $job '$text' stands on the lines '$lines', but one line after the line $before is expected."
+    fi
+    before="$lines"
+  done
+}
+
+@test "the runs of one pull request analyse and read the new issues in turn" {
+  assert_equal "$(job_head tests)" "$(cat << 'TEXT'
+  tests:
+    name: Tests and coverage
+    needs: build
+    concurrency:
+      group: tests-${{ github.event.pull_request.number || github.run_id }}
+      cancel-in-progress: false
+      queue: max
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+TEXT
+  )"
+}
+
+@test "nothing lets the jobs of the libraries and of the image be skipped or fail unseen" {
+  assert_equal "$(job_head libraries)" "$(cat << 'TEXT'
+  libraries:
+    name: 'Libraries: licences and vulnerabilities'
+    needs: build
+    runs-on: ubuntu-latest
+TEXT
+  )"
+  assert_equal "$(job_head image)" "$(cat << 'TEXT'
+  image:
+    name: Container image
+    needs: build
+    runs-on: ubuntu-latest
+    env:
+      IMAGE: ghcr.io/${{ github.repository }}
+TEXT
+  )"
+}
+
+@test "All checks waits for every job before it" {
+  local jobs
+  jobs=$(sed -n '/^jobs:$/,/^  all-checks:$/s/^  \([^ #:]*\):$/\1/p' "$WORKFLOW" | grep -v -x all-checks | paste -s -d , | sed 's/,/, /g')
+  assert_equal "$(job_head all-checks | sed -n 's/^    needs: //p')" "[$jobs]"
+}
+
+@test "the analysis waits for its verdict in a pull request and cannot be switched off unseen" {
+  assert_equal "$(step_text tests 'Analyse the code with SonarQube Cloud')" "$(cat << 'TEXT'
+      - name: Analyse the code with SonarQube Cloud
+        id: analysis
+        if: ${{ (github.event_name == 'pull_request' && github.base_ref == 'develop' && github.event.pull_request.head.repo.full_name == github.repository) || (github.event_name != 'pull_request' && github.ref_name == 'develop') }}
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+        run: ./gradlew sonar -x test -Dsonar.qualitygate.wait=${{ github.event_name == 'pull_request' }}
+TEXT
+  )"
+}
+
+@test "the new issues are read after the analysis of a pull request, also after a negative verdict" {
+  assert_equal "$(step_text tests 'Check that the pull request brings no new issues')" "$(cat << 'TEXT'
+      - name: Check that the pull request brings no new issues
+        id: new-issues
+        if: ${{ !cancelled() && github.event_name == 'pull_request' && (steps.analysis.outcome == 'success' || steps.analysis.outcome == 'failure') }}
+        env:
+          PROJECT: samitova-ekaterina_ilp-backend
+          PULL_REQUEST: ${{ github.event.pull_request.number }}
+        run: bash .github/scripts/new-issues.sh
+TEXT
+  )"
+  assert_order tests 'id: analysis' './gradlew sonar ' 'id: new-issues' 'RunSummary.java tests'
+}
+
+@test "the project of the new issues is the project of the analysis" {
+  assert_equal "$(step_text tests 'Check that the pull request brings no new issues' | sed -n 's/^ *PROJECT: //p')" \
+    "$(sed -n "s/.*sonar.projectKey'*, *'\([^']*\)'.*/\1/p" "$BATS_TEST_DIRNAME/../../build.gradle")"
+}
+
+@test "the critical vulnerabilities are read from the report of this run" {
+  assert_equal "$(step_text libraries 'Check the libraries for known vulnerabilities')" "$(cat << 'TEXT'
+      - name: Check the libraries for known vulnerabilities
+        id: trivy
+        run: |
+          mkdir -p build/trivy
+          docker run --rm -v "$PWD/build/libs:/scan:ro" -v "$PWD/build/trivy:/out" ghcr.io/aquasecurity/trivy:0.76.1 \
+            rootfs --scanners vuln --severity CRITICAL --list-all-pkgs --format json --output /out/report.json --no-progress /scan
+          bash .github/scripts/critical-libraries.sh build/trivy/report.json
+TEXT
+  )"
+  assert_order libraries './gradlew bootJar' 'id: trivy' 'RunSummary.java libraries'
+}
+
+@test "the summary gets the results of the steps, also when they fail" {
+  assert_equal "$(step_text tests 'Write the results to the summary of the run and to the log')" "$(cat << 'TEXT'
+      - name: Write the results to the summary of the run and to the log
+        if: always()
+        shell: bash
+        env:
+          ANALYSIS: ${{ steps.analysis.outcome }}
+          NEW_ISSUES: ${{ steps.new-issues.outcome }}
+          ISSUES: ${{ steps.new-issues.outputs.issues }}
+          FROM_FORK: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository }}
+        run: java .github/scripts/RunSummary.java tests | tee -a "$GITHUB_STEP_SUMMARY"
+TEXT
+  )"
+  assert_equal "$(step_text libraries 'Write the results to the summary of the run and to the log')" "$(cat << 'TEXT'
+      - name: Write the results to the summary of the run and to the log
+        if: always()
+        shell: bash
+        env:
+          LICENCES: ${{ steps.licences.outcome }}
+          LIBRARIES: ${{ steps.trivy.outputs.libraries }}
+          CRITICAL: ${{ steps.trivy.outputs.critical }}
+          VULNERABILITIES: ${{ steps.trivy.outputs.names }}
+        run: java .github/scripts/RunSummary.java libraries | tee -a "$GITHUB_STEP_SUMMARY"
+TEXT
+  )"
+}
+
+@test "each job takes the images that it uses itself, before it uses them" {
+  local root="$BATS_TEST_DIRNAME/../.."
+  cd "$root" || return 1
+  run bash -e -c "$(step_text tests 'Take the image of PostgreSQL' | sed -n 's/^        run: //p')"
+  assert_success
+  assert_equal "$(cat "$FAKE_DOCKER/calls")" "pull --quiet $(grep -o -E 'postgres:[^"]+' src/test/java/io/github/samitovaekaterina/ilp/TestDatabase.java)"
+  : > "$FAKE_DOCKER/calls"
+  run bash -e -c "$(step_text image 'Take the images that the Dockerfile starts from' | sed -n 's/^        run: //p')"
+  assert_success
+  assert_equal "$(cat "$FAKE_DOCKER/calls")" "$(grep -o -E 'eclipse-temurin:[^ ]+' Dockerfile | sort -u | sed 's/^/pull --quiet /')"
+  assert_order tests 'name: Take the image of PostgreSQL' './gradlew integrationTest'
+  assert_order image 'name: Take the images that the Dockerfile starts from' 'docker build '
+  # Neither step may be skipped or allowed to fail.
+  assert_equal "$(step_text tests 'Take the image of PostgreSQL' | wc -l)" 2
+  assert_equal "$(step_text image 'Take the images that the Dockerfile starts from' | wc -l)" 2
+}
+
+@test "the step of the Dockerfile finds every form of FROM" {
+  local command
+  command=$(step_text image 'Take the images that the Dockerfile starts from' | sed -n 's/^        run: \(.*xargs\) bash .*/\1 echo/p')
+  cd "$BATS_TEST_TMPDIR" || return 1
+  printf 'FROM a:1 AS x\nfrom b:2\n  FROM\tc:3\nCOPY --from=x /a /a\n# FROM d:4\n' > Dockerfile
+  run bash -e -c "$command"
+  assert_output "a:1 b:2 c:3"
+}
+
+@test "Ryuk is off in the step that runs the tests with a real PostgreSQL" {
+  assert_equal "$(step_text tests 'Run the tests with a real PostgreSQL')" "$(cat << 'TEXT'
+      - name: Run the tests with a real PostgreSQL
+        env:
+          SPRING_PROFILES_ACTIVE: json-logs
+          TESTCONTAINERS_RYUK_DISABLED: 'true'
+        run: ./gradlew integrationTest
+TEXT
+  )"
+}
+
+@test "the job Pipeline steps runs every file of tests" {
+  local file
+  for file in "$BATS_TEST_DIRNAME"/*.bats; do
+    run grep -c -F -e ".github/tests/$(basename "$file")" <(job_text pipeline-steps)
+    assert_output 1
+  done
+}

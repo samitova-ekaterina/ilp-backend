@@ -22,7 +22,7 @@ for image in "$@"; do
     echo "$image is taken from Docker Hub."
     continue
   fi
-  echo "Docker Hub did not give $image; it is taken from $second."
+  echo "Docker Hub did not give $image; $second is asked for it."
   if ! docker pull --quiet "$second/$image"; then
     echo "Neither Docker Hub nor $second gave $image."
     exit 1

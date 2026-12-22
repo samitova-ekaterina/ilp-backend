@@ -115,7 +115,15 @@ jobs:
   tests:
     name: Tests and coverage
     needs: build
+    # The new issues are read by the number of the pull request, and SonarQube Cloud answers by its last analysis of it. So the runs of
+    # one pull request do this job in turn, and up to 100 of them wait; every other run has a group of its own.
+    concurrency:
+      group: tests-${{ github.event.pull_request.number || github.run_id }}
+      cancel-in-progress: false
+      queue: max
     runs-on: ubuntu-latest
+    # A job that hangs would hold the later runs of the pull request; it usually takes under five minutes.
+    timeout-minutes: 30
     steps:
       - name: Check out the code
         uses: actions/checkout@v6
@@ -394,7 +402,7 @@ jobs:
         # These tests need no WireMock, so they run before it is downloaded.
         run: |
           mkdir -p build/pipeline-tests/fake-commands
-          bats --print-output-on-failure --report-formatter junit --output build/pipeline-tests/fake-commands .github/tests/registry.bats .github/tests/find-image.bats .github/tests/publish-image.bats .github/tests/choose-image.bats .github/tests/deploy.bats .github/tests/move-develop-tag.bats .github/tests/new-issues.bats .github/tests/pull-images.bats
+          bats --print-output-on-failure --report-formatter junit --output build/pipeline-tests/fake-commands .github/tests/registry.bats .github/tests/find-image.bats .github/tests/publish-image.bats .github/tests/choose-image.bats .github/tests/deploy.bats .github/tests/move-develop-tag.bats .github/tests/new-issues.bats .github/tests/pull-images.bats .github/tests/workflow.bats
       - name: Test the choice of the jobs with real git, the rule of All checks, the names of vulnerabilities and the summary
         id: run-rules
         # These tests need neither docker nor WireMock; they run also when the tests before them have failed.

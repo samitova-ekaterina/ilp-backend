@@ -12,9 +12,12 @@ row() { java "$RUN_SUMMARY" "$1" 2> /dev/null | grep -F "| $2 |"; }
 @test "the new issues: none, their number, not read, cancelled, not run" {
   name="New issues in the pull request: SonarQube Cloud"
   assert_equal "$(ANALYSIS=success NEW_ISSUES=success ISSUES=0 row tests "$name")" "| $name | none |"
-  assert_equal "$(ANALYSIS=failure NEW_ISSUES=success ISSUES=0 row tests "$name")" "| $name | none in the last analysis of the service |"
-  assert_equal "$(NEW_ISSUES=failure ISSUES=2 row tests "$name")" "| $name | 2, see the log |"
-  assert_equal "$(NEW_ISSUES=failure row tests "$name")" "| $name | not read: the log says why |"
+  assert_equal "$(ANALYSIS=failure NEW_ISSUES=success ISSUES=0 row tests "$name")" "| $name | none in the last analysis that the service has |"
+  assert_equal "$(ANALYSIS=failure NEW_ISSUES=failure ISSUES=2 row tests "$name")" "| $name | 2 in the last analysis that the service has, see the log |"
+  assert_equal "$(ANALYSIS=success NEW_ISSUES=failure ISSUES=2 row tests "$name")" "| $name | 2, see the log |"
+  assert_equal "$(ANALYSIS=success NEW_ISSUES=failure ISSUES='at least 3' row tests "$name")" "| $name | at least 3, see the log |"
+  # GitHub gives an output that was not written as an empty value.
+  assert_equal "$(ANALYSIS=success NEW_ISSUES=failure ISSUES='' row tests "$name")" "| $name | not read: the log says why |"
   assert_equal "$(NEW_ISSUES=cancelled row tests "$name")" "| $name | cancelled |"
   assert_equal "$(NEW_ISSUES=skipped row tests "$name")" "| $name | not run |"
 }
