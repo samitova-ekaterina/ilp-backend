@@ -4,6 +4,10 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.networknt.schema.Schema;
+import com.networknt.schema.SchemaLocation;
+import com.networknt.schema.SchemaRegistry;
+import com.networknt.schema.SpecificationVersion;
 import io.github.samitovaekaterina.ilp.reference.service.BodySection;
 import io.github.samitovaekaterina.ilp.reference.service.BodyValidator;
 import java.io.IOException;
@@ -259,6 +263,22 @@ class CatalogueTablesIT {
                                 "Two names of one list required would become " + (back ? "is_example" : "isExample"));
             });
         }
+    }
+
+    // The library passes a rule with a wrong value by in silence, so such a rule would check nothing.
+    @Test
+    void everySchemaOfTheCatalogueKeepsTheStandardOfSchemas() {
+        Schema standard = SchemaRegistry.withDefaultDialect(SpecificationVersion.DRAFT_2020_12)
+                .getSchema(SchemaLocation.of("https://json-schema.org/draft/2020-12/schema"));
+
+        List<Map<String, Object>> types = owner.queryForList("SELECT code, body_schema::text FROM core.exercise_type");
+
+        assertThat(types)
+                .hasSize(34)
+                .allSatisfy(type -> assertThat(
+                                standard.validate(JsonMapper.shared().readTree((String) type.get("body_schema"))))
+                        .as("%s", type.get("code"))
+                        .isEmpty());
     }
 
     @Test

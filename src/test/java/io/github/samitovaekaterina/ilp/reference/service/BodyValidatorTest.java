@@ -167,8 +167,10 @@ class BodyValidatorTest {
         Map<String, Object> value = Map.of();
 
         assertThatThrownBy(() -> validator.check(schema, BodySection.BODY, value))
-                .hasMessageContaining(address)
-                .hasMessageContaining("not allowed to be loaded");
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessage("The schema cannot be used")
+                .hasStackTraceContaining(address)
+                .hasStackTraceContaining("not allowed to be loaded");
     }
 
     private Map<?, ?> parsedSchemas() {

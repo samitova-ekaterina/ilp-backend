@@ -138,7 +138,9 @@ class ArchitectureTest {
 
     @Test
     void theRuleOfTheLayersNamesARepositoryThatCallsAService() {
-        assertThatThrownBy(() -> layersGoDownwards().check(MODULE_EXAMPLE))
+        ArchRule rule = layersGoDownwards();
+
+        assertThatThrownBy(() -> rule.check(MODULE_EXAMPLE))
                 .isInstanceOf(AssertionError.class)
                 .hasMessageContaining(UpwardRepository.class.getSimpleName())
                 .hasMessageContaining("callsTheServiceAboveIt")
@@ -147,7 +149,9 @@ class ArchitectureTest {
 
     @Test
     void theRuleOfTheModulesNamesATableClassTakenFromAnotherModule() {
-        assertThatThrownBy(() -> modulesMeetOnlyInTheServices().check(MODULE_EXAMPLE))
+        ArchRule rule = modulesMeetOnlyInTheServices();
+
+        assertThatThrownBy(() -> rule.check(MODULE_EXAMPLE))
                 .isInstanceOf(AssertionError.class)
                 .hasMessageContaining(ReachesPastAService.class.getSimpleName())
                 .hasMessageContaining("takesATableClassOfAnotherModule")
@@ -201,7 +205,9 @@ class ArchitectureTest {
 
     @Test
     void theRuleOfTheLibraryNamesAnotherClassThatCallsIt() {
-        assertThatThrownBy(() -> onlyTheBodyValidatorCallsTheLibraryOfSchemas().check(MODULE_EXAMPLE))
+        ArchRule rule = onlyTheBodyValidatorCallsTheLibraryOfSchemas();
+
+        assertThatThrownBy(() -> rule.check(MODULE_EXAMPLE))
                 .isInstanceOf(AssertionError.class)
                 .hasMessageContaining("callsTheLibraryItself")
                 .hasMessageNotContaining(BodyValidator.class.getSimpleName() + ".");
@@ -317,7 +323,9 @@ class ArchitectureTest {
 
     @Test
     void theRuleOfTheClockNamesTheWaysPastItAndNotTheTimeOfAGivenClock() {
-        assertThatThrownBy(() -> timeComesFromTheCommonClock().check(TIME_EXAMPLE))
+        ArchRule rule = timeComesFromTheCommonClock();
+
+        assertThatThrownBy(() -> rule.check(TIME_EXAMPLE))
                 .isInstanceOf(AssertionError.class)
                 .hasMessageContaining("setAtTheCreation")
                 .hasMessageContaining("setAtEveryChange")

@@ -13,6 +13,7 @@ import jakarta.persistence.PostPersist;
 import jakarta.persistence.Table;
 import jakarta.persistence.Transient;
 import java.io.Serializable;
+import java.util.Objects;
 import org.springframework.data.domain.Persistable;
 
 /** An exercise that rests on a supporting material of the same run of parsing. */
@@ -50,9 +51,11 @@ public class ExerciseSupportMaterial implements Persistable<ExerciseSupportMater
 
     protected ExerciseSupportMaterial() {}
 
-    /** Creates a link. Expects both rows to be saved, because the key is made of their numbers. */
+    /** Creates a link. Refuses a row that is not saved yet, because the key is made of the numbers of both rows. */
     public ExerciseSupportMaterial(Exercise exercise, SupportMaterial supportMaterial) {
-        this.id = new Key(exercise.getId(), supportMaterial.getId());
+        this.id = new Key(
+                Objects.requireNonNull(exercise.getId(), "The exercise is not saved"),
+                Objects.requireNonNull(supportMaterial.getId(), "The supporting material is not saved"));
         this.exercise = exercise;
         this.supportMaterial = supportMaterial;
         this.parsingRun = exercise.getParsingRun();

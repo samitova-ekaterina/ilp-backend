@@ -2,6 +2,7 @@ package io.github.samitovaekaterina.ilp.reference.service;
 
 import com.networknt.schema.Error;
 import com.networknt.schema.Schema;
+import com.networknt.schema.SchemaException;
 import com.networknt.schema.SchemaRegistry;
 import com.networknt.schema.SpecificationVersion;
 import java.util.Collections;
@@ -32,19 +33,28 @@ public class BodyValidator {
 
     /**
      * Checks a value against one section of a schema. Refuses a value that does not fit the section. Refuses any value
-     * when the schema has no such section.
+     * when the schema has no such section. A schema that cannot be used is a fault of the catalogue, not of the value.
      */
     public void check(Map<String, Object> schema, BodySection section, Map<String, Object> value) {
+        List<Error> faults;
+        try {
+            faults = findFaults(schema, section, value);
+        } catch (SchemaException e) {
+            throw new IllegalStateException("The schema cannot be used", e);
+        }
+        if (!faults.isEmpty()) {
+            throw new InvalidBodyException(
+                    "The value does not fit the schema. Faults: " + faults.size() + ", first: " + describe(faults));
+        }
+    }
+
+    private List<Error> findFaults(Map<String, Object> schema, BodySection section, Map<String, Object> value) {
         Schema parsed = parsedSchemas.computeIfAbsent(schema, this::parse);
         if (!parsed.getSchemaNode().path("properties").has(section.getWord())) {
             throw new InvalidBodyException("The schema has no section " + section.getWord());
         }
         // The schema describes the sections as parts of one object, so the value is put in its place there.
-        List<Error> faults = parsed.validate(json.valueToTree(Collections.singletonMap(section.getWord(), value)));
-        if (!faults.isEmpty()) {
-            throw new InvalidBodyException(
-                    "The value does not fit the schema. Faults: " + faults.size() + ", first: " + describe(faults));
-        }
+        return parsed.validate(json.valueToTree(Collections.singletonMap(section.getWord(), value)));
     }
 
     private Schema parse(Map<String, Object> schema) {

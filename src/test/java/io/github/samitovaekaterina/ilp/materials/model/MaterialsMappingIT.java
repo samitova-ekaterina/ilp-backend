@@ -441,6 +441,22 @@ class MaterialsMappingIT extends IntegrationTestBase {
     }
 
     @Test
+    void aLinkIsNotMadeOfARowThatIsNotSaved() {
+        ParsingRun run = savedRun();
+        Exercise exercise = savedExerciseOf(run);
+        SupportMaterial savedText = supportMaterials.save(SupportMaterial.text(run, null, "Once upon a time...", 5));
+        SupportMaterial newText = SupportMaterial.text(run, null, "And they lived happily...", 6);
+        Exercise newExercise = new Exercise(run, null, exercise.getHeading(), null, 3, "NOTSAVED");
+
+        assertThatThrownBy(() -> new ExerciseSupportMaterial(newExercise, savedText))
+                .isInstanceOf(NullPointerException.class)
+                .hasMessage("The exercise is not saved");
+        assertThatThrownBy(() -> new ExerciseSupportMaterial(exercise, newText))
+                .isInstanceOf(NullPointerException.class)
+                .hasMessage("The supporting material is not saved");
+    }
+
+    @Test
     void anExerciseMayRelyOnAnotherOneOfItsRun() {
         ParsingRun run = savedRun();
         Exercise first = savedExerciseOf(run);
