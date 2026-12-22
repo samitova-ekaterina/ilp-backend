@@ -51,6 +51,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.core.io.ByteArrayResource;
+import org.springframework.core.io.InputStreamResource;
 
 // What the storage is asked and how its refusals are told; that files come back whole is checked by S3FileStorageIT.
 class S3FileStorageTest {
@@ -173,6 +174,14 @@ class S3FileStorageTest {
         assertThatThrownBy(() -> storage.put(FileKind.MATERIAL, unreadable))
                 .isInstanceOf(StorageException.class)
                 .hasRootCauseMessage("The file is gone");
+        assertThat(s3.getAllServeEvents()).isEmpty();
+    }
+
+    @Test
+    void aContentThatIsReadOnlyOnceIsRefusedAndIsNotSent() {
+        InputStreamResource once = new InputStreamResource(new ByteArrayInputStream(LESSON));
+
+        assertThatThrownBy(() -> storage.put(FileKind.MATERIAL, once)).isInstanceOf(IllegalArgumentException.class);
         assertThat(s3.getAllServeEvents()).isEmpty();
     }
 
