@@ -4,11 +4,14 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import io.github.samitovaekaterina.ilp.reference.service.BodySection;
+import io.github.samitovaekaterina.ilp.reference.service.BodyValidator;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.sql.Connection;
 import java.sql.SQLException;
 import java.util.List;
+import java.util.Map;
 import java.util.function.Consumer;
 import javax.sql.DataSource;
 import liquibase.exception.LiquibaseException;
@@ -22,6 +25,8 @@ import org.springframework.dao.DataAccessException;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.SingleConnectionDataSource;
+import tools.jackson.core.type.TypeReference;
+import tools.jackson.databind.json.JsonMapper;
 
 @Tag("integration")
 class CatalogueTablesIT {
@@ -257,6 +262,40 @@ class CatalogueTablesIT {
     }
 
     @Test
+    void everyJsonValueOfTheTestDataFitsTheSchemaOfItsType() {
+        BodyValidator validator = new BodyValidator();
+
+        // An answer was given in the type the task was shown in; a task without a type has no schema and is left out.
+        List<Map<String, Object>> values = owner.queryForList("""
+                SELECT 'SHARED_BODY' AS section, e.id, t.body_schema::text AS schema, e.shared_body::text AS value
+                  FROM core.exercise e
+                  JOIN core.exercise_type t ON t.id = e.exercise_type_id
+                 WHERE e.shared_body IS NOT NULL
+                UNION ALL
+                SELECT 'BODY', k.id, t.body_schema::text, k.body::text
+                  FROM core.task k
+                  JOIN core.exercise e ON e.id = k.exercise_id
+                  JOIN core.exercise_type t ON t.id = e.exercise_type_id
+                UNION ALL
+                SELECT 'ANSWER_CONTENT', a.id, t.body_schema::text, a.content::text
+                  FROM core.answer a
+                  JOIN core.task k ON k.id = a.task_id
+                  JOIN core.exercise e ON e.id = k.exercise_id
+                  JOIN core.exercise_type t ON t.id = coalesce(a.shown_as_exercise_type_id, e.exercise_type_id)
+                """);
+
+        assertThat(values).extracting(row -> row.get("section")).contains("SHARED_BODY", "BODY", "ANSWER_CONTENT");
+        for (Map<String, Object> row : values) {
+            Map<String, Object> schema = asMap(row.get("schema"));
+            Map<String, Object> value = asMap(row.get("value"));
+            BodySection section = BodySection.valueOf((String) row.get("section"));
+            assertThatCode(() -> validator.check(schema, section, value))
+                    .as("%s %s", section, row.get("id"))
+                    .doesNotThrowAnyException();
+        }
+    }
+
+    @Test
     void theTwoNewReasonsOfFlagsMakeEleven() {
         assertThat(owner.queryForObject("SELECT count(*) FROM core.flag_reason", Integer.class))
                 .isEqualTo(11);
@@ -411,6 +450,10 @@ class CatalogueTablesIT {
                     .as(change)
                     .isFalse();
         }
+    }
+
+    private static Map<String, Object> asMap(Object json) {
+        return JsonMapper.shared().readValue((String) json, new TypeReference<>() {});
     }
 
     private static String word(String purpose, String phrase, String scale) {
