@@ -115,13 +115,40 @@ class StorageSettingsTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"storage.example", "ftp://storage.example", "https://", "https://storage.example/ files"})
+    @ValueSource(
+            strings = {
+                "storage.example",
+                "//storage.example",
+                "https:storage.example",
+                "ftp://storage.example",
+                "https://",
+                "https://storage.example/ files",
+                "https://storage.example}"
+            })
     void anAddressThatCannotBeAskedIsRefusedWithoutItsValue(String endpoint) {
         Map<String, String> variables = new HashMap<>(S3_VARIABLES);
         variables.put("ILP_STORAGE_ENDPOINT", endpoint);
 
         assertThatThrownBy(() -> settingsWith(variables))
                 .hasRootCauseMessage("The setting ilp.storage.s3.endpoint is not an address that begins with https://");
+    }
+
+    @Test
+    void anAddressWithoutEncryptionIsTakenForAStorageOnTheSameComputer() {
+        Map<String, String> variables = new HashMap<>(S3_VARIABLES);
+        variables.put("ILP_STORAGE_ENDPOINT", "http://localhost:9090");
+
+        assertThat(settingsWith(variables).s3().endpoint()).isEqualTo("http://localhost:9090");
+    }
+
+    @Test
+    void theSettingsDoNotShowTheKeysAndTheAddressWhenTheyArePrinted() {
+        assertThat(settingsWith(S3_VARIABLES).toString())
+                .contains("kind=S3")
+                .contains("S3Settings[...]")
+                .doesNotContain("the-access-key")
+                .doesNotContain("the-secret-key")
+                .doesNotContain("storage.example");
     }
 
     private static StorageSettings settingsWith(Map<String, String> variables) {

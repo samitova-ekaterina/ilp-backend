@@ -1,6 +1,8 @@
 package io.github.samitovaekaterina.ilp.storage;
 
 import io.github.samitovaekaterina.ilp.storage.s3.S3Settings;
+import java.net.URI;
+import java.net.URISyntaxException;
 import java.util.Map;
 import java.util.stream.Collectors;
 import org.springframework.boot.context.properties.ConfigurationProperties;
@@ -42,9 +44,20 @@ public record StorageSettings(StorageKind kind, Disk disk, S3Settings s3) {
     }
 
     private static void requireAnAddress(String endpoint) {
-        if (!endpoint.matches("https?://\\S+")) {
+        if (!isAnAddress(endpoint)) {
             throw new IllegalArgumentException(
                     "The setting ilp.storage.s3.endpoint is not an address that begins with https://");
+        }
+    }
+
+    // Says no instead of passing the exception on: its text repeats the value, and that would go to the log.
+    private static boolean isAnAddress(String endpoint) {
+        try {
+            URI address = new URI(endpoint);
+            boolean overHttp = "https".equals(address.getScheme()) || "http".equals(address.getScheme());
+            return overHttp && address.getHost() != null;
+        } catch (URISyntaxException e) {
+            return false;
         }
     }
 

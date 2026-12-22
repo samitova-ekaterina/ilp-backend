@@ -10,4 +10,11 @@ public record S3Settings(
         String accessKey,
         String secretKey,
         Duration callTimeout,
-        Duration checkTimeout) {}
+        Duration checkTimeout) {
+
+    // Without the values: this text may reach the log, and it would carry the keys and the address of the storage.
+    @Override
+    public String toString() {
+        return "S3Settings[...]";
+    }
+}
