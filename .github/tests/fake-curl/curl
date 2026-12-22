@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# A fake curl command for the tests of the deploy step: it plays Render and the server from the folder $FAKE_DOCKER
-# and logs every call with its method and address.
+# A fake curl command for the tests of the scripts: it plays Render and the server for the deploy step and SonarQube Cloud
+# for the new issues, from the folder $FAKE_DOCKER, and logs every call with its method and address.
 set -eu
 
 dir="${FAKE_DOCKER:?the tests set FAKE_DOCKER}"
@@ -78,9 +78,24 @@ case "$method $url" in
     fi
     cat "$dir/render.out"
     ;;
-  "GET $SERVICE/actuator/info") answer_from info '/actuator/info$' ;;
-  "GET $SERVICE/actuator/health/readiness") answer_from readiness '/actuator/health/readiness$' ;;
-  "GET $SERVICE/actuator/health") answer_from health '/actuator/health$' ;;
+  # The files sonar-measures and sonar-issues hold the answers, <name>.code the exit code of curl after them.
+  "GET https://sonarcloud.io/api/measures/component?component=the_project&pullRequest=7&metricKeys=new_violations")
+    # The file sonar-measures-first is the answer to the first question only.
+    if [[ -f "$dir/sonar-measures-first" ]]; then
+      cat "$dir/sonar-measures-first"
+      rm "$dir/sonar-measures-first"
+      exit "$(cat "$dir/sonar-measures-first.code")"
+    fi
+    cat "$dir/sonar-measures"
+    exit "$(cat "$dir/sonar-measures.code" 2> /dev/null || echo 0)"
+    ;;
+  "GET https://sonarcloud.io/api/issues/search?componentKeys=the_project&pullRequest=7&resolved=false&ps=100")
+    cat "$dir/sonar-issues"
+    exit "$(cat "$dir/sonar-issues.code" 2> /dev/null || echo 0)"
+    ;;
+  "GET ${SERVICE:-}/actuator/info") answer_from info '/actuator/info$' ;;
+  "GET ${SERVICE:-}/actuator/health/readiness") answer_from readiness '/actuator/health/readiness$' ;;
+  "GET ${SERVICE:-}/actuator/health") answer_from health '/actuator/health$' ;;
   *)
     echo "fake curl: unexpected call: $method $url" | tee -a "$dir/unexpected" >&2
     exit 99

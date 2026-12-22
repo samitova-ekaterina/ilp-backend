@@ -1,11 +1,25 @@
 #!/usr/bin/env bash
-# Breaks copies of the scripts on purpose, one mistake per copy, and checks that the tests fail on every broken copy.
+# Breaks copies of the scripts, of RunSummary.java and of the workflow on purpose, one mistake per copy, and checks that the tests fail on every broken copy.
 # The job Pipeline steps runs it after the tests have passed on the real scripts; a copy that the tests miss fails the job.
+# REPORTS: the folder of the reports of those tests; the job writes them to build/pipeline-tests.
 # shellcheck disable=SC2016 # the texts to break are written as they stand in the scripts, with their $ signs
 set -eu
 
 tests="$(cd "$(dirname "$0")" && pwd)"
 scripts="$tests/../scripts"
+workflow="$tests/../workflows/checks.yml"
+reports="${REPORTS:-$tests/../../build/pipeline-tests}"
+
+# Every file of tests must have passed on the real scripts before: a test that fails always would look like a catch.
+for file in "$tests"/*.bats; do
+  name=$(basename "$file")
+  suites=$(grep -r -h -s -F -e "<testsuite name=\"$name\" " "$reports" || true)
+  if [[ -z "$suites" ]] || grep -q -v -E ' tests="[1-9][0-9]*" failures="0" errors="0" skipped="0" ' <<< "$suites"; then
+    echo "The reports in build/pipeline-tests do not say that $name has passed on the real scripts, so the broken copies are not tried."
+    exit 1
+  fi
+done
+
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 copies=0
@@ -14,15 +28,17 @@ unchecked=0
 
 # breaks <name> <script> <tests to run> <text in the script> <text of the broken copy>
 breaks() {
-  local name="$1" script="$2" files="$3" old="$4" new="$5" copy content out failed planned ran
+  local name="$1" script="$2" files="$3" old="$4" new="$5" copy content out failed planned ran original
   copies=$((copies + 1))
   # Each copy has a folder of its own with the other scripts next to it: the scripts source the shared rules and the lookup.
   mkdir "$work/$copies"
-  cp "$scripts"/*.sh "$work/$copies/"
+  cp "$scripts"/*.sh "$scripts/RunSummary.java" "$workflow" "$work/$copies/"
+  original="$scripts/$script"
+  if [[ "$script" = checks.yml ]]; then original="$workflow"; fi
   copy="$work/$copies/$script"
-  content=$(cat "$scripts/$script")
+  content=$(cat "$original")
   # The text must stand in the script exactly once, otherwise the copy would not be the broken one that is meant.
-  if [[ "$(grep -c -F -e "$old" "$scripts/$script")" -ne 1 ]]; then
+  if [[ "$(grep -c -F -e "$old" "$original")" -ne 1 ]]; then
     unchecked=$((unchecked + 1))
     echo "Broken copy '$name': NOT CHECKED, the text to break is not found exactly once in $script; the script has changed, update this copy."
     return
@@ -34,6 +50,9 @@ breaks() {
     MOVE_DEVELOP_TAG="$work/$copies/move-develop-tag.sh" REGISTRY="$work/$copies/registry.sh" \
     CHOOSE_IMAGE="$work/$copies/choose-image.sh" DEPLOY="$work/$copies/deploy.sh" \
     CHANGED_FILES="$work/$copies/changed-files.sh" ALL_CHECKS="$work/$copies/all-checks.sh" \
+    NEW_ISSUES="$work/$copies/new-issues.sh" PULL_IMAGES="$work/$copies/pull-images.sh" \
+    CRITICAL_LIBRARIES="$work/$copies/critical-libraries.sh" RUN_SUMMARY="$work/$copies/RunSummary.java" \
+    WORKFLOW="$work/$copies/checks.yml" \
     bats --formatter tap $files 2>&1) || true
   # Only the failures of the tests themselves count: a test file that could not be prepared or closed is not a catch.
   failed=$(grep '^not ok ' <<< "$out" | grep -c -v -e 'setup_file failed' -e 'teardown_file failed' || true)
@@ -90,7 +109,7 @@ breaks "no pause between the questions" find-image.sh "$tests/find-image.bats" \
 # The step that publishes the image.
 breaks "a push without an answer of the lookup" publish-image.sh "$tests/publish-image.bats" \
   'elif [[ "$FOUND" != false ]]; then' 'elif false; then'
-breaks "a version on a missing image is built and pushed" publish-image.sh "$tests/publish-image.bats" \
+breaks "a version on a missing image is loaded and pushed" publish-image.sh "$tests/publish-image.bats" \
   'elif [[ "$GITHUB_REF_TYPE" = tag ]]; then' 'elif false; then'
 breaks "the start of the push is not marked in the step output" publish-image.sh "$tests/publish-image.bats" \
   'echo "attempt=$GITHUB_SHA" >> "$GITHUB_OUTPUT"' ':'
@@ -114,7 +133,7 @@ breaks "the checksum is read from another image than the chosen one" choose-imag
 # The step that deploys the image on Render.
 breaks "a service on another commit is taken for the new version" deploy.sh "$tests/deploy.bats" \
   '[[ "$(commit_of_service "$seconds")" = "$commit" ]] || return 1' '[[ -n "$(commit_of_service "$seconds")" ]] || return 1'
-breaks "the readiness check is not waited for" deploy.sh "$tests/deploy.bats" \
+breaks "any status of the readiness check counts as UP" deploy.sh "$tests/deploy.bats" \
   ')" = UP ]]' ')" != none ]]'
 breaks "an HTTP error of the server counts as an answer" deploy.sh "$tests/deploy.bats" \
   '[[ " $3 " == *" $code "* ]] || return 1' ':'
@@ -198,6 +217,95 @@ breaks "a skipped job is accepted in a full run" all-checks.sh "$tests/all-check
   "rule='all(.[]; .result == \"success\")'" "rule='all(.[]; .result == \"success\" or .result == \"skipped\")'"
 breaks "results without the job Changed files are accepted" all-checks.sh "$tests/all-checks.bats" \
   "if ! jq -e 'has(\"changes\")' <<< \"\$RESULTS\" > /dev/null; then" 'if false; then'
+
+# The new issues of a pull request.
+breaks "new issues do not fail the pull request" new-issues.sh "$tests/new-issues.bats" \
+  'if [[ "$issues" -gt 0 ]]; then exit 1; fi' ''
+breaks "a pull request that the service does not know passes" new-issues.sh "$tests/new-issues.bats" \
+  '.pullRequest == $number' 'true'
+breaks "the failure of a request is passed over" new-issues.sh "$tests/new-issues.bats" \
+  '--fail --max-time 30 "$service$1")' '--max-time 30 "$service$1" || true)'
+breaks "two JSON objects count as one answer" new-issues.sh "$tests/new-issues.bats" \
+  "'length == 1 and" "'length >= 1 and"
+breaks "a refusal is not asked for again" new-issues.sh "$tests/new-issues.bats" \
+  'for try in 1 2 3 4 5; do' 'for try in 1; do'
+breaks "a missing number of the new issues is taken for none" new-issues.sh "$tests/new-issues.bats" \
+  'then \"none\" else' 'then \"0\" else'
+breaks "a number of another form is taken" new-issues.sh "$tests/new-issues.bats" \
+  '^(0|[1-9][0-9]{0,8})$' '^[0-9]+$'
+breaks "a number that the service did not give is passed over" new-issues.sh "$tests/new-issues.bats" \
+  'else missing+=("$1"); fi' 'fi'
+breaks "a refused list is passed over" new-issues.sh "$tests/new-issues.bats" \
+  'missing+=("the list of the issues")' ':'
+breaks "only the last number is counted" new-issues.sh "$tests/new-issues.bats" \
+  'if [[ "$number" -gt "$issues" ]]; then' 'if true; then'
+breaks "only the first number of the list is read" new-issues.sh "$tests/new-issues.bats" \
+  "'.paging?.total?, .total?'" "'.paging?.total? // .total?'"
+breaks "the issues of the list are not counted" new-issues.sh "$tests/new-issues.bats" \
+  'take_number "the issues of the list" "$found"' ':'
+breaks "a message of an issue can give a command to the runner" new-issues.sh "$tests/new-issues.bats" \
+  '| gsub("##\\["; "## [")' ''
+breaks "the runs of one pull request are analysed at the same time" checks.yml "$tests/workflow.bats" \
+  'group: tests-${{ github.event.pull_request.number || github.run_id }}' 'group: tests-${{ github.run_id }}'
+breaks "the analysis does not wait for its verdict" checks.yml "$tests/workflow.bats" \
+  "-Dsonar.qualitygate.wait=\${{ github.event_name == 'pull_request' }}" '-Dsonar.qualitygate.wait=false'
+breaks "the analysis is switched off in the workflow" checks.yml "$tests/workflow.bats" \
+  "if: \${{ (github.event_name == 'pull_request' && github.base_ref" "if: \${{ false && (github.event_name == 'pull_request' && github.base_ref"
+breaks "the mutation tests are switched off" checks.yml "$tests/workflow.bats" \
+  '        run: ./gradlew pitest' '        if: false
+        run: ./gradlew pitest'
+breaks "a pipe hides the failure of the mutation tests" checks.yml "$tests/workflow.bats" \
+  'run: ./gradlew pitest' 'run: ./gradlew pitest | tee pitest.log'
+breaks "an image that does not stop passes as started" checks.yml "$tests/workflow.bats" \
+  '[ "$code" = timeout ] || [ "$code" = 0 ]' '[ "$code" = timeout ] && [ "$code" = 0 ]'
+breaks "the answer of the lookup does not reach the push" checks.yml "$tests/workflow.bats" \
+  'FOUND: ${{ steps.lookup.outputs.found }}' "FOUND: 'false'"
+breaks "the refusal of All checks is hidden" checks.yml "$tests/workflow.bats" \
+  'run: bash .github/scripts/all-checks.sh' 'run: bash .github/scripts/all-checks.sh || true'
+breaks "the refusal of both registries is hidden in the workflow" checks.yml "$tests/workflow.bats" \
+  'TestDatabase.java | xargs bash .github/scripts/pull-images.sh' 'TestDatabase.java | xargs bash .github/scripts/pull-images.sh || true'
+breaks "All checks does not wait for the tests" checks.yml "$tests/workflow.bats" \
+  'needs: [changes, style, build, tests,' 'needs: [changes, style, build,'
+breaks "the check of the new issues is switched off in the workflow" checks.yml "$tests/workflow.bats" \
+  "if: \${{ !cancelled() && github.event_name == 'pull_request' &&" "if: \${{ false && !cancelled() && github.event_name == 'pull_request' &&"
+breaks "the summary does not say that the analysis is an older one" RunSummary.java "$tests/run-summary.bats" \
+  'String whose = SUCCESS.equals(System.getenv("ANALYSIS")) ? "" :' 'String whose = true ? "" :'
+breaks "a check of the new issues that did not run counts as none" RunSummary.java "$tests/run-summary.bats" \
+  'case SUCCESS -> "none" + whose;' 'case SUCCESS, "skipped" -> "none" + whose;'
+# The images from the second registry.
+breaks "the second registry is not asked" pull-images.sh "$tests/pull-images.bats" \
+  'if ! docker pull --quiet "$second/$image"; then' 'if true; then'
+breaks "the image from the second registry keeps its long name" pull-images.sh "$tests/pull-images.bats" \
+  'docker tag "$second/$image" "$image"' ':'
+breaks "a refusal of both registries passes" pull-images.sh "$tests/pull-images.bats" \
+  'if ! docker pull --quiet "$second/$image"; then' 'if ! docker pull --quiet "$second/$image" && false; then'
+breaks "an empty list of images passes" pull-images.sh "$tests/pull-images.bats" \
+  'if [[ $# -eq 0 ]]; then' 'if false; then'
+breaks "an image that is not official is taken" pull-images.sh "$tests/pull-images.bats" \
+  'if [[ ! "$image" =~' 'if false && [[ ! "$image" =~'
+breaks "only the first image is taken" pull-images.sh "$tests/pull-images.bats" \
+  '    continue' '    exit 0'
+breaks "the log tells of a success before the image is there" pull-images.sh "$tests/pull-images.bats" \
+  '$second is asked for it."' 'it is taken from $second."'
+breaks "the step that takes the image of PostgreSQL has another name" checks.yml "$tests/workflow.bats" \
+  '      - name: Take the image of PostgreSQL' '      - name: Take an image'
+# The critical vulnerabilities.
+breaks "only the names of the first part of the report are read" critical-libraries.sh "$tests/critical-libraries.bats" \
+  "names=\$(jq -r '.Results[]?" "names=\$(jq -r '.Results[0]?"
+breaks "only the libraries of the first part of the report are counted" critical-libraries.sh "$tests/critical-libraries.bats" \
+  "libraries=\$(jq '[.Results[]?" "libraries=\$(jq '[.Results[0]?"
+breaks "vulnerabilities of another level are read" checks.yml "$tests/workflow.bats" \
+  '--severity CRITICAL' '--severity HIGH'
+breaks "the summary does not get the names of the vulnerabilities" checks.yml "$tests/workflow.bats" \
+  '          VULNERABILITIES: ${{ steps.trivy.outputs.names }}' ''
+breaks "only the vulnerabilities of the first part of the report are counted" critical-libraries.sh "$tests/critical-libraries.bats" \
+  "critical=\$(jq '[.Results[]?" "critical=\$(jq '[.Results[0]?"
+breaks "a critical vulnerability passes" critical-libraries.sh "$tests/critical-libraries.bats" \
+  '[[ "$critical" -eq 0 ]]' 'true'
+breaks "a report without the libraries passes" critical-libraries.sh "$tests/critical-libraries.bats" \
+  'if [[ "$libraries" -lt 50 ]]; then' 'if false; then'
+breaks "the vulnerabilities are not named" critical-libraries.sh "$tests/critical-libraries.bats" \
+  'if [[ -n "$names" ]]; then' 'names=""; if false; then'
 
 # A copy that is not checked is not a success either: the job fails until every copy is caught.
 if [[ "$unchecked" -gt 0 ]]; then
