@@ -256,6 +256,10 @@ breaks "the mutation tests are switched off" checks.yml "$tests/workflow.bats" \
         run: ./gradlew pitest'
 breaks "a pipe hides the failure of the mutation tests" checks.yml "$tests/workflow.bats" \
   'run: ./gradlew pitest' 'run: ./gradlew pitest | tee pitest.log'
+breaks "an image that does not stop passes as started" checks.yml "$tests/workflow.bats" \
+  '[ "$code" = timeout ] || [ "$code" = 0 ]' '[ "$code" = timeout ] && [ "$code" = 0 ]'
+breaks "the answer of the lookup does not reach the push" checks.yml "$tests/workflow.bats" \
+  'FOUND: ${{ steps.lookup.outputs.found }}' "FOUND: 'false'"
 breaks "the refusal of All checks is hidden" checks.yml "$tests/workflow.bats" \
   'run: bash .github/scripts/all-checks.sh' 'run: bash .github/scripts/all-checks.sh || true'
 breaks "the refusal of both registries is hidden in the workflow" checks.yml "$tests/workflow.bats" \

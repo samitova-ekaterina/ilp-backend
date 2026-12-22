@@ -1,6 +1,5 @@
 #!/usr/bin/env bats
-# The steps of the workflow that call the scripts for the new issues, the images and the vulnerabilities: their conditions, their
-# values and their order. The text of a step is compared whole, so a step that is switched off or gets another value fails a test.
+# The whole workflow is compared with its outline; the steps that matter most are also checked one by one.
 
 setup() {
   load helpers
@@ -99,50 +98,14 @@ TEXT
   )"
 }
 
-@test "no condition or shell of a step changes unseen: a step could be skipped or pass after a failure" {
-  assert_equal "$(grep -E '^ *(- )?(if|shell|defaults|continue-on-error):' "$WORKFLOW" | sed 's/^ *//' | LC_ALL=C sort | uniq -c | sed 's/^ *//')" "$(cat << 'TEXT'
-1 if: ${{ !cancelled() && env.WIREMOCK_JAR != '' }}
-1 if: ${{ !cancelled() && env.WIREMOCK_VERSION != '' }}
-1 if: ${{ !cancelled() && github.event_name == 'pull_request' && (steps.analysis.outcome == 'success' || steps.analysis.outcome == 'failure') }}
-1 if: ${{ !cancelled() }}
-1 if: ${{ (github.event_name == 'pull_request' && github.base_ref == 'develop' && github.event.pull_request.head.repo.full_name == github.repository) || (github.event_name != 'pull_request' && github.ref_name == 'develop') }}
-1 if: ${{ github.event_name == 'push' && (github.ref == 'refs/heads/develop' || startsWith(github.ref, 'refs/tags/v')) && needs.changes.outputs.markdown-only != 'true' }}
-3 if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/develop' }}
-1 if: ${{ github.ref_type == 'branch' && steps.lookup.outputs.found == 'false' }}
-1 if: ${{ github.ref_type == 'tag' }}
-2 if: ${{ needs.changes.outputs.markdown-only != 'true' }}
-13 if: always()
-9 shell: bash
-TEXT
-  )"
-}
-
-@test "no command that can go on after a failure appears unseen" {
-  # Every line with an operator of the shell, without the conditions; each pipe to tee needs its shell: bash above.
-  assert_equal "$(grep -v -E '^ *(#|if:|group:|FROM_FORK:|[a-z]+: \|$|if .*; then$)' "$WORKFLOW" | grep -E '[|&;]|set \+e|^ *(run: )?(true|:|exit 0) *$' |
-    sed 's/^ *//' | LC_ALL=C sort | uniq -c | sed 's/^ *//')" "$(cat << 'TEXT'
-1 code=$(timeout 120 docker wait start-check) || code=timeout
-1 docker logs start-check > "$RUNNER_TEMP/start.log" 2>&1
-4 echo "$TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
-1 echo "$sum  $jar" | sha256sum --check --strict
-1 echo "The image started the application; without settings it stopped, as expected."
-1 echo "The tag $GITHUB_REF_NAME is not a version like v0.1.0; nothing is published."
-1 if [ -z "$version" ]; then echo "The version of WireMock is not found in build.gradle."; exit 1; fi
-1 run: java .github/scripts/RunSummary.java changes | tee -a "$GITHUB_STEP_SUMMARY"
-1 run: java .github/scripts/RunSummary.java deploy | tee -a "$GITHUB_STEP_SUMMARY"
-1 run: java .github/scripts/RunSummary.java image | tee -a "$GITHUB_STEP_SUMMARY"
-1 run: java .github/scripts/RunSummary.java libraries | tee -a "$GITHUB_STEP_SUMMARY"
-1 run: java .github/scripts/RunSummary.java mutation | tee -a "$GITHUB_STEP_SUMMARY"
-1 run: java .github/scripts/RunSummary.java pipeline-steps | tee -a "$GITHUB_STEP_SUMMARY"
-1 run: java .github/scripts/RunSummary.java publish | tee -a "$GITHUB_STEP_SUMMARY"
-1 run: java .github/scripts/RunSummary.java style | tee -a "$GITHUB_STEP_SUMMARY"
-1 run: java .github/scripts/RunSummary.java tests | tee -a "$GITHUB_STEP_SUMMARY"
-1 run: sed -n 's/.*"\(postgres:[^"]*\)".*/\1/p' src/test/java/io/github/samitovaekaterina/ilp/TestDatabase.java | xargs bash .github/scripts/pull-images.sh
-1 run: sed -nE 's/^[[:space:]]*FROM[[:space:]]+([^[:space:]]+).*/\1/Ip' Dockerfile | sort -u | xargs bash .github/scripts/pull-images.sh
-1 sum=$(curl --proto '=https' --proto-redir '=https' --fail --silent --show-error --location --retry 4 --retry-all-errors --retry-delay 15 "$url.sha256" | grep -o -m 1 -E '^[0-9a-f]{64}')
-4 trap 'docker logout ghcr.io > /dev/null || true' EXIT
-TEXT
-  )"
+@test "every job and every step has the conditions, the shell, the values, the commands and the order of the outline" {
+  bash "$BATS_TEST_DIRNAME/workflow-outline.sh" "$WORKFLOW" > "$BATS_TEST_TMPDIR/outline.txt"
+  run diff -u "$BATS_TEST_DIRNAME/workflow-outline.txt" "$BATS_TEST_TMPDIR/outline.txt"
+  if [[ "$status" -ne 0 ]]; then
+    fail "checks.yml differs from its outline. After an intended change write the outline again, in bash:
+bash .github/tests/workflow-outline.sh > .github/tests/workflow-outline.txt
+$output"
+  fi
 }
 
 @test "the analysis waits for its verdict in a pull request and cannot be switched off unseen" {
