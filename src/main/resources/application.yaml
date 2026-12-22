@@ -82,10 +82,21 @@ ilp:
       connect-timeout: 2s
       read-timeout: 5s
   storage:
-    # Where uploaded files lie: disk is a folder on the computer that runs the application.
+    # Where uploaded files lie: disk is a folder on the computer that runs the application, s3 is an outside storage.
     kind: ${ILP_STORAGE_KIND:disk}
     disk:
       folder: ${ILP_STORAGE_FOLDER:${java.io.tmpdir}/ilp-files}
+    s3:
+      # Any storage with the S3 interface. With the kind s3 the application does not start while one of the five is empty.
+      endpoint: ${ILP_STORAGE_ENDPOINT:}
+      region: ${ILP_STORAGE_REGION:}
+      bucket: ${ILP_STORAGE_BUCKET:}
+      access-key: ${ILP_STORAGE_ACCESS_KEY:}
+      secret-key: ${ILP_STORAGE_SECRET_KEY:}
+      # For one operation with all its attempts: a file of the largest size has to be sent in this time.
+      call-timeout: 60s
+      # Short: the general health address waits for this answer.
+      check-timeout: 5s
 springdoc:
   default-produces-media-type: application/json
 logging:

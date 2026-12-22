@@ -7,6 +7,9 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.List;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.NullAndEmptySource;
@@ -19,20 +22,28 @@ public abstract class FileStorageContract {
 
     private static final String UUID_OF_NO_FILE = "3f2b8c1e-5d47-4a90-8b6e-0c9d1a2b3c4d";
 
+    private final List<String> stored = new ArrayList<>();
+
     protected abstract FileStorage storage();
+
+    // One of the storages is a real one, outside this computer: a test leaves no files there.
+    @AfterEach
+    void deleteWhatWasStored() {
+        stored.forEach(storage()::delete);
+    }
 
     @Test
     void aStoredFileIsReadBackByteForByte() throws IOException {
         byte[] content = everyByteManyTimes();
 
-        String key = storage().put(FileKind.MATERIAL, file(content));
+        String key = store(file(content));
 
         assertThat(read(key)).isEqualTo(content);
     }
 
     @Test
     void anEmptyFileIsStoredToo() throws IOException {
-        String key = storage().put(FileKind.MATERIAL, file(new byte[0]));
+        String key = store(file(new byte[0]));
 
         assertThat(read(key)).isEmpty();
     }
@@ -46,15 +57,15 @@ public abstract class FileStorageContract {
             }
         };
 
-        String key = storage().put(FileKind.MATERIAL, named);
+        String key = store(named);
 
         assertThat(key).matches("materials/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\\.pdf");
     }
 
     @Test
     void everyFileKeepsAKeyAndAContentOfItsOwn() throws IOException {
-        String first = storage().put(FileKind.MATERIAL, file(text("the first")));
-        String second = storage().put(FileKind.MATERIAL, file(text("the second")));
+        String first = store(file(text("the first")));
+        String second = store(file(text("the second")));
 
         assertThat(read(first)).isEqualTo(text("the first"));
         assertThat(read(second)).isEqualTo(text("the second"));
@@ -62,8 +73,8 @@ public abstract class FileStorageContract {
 
     @Test
     void aDeletedFileIsNotFoundAndTheOthersStay() throws IOException {
-        String deleted = storage().put(FileKind.MATERIAL, file(text("the first")));
-        String kept = storage().put(FileKind.MATERIAL, file(text("the second")));
+        String deleted = store(file(text("the first")));
+        String kept = store(file(text("the second")));
 
         storage().delete(deleted);
 
@@ -83,7 +94,7 @@ public abstract class FileStorageContract {
     @Test
     void deletingAFileThatIsNotThereIsNotAMistake() {
         FileStorage storage = storage();
-        String deleted = storage.put(FileKind.MATERIAL, file(text("a lesson")));
+        String deleted = store(file(text("a lesson")));
         String neverStored = FileKind.MATERIAL.newKey();
         storage.delete(deleted);
 
@@ -123,6 +134,12 @@ public abstract class FileStorageContract {
         FileStorage storage = storage();
 
         assertThatCode(storage::checkAccess).doesNotThrowAnyException();
+    }
+
+    protected String store(Resource content) {
+        String key = storage().put(FileKind.MATERIAL, content);
+        stored.add(key);
+        return key;
     }
 
     protected static Resource file(byte[] content) {

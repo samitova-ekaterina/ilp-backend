@@ -80,6 +80,10 @@ dependencies {
 	// The Argon2 password encoder of Spring Security needs this library and does not bring it itself.
 	implementation 'org.bouncycastle:bcprov-jdk18on:1.85'
 	implementation 'org.springdoc:springdoc-openapi-starter-webmvc-ui:3.1.1'
+	implementation('software.amazon.awssdk:s3:2.61.4') {
+		// The application waits for the storage in the thread of the request, so the asynchronous client is not needed.
+		exclude group: 'software.amazon.awssdk', module: 'netty-nio-client'
+	}
 	runtimeOnly 'org.postgresql:postgresql'
 	testImplementation 'com.tngtech.archunit:archunit:1.5.0'
 	testImplementation 'org.springframework.boot:spring-boot-starter-security-test'
@@ -102,12 +106,12 @@ tasks.withType(Test).configureEach {
 
 tasks.named('test') {
 	useJUnitPlatform {
-		excludeTags 'integration'
+		excludeTags 'integration', 'trial'
 	}
 }
 
 tasks.register('integrationTest', Test) {
-	description = 'Runs the tests that need a real PostgreSQL in a container.'
+	description = 'Runs the tests that need a container: a real PostgreSQL or a stand-in for the file storage.'
 	group = 'verification'
 	testClassesDirs = sourceSets.test.output.classesDirs
 	classpath = sourceSets.test.runtimeClasspath
@@ -118,6 +122,21 @@ tasks.register('integrationTest', Test) {
 	testLogging {
 		// On GitHub the application log of these tests is printed to the run log.
 		showStandardStreams = System.getenv('CI') != null
+	}
+}
+
+tasks.register('storageTrial', Test) {
+	description = 'Tries the real file storage named by the variables ILP_STORAGE_*: stores, reads and deletes files there.'
+	group = 'verification'
+	testClassesDirs = sourceSets.test.output.classesDirs
+	classpath = sourceSets.test.runtimeClasspath
+	useJUnitPlatform {
+		includeTags 'trial'
+	}
+	// The answer depends on an outside service, so an earlier result says nothing about today.
+	outputs.upToDateWhen { false }
+	jacoco {
+		enabled = false
 	}
 }
 
