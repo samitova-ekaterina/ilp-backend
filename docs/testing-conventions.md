@@ -9,11 +9,12 @@ Tests live in `src/test/java`, in the same package as the class they test. The n
 | Name | Kind | May use |
 |---|---|---|
 | `...Test` | Fast test | Only the code under test and test doubles: no database, no network, no files outside the test |
-| `...IT` | Integration test | The assembled application and a real PostgreSQL |
+| `...IT` | Integration test | The assembled application and a real PostgreSQL, or a stand-in for an outside service in a container |
+| `...Trial` | Trial, run only by hand | A real outside service |
 
 A fast test that checks a property on generated values instead of single examples is named `...PropertyTest` and is written with jqwik: a failing property prints the smallest value that breaks it.
 
-An integration test extends `IntegrationTestBase`. The base class starts one PostgreSQL 17.5 in a Docker container for the whole run, creates the database accounts in it with passwords generated for this run, and starts the application against it. The test of the migrations, `MigrationsIT`, starts its own empty database.
+An integration test extends `IntegrationTestBase`. The base class starts one PostgreSQL 17.5 in a Docker container for the whole run, creates the database accounts in it with passwords generated for this run, and starts the application against it. The test of the migrations, `MigrationsIT`, starts its own empty database. `S3FileStorageIT` needs neither the application nor the database and starts only S3Mock.
 
 A test that sends a changing request (`POST`, `PUT`, `PATCH` or `DELETE`) adds the anti-forgery token with `AntiForgery.token()`, the way the front end does; without the token the server answers 403 before the request reaches the code under test.
 
@@ -39,14 +40,15 @@ The event log is checked through the API, as the running server writes it. `Even
 
 ## Outside services in tests
 
-No test of the back end sends a request to an outside service: a test gives the same result without a network, and a run of the tests sends no letter and no hash of a password anywhere.
+No test that runs with `./gradlew check` or in the pipeline sends a request to an outside service: a test gives the same result without a network, and a run of the tests sends no letter and no hash of a password anywhere.
 
 | Outside service | In an integration test | In the fast test of its client |
 |---|---|---|
 | The mail service Brevo | `IntegrationTestBase` puts `RecordingMailService` in the place of the mail service; it keeps the letters in memory. A test takes it with `@Autowired`, empties it before each test with `forgetLetters()` and reads what was "sent" with `letters()` | `BrevoMailServiceTest` binds `MockRestServiceServer` to the HTTP client: the test states the request it expects and the answer Brevo would give, and no request leaves the test |
 | The leaked-password service Have I Been Pwned | `IntegrationTestBase` puts in its place a stand-in to which no password is known (`TestLeakedPasswordConfiguration`). The list of leaked passwords kept in the project is not replaced, so a test of a refused password takes a password from that list | `HibpLeakedPasswordServiceTest` starts WireMock, a real HTTP server on a free port of the computer, and checks the request, the reading of the answer, an error status and an answer that comes too late |
+| The file storage with the S3 interface | `IntegrationTestBase` sets the kind `disk` and gives a new folder in `build/tmp/stored-files` for every run, whatever variables the computer has. `S3FileStorageIT` starts S3Mock in a container and checks that files come back whole | `S3FileStorageTest` starts WireMock and checks the address, the signature header, the repeated sending, the refusals and an answer that comes too late |
 
-The prepared answers of both services are written in the test that uses them, next to the check: an answer is one or two lines, and a reader sees the request, the answer and the expectation together. There is no folder with files of answers.
+The prepared answers of these services are written in the test that uses them, next to the check: an answer is one or two lines, and a reader sees the request, the answer and the expectation together. There is no folder with files of answers.
 
 Fast tests of a service that needs tables use stand-ins held in memory instead of the database. `TestRegistration`, `TestSignIn`, `TestAttempts` and `TestGroups` assemble the real services on such stand-ins; `TestClock` is a clock that stands still until the test moves it; `CapturedLog` gives the lines a class writes to the log, as lines and not as the text of the console. `TestGroups` also gives a stand-in random source, so a test knows the codes of groups and invitations in advance.
 
@@ -69,6 +71,13 @@ On the back end the command runs the check of the code format, the fast tests, t
 | `./gradlew integrationTest` | The integration tests | Yes |
 | `./gradlew spotlessApply` | Rewrites the code in the agreed format | No |
 | `./gradlew pitest` | The mutation tests | No |
+| `./gradlew storageTrial` | The trial of the real file storage; no other command runs it | No |
+
+## The trial of the file storage
+
+What a file storage must do is written once, in `FileStorageContract`: `DiskFileStorageTest`, `S3FileStorageIT` and `S3FileStorageTrial` extend it, so the folder on disk, S3Mock and a real storage pass the same tests. A new implementation gets a test class that extends it too.
+
+`./gradlew storageTrial` runs the set against the real storage named by the five variables `ILP_STORAGE_ENDPOINT`, `ILP_STORAGE_REGION`, `ILP_STORAGE_BUCKET`, `ILP_STORAGE_ACCESS_KEY` and `ILP_STORAGE_SECRET_KEY`. The values are typed in the window that runs the command and are not written to a file. Every test tries to delete every file it stored, also when one of the deletions fails. Neither the messages nor the reports of the trial hold the values: a failure names the operation, the key of the file and the code of the answer. The trial is run before another storage is taken to the platform.
 
 ## Coverage
 

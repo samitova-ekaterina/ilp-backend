@@ -10,11 +10,11 @@ The list follows one rule with three groups:
 
 | Group | Licences | Rule |
 |---|---|---|
-| Permissive | Apache 2.0, MIT, BSD, ISC | Allowed |
+| Permissive | Apache 2.0, MIT, MIT-0, BSD, ISC | Allowed |
 | Weak copyleft and FSL | EPL, LGPL, MPL, FSL | Allowed only as a ready-made library: its code is not changed and not copied into the project |
 | Strong copyleft | GPL, AGPL | Not allowed |
 
-No paid library is used. A new licence is added to the list only after it is placed in one of the groups.
+No paid library is used. A new licence is added to the list only after it is placed in one of the groups. MIT-0 is the MIT licence without the duty to repeat its text; it came with `reactive-streams`, a library the client of the file storage needs.
 
 ## Known vulnerabilities
 
