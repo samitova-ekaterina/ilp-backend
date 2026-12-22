@@ -2,7 +2,7 @@
 
 Most settings of the project are stored in files of the repositories. Some are made by hand in the dashboards of GitHub and Render and cannot be read from a file. This list names them: what is set, where, why and when.
 
-The list grows step by step: each step of the CI/CD plan adds the settings it makes. Secret values are never written here.
+The list grows step by step: each step of the CI/CD plan adds the settings it makes. Secret values are never written here. The deploy address of a service on Render is copied after the service is switched to a ready image: the address copied before the switch was refused at the first deployment, see [the defects found by tests](defects-found-by-tests.md).
 
 ## ilp-backend
 
