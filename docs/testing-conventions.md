@@ -108,7 +108,15 @@ What a file storage must do is written once, in `FileStorageContract`: `DiskFile
 
 ## The rules of the architecture
 
-`ArchitectureTest` checks the layers, the borders of the modules, what controllers return, the rule of one place and the rule of the clock. An account is changed only by `Accounts`, and a learning link or a membership only by `LearningLinks`. These classes lock a row before changing it; tests with the database check it is the right row. A rule that finds nothing may also be a rule that cannot find anything. So the rule of one place is also tried on an example that breaks it on purpose. The package `oneplaceexample` among the tests holds an example row and its one place. The one place changes the row once without the lock, and another class changes it past the one place. The test expects the rule to name both mistakes, but not the change under the lock or a reading.
+`ArchitectureTest` checks the layers, the borders of the modules, what controllers return, the rule of one place, the rule of the clock and the rules of the module `materials`. An account is changed only by `Accounts`, and a learning link or a membership only by `LearningLinks`. These classes lock a row before changing it; tests with the database check it is the right row. A rule that finds nothing may also be a rule that cannot find anything. So the rule of one place is also tried on an example that breaks it on purpose. The package `oneplaceexample` among the tests holds an example row and its one place. The one place changes the row once without the lock, and another class changes it past the one place, by a call and by a reference to the method. The test expects the rule to name these mistakes, but not the change under the lock or a reading.
+
+The rules of the module `materials`:
+
+- a table class has no public setter and no public field that can change: a row changes only through a method named after an action;
+- a repository is an interface with the one parent `Repository`, so it has only the methods written in it;
+- no repository deletes, neither by the name of a method (`delete...`, `remove...`) nor by the text of its query.
+
+The library that reads JSON Schema is called only by `BodyValidator`; this rule is for the whole application. The package `moduleexample` among the tests is a small module that breaks these rules, the layers and the borders on purpose, and the tests expect every mistake to be named. The rules do not see a deletion made past the repositories, by `EntityManager` or `JdbcTemplate`, or by a procedure of the database that a query calls.
 
 The rule of the clock: a class takes the present moment only from the clock it was given, the one of `ClockConfig`. Then a test can move the time, and every moment has the precision of the database. `Instant.now()`, `System.currentTimeMillis()`, a new `Date` and a field that Hibernate fills with the time break the rule; `System.nanoTime()` is free, because it only measures how long something took. The class `TimePastTheClock` in the package `timeexample` among the tests goes past the clock in these and other ways, and the test expects the rule to name each of them. The rule does not see the functions of time inside the text of a query.
 

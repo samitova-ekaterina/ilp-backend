@@ -2,6 +2,7 @@ package io.github.samitovaekaterina.ilp;
 
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.methods;
+import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
 import static com.tngtech.archunit.library.Architectures.layeredArchitecture;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -12,6 +13,7 @@ import com.tngtech.archunit.core.domain.JavaClasses;
 import com.tngtech.archunit.core.domain.JavaCodeUnitAccess;
 import com.tngtech.archunit.core.domain.JavaField;
 import com.tngtech.archunit.core.domain.JavaMethod;
+import com.tngtech.archunit.core.domain.JavaModifier;
 import com.tngtech.archunit.core.importer.ClassFileImporter;
 import com.tngtech.archunit.core.importer.ImportOption;
 import com.tngtech.archunit.lang.ArchCondition;
@@ -27,6 +29,11 @@ import io.github.samitovaekaterina.ilp.groups.model.LearningLink;
 import io.github.samitovaekaterina.ilp.groups.repository.LearningLinkRepository;
 import io.github.samitovaekaterina.ilp.groups.repository.StudyGroupRepository;
 import io.github.samitovaekaterina.ilp.groups.service.LearningLinks;
+import io.github.samitovaekaterina.ilp.moduleexample.WideRepository;
+import io.github.samitovaekaterina.ilp.moduleexample.model.ExampleMaterial;
+import io.github.samitovaekaterina.ilp.moduleexample.repository.ErasingRepository;
+import io.github.samitovaekaterina.ilp.moduleexample.repository.UpwardRepository;
+import io.github.samitovaekaterina.ilp.moduleexample.service.ReachesPastAService;
 import io.github.samitovaekaterina.ilp.oneplaceexample.ChangePastTheOnePlace;
 import io.github.samitovaekaterina.ilp.oneplaceexample.ExampleGroups;
 import io.github.samitovaekaterina.ilp.oneplaceexample.ExampleMembership;
@@ -34,6 +41,7 @@ import io.github.samitovaekaterina.ilp.oneplaceexample.ExampleOnePlace;
 import io.github.samitovaekaterina.ilp.oneplaceexample.ExampleRow;
 import io.github.samitovaekaterina.ilp.oneplaceexample.ExampleRows;
 import io.github.samitovaekaterina.ilp.oneplaceexample.ExampleTwoLocks;
+import io.github.samitovaekaterina.ilp.reference.service.BodyValidator;
 import io.github.samitovaekaterina.ilp.refusalsexample.AddressesWithACommonRefusal;
 import io.github.samitovaekaterina.ilp.refusalsexample.AddressesWithoutAList;
 import io.github.samitovaekaterina.ilp.timeexample.TimePastTheClock;
@@ -44,15 +52,18 @@ import jakarta.persistence.Entity;
 import java.lang.annotation.Annotation;
 import java.time.Clock;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Date;
 import java.util.GregorianCalendar;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.regex.Pattern;
 import org.hibernate.annotations.CreationTimestamp;
 import org.hibernate.annotations.CurrentTimestamp;
 import org.hibernate.annotations.UpdateTimestamp;
 import org.junit.jupiter.api.Test;
+import org.springframework.data.repository.Repository;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
@@ -85,6 +96,20 @@ class ArchitectureTest {
     // An example that learns the present moment past the common clock; it lies with the tests too.
     private static final JavaClasses TIME_EXAMPLE = new ClassFileImporter().importClasses(TimePastTheClock.class);
 
+    private static final String MATERIALS = ROOT + ".materials";
+
+    private static final String MODULE_EXAMPLE_PACKAGE = ROOT + ".moduleexample";
+
+    // The code of the application with a module that breaks the rules on purpose; the module lies with the tests.
+    private static final JavaClasses MODULE_EXAMPLE = new ClassFileImporter()
+            .withImportOption(location -> ImportOption.Predefined.DO_NOT_INCLUDE_TESTS.includes(location)
+                    || location.contains("/moduleexample/"))
+            .importPackages(ROOT);
+
+    private static final Pattern DELETING_NAME = Pattern.compile("^(delete|remove)");
+
+    private static final Pattern DELETING_QUERY = Pattern.compile("\\bdelete\\b", Pattern.CASE_INSENSITIVE);
+
     // The calls that answer with the present moment of the system though their name is not "now".
     private static final Set<String> CLOCKS_OF_THE_SYSTEM = Set.of(
             "java.time.Clock.system",
@@ -103,34 +128,83 @@ class ArchitectureTest {
 
     @Test
     void layersDependOnlyDownwards() {
-        layeredArchitecture()
-                .consideringOnlyDependenciesInLayers()
-                .layer("web")
-                .definedBy("..web..")
-                .layer("service")
-                .definedBy("..service..")
-                .layer("repository")
-                .definedBy("..repository..")
-                .layer("model")
-                .definedBy("..model..")
-                .whereLayer("web")
-                .mayNotBeAccessedByAnyLayer()
-                .whereLayer("service")
-                .mayOnlyBeAccessedByLayers("web")
-                .whereLayer("repository")
-                .mayOnlyBeAccessedByLayers("service")
-                .whereLayer("model")
-                .mayOnlyBeAccessedByLayers("web", "service", "repository")
-                .check(CODE);
+        layersGoDownwards().check(CODE);
     }
 
     @Test
     void moduleUsesAnotherModuleOnlyThroughItsService() {
-        classes()
-                .that()
-                .resideInAPackage(ROOT + ".*..")
-                .should(reachOtherModulesOnlyThroughTheirService())
-                .check(CODE);
+        modulesMeetOnlyInTheServices().check(CODE);
+    }
+
+    @Test
+    void theRuleOfTheLayersNamesARepositoryThatCallsAService() {
+        assertThatThrownBy(() -> layersGoDownwards().check(MODULE_EXAMPLE))
+                .isInstanceOf(AssertionError.class)
+                .hasMessageContaining(UpwardRepository.class.getSimpleName())
+                .hasMessageContaining("callsTheServiceAboveIt")
+                .hasMessageNotContaining(MATERIALS);
+    }
+
+    @Test
+    void theRuleOfTheModulesNamesATableClassTakenFromAnotherModule() {
+        assertThatThrownBy(() -> modulesMeetOnlyInTheServices().check(MODULE_EXAMPLE))
+                .isInstanceOf(AssertionError.class)
+                .hasMessageContaining(ReachesPastAService.class.getSimpleName())
+                .hasMessageContaining("takesATableClassOfAnotherModule")
+                .hasMessageNotContaining("describe");
+    }
+
+    @Test
+    void theTableClassesOfTheMaterialsAreChangedOnlyByNamedActions() {
+        tableClassesChangeOnlyByNamedActions(MATERIALS).check(CODE);
+    }
+
+    @Test
+    void theRuleOfNamedActionsNamesASetterAndAnOpenFieldAndNotAnAction() {
+        ArchRule rule = tableClassesChangeOnlyByNamedActions(MODULE_EXAMPLE_PACKAGE);
+
+        assertThatThrownBy(() -> rule.check(MODULE_EXAMPLE))
+                .isInstanceOf(AssertionError.class)
+                .hasMessageContaining(ExampleMaterial.class.getSimpleName() + ".setName")
+                .hasMessageContaining("openNote")
+                .hasMessageNotContaining("rename")
+                .hasMessageNotContaining("settle")
+                .hasMessageNotContaining("getName");
+    }
+
+    @Test
+    void theRepositoriesOfTheMaterialsDeleteNothing() {
+        repositoriesDeleteNothing(MATERIALS).check(CODE);
+    }
+
+    @Test
+    void theRuleOfTheRepositoriesNamesAWideParentAndEveryWayToDelete() {
+        ArchRule rule = repositoriesDeleteNothing(MODULE_EXAMPLE_PACKAGE);
+
+        assertThatThrownBy(() -> rule.check(MODULE_EXAMPLE))
+                .isInstanceOf(AssertionError.class)
+                .hasMessageContaining(WideRepository.class.getSimpleName() + " is not an interface with the one parent")
+                .hasMessageContaining(
+                        UpwardRepository.class.getSimpleName() + " is not an interface with the one parent")
+                .hasMessageContaining("deleteById")
+                .hasMessageContaining("removeByName")
+                .hasMessageContaining("clean")
+                .hasMessageNotContaining(ErasingRepository.class.getSimpleName() + " is not")
+                .hasMessageNotContaining("save")
+                .hasMessageNotContaining("findById");
+    }
+
+    @Test
+    void onlyTheBodyValidatorKnowsTheLibraryOfSchemas() {
+        onlyTheBodyValidatorCallsTheLibraryOfSchemas().check(CODE);
+    }
+
+    @Test
+    void theRuleOfTheLibraryNamesAnotherClassThatCallsIt() {
+        assertThatThrownBy(() -> onlyTheBodyValidatorCallsTheLibraryOfSchemas().check(MODULE_EXAMPLE))
+                .isInstanceOf(AssertionError.class)
+                .hasMessageContaining("callsTheLibraryItself")
+                .hasMessageNotContaining(BodyValidator.class.getSimpleName() + ".");
     }
 
     @Test
@@ -169,7 +243,7 @@ class ArchitectureTest {
     }
 
     @Test
-    void theRuleOfOnePlaceNamesAClassThatChangesARowPastThatPlace() {
+    void theRuleOfOnePlaceNamesAClassThatChangesARowPastThatPlaceByACallOrByAReference() {
         ArchRule rule = changedOnlyBy(ExampleOnePlace.class, ExampleRow.class);
 
         // Only the change is named: the same class reads the row too, and reading is free.
@@ -177,6 +251,7 @@ class ArchitectureTest {
                 .isInstanceOf(AssertionError.class)
                 .hasMessageContaining(ChangePastTheOnePlace.class.getSimpleName())
                 .hasMessageContaining("changeName")
+                .hasMessageContaining("renameByAReference")
                 .hasMessageNotContaining("getName")
                 .hasMessageNotContaining("isNamed");
     }
@@ -259,6 +334,103 @@ class ArchitectureTest {
                 .hasMessageContaining("byATickingClock")
                 .hasMessageContaining("byASource")
                 .hasMessageNotContaining("byTheGivenClock");
+    }
+
+    private static ArchRule layersGoDownwards() {
+        return layeredArchitecture()
+                .consideringOnlyDependenciesInLayers()
+                .layer("web")
+                .definedBy("..web..")
+                .layer("service")
+                .definedBy("..service..")
+                .layer("repository")
+                .definedBy("..repository..")
+                .layer("model")
+                .definedBy("..model..")
+                .whereLayer("web")
+                .mayNotBeAccessedByAnyLayer()
+                .whereLayer("service")
+                .mayOnlyBeAccessedByLayers("web")
+                .whereLayer("repository")
+                .mayOnlyBeAccessedByLayers("service")
+                .whereLayer("model")
+                .mayOnlyBeAccessedByLayers("web", "service", "repository");
+    }
+
+    private static ArchRule modulesMeetOnlyInTheServices() {
+        return classes().that().resideInAPackage(ROOT + ".*..").should(reachOtherModulesOnlyThroughTheirService());
+    }
+
+    private static ArchRule tableClassesChangeOnlyByNamedActions(String module) {
+        return classes().that().resideInAPackage(module + ".model..").should(haveNoSetterAndNoOpenField());
+    }
+
+    private static ArchCondition<JavaClass> haveNoSetterAndNoOpenField() {
+        return new ArchCondition<>("have no public setter and no public field that can change") {
+            @Override
+            public void check(JavaClass table, ConditionEvents events) {
+                for (JavaMethod method : table.getMethods()) {
+                    if (method.getModifiers().contains(JavaModifier.PUBLIC)
+                            && method.getName().matches("set([A-Z].*)?")) {
+                        events.add(SimpleConditionEvent.violated(method, method.getFullName() + " is a public setter"));
+                    }
+                }
+                for (JavaField field : table.getFields()) {
+                    Set<JavaModifier> modifiers = field.getModifiers();
+                    if (modifiers.contains(JavaModifier.PUBLIC) && !modifiers.contains(JavaModifier.FINAL)) {
+                        events.add(SimpleConditionEvent.violated(field, field.getFullName() + " is an open field"));
+                    }
+                }
+            }
+        };
+    }
+
+    // A repository is known by its package or by its parent, so one put into another package is seen too.
+    private static ArchRule repositoriesDeleteNothing(String module) {
+        return classes()
+                .that()
+                .resideInAPackage(module + ".repository..")
+                .or(JavaClass.Predicates.resideInAPackage(module + "..")
+                        .and(JavaClass.Predicates.assignableTo(Repository.class)))
+                .should(haveTheOneParentAndNoDeletion());
+    }
+
+    private static ArchCondition<JavaClass> haveTheOneParentAndNoDeletion() {
+        return new ArchCondition<>("be interfaces with the one parent Repository and without a method that deletes") {
+            @Override
+            public void check(JavaClass repository, ConditionEvents events) {
+                List<String> parents = repository.getRawInterfaces().stream()
+                        .map(JavaClass::getName)
+                        .toList();
+                if (!repository.isInterface() || !parents.equals(List.of(Repository.class.getName()))) {
+                    events.add(SimpleConditionEvent.violated(
+                            repository, repository.getName() + " is not an interface with the one parent Repository"));
+                }
+                for (JavaMethod method : repository.getMethods()) {
+                    if (deletes(method)) {
+                        events.add(SimpleConditionEvent.violated(method, method.getFullName() + " deletes rows"));
+                    }
+                }
+            }
+        };
+    }
+
+    // The library deletes by the name of a method; a method with another name can do it by the text of its query.
+    private static boolean deletes(JavaMethod method) {
+        return DELETING_NAME.matcher(method.getName()).find()
+                || method.getAnnotations().stream()
+                        .flatMap(annotation -> annotation.get("value").stream())
+                        .anyMatch(
+                                text -> DELETING_QUERY.matcher(text.toString()).find());
+    }
+
+    private static ArchRule onlyTheBodyValidatorCallsTheLibraryOfSchemas() {
+        return noClasses()
+                .that()
+                .doNotHaveFullyQualifiedName(BodyValidator.class.getName())
+                .should()
+                .dependOnClassesThat()
+                .resideInAPackage("com.networknt..");
     }
 
     private static ArchRule timeComesFromTheCommonClock() {
@@ -347,10 +519,21 @@ class ArchitectureTest {
                 .arePublic()
                 .and()
                 .haveNameNotMatching(READING)
-                .should()
-                .onlyBeCalled()
-                .byClassesThat()
-                .belongToAnyOf(onePlace, row);
+                .should(beUsedOnlyBy(onePlace, row));
+    }
+
+    // The ready condition of the library sees only calls, and a reference such as row::leave changes the row too.
+    private static ArchCondition<JavaMethod> beUsedOnlyBy(Class<?>... places) {
+        return new ArchCondition<>("be used only by " + Arrays.toString(places)) {
+            @Override
+            public void check(JavaMethod method, ConditionEvents events) {
+                for (JavaCodeUnitAccess<?> use : method.getAccessesToSelf()) {
+                    if (!JavaClass.Predicates.belongToAnyOf(places).test(use.getOriginOwner())) {
+                        events.add(SimpleConditionEvent.violated(use, use.getDescription()));
+                    }
+                }
+            }
+        };
     }
 
     // The second half: a method of the one place that changes the row takes every lock the change needs.
