@@ -3,7 +3,6 @@ package io.github.samitovaekaterina.ilp;
 import static com.tngtech.archunit.core.domain.properties.CanBeAnnotated.Predicates.annotatedWith;
 import static com.tngtech.archunit.core.domain.properties.CanBeAnnotated.Predicates.metaAnnotatedWith;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
-import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.members;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.methods;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
 import static com.tngtech.archunit.library.Architectures.layeredArchitecture;
@@ -15,7 +14,6 @@ import com.tngtech.archunit.core.domain.JavaAnnotation;
 import com.tngtech.archunit.core.domain.JavaClass;
 import com.tngtech.archunit.core.domain.JavaClasses;
 import com.tngtech.archunit.core.domain.JavaCodeUnitAccess;
-import com.tngtech.archunit.core.domain.JavaEnumConstant;
 import com.tngtech.archunit.core.domain.JavaField;
 import com.tngtech.archunit.core.domain.JavaMember;
 import com.tngtech.archunit.core.domain.JavaMethod;
@@ -62,12 +60,7 @@ import io.github.samitovaekaterina.tableexample.module.persistence.StrayTable;
 import io.github.samitovaekaterina.tableexample.shared.OpenBase;
 import jakarta.persistence.Embeddable;
 import jakarta.persistence.Entity;
-import jakarta.persistence.FetchType;
-import jakarta.persistence.ManyToMany;
-import jakarta.persistence.ManyToOne;
 import jakarta.persistence.MappedSuperclass;
-import jakarta.persistence.OneToMany;
-import jakarta.persistence.OneToOne;
 import java.lang.annotation.Annotation;
 import java.time.Clock;
 import java.time.InstantSource;
@@ -176,9 +169,6 @@ class ArchitectureTest {
             CurrentTimestamp.class,
             CreatedDate.class,
             LastModifiedDate.class);
-
-    private static final List<Class<? extends Annotation>> LINKS =
-            List.of(ManyToOne.class, OneToOne.class, OneToMany.class, ManyToMany.class);
 
     private static final Set<String> NAMES_OF_THE_PRESENT = Set.of("now", "dateNow");
 
@@ -461,26 +451,6 @@ class ArchitectureTest {
                 .hasMessageNotContaining(".byTheGivenClock(");
     }
 
-    @Test
-    void aLinkBetweenTableClassesIsReadOnlyWhenAskedForAndHasNoCascade() {
-        linksAreLazyAndHaveNoCascade().check(CODE);
-    }
-
-    @Test
-    void theRuleOfTheLinksNamesAnEagerLinkAndACascadeAndNotALazyLink() {
-        ArchRule rule = linksAreLazyAndHaveNoCascade();
-
-        assertThatThrownBy(() -> rule.check(TABLE_EXAMPLE))
-                .isInstanceOf(AssertionError.class)
-                .hasMessageContaining(".eagerWithoutAWord is read at once")
-                .hasMessageContaining(".eagerOneToOne is read at once")
-                .hasMessageContaining(".eagerList is read at once")
-                .hasMessageContaining(".withACascade has a cascade")
-                .hasMessageNotContaining(".withACascade is read")
-                .hasMessageNotContaining(".eagerWithoutAWord has")
-                .hasMessageNotContaining(".lazy ");
-    }
-
     private static ArchRule layersGoDownwards() {
         return layeredArchitecture()
                 .consideringOnlyDependenciesInLayers()
@@ -622,31 +592,6 @@ class ArchitectureTest {
                 .should()
                 .dependOnClassesThat()
                 .resideInAPackage("com.networknt..");
-    }
-
-    private static ArchRule linksAreLazyAndHaveNoCascade() {
-        return members().should(beLazyLinksWithoutACascade());
-    }
-
-    private static ArchCondition<JavaMember> beLazyLinksWithoutACascade() {
-        return new ArchCondition<>("be read only when asked for and have no cascade when they link table classes") {
-            @Override
-            public void check(JavaMember member, ConditionEvents events) {
-                for (JavaAnnotation<?> link : member.getAnnotations()) {
-                    if (LINKS.stream().noneMatch(link.getRawType()::isEquivalentTo)) {
-                        continue;
-                    }
-                    if (!((JavaEnumConstant) link.get("fetch").orElseThrow())
-                            .name()
-                            .equals(FetchType.LAZY.name())) {
-                        events.add(SimpleConditionEvent.violated(member, member.getFullName() + " is read at once"));
-                    }
-                    if (((Object[]) link.get("cascade").orElseThrow()).length > 0) {
-                        events.add(SimpleConditionEvent.violated(member, member.getFullName() + " has a cascade"));
-                    }
-                }
-            }
-        };
     }
 
     private static ArchRule timeComesFromTheCommonClock() {

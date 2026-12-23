@@ -58,6 +58,10 @@ public final class FrozenJson {
     // the row would be written once more.
     private static Number copyOfNumber(Number number) {
         BigDecimal exact = exactly(number);
+        // Written out it is one digit, whatever its power of ten is: 0E+1000 is 0.
+        if (exact.signum() == 0 && exact.scale() <= 0) {
+            return 0;
+        }
         long wholeDigits = Math.max(0L, (long) exact.precision() - exact.scale());
         if (wholeDigits + Math.max(0, exact.scale()) > MAX_DIGITS) {
             throw new IllegalArgumentException("Not a number that can be read back: over " + MAX_DIGITS + " digits");

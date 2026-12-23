@@ -77,6 +77,13 @@ class FrozenJsonTest {
         assertThat(copyOf(exact)).isEqualTo(exact);
         assertThat(copyOf(new BigDecimal("1E+5"))).isEqualTo(100_000);
         assertThat(copyOf(1.5e7)).isEqualTo(15_000_000);
+        assertThat(copyOf(new BigDecimal("0.00"))).isEqualTo(new BigDecimal("0.00"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"0", "0E+999", "0E+1000", "-0E+1000", "0E+2000000000"})
+    void aZeroIsOneDigitWhateverItsPowerOfTenIs(String zero) {
+        assertThat(copyOf(new BigDecimal(zero))).isEqualTo(0);
     }
 
     @ParameterizedTest

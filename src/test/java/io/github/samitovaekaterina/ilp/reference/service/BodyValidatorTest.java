@@ -256,6 +256,16 @@ class BodyValidatorTest {
     }
 
     @Test
+    void aFractionOutsideTheRangeOfLongIsNoIntegerThoughItKeepsTheLimit() {
+        Map<String, Object> schema = schemaOfParts(Map.of("type", "integer", "minimum", 1));
+        Map<String, Object> value = Map.of("parts", new BigDecimal("9223372036854775808.5"));
+
+        assertThatThrownBy(() -> validator.check(schema, BodySection.BODY, value))
+                .isInstanceOf(InvalidBodyException.class)
+                .hasMessage("The value does not fit the schema. Faults: 1, first: /body/parts type");
+    }
+
+    @Test
     void aValueThatATableClassWouldRefuseIsRefusedWithoutTheValueInTheWords() {
         Map<String, Object> schema = schemaOfParts(Map.of("type", "integer"));
         Map<String, Object> value = Map.of("parts", new BigDecimal("7E+1000"));
