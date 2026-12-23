@@ -3,6 +3,7 @@
 # The job Pipeline steps runs it after the tests have passed on the real scripts; a copy that the tests miss fails the job.
 # REPORTS: the folder of the reports of those tests; the job writes them to build/pipeline-tests.
 # AT_ONCE: how many copies are tried at the same time; the machine of the job has four processors.
+# PART and PARTS: the job runs on several machines at once, and each takes its share of the copies; without them all are tried.
 # shellcheck disable=SC2016 # the texts to break are written as they stand in the scripts, with their $ signs
 set -eu
 
@@ -25,12 +26,23 @@ done
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 at_once="${AT_ONCE:-4}"
+part="${PART-1}"
+parts="${PARTS-1}"
+# A part that does not exist would leave its copies untried without a word.
+if [[ ! "$part" =~ ^[1-9][0-9]?$ || ! "$parts" =~ ^[1-9][0-9]?$ || "$part" -gt "$parts" ]]; then
+  echo "The part '$part' of '$parts' does not exist, so the broken copies are not tried."
+  exit 1
+fi
+all=0
 copies=0
 caught=0
 unchecked=0
 
 # breaks starts the check of one copy and goes on; what the check says and how it ended is read at the end, in the order of the copies.
 breaks() {
+  all=$((all + 1))
+  # The copies are dealt out in turn, so every copy is in one part only and a new one finds its part by itself.
+  if (((all - 1) % parts != part - 1)); then return; fi
   copies=$((copies + 1))
   while [[ "$(jobs -p -r | wc -l)" -ge "$at_once" ]]; do
     wait -n || true
@@ -290,6 +302,12 @@ breaks "the summary does not say that the analysis is an older one" RunSummary.j
   'String whose = SUCCESS.equals(System.getenv("ANALYSIS")) ? "" :' 'String whose = true ? "" :'
 breaks "a check of the new issues that did not run counts as none" RunSummary.java "$tests/run-summary.bats" \
   'case SUCCESS -> "none" + whose;' 'case SUCCESS, "skipped" -> "none" + whose;'
+breaks "the summary does not say which part of the copies it counts" RunSummary.java "$tests/run-summary.bats" \
+  '" in the part " + part' '""'
+breaks "a part of the broken copies is given to no machine" checks.yml "$tests/workflow.bats" \
+  'PARTS: 3' 'PARTS: 4'
+breaks "two machines take the same part of the broken copies" checks.yml "$tests/workflow.bats" \
+  'part: [1, 2, 3]' 'part: [1, 2, 2]'
 # The images from the second registry.
 breaks "the second registry is not asked" pull-images.sh "$tests/pull-images.bats" \
   'if ! docker pull --quiet "$second/$image"; then' 'if true; then'
@@ -413,6 +431,7 @@ for ((number = 1; number <= copies; number++)); do
   esac
 done
 
+if [[ "$parts" -gt 1 ]]; then echo "This is the part $part of $parts; the copies of all parts: $all."; fi
 # A copy that is not checked is not a success either: the job fails until every copy is caught.
 if [[ "$unchecked" -gt 0 ]]; then
   echo "Broken copies caught by the tests: $caught of $copies; not checked: $unchecked."
@@ -421,6 +440,7 @@ else
 fi
 if [[ -n "${GITHUB_OUTPUT:-}" ]]; then
   {
+    echo "part=$part of $parts"
     echo "copies=$copies"
     echo "caught=$caught"
     echo "unchecked=$unchecked"

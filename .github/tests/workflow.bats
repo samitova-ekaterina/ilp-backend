@@ -254,11 +254,21 @@ TEXT
   )"
 }
 
+@test "the machines of the job Pipeline steps take every part of the broken copies once" {
+  local parts
+  parts=$(job_text pipeline-steps | sed -n 's/^          PARTS: \([1-9][0-9]*\)$/\1/p')
+  assert_regex "$parts" '^[0-9]+$'
+  assert_equal "$(job_head pipeline-steps | sed -n '/^    strategy:$/,/^        part: /p')" "$(printf '    strategy:\n      fail-fast: false\n      matrix:\n        part: [%s]' "$(seq -s ', ' "$parts")")"
+}
+
 @test "the broken copies are not tried when a file of tests has not passed on the real scripts" {
   local file name reports="$BATS_TEST_TMPDIR/reports" left
   assert_equal "$(step_text pipeline-steps 'Check that the tests fail on broken copies of the steps')" "$(cat << 'TEXT'
       - name: Check that the tests fail on broken copies of the steps
         id: broken-copies
+        env:
+          PART: ${{ matrix.part }}
+          PARTS: 3
         run: bash .github/tests/broken-copies.sh
 TEXT
   )"

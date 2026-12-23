@@ -54,7 +54,7 @@ public class RunSummary {
                                     tests(Path.of("build/pipeline-tests/fake-commands"))),
                             new Row("Tests with the real docker buildx and a fake registry", lookupTests()),
                             new Row(
-                                    "Tests of the jobs to run, of All checks, of the vulnerabilities and of the summary",
+                                    "Tests of the jobs to run, of All checks, of the vulnerabilities, of the summary and of the parts",
                                     tests(Path.of("build/pipeline-tests/run-rules"))),
                             new Row("Broken copies of the steps caught by the tests", caught()));
                     default -> throw new IllegalArgumentException(
@@ -259,10 +259,12 @@ public class RunSummary {
         if (copies == null || copies.isBlank() || caught == null || caught.isBlank()) {
             return NO_REPORT;
         }
+        String part = System.getenv("PART");
+        String result = caught + " of " + copies + (part == null || part.isBlank() ? "" : " in the part " + part);
         String unchecked = System.getenv("UNCHECKED");
         return unchecked == null || unchecked.isBlank() || "0".equals(unchecked)
-                ? caught + " of " + copies
-                : caught + " of " + copies + "; not checked: " + unchecked + ", the log says why";
+                ? result
+                : result + "; not checked: " + unchecked + ", the log says why";
     }
 
     /** These tests need WireMock: when it was not downloaded, they do not run, and the row says why. */
