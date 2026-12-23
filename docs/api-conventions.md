@@ -41,7 +41,7 @@ An error is never returned with the code 200.
 
 ## Data
 
-- Requests and responses are JSON.
+- Requests and responses are JSON. The exception is a request with a file, such as `POST /api/v1/materials`: it is a form of the type `multipart/form-data`, and its answer is JSON.
 - Field names are written in camel case: `createdAt`.
 - Dates and times are strings in the ISO 8601 format, in UTC: `2026-11-21T12:00:00Z`.
 - A long list is returned in pages: `?page=0&size=20&sort=createdAt,desc`. Reference lists, such as languages, are short and are returned as a whole.
@@ -95,9 +95,9 @@ Every error has the same body, in the format of RFC 9457 (Problem Details for HT
 | `title`, `status`, `detail`, `instance` | The standard fields of RFC 9457. The field `type` is not sent: by the standard this means a general error without a description page of its own |
 | `code` | The permanent name of the error. The front end uses it to show a message in the language of the user; the server does not translate messages |
 | `requestId` | The number of the request, the same as in the `X-Request-Id` header. A user can quote it when reporting a problem |
-| `errors` | Only when the input is invalid: the list of form fields or request parameters to correct. Each item holds `field`, the name of the field or parameter, and `code`, the permanent name of the reason, such as `not-blank`, `email`, `min`, `type-mismatch` or `missing`. The entered value is never returned |
+| `errors` | Only when the input is invalid: the list of form fields or request parameters to correct. Each item holds `field`, the name of the field or parameter, and `code`, the permanent name of the reason, such as `not-blank`, `email`, `min`, `type-mismatch`, `missing`, `empty` (a file without content), `unknown` (a word that is not in its list) or `assert-true` (a confirmation that is not given). The entered value is never returned |
 
-A form is answered once: the faults of the form itself (a field that is not filled in, an address that does not look like an e-mail address) and the rules of the application it breaks come in one list. A field that is not filled in is named only as such. A body that cannot be read as the form at all, for example with letters where a number is expected, is answered without the list. A text with the zero character, which the database cannot store, is answered the same way.
+A form is answered once: the faults of the form itself (a field that is not filled in, an address that does not look like an e-mail address) and the rules of the application it breaks come in one list. A field that is not filled in is named only as such. A body that cannot be read as the form at all, for example with letters where a number is expected, is answered without the list. A text with the zero character, which the database cannot store, is answered the same way. So is a form with a file that was cut off on its way.
 
 One form is answered in steps on purpose: the new password by a value from a letter, `POST /api/v1/password-resets`. Its address is open to everyone, so the rules of the password, which may ask an outside service, are checked only when the value opens a link; until then the answer names the value alone.
 
@@ -120,7 +120,7 @@ A refusal by a rule of the application has a name of its own:
 | 400 | `material.no-text-layer` | No page of the file has text, as in a scan. A file with text on some of its pages is accepted |
 | 429 | `auth.too-many-attempts` | Too many attempts in a row for one e-mail address: failed sign-ins, registrations with a taken address, requests for a letter, wrong current passwords in the settings or codes of invitations without joining. The `Retry-After` header holds the number of seconds until the next attempt is accepted |
 
-A file with several faults is answered with the first of them. They are checked in this order: the size, whether the file opens, the right to take its text, the number of pages, the text.
+A file with several faults is answered with the first of them. The form is checked before the file. The faults of a file are checked in this order: the size, whether the file opens, the right to take its text, the number of pages, the text.
 
 A value that stands in no link is answered as invalid input: the field `value` with the reason `unknown`; a code that belongs to no invitation, the same way under the field `code`. A wrong current password in the settings is answered the same way, not as 401: the field `currentPassword` with the reason `incorrect`.
 

@@ -1,0 +1,149 @@
+package io.github.samitovaekaterina.ilp.materials;
+
+import io.github.samitovaekaterina.ilp.common.code.RandomCodes;
+import io.github.samitovaekaterina.ilp.common.time.TestClock;
+import io.github.samitovaekaterina.ilp.materials.model.Material;
+import io.github.samitovaekaterina.ilp.materials.pdf.PdfBoxReader;
+import io.github.samitovaekaterina.ilp.materials.repository.MaterialRepository;
+import io.github.samitovaekaterina.ilp.materials.service.MaterialUpload;
+import io.github.samitovaekaterina.ilp.materials.service.Materials;
+import io.github.samitovaekaterina.ilp.materials.service.UploadedFileCheck;
+import io.github.samitovaekaterina.ilp.reference.TestCefrLevels;
+import io.github.samitovaekaterina.ilp.reference.TestLanguages;
+import io.github.samitovaekaterina.ilp.reference.repository.CefrLevelRepository;
+import io.github.samitovaekaterina.ilp.reference.repository.LanguageRepository;
+import io.github.samitovaekaterina.ilp.reference.service.CefrLevelService;
+import io.github.samitovaekaterina.ilp.reference.service.LanguageService;
+import io.github.samitovaekaterina.ilp.storage.service.FileKind;
+import io.github.samitovaekaterina.ilp.storage.service.FileStorage;
+import io.github.samitovaekaterina.ilp.storage.service.StorageException;
+import java.io.ByteArrayInputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.UncheckedIOException;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Random;
+import org.springframework.core.io.Resource;
+import org.springframework.test.util.ReflectionTestUtils;
+
+/** The upload of materials on stand-ins held in memory, with the real check of a file: for fast tests of the rules. */
+public final class TestMaterials {
+
+    public static final Instant NOW = Instant.parse("2026-12-01T10:00:00Z");
+
+    public static final int LARGEST_FILE = 100_000;
+
+    public static final int MOST_PAGES = 3;
+
+    public static final long ID_OF_B1 = 13;
+
+    public static final long ID_OF_ENGLISH = 1;
+
+    public final TestClock clock = new TestClock(NOW);
+
+    public final List<Material> savedMaterials = new ArrayList<>();
+
+    /** The stored files by their keys, in the order of storing. */
+    public final Map<String, byte[]> storedFiles = new LinkedHashMap<>();
+
+    /** What the application was told, in the order of telling. */
+    public final List<Object> events = new ArrayList<>();
+
+    /** The steps that leave a trace, in their order: a file is stored, the time is read, a file is deleted. */
+    public final List<String> steps = new ArrayList<>();
+
+    /** Set by a test: the database refuses the row. */
+    public RuntimeException theRowIsRefusedWith;
+
+    /** Set by a test: the storage does not take the file. */
+    public boolean theStorageTakesNothing;
+
+    /** Set by a test: the storage does not delete the file. */
+    public boolean theStorageDeletesNothing;
+
+    public final LanguageRepository languages = TestLanguages.repositoryOf(
+            TestLanguages.language(ID_OF_ENGLISH, "en", "English"), TestLanguages.language(2, "ru", "Russian"));
+
+    public final CefrLevelRepository levels =
+            TestCefrLevels.repositoryOf(TestCefrLevels.level(11, "A1", 1), TestCefrLevels.level(ID_OF_B1, "B1", 3));
+
+    public TestMaterials() {
+        clock.onEachReading(() -> steps.add("the time is read"));
+    }
+
+    public MaterialUpload materialUpload() {
+        return new MaterialUpload(
+                new CefrLevelService(levels),
+                new LanguageService(languages),
+                new UploadedFileCheck(new PdfBoxReader(), LARGEST_FILE, MOST_PAGES),
+                new Files(),
+                new Materials(new Rows(), new RandomCodes(new Random(1)), events::add, clock));
+    }
+
+    private final class Rows implements MaterialRepository {
+
+        @Override
+        public Material save(Material material) {
+            if (theRowIsRefusedWith != null) {
+                throw theRowIsRefusedWith;
+            }
+            ReflectionTestUtils.setField(material, "id", 100L + savedMaterials.size());
+            savedMaterials.add(material);
+            return material;
+        }
+
+        @Override
+        public Optional<Material> findById(Long id) {
+            throw new AssertionError("The upload reads no material");
+        }
+
+        @Override
+        public boolean existsByPublicCode(String publicCode) {
+            return savedMaterials.stream()
+                    .anyMatch(material -> material.getPublicCode().equals(publicCode));
+        }
+    }
+
+    private final class Files implements FileStorage {
+
+        @Override
+        public String put(FileKind kind, Resource content) {
+            FileStorage.requireReadableAgain(content);
+            if (theStorageTakesNothing) {
+                throw new StorageException("The file cannot be stored");
+            }
+            steps.add("a file is stored");
+            String key = kind.newKey();
+            try {
+                storedFiles.put(key, content.getContentAsByteArray());
+            } catch (IOException e) {
+                throw new UncheckedIOException(e);
+            }
+            return key;
+        }
+
+        @Override
+        public InputStream open(String key) {
+            return new ByteArrayInputStream(storedFiles.get(key));
+        }
+
+        @Override
+        public void delete(String key) {
+            if (theStorageDeletesNothing) {
+                throw new StorageException("The file cannot be deleted");
+            }
+            steps.add("a file is deleted");
+            storedFiles.remove(key);
+        }
+
+        @Override
+        public void checkAccess() {
+            throw new AssertionError("The upload does not ask about the state of the storage");
+        }
+    }
+}

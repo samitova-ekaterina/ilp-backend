@@ -1,0 +1,169 @@
+package io.github.samitovaekaterina.ilp.materials.web;
+
+import static io.github.samitovaekaterina.ilp.materials.pdf.TestPdfs.pdf;
+import static io.github.samitovaekaterina.ilp.materials.pdf.TestPdfs.text;
+import static org.assertj.core.api.Assertions.assertThat;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import io.github.samitovaekaterina.ilp.AntiForgery;
+import io.github.samitovaekaterina.ilp.IntegrationTestBase;
+import io.github.samitovaekaterina.ilp.TestUsers;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Arrays;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.test.web.servlet.MockMvc;
+
+// MockMvc reads no form from the network, so the limits of the server work only here.
+@SpringBootTest(
+        webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
+        properties = "ilp.materials.upload.max-file-size=100KB")
+class UploadThroughTheServerIT extends IntegrationTestBase {
+
+    private static final int LARGEST = 100 * 1024;
+
+    private static final String BOUNDARY = "the-boundary-of-this-test";
+
+    private static final ObjectMapper JSON = new ObjectMapper();
+
+    @Autowired
+    private MockMvc mockMvc;
+
+    @LocalServerPort
+    private int port;
+
+    @TempDir
+    private Path folder;
+
+    private TestUsers users;
+
+    private String session;
+
+    @BeforeEach
+    void aLearnerIsSignedIn() throws Exception {
+        users = new TestUsers(mockMvc, "upload-through-the-server.test");
+        session = users.learner("anna").getValue();
+    }
+
+    @AfterEach
+    void removeTheUsersWithTheirMaterials() {
+        users.removeAll();
+    }
+
+    @Test
+    void aFileOfExactlyTheLargestSizeIsTaken() throws Exception {
+        HttpResponse<String> answer = send(form("Unit 5.pdf", lessonOf(LARGEST)));
+
+        assertThat(answer.statusCode()).isEqualTo(201);
+        assertThat(JSON.readTree(answer.body()).path("sizeBytes").asInt()).isEqualTo(LARGEST);
+    }
+
+    @Test
+    void aFileLargerByOneByteIsRefusedAndNothingIsKept() throws Exception {
+        HttpResponse<String> answer = send(form("Unit 5.pdf", lessonOf(LARGEST + 1)));
+
+        assertRefusedAsTooLarge(answer);
+    }
+
+    @Test
+    void aRequestOverTheLimitOfTheWholeFormIsRefusedTheSameWay() throws Exception {
+        HttpResponse<String> answer = send(form("Unit 5.pdf", new byte[LARGEST + 1024 * 1024 + 1]));
+
+        assertRefusedAsTooLarge(answer);
+    }
+
+    @Test
+    void theLongestNameAComputerAllowsIsTaken() throws Exception {
+        // 255 characters, each of two bytes on its way: more than the server takes in a header of a part by default.
+        HttpResponse<String> answer = send(form("Щ".repeat(251) + ".pdf", lessonOf(2000)));
+
+        assertThat(answer.statusCode()).isEqualTo(201);
+        assertThat(JSON.readTree(answer.body()).path("name").asText()).isEqualTo("Щ".repeat(100));
+    }
+
+    @Test
+    void aFormThatIsCutOffIsAnsweredAsAMistakeOfTheRequest() throws Exception {
+        byte[] whole = form("Unit 5.pdf", lessonOf(2000));
+
+        HttpResponse<String> answer = send(Arrays.copyOf(whole, whole.length / 2));
+
+        assertThat(answer.statusCode()).isEqualTo(400);
+        assertThat(JSON.readTree(answer.body()).path("code").asText()).isEqualTo("common.bad-request");
+        assertThat(materialsOfAnna()).isZero();
+    }
+
+    @Test
+    void aBrowserThatSentNoFileIsToldThatTheFileIsEmpty() throws Exception {
+        JsonNode problem = JSON.readTree(send(form("", new byte[0])).body());
+
+        assertThat(problem.path("errors").path(0).path("field").asText()).isEqualTo("file");
+        assertThat(problem.path("errors").path(0).path("code").asText()).isEqualTo("empty");
+    }
+
+    private void assertRefusedAsTooLarge(HttpResponse<String> answer) throws IOException {
+        assertThat(answer.statusCode()).isEqualTo(413);
+        assertThat(answer.headers().firstValue("Content-Type")).contains("application/problem+json");
+        assertThat(JSON.readTree(answer.body()).path("code").asText()).isEqualTo("material.file-too-large");
+        assertThat(materialsOfAnna()).isZero();
+    }
+
+    private Integer materialsOfAnna() {
+        return asOwner()
+                .queryForObject(
+                        "SELECT count(*) FROM core.material WHERE owner_user_id = ?",
+                        Integer.class,
+                        users.idOf("anna"));
+    }
+
+    // A PDF may have anything after its end, so the size of a file is chosen to a byte.
+    private byte[] lessonOf(int size) throws IOException {
+        byte[] lesson = Files.readAllBytes(pdf(folder, text("Lesson")));
+        byte[] filled = Arrays.copyOf(lesson, size);
+        Arrays.fill(filled, lesson.length, size, (byte) '\n');
+        return filled;
+    }
+
+    private static byte[] form(String fileName, byte[] content) throws IOException {
+        ByteArrayOutputStream body = new ByteArrayOutputStream();
+        body.write(field("level", "B1"));
+        body.write(field("studyLanguage", "en"));
+        body.write(field("rightsConfirmed", "true"));
+        body.write(("--" + BOUNDARY + "\r\nContent-Disposition: form-data; name=\"file\"; filename=\"" + fileName
+                        + "\"\r\nContent-Type: application/pdf\r\n\r\n")
+                .getBytes(StandardCharsets.UTF_8));
+        body.write(content);
+        body.write(("\r\n--" + BOUNDARY + "--\r\n").getBytes(StandardCharsets.UTF_8));
+        return body.toByteArray();
+    }
+
+    private static byte[] field(String name, String value) {
+        return ("--" + BOUNDARY + "\r\nContent-Disposition: form-data; name=\"" + name + "\"\r\n\r\n" + value + "\r\n")
+                .getBytes(StandardCharsets.UTF_8);
+    }
+
+    private HttpResponse<String> send(byte[] body) throws Exception {
+        try (HttpClient client = HttpClient.newHttpClient()) {
+            HttpRequest request = HttpRequest.newBuilder(URI.create("http://localhost:" + port + "/api/v1/materials"))
+                    .header("Content-Type", "multipart/form-data; boundary=" + BOUNDARY)
+                    .header("Cookie", "SESSION=" + session + "; " + AntiForgery.COOKIE + "=token")
+                    .header(AntiForgery.HEADER, "token")
+                    .POST(HttpRequest.BodyPublishers.ofByteArray(body))
+                    .build();
+            return client.send(request, HttpResponse.BodyHandlers.ofString());
+        }
+    }
+}

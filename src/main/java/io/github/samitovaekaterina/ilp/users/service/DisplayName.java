@@ -37,6 +37,13 @@ public final class DisplayName {
         return kept;
     }
 
+    /** Cuts a name to the longest length the rule allows. Only an empty name can still break the rule after it. */
+    public static String shortened(String name) {
+        String kept = withoutSpacesAtTheEdges(name);
+        int length = Math.min(kept.codePointCount(0, kept.length()), MAX_LENGTH);
+        return kept.substring(0, kept.offsetByCodePoints(0, length));
+    }
+
     public static Violation missing(String field) {
         return new Violation(field, NOT_BLANK);
     }

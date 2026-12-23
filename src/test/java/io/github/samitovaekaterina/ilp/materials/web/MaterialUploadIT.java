@@ -1,0 +1,283 @@
+package io.github.samitovaekaterina.ilp.materials.web;
+
+import static io.github.samitovaekaterina.ilp.materials.pdf.TestPdfs.changedPdf;
+import static io.github.samitovaekaterina.ilp.materials.pdf.TestPdfs.nothing;
+import static io.github.samitovaekaterina.ilp.materials.pdf.TestPdfs.pagesWithText;
+import static io.github.samitovaekaterina.ilp.materials.pdf.TestPdfs.pdf;
+import static io.github.samitovaekaterina.ilp.materials.pdf.TestPdfs.protection;
+import static io.github.samitovaekaterina.ilp.materials.pdf.TestPdfs.text;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doThrow;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import io.github.samitovaekaterina.ilp.AntiForgery;
+import io.github.samitovaekaterina.ilp.IntegrationTestBase;
+import io.github.samitovaekaterina.ilp.TestUsers;
+import io.github.samitovaekaterina.ilp.materials.repository.MaterialRepository;
+import io.github.samitovaekaterina.ilp.storage.StorageSettings;
+import jakarta.servlet.http.Cookie;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.Instant;
+import java.util.Arrays;
+import java.util.List;
+import java.util.Map;
+import java.util.stream.Stream;
+import org.apache.pdfbox.pdmodel.encryption.AccessPermission;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.mock.web.MockMultipartFile;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.ResultActions;
+import org.springframework.test.web.servlet.request.MockMultipartHttpServletRequestBuilder;
+
+class MaterialUploadIT extends IntegrationTestBase {
+
+    private static final String MATERIALS = "/api/v1/materials";
+
+    private static final ObjectMapper JSON = new ObjectMapper();
+
+    @Autowired
+    private MockMvc mockMvc;
+
+    @Autowired
+    private StorageSettings storage;
+
+    @MockitoSpyBean
+    private MaterialRepository repository;
+
+    @TempDir
+    private Path folder;
+
+    private TestUsers users;
+
+    private Cookie anna;
+
+    private List<Path> filesBefore;
+
+    @BeforeEach
+    void aLearnerIsSignedIn() throws Exception {
+        users = new TestUsers(mockMvc, "material-upload.test");
+        anna = users.learner("anna");
+        filesBefore = storedFiles();
+    }
+
+    @AfterEach
+    void removeTheUsersWithTheirMaterialsAndTheFiles() throws IOException {
+        users.removeAll();
+        for (Path file : newFiles()) {
+            Files.delete(file);
+        }
+    }
+
+    @Test
+    void aPdfIsStoredAndAnsweredAsAMaterialThatWaitsForParsing() throws Exception {
+        byte[] lesson = Files.readAllBytes(pdf(folder, text("Lesson"), nothing()));
+
+        ResultActions answer =
+                upload(file("Глагол to be.pdf", lesson), "B1", "en", "true").andExpect(status().isCreated());
+
+        JsonNode material = json(answer);
+        String id = material.path("id").asText();
+        assertThat(id).matches("[2-9A-HJKMNP-Z]{10}");
+        assertThat(answer.andReturn().getResponse().getHeader("Location")).isEqualTo(MATERIALS + "/" + id);
+        // Neither the number of the row, nor the key of the file, nor the moment of the confirmation is shown.
+        assertThat(material.fieldNames())
+                .toIterable()
+                .containsExactlyInAnyOrder(
+                        "id", "name", "level", "studyLanguage", "status", "sizeBytes", "pageCount", "uploadedAt");
+        assertThat(material.path("name").asText()).isEqualTo("Глагол to be");
+        assertThat(material.path("level").asText()).isEqualTo("B1");
+        assertThat(material.path("studyLanguage").asText()).isEqualTo("en");
+        assertThat(material.path("status").asText()).isEqualTo("processing");
+        assertThat(material.path("sizeBytes").asInt()).isEqualTo(lesson.length);
+        assertThat(material.path("pageCount").asInt()).isEqualTo(2);
+
+        Map<String, Object> row = asOwner()
+                .queryForMap(
+                        "SELECT m.name, m.owner_user_id, m.file_location, m.file_size_bytes, m.page_count,"
+                                + " m.has_text_layer, m.processing_status, m.course_id, l.name AS level, g.code,"
+                                + " m.rights_confirmed_at = m.uploaded_at AS confirmed"
+                                + " FROM core.material m JOIN core.cefr_level l ON l.id = m.cefr_level_id"
+                                + " JOIN core.language g ON g.id = m.study_language_id WHERE m.public_code = ?",
+                        id);
+        assertThat(row)
+                .containsEntry("name", "Глагол to be")
+                .containsEntry("owner_user_id", users.idOf("anna"))
+                .containsEntry("file_size_bytes", lesson.length)
+                .containsEntry("page_count", 2)
+                .containsEntry("has_text_layer", true)
+                .containsEntry("processing_status", "processing")
+                .containsEntry("level", "B1")
+                .containsEntry("code", "en")
+                .containsEntry("confirmed", true);
+        Path stored = Path.of(storage.disk().folder()).resolve((String) row.get("file_location"));
+        assertThat(Files.readAllBytes(stored)).isEqualTo(lesson);
+        assertThat(newFiles()).containsExactly(stored);
+        assertThat(Instant.parse(material.path("uploadedAt").asText())).isBeforeOrEqualTo(Instant.now());
+    }
+
+    @Test
+    void everyFaultOfTheFormIsNamedInOneAnswer() throws Exception {
+        send(multipart(MATERIALS))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("common.bad-request"))
+                .andExpect(content().json("""
+                        {"errors": [{"field": "file", "code": "missing"},
+                                    {"field": "level", "code": "not-blank"},
+                                    {"field": "studyLanguage", "code": "not-blank"},
+                                    {"field": "rightsConfirmed", "code": "assert-true"}]}
+                        """));
+
+        assertNothingIsKept();
+    }
+
+    @Test
+    void aCharacterTheDatabaseCannotHoldIsAnsweredAsAnUnknownWord() throws Exception {
+        byte[] lesson = Files.readAllBytes(pdf(folder, text("Lesson")));
+
+        upload(file("Unit\u0000 5.pdf", lesson), "B1\u0000", "e\u0000n", "true")
+                .andExpect(status().isBadRequest())
+                .andExpect(content().json("""
+                        {"errors": [{"field": "level", "code": "unknown"},
+                                    {"field": "studyLanguage", "code": "unknown"}]}
+                        """));
+        upload(file("Unit\u0000 5.pdf", lesson), "B1", "en", "true")
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.name").value("Unit 5"));
+    }
+
+    @Test
+    void aLanguageOfTheScreenWithoutRecognitionWordsIsRefused() throws Exception {
+        upload(file("Unit 5.pdf", Files.readAllBytes(pdf(folder, text("Lesson")))), "B1", "ru", "true")
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errors[0].field").value("studyLanguage"))
+                .andExpect(jsonPath("$.errors[0].code").value("unknown"));
+
+        assertNothingIsKept();
+    }
+
+    @Test
+    void everyFileThatCannotBecomeAMaterialIsRefusedByItsNameAndNothingIsKept() throws Exception {
+        AccessPermission noExtraction = new AccessPermission();
+        noExtraction.setCanExtractContent(false);
+        byte[] lesson = Files.readAllBytes(pdf(folder, text("Lesson")));
+
+        assertRefused("Just a text.".getBytes(StandardCharsets.UTF_8), 415, "material.unreadable-file");
+        assertRefused(Arrays.copyOf(lesson, 40), 415, "material.unreadable-file");
+        assertRefused(
+                Files.readAllBytes(changedPdf(folder, protection("secret", new AccessPermission()), text("Lesson"))),
+                400,
+                "material.password-protected");
+        assertRefused(
+                Files.readAllBytes(changedPdf(folder, protection("", noExtraction), text("Lesson"))),
+                400,
+                "material.extraction-not-allowed");
+        assertRefused(Files.readAllBytes(pdf(folder, pagesWithText(31))), 400, "material.too-many-pages");
+        assertRefused(Files.readAllBytes(pdf(folder, nothing())), 400, "material.no-text-layer");
+        assertNothingIsKept();
+    }
+
+    @Test
+    void aFileOfThirtyPagesIsAccepted() throws Exception {
+        upload(file("Unit 5.pdf", Files.readAllBytes(pdf(folder, pagesWithText(30)))), "B1", "en", "true")
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.pageCount").value(30));
+    }
+
+    @Test
+    void whenTheRowIsNotSavedTheAnswerIsAFailureAndTheFileIsDeleted() throws Exception {
+        doThrow(new DataIntegrityViolationException("refused")).when(repository).save(any());
+
+        upload(file("Unit 5.pdf", Files.readAllBytes(pdf(folder, text("Lesson")))), "B1", "en", "true")
+                .andExpect(status().isInternalServerError())
+                .andExpect(jsonPath("$.code").value("common.internal-error"));
+
+        assertNothingIsKept();
+    }
+
+    @Test
+    void aBodyThatIsNotAFormWithAFileIsNotTaken() throws Exception {
+        users.send(post(MATERIALS), anna, Map.of("level", "B1"))
+                .andExpect(status().isUnsupportedMediaType())
+                .andExpect(jsonPath("$.code").value("common.unsupported-media-type"));
+    }
+
+    @Test
+    void theLimitsAreTheOnesOfTheSettings() throws Exception {
+        mockMvc.perform(get("/api/v1/upload-limits").cookie(anna))
+                .andExpect(status().isOk())
+                .andExpect(content().json("""
+                        {"maxFileSizeBytes": 52428800, "maxPageCount": 30}
+                        """));
+    }
+
+    private void assertRefused(byte[] content, int status, String name) throws Exception {
+        upload(file("Unit 5.pdf", content), "B1", "en", "true")
+                .andExpect(status().is(status))
+                .andExpect(jsonPath("$.code").value(name))
+                .andExpect(jsonPath("$.errors").doesNotExist());
+    }
+
+    private void assertNothingIsKept() throws IOException {
+        assertThat(asOwner()
+                        .queryForObject(
+                                "SELECT count(*) FROM core.material WHERE owner_user_id = ?",
+                                Integer.class,
+                                users.idOf("anna")))
+                .isZero();
+        assertThat(newFiles()).isEmpty();
+    }
+
+    private ResultActions upload(MockMultipartFile file, String level, String studyLanguage, String rightsConfirmed)
+            throws Exception {
+        MockMultipartHttpServletRequestBuilder form = multipart(MATERIALS).file(file);
+        form.param("level", level).param("studyLanguage", studyLanguage).param("rightsConfirmed", rightsConfirmed);
+        return send(form);
+    }
+
+    private ResultActions send(MockMultipartHttpServletRequestBuilder form) throws Exception {
+        form.cookie(anna).with(AntiForgery.token());
+        return mockMvc.perform(form);
+    }
+
+    private static MockMultipartFile file(String name, byte[] content) {
+        // The type the browser names is not the type of the file on purpose: the server looks into the file.
+        return new MockMultipartFile("file", name, "text/plain", content);
+    }
+
+    private static JsonNode json(ResultActions answer) throws Exception {
+        return JSON.readTree(answer.andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8));
+    }
+
+    private List<Path> newFiles() throws IOException {
+        return storedFiles().stream()
+                .filter(file -> !filesBefore.contains(file))
+                .toList();
+    }
+
+    private List<Path> storedFiles() throws IOException {
+        Path stored = Path.of(storage.disk().folder());
+        if (!Files.exists(stored)) {
+            return List.of();
+        }
+        try (Stream<Path> files = Files.walk(stored)) {
+            return files.filter(Files::isRegularFile).toList();
+        }
+    }
+}

@@ -10,4 +10,6 @@ public interface MaterialRepository extends Repository<Material, Long> {
     Material save(Material material);
 
     Optional<Material> findById(Long id);
+
+    boolean existsByPublicCode(String publicCode);
 }

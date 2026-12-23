@@ -1,0 +1,110 @@
+package io.github.samitovaekaterina.ilp.materials.service;
+
+import static io.github.samitovaekaterina.ilp.materials.pdf.TestPdfs.pagesWithText;
+import static io.github.samitovaekaterina.ilp.materials.pdf.TestPdfs.pdf;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import io.github.samitovaekaterina.ilp.materials.pdf.PdfBoxReader;
+import io.github.samitovaekaterina.ilp.materials.web.UploadRequestConfig;
+import jakarta.servlet.MultipartConfigElement;
+import java.nio.file.Path;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.springframework.boot.test.context.ConfigDataApplicationContextInitializer;
+import org.springframework.boot.test.context.runner.ApplicationContextRunner;
+import org.springframework.util.unit.DataSize;
+
+// Reads the settings from application.yaml, so the names of the environment variables are checked too.
+class UploadSettingsTest {
+
+    private final ApplicationContextRunner application = new ApplicationContextRunner()
+            .withInitializer(new ConfigDataApplicationContextInitializer())
+            .withUserConfiguration(PdfBoxReader.class, UploadConfig.class, UploadRequestConfig.class);
+
+    @Test
+    void withoutAnyVariableAFileMayHaveFiftyMegabytesAndThirtyPages() {
+        application.run(context -> assertThat(context.getBean(UploadSettings.class))
+                .isEqualTo(new UploadSettings(DataSize.ofMegabytes(50), 30)));
+    }
+
+    @Test
+    void theVariablesNameBothLimits() {
+        application
+                .withPropertyValues("ILP_UPLOAD_MAX_FILE_SIZE=20MB", "ILP_UPLOAD_MAX_PAGES=12")
+                .run(context -> assertThat(context.getBean(UploadSettings.class))
+                        .isEqualTo(new UploadSettings(DataSize.ofMegabytes(20), 12)));
+    }
+
+    @Test
+    void theServerTakesARequestWithTheLargestFileAndAMegabyteForTheOtherFields() {
+        application.withPropertyValues("ILP_UPLOAD_MAX_FILE_SIZE=20MB").run(context -> {
+            MultipartConfigElement limits = context.getBean(MultipartConfigElement.class);
+
+            assertThat(limits.getMaxFileSize()).isEqualTo(20 * 1024 * 1024);
+            assertThat(limits.getMaxRequestSize()).isEqualTo(21 * 1024 * 1024);
+            // No file is kept in memory, however small it is.
+            assertThat(limits.getFileSizeThreshold()).isZero();
+        });
+    }
+
+    @ParameterizedTest
+    @CsvSource({"1B, 1", "2147483647B, 2147483647"})
+    void theSmallestAndTheLargestLimitsAreAccepted(String size, int pages) {
+        application
+                .withPropertyValues("ILP_UPLOAD_MAX_FILE_SIZE=" + size, "ILP_UPLOAD_MAX_PAGES=" + pages)
+                .run(context -> {
+                    UploadSettings settings = context.getBean(UploadSettings.class);
+
+                    assertThat(settings.maxFileSizeBytes() + "B").isEqualTo(size);
+                    assertThat(settings.maxPages()).isEqualTo(pages);
+                });
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+        "ILP_UPLOAD_MAX_FILE_SIZE=, The setting ilp.materials.upload.max-file-size is empty",
+        "ILP_UPLOAD_MAX_PAGES=, The setting ilp.materials.upload.max-pages is empty",
+        "ILP_UPLOAD_MAX_FILE_SIZE=0B,"
+                + " 'The setting ilp.materials.upload.max-file-size must be from 1 to 2147483647, and it is 0'",
+        "ILP_UPLOAD_MAX_FILE_SIZE=2147483648B, 'The setting ilp.materials.upload.max-file-size must be from 1 to"
+                + " 2147483647, and it is 2147483648'",
+        "ILP_UPLOAD_MAX_PAGES=0, 'The setting ilp.materials.upload.max-pages must be from 1 to 2147483647, and it is 0'"
+    })
+    void theApplicationDoesNotStartWithALimitThatCannotBeKept(String variable, String reason) {
+        application
+                .withPropertyValues(variable)
+                .run(context ->
+                        assertThat(context.getStartupFailure()).rootCause().hasMessage(reason));
+    }
+
+    @Test
+    void theCheckOfAFileTakesBothLimits(@TempDir Path folder) {
+        application.withPropertyValues("ILP_UPLOAD_MAX_PAGES=2").run(context -> {
+            UploadedFileCheck check = context.getBean(UploadedFileCheck.class);
+
+            assertThat(check.check(pdf(folder, pagesWithText(2))).pageCount()).isEqualTo(2);
+            assertThatThrownBy(() -> check.check(pdf(folder, pagesWithText(3)))).hasMessage("material.too-many-pages");
+        });
+        application.withPropertyValues("ILP_UPLOAD_MAX_FILE_SIZE=10B").run(context -> {
+            UploadedFileCheck check = context.getBean(UploadedFileCheck.class);
+
+            assertThatThrownBy(() -> check.check(pdf(folder, pagesWithText(1)))).hasMessage("material.file-too-large");
+        });
+    }
+
+    @Test
+    void aSizeWithAMistypedUnitStopsTheStartToo() {
+        application
+                .withPropertyValues("ILP_UPLOAD_MAX_FILE_SIZE=5OMB")
+                .run(context -> assertThat(context.getStartupFailure())
+                        .hasStackTraceContaining("ilp.materials.upload.max-file-size"));
+    }
+
+    @Test
+    void aLimitThatIsNotSetAtAllIsNamedToo() {
+        assertThatThrownBy(() -> new UploadSettings(null, 30)).hasMessageContaining("max-file-size is empty");
+    }
+}

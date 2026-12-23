@@ -25,6 +25,13 @@ public class LanguageService {
         return languageRepository.findAllByOrderByNameAsc();
     }
 
+    /** Returns the languages that have recognition words. Without them a material in the language cannot be parsed. */
+    public List<StudyLanguage> findStudyLanguages() {
+        return languageRepository.findAllWithRecognitionWords().stream()
+                .map(language -> new StudyLanguage(language.getId(), language.getCode(), language.getName()))
+                .toList();
+    }
+
     public Optional<Long> findIdByCode(String code) {
         return languageRepository.findByCode(code).map(Language::getId);
     }

@@ -8,6 +8,7 @@ import java.util.List;
 import org.slf4j.MDC;
 import org.springframework.context.MessageSourceResolvable;
 import org.springframework.core.MethodParameter;
+import org.springframework.core.NestedExceptionUtils;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatusCode;
 import org.springframework.http.ProblemDetail;
@@ -26,6 +27,7 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.context.request.WebRequest;
 import org.springframework.web.method.annotation.HandlerMethodValidationException;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
+import org.springframework.web.multipart.MultipartException;
 import org.springframework.web.servlet.mvc.method.annotation.ResponseEntityExceptionHandler;
 
 /** Gives every error and every refusal the same body of the answer. */
@@ -48,6 +50,15 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
     // A rule of the application that the input breaks: the same answer as for a field that failed validation.
     @ExceptionHandler(InvalidInputException.class)
     public ResponseEntity<Object> handleInvalidInput(InvalidInputException ex, WebRequest request) {
+        return respond(ex, ErrorCode.BAD_REQUEST, request);
+    }
+
+    // A form with a file that was cut off on its way or cannot be read; a file over the limit has its own answer.
+    @ExceptionHandler(MultipartException.class)
+    public ResponseEntity<Object> handleUnreadableForm(MultipartException ex, WebRequest request) {
+        // Only the kind of the cause: a full disk of the server ends here too, and its message may name a file.
+        logger.warn("A form with a file could not be read: "
+                + NestedExceptionUtils.getMostSpecificCause(ex).getClass().getName());
         return respond(ex, ErrorCode.BAD_REQUEST, request);
     }
 

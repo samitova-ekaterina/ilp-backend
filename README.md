@@ -103,6 +103,8 @@ The service reads fifteen values from the closed settings of the platform; none 
 | `ILP_STORAGE_BUCKET` | The name of the bucket the files lie in |
 | `ILP_STORAGE_ACCESS_KEY` | The identifier of the key of the file storage |
 | `ILP_STORAGE_SECRET_KEY` | The secret part of the same key |
+| `ILP_UPLOAD_MAX_FILE_SIZE` | The largest size of an uploaded PDF, such as `20MB`. While it is not set, the size is 50 MB |
+| `ILP_UPLOAD_MAX_PAGES` | The largest number of pages of an uploaded PDF. While it is not set, the number is 30 |
 | `ILP_METRICS_ENABLED` | `true` on the platform: the application sends its metrics to Grafana Cloud. While it is not set, nothing is sent |
 | `ILP_METRICS_URL` | The address that takes the metrics, with `/v1/metrics` at the end |
 | `ILP_METRICS_AUTHORIZATION` | The header with the key of the metrics: the word `Basic` and the user number with the key in Base64 |
@@ -150,6 +152,7 @@ At start-up the application applies the migrations as `ilp_owner` and then conne
 | The server on Render | The tests do not run against it. After a deploy the pipeline only waits until the new version names its commit at `/actuator/info` and answers `UP` at `/actuator/health/readiness`, and Render checks `/actuator/health/liveness`; the load is measured separately, see [`docs/load-testing.md`](docs/load-testing.md) |
 | Changes that only an integration test would notice | The mutation tests run the fast tests only, so the report counts such a change as not noticed |
 | One change of the mutation tests in `TeacherGroups.java` | For an empty code of a language the method `languageOf` gives `0` instead of `null`. The empty code is already among the mistakes of the form, and the group is refused before the value is read, so no test can tell them apart |
+| One change of the mutation tests in `PdfBoxReader.java` | The contents of a page are read in a loop that ends when nothing more is read. The change lets the loop go on after a reading of zero bytes, and the library never answers with zero |
 | The diagrams of the schema and the data dictionary | No test fails when they fall behind the migrations, and the program in `tools/database-docs` has no tests of its own. After a migration that changes the structure, `./gradlew databaseDocs` builds them anew and Git shows what changed, see [After a migration](tools/database-docs/README.md#after-a-migration) |
 | The full list of refusals of an address | A test checks only that every address has `@Refuses` and names no common refusal in it. Whether the list holds every refusal that the code of the address can give is checked by reading the code, in the review before a pull request |
 | What a text of the API description says | A test counts the limits and checks the words of every text, but not its meaning. The meaning is checked by reading, in the review before a pull request |
@@ -181,7 +184,7 @@ The rows follow the requirements of the Back-end rubric of the course. "Planned"
 | No paid libraries | [`docs/library-checks.md`](docs/library-checks.md): the licences of all libraries are compared with an allowed list on every push to a pull request and to `develop` that changes more than `.md` files | Done |
 | No vulnerable packages | The same document: Trivy scans the libraries packed into the application file, and a critical vulnerability fails the run | Done |
 | Version control | Git. Every piece of work is a branch and a pull request into `develop`: [pull requests](https://github.com/samitova-ekaterina/ilp-backend/pulls?q=is%3Apr), [issues](https://github.com/samitova-ekaterina/ilp-backend/issues), [milestones](https://github.com/samitova-ekaterina/ilp-backend/milestones) | Done |
-| JSON | Requests, responses and errors are JSON: [`docs/api-conventions.md`](docs/api-conventions.md#data) | Done |
+| JSON | Requests, responses and errors are JSON; only a request with a file is a form: [`docs/api-conventions.md`](docs/api-conventions.md#data) | Done |
 | Storing secrets | The repository holds no password, key or token. The application reads them from the environment variables listed in [How the application is deployed](#how-the-application-is-deployed). The pipeline keeps its keys in GitHub Secrets: the key of SonarQube Cloud, the deploy address of Render in the environment `deployed`, and the key of the storage of the logs in the environment `logs`, see [the pipeline](docs/pipeline.md#secrets-and-security) | Done |
 | Automatic deployment from the repository | After a push to `develop` with all checks green, the pipeline builds the image from the [`Dockerfile`](Dockerfile), publishes it and asks Render to run it, then waits until the new version answers. The application applies the migrations at start-up | Done |
 | No own encryption protocols | Passwords: Argon2id of Spring Security, [`PasswordEncoderConfig`](src/main/java/io/github/samitovaekaterina/ilp/common/security/PasswordEncoderConfig.java). Sessions: Spring Session, kept in the database. Anti-forgery token: Spring Security. See [Security](#security) | Done |

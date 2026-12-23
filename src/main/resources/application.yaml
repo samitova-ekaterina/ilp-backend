@@ -1,6 +1,9 @@
 server:
   # Render tells the port through PORT; on a developer's computer the usual 8080 stays.
   port: ${PORT:8080}
+  tomcat:
+    # The name of an uploaded file travels in this header: 255 letters of two bytes do not fit into the usual 512 bytes.
+    max-part-header-size: 2KB
   servlet:
     session:
       cookie:
@@ -81,6 +84,11 @@ ilp:
       base-url: https://api.brevo.com/v3
       connect-timeout: 2s
       read-timeout: 5s
+  materials:
+    upload:
+      # One place for both limits: the server, the check of a file and the answer to the screen take them from here.
+      max-file-size: ${ILP_UPLOAD_MAX_FILE_SIZE:50MB}
+      max-pages: ${ILP_UPLOAD_MAX_PAGES:30}
   storage:
     # Where uploaded files lie: disk is a folder on the computer that runs the application, s3 is an outside storage.
     kind: ${ILP_STORAGE_KIND:disk}

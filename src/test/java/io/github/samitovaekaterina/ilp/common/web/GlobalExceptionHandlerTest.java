@@ -15,6 +15,7 @@ import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
+import java.io.EOFException;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.boot.test.system.CapturedOutput;
@@ -31,6 +32,8 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.multipart.MaxUploadSizeExceededException;
+import org.springframework.web.multipart.MultipartException;
 
 @ExtendWith(OutputCaptureExtension.class)
 class GlobalExceptionHandlerTest {
@@ -70,6 +73,28 @@ class GlobalExceptionHandlerTest {
         mockMvc.perform(get("/probe/items/not-a-number")).andExpect(status().isBadRequest());
 
         assertThat(output).doesNotContain("Server error");
+    }
+
+    @Test
+    void aFormWithAFileThatCannotBeReadReturns400AndTheLogNamesOnlyTheKindOfTheCause(CapturedOutput output)
+            throws Exception {
+        mockMvc.perform(get("/probe/broken-upload"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("common.bad-request"))
+                .andExpect(content().string(not(containsString("secret reason"))));
+
+        assertThat(output)
+                .contains("A form with a file could not be read: java.io.EOFException")
+                .doesNotContain("secret reason")
+                .doesNotContain("Server error");
+    }
+
+    @Test
+    void aFileOverTheLimitOfTheServerReturns413WithTheNameOfThatRefusal() throws Exception {
+        mockMvc.perform(get("/probe/too-large"))
+                .andExpect(status().isContentTooLarge())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(jsonPath("$.code").value("material.file-too-large"));
     }
 
     @Test
@@ -224,6 +249,16 @@ class GlobalExceptionHandlerTest {
         @GetMapping("/probe/failure")
         String failure() {
             throw new IllegalStateException("secret reason");
+        }
+
+        @GetMapping("/probe/broken-upload")
+        String brokenUpload() {
+            throw new MultipartException("Failed to parse", new EOFException("secret reason"));
+        }
+
+        @GetMapping("/probe/too-large")
+        String tooLarge() {
+            throw new MaxUploadSizeExceededException(1);
         }
 
         @PostMapping("/probe/forms")

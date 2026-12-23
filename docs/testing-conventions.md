@@ -53,7 +53,7 @@ The prepared answers of these services are written in the test that uses them, n
 
 Fast tests of a service that needs tables use stand-ins held in memory instead of the database. `TestRegistration`, `TestSignIn`, `TestAttempts` and `TestGroups` assemble the real services on such stand-ins; `TestClock` is a clock that stands still until the test moves it; `CapturedLog` gives the lines a class writes to the log, as lines and not as the text of the console. `TestGroups` also gives a stand-in random source, so a test knows the codes of groups and invitations in advance.
 
-`TestPdfs` builds the PDF files of the tests in code, so a test knows the place, the font and the colour of everything on a page. No PDF of a textbook is kept for these tests.
+`TestMaterials` assembles the upload of materials the same way, with a file storage in memory. `TestPdfs` builds the PDF files of the tests in code, so a test knows the place, the font and the colour of everything on a page. No PDF of a textbook is kept for these tests.
 
 Mockito, which comes with the test starters of Spring Boot, is used in one place only: `SecurityConfigTest` gives the method of the configuration a stand-in `HttpSecurity`, a class of Spring Security that only a context of Spring assembles.
 
