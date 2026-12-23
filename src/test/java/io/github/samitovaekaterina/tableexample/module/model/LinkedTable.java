@@ -7,10 +7,12 @@ import jakarta.persistence.Embedded;
 import jakarta.persistence.Entity;
 import jakarta.persistence.FetchType;
 import jakarta.persistence.Id;
+import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToMany;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.OneToMany;
 import jakarta.persistence.OneToOne;
+import jakarta.persistence.SecondaryTable;
 import java.util.List;
 import org.hibernate.annotations.Cascade;
 import org.hibernate.annotations.Fetch;
@@ -20,6 +22,7 @@ import org.hibernate.annotations.NotFoundAction;
 
 /** Links read at once and links with a cascade: the check must name each of them and leave the lazy ones alone. */
 @Entity
+@SecondaryTable(name = "second_table")
 public class LinkedTable {
 
     @Id
@@ -34,6 +37,10 @@ public class LinkedTable {
 
     @OneToMany(fetch = FetchType.EAGER)
     List<StrayTable> eagerList;
+
+    @ManyToOne
+    @JoinColumn(table = "second_table")
+    StrayTable eagerInASecondTable;
 
     // The marks of Hibernate below are stronger than the word LAZY.
     @ManyToOne(fetch = FetchType.LAZY)

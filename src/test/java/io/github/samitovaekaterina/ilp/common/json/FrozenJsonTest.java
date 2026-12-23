@@ -81,7 +81,7 @@ class FrozenJsonTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"0", "0E+999", "0E+1000", "-0E+1000", "0E+2000000000"})
+    @ValueSource(strings = {"0", "0E+999", "0E+1000", "-0E+1000", "0E+2000000000", "0E+2147483647"})
     void aZeroIsOneDigitWhateverItsPowerOfTenIs(String zero) {
         assertThat(copyOf(new BigDecimal(zero))).isEqualTo(0);
     }

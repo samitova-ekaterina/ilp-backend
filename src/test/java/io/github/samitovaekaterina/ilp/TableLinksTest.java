@@ -3,6 +3,8 @@ package io.github.samitovaekaterina.ilp;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import io.github.samitovaekaterina.tableexample.module.model.LinkedTable;
+import io.github.samitovaekaterina.tableexample.module.model.TableWithALinkForAKey;
+import io.github.samitovaekaterina.tableexample.module.model.TableWithALinkInItsKey;
 import io.github.samitovaekaterina.tableexample.module.persistence.StrayTable;
 import jakarta.persistence.Entity;
 import java.util.List;
@@ -14,6 +16,7 @@ import org.hibernate.cfg.AvailableSettings;
 import org.hibernate.engine.spi.CascadeStyles;
 import org.hibernate.mapping.Collection;
 import org.hibernate.mapping.Component;
+import org.hibernate.mapping.PersistentClass;
 import org.hibernate.mapping.Property;
 import org.hibernate.mapping.ToOne;
 import org.hibernate.mapping.Value;
@@ -37,7 +40,10 @@ class TableLinksTest {
 
     @Test
     void aLinkReadAtOnceAndACascadeAreNamedInWhateverWayTheyAreGiven() {
-        assertThat(faultsOf(List.of(LinkedTable.class, StrayTable.class)))
+        List<Class<?>> tables =
+                List.of(LinkedTable.class, TableWithALinkInItsKey.class, TableWithALinkForAKey.class, StrayTable.class);
+
+        assertThat(faultsOf(tables))
                 .containsExactlyInAnyOrder(
                         "LinkedTable.eagerWithoutAWord is read at once",
                         "LinkedTable.eagerOneToOne is read at once",
@@ -46,6 +52,10 @@ class TableLinksTest {
                         "LinkedTable.eagerBecauseARowMayBeMissing is read at once",
                         "LinkedTable.part.eagerInAPart is read at once",
                         "LinkedTable.parts.eagerInAPart is read at once",
+                        "LinkedTable.eagerInASecondTable is read at once",
+                        "TableWithALinkInItsKey.key.eagerInAPart is read at once",
+                        "TableWithALinkForAKey.key.eagerKey is read at once",
+                        "TableWithALinkForAKey.key.eagerKey has a cascade",
                         "LinkedTable.withACascade has a cascade",
                         "LinkedTable.withACascadeOfHibernate has a cascade",
                         "LinkedTable.withTheRemovalOfOrphans has a cascade");
@@ -74,9 +84,18 @@ class TableLinksTest {
             MetadataSources sources = new MetadataSources(registry);
             tables.forEach(sources::addAnnotatedClass);
             return sources.buildMetadata().getEntityBindings().stream()
-                    .flatMap(table -> linksAmong(table.getJpaEntityName(), table.getProperties()))
+                    .flatMap(TableLinksTest::linksOf)
                     .toList();
         }
+    }
+
+    // Hibernate keeps the fields of the key apart from the rest of the row.
+    private static Stream<Link> linksOf(PersistentClass table) {
+        String name = table.getJpaEntityName();
+        Stream<Link> inTheKey = table.getIdentifier() instanceof Component key
+                ? linksAmong(name + ".key", key.getProperties())
+                : Stream.empty();
+        return Stream.concat(inTheKey, linksAmong(name, table.getProperties()));
     }
 
     private static Stream<Link> linksAmong(String owner, List<Property> properties) {
