@@ -96,13 +96,16 @@ class UploadSettingsTest {
 
     @Test
     void theCheckOfAFileTakesBothLimits(@TempDir Path folder) {
-        application.withPropertyValues("ILP_UPLOAD_MAX_PAGES=2").run(context -> {
+        // The check works in the folder of the settings, so here it is a real one.
+        ApplicationContextRunner inTheFolder = application.withPropertyValues("java.io.tmpdir=" + folder);
+
+        inTheFolder.withPropertyValues("ILP_UPLOAD_MAX_PAGES=2").run(context -> {
             UploadedFileCheck check = context.getBean(UploadedFileCheck.class);
 
             assertThat(check.check(pdf(folder, pagesWithText(2))).pageCount()).isEqualTo(2);
             assertThatThrownBy(() -> check.check(pdf(folder, pagesWithText(3)))).hasMessage("material.too-many-pages");
         });
-        application.withPropertyValues("ILP_UPLOAD_MAX_FILE_SIZE=10B").run(context -> {
+        inTheFolder.withPropertyValues("ILP_UPLOAD_MAX_FILE_SIZE=10B").run(context -> {
             UploadedFileCheck check = context.getBean(UploadedFileCheck.class);
 
             assertThatThrownBy(() -> check.check(pdf(folder, pagesWithText(1)))).hasMessage("material.file-too-large");
