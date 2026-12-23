@@ -77,7 +77,7 @@ Values of `id` are never shown outside the server, because consecutive numbers c
 | A calendar day | `date` | The next revision day or the day of a statistics event has no time of day; storing one would add false precision |
 | The time zone of a user | `text`, a full name such as `Europe/Vilnius` | A full name carries the daylight saving rule; an offset such as `+2` would shift reminders by an hour in summer |
 | Any text | `text` | PostgreSQL gains nothing from a length limit; where the length is limited by meaning, a check constraint says so |
-| A value from a fixed list | `text` with a check constraint | The database rejects a misspelt status, a new value is one small migration, and the column maps to a Java enumeration without configuration |
+| A value from a fixed list | `text` with a check constraint | The database rejects a misspelt status, a new value is one small migration, and a table class that has the column names the same words in an enum; the test `DatabaseWordsIT` compares the two |
 | Yes or no | `boolean`, never empty | A third state "unknown" would force every condition in the code to handle three cases |
 | Counters and ordinal numbers | `integer` | Whole by meaning and far from the limit; `bigint` is kept for keys |
 | Fractions | `numeric` with a fixed scale | The ease factor of spaced repetition is recalculated many times, and binary fractions would drift |
