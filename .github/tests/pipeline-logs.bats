@@ -6,8 +6,6 @@ setup() {
   load helpers
   prepare_step
   use_fake_curl
-  # The scripts work with the time inside the logs, not with the clock.
-  rm "$FAKE_DOCKER/bin/date"
   mkdir "$FAKE_DOCKER/github"
   touch "$FAKE_DOCKER/storage"
   export GITHUB_REPOSITORY=samitova-ekaterina/ilp-backend GITHUB_KEY=key-of-github
@@ -64,6 +62,40 @@ stored() { jq -s -r "$1" "$FAKE_DOCKER/storage"; }
   assert_equal "$(tr '\n' ' ' < "$FAKE_DOCKER/sleeps")" "10 10 10 10 10 "
 }
 
+@test "a log that hangs takes no time from the others, and the taking ends in eight minutes" {
+  run_has "$(job 1 Build success)" "$(job 2 'Code style' success)" "$(job 3 Tests success)"
+  echo 900 > "$FAKE_DOCKER/github/jobs_1_logs.takes"
+  echo 900 > "$FAKE_DOCKER/github/jobs_2_logs.takes"
+  log_of 3 three
+  run bash "$TAKE_LOGS"
+  assert_failure
+  assert_line "GitHub did not give the log of the job Build."
+  assert_line "GitHub did not give the log of the job Code style."
+  assert_line "Logs taken: 1; not given by GitHub: 2."
+  assert_equal "$(cat "$FOLDER/3.txt")" three
+  assert [ ! -e "$FOLDER/1.txt" ]
+  assert [ "$(cat "$FAKE_DOCKER/clock")" -le 1480 ]
+}
+
+@test "when the time is over in the middle of a round, the logs after it are not asked for" {
+  run_has "$(job 1 A success)" "$(job 2 B success)" "$(job 3 C success)" "$(job 4 D success)" "$(job 5 E success)"
+  for number in 1 2 3 4 5; do echo 900 > "$FAKE_DOCKER/github/jobs_${number}_logs.takes"; done
+  run bash "$TAKE_LOGS"
+  assert_failure
+  assert_line "Logs taken: 0; not given by GitHub: 5."
+  assert_equal "$(curl_calls '/actions/jobs/')" 4
+  assert_equal "$(cat "$FAKE_DOCKER/clock")" 1480
+}
+
+@test "a list of the jobs that hangs is given up in eight minutes" {
+  run_has "$(job 1 Build success)"
+  echo 900 > "$FAKE_DOCKER/github/runs_77_attempts_2_jobs.takes"
+  run bash "$TAKE_LOGS"
+  assert_failure
+  assert_output "GitHub did not give the whole list of the jobs of the run 77; no log is taken."
+  assert [ "$(cat "$FAKE_DOCKER/clock")" -le 1480 ]
+}
+
 @test "a log that GitHub does not give is named, the others are taken, and the step fails" {
   run_has "$(job 1 Build success)" "$(job 2 'Code style' success)"
   log_of 2 two
@@ -117,7 +149,7 @@ stored() { jq -s -r "$1" "$FAKE_DOCKER/storage"; }
   assert_success
   assert_output 'Lines sent to Grafana Cloud Logs: 3. To read them: {repository="ilp-backend", run="77"}'
   # The key goes to the storage and the limits of the time and of the repeats are there; the fake curl repeats nothing itself.
-  run grep -c -e "--proto =https .*--max-time 60 --retry 4 --retry-delay 15 --retry-connrefused --user 123:key-of-the-storage --header Content-Type: application/json " "$FAKE_DOCKER/curl-arguments"
+  run grep -c -e "--proto =https .*--max-time 60 --retry 4 --retry-delay 15 --retry-max-time 540 --retry-connrefused .*--user 123:key-of-the-storage --header Content-Type: application/json " "$FAKE_DOCKER/curl-arguments"
   assert_output 1
   assert_equal "$(stored '.[].streams[].stream | tojson')" '{"service_name":"pipeline","repository":"ilp-backend","workflow":"Checks","run":"77","attempt":"2"}'
   assert_equal "$(stored '.[].streams[].values[] | "\(.[0]) \(.[1]) \(.[2].job_name)"')" "$(printf '%s\n' \
@@ -156,6 +188,46 @@ stored() { jq -s -r "$1" "$FAKE_DOCKER/storage"; }
     '1797984001000000000 b' '1797984001000000001 a' '1797984001000000002 a' '1797984002000000000 c')"
 }
 
+@test "lines at the end of a second go on into the next one and keep their order" {
+  taken 1 Build "$(for i in {100..201}; do printf '2026-12-23T00:00:01.9999999Z %s\\n' "$i"; done)2026-12-23T00:00:02.0000000Z 202\\n2026-12-23T00:00:02.5000000Z 203\\n"
+  run bash "$SEND_LOGS"
+  assert_success
+  assert_equal "$(stored '[.[].streams[].values[] | {time: .[0], text: .[1]}] | (sort_by(.time) == .) and (([.[].time] | unique | length) == length) and ([.[].text | tonumber] == [range(100; 204)])')" true
+  assert_equal "$(stored '.[].streams[].values[-1][0]')" 1797984002500000000
+}
+
+@test "the first lines of a log without a time take the first time of the log" {
+  taken 1 Build 'no time yet\n2026-12-23T00:00:01.0000000Z one\n'
+  run bash "$SEND_LOGS"
+  assert_success
+  assert_equal "$(stored '.[].streams[].values[] | "\(.[0]) \(.[1])"')" "$(printf '%s\n' '1797984001000000000 no time yet' '1797984001000000001 one')"
+}
+
+@test "a log without any time is named, the others are sent, and the step fails" {
+  taken 1 Build '2026-12-23T00:00:01.0000000Z one\n' 2 'Code style' 'a page of GitHub\n'
+  run bash "$SEND_LOGS"
+  assert_failure
+  assert_line "The log of the job Code style has no time in it and cannot be sent."
+  assert_line --partial "Lines sent to Grafana Cloud Logs: 1."
+  assert_equal "$(stored '.[].streams[].values[][1]')" one
+}
+
+@test "a log with a time that cannot be read is named, the others are sent, and the step fails" {
+  taken 1 Build '2026-12-23T00:00:01.0000000Z one\n' 3 Tests '2026-99-99T00:00:01.0000000Z three\n'
+  run bash "$SEND_LOGS"
+  assert_failure
+  assert_line "The log of the job Tests could not be read and is not sent."
+  assert_line --partial "Lines sent to Grafana Cloud Logs: 1."
+  assert_equal "$(stored '.[].streams[].values[][1]')" one
+}
+
+@test "a log of one line keeps its time behind the mark of the file and before the end of a line of Windows" {
+  taken 1 Build '\xEF\xBB\xBF2026-12-23T00:00:01.0000000Z one\r\n' 2 'Code style' '2026-12-23T00:00:02.0000000Z\r\ntwo\r\n'
+  run bash "$SEND_LOGS"
+  assert_success
+  assert_equal "$(stored '.[].streams[].values[] | "\(.[0]) \(.[1])"')" "$(printf '%s\n' '1797984001000000000 one' '1797984002000000000 two')"
+}
+
 @test "a line that is too long for the storage is cut, and the cut is named" {
   taken 1 Build "2026-12-23T00:00:01.0000000Z $(printf 'x%.0s' {1..60001})\n2026-12-23T00:00:02.0000000Z $(printf 'y%.0s' {1..60000})\n"
   run bash "$SEND_LOGS"
@@ -178,8 +250,48 @@ stored() { jq -s -r "$1" "$FAKE_DOCKER/storage"; }
   echo 2 > "$FAKE_DOCKER/storage.fails-from"
   run bash "$SEND_LOGS"
   assert_failure
-  assert_line --regexp '^The storage did not take the logs; lines sent before that: (3[0-9]) of 50\. Its answer: entry too far behind$'
+  assert_line --regexp '^The storage did not take the logs; lines sent before that: (3[0-9]) of 50\. Its code: 400\. Its answer: entry too far behind$'
   refute_output --partial key-of-the-storage
+}
+
+@test "only the code 204 counts as sent: an answer without an error is not enough" {
+  taken 1 Build "$(for i in {10..59}; do printf '2026-12-23T00:00:%s.0000000Z %060000d\\n' "$i" 0; done)"
+  echo 2 > "$FAKE_DOCKER/storage.fails-from"
+  for code in 260 302 200; do
+    : > "$FAKE_DOCKER/curl-calls"
+    echo "$code" > "$FAKE_DOCKER/storage.code"
+    run bash "$SEND_LOGS"
+    assert_failure
+    assert_line --regexp "^The storage did not take the logs; lines sent before that: (3[0-9]) of 50\\. Its code: $code\\. "
+    refute_output --partial "Lines sent to Grafana Cloud Logs"
+  done
+}
+
+@test "a try of the sending gets no more than the time that is left" {
+  taken 1 Build "$(for i in {10..59}; do printf '2026-12-23T00:00:%s.0000000Z %060000d\\n' "$i" 0; done)"
+  echo 500 > "$FAKE_DOCKER/storage.takes"
+  run bash "$SEND_LOGS"
+  assert_success
+  assert_equal "$(grep -c -e '--max-time 39 .*--retry-max-time 39 ' "$FAKE_DOCKER/curl-arguments")" 1
+}
+
+@test "a slow storage is given up in nine minutes" {
+  taken 1 Build "$(for i in {10..59}; do printf '2026-12-23T00:00:%s.0000000Z %060000d\\n' "$i" 0; done)"
+  echo 541 > "$FAKE_DOCKER/storage.takes"
+  run bash "$SEND_LOGS"
+  assert_failure
+  assert_line --partial "Its code: none, the time is over."
+  assert_equal "$(curl_calls 'POST https://logs-prod-1.grafana.net/')" 1
+}
+
+@test "the time limit of the job holds the taking, the sending with a last try, and five minutes more" {
+  local limit take send try
+  limit=$(sed -n 's/^    timeout-minutes: \([0-9][0-9]*\)$/\1/p' "$LOGS_WORKFLOW")
+  take=$(sed -n 's/^take_seconds=\([0-9][0-9]*\)$/\1/p' "$TAKE_LOGS")
+  send=$(sed -n 's/^send_seconds=\([0-9][0-9]*\)$/\1/p' "$SEND_LOGS")
+  try=$(sed -n 's/^try_seconds=\([0-9][0-9]*\)$/\1/p' "$SEND_LOGS")
+  assert_regex "$limit $take $send $try" '^[0-9]+ [0-9]+ [0-9]+ [0-9]+$'
+  assert [ $((limit * 60)) -ge $((take + send + try + 300)) ]
 }
 
 @test "without the address, the user or the key nothing is sent, and the message names the settings" {

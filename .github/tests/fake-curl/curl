@@ -29,11 +29,12 @@ done
 # move_clock <seconds>: the time that the call takes moves the fake clock.
 move_clock() { echo $(($(cat "$dir/clock") + $1)) > "$dir/clock"; }
 
-# code_out <HTTP code>: what --write-out adds after the answer; the scripts ask only for the HTTP code on a line of its own.
+# code_out <HTTP code>: what --write-out adds after the answer; the scripts ask only for the HTTP code, alone or on a line of its own.
 code_out() {
   case "$write_out" in
     '') ;;
     '\n%{http_code}') printf '\n%s' "$1" ;;
+    '%{http_code}') printf '%s' "$1" ;;
     *)
       echo "fake curl: unexpected --write-out: $write_out" | tee -a "$dir/unexpected" >&2
       exit 99
@@ -97,11 +98,19 @@ case "$method $url" in
     cat "$dir/sonar-issues"
     exit "$(cat "$dir/sonar-issues.code" 2> /dev/null || echo 0)"
     ;;
-  # The folder github holds the answers of GitHub; <name>.fails holds how many questions about it fail first.
+  # The folder github holds the answers of GitHub; <name>.fails holds how many questions about it fail first, <name>.takes how many
+  # seconds an answer takes: past the limit of --max-time curl stops with code 28 and leaves the beginning of the text in the file.
   "GET https://api.github.com/repos/samitova-ekaterina/ilp-backend/actions/"*)
     name=${url#*/actions/}
     name=${name%%\?*}
     file="$dir/github/${name//\//_}"
+    takes=$(cat "$file.takes" 2> /dev/null || echo 0)
+    if [[ "$takes" -gt "$max_time" ]]; then
+      move_clock "$max_time"
+      echo "cut" > "$output"
+      exit 28
+    fi
+    move_clock "$takes"
     fails=$(cat "$file.fails" 2> /dev/null || echo 0)
     if [[ "$fails" -gt 0 ]]; then
       echo $((fails - 1)) > "$file.fails"
@@ -119,18 +128,23 @@ case "$method $url" in
     if [[ "$name" = jobs/* && " $* " != *" --location "* ]]; then file=/dev/null; fi
     cat "$file" > "$output"
     ;;
-  # The storage of the logs keeps every body it takes; the file storage.fails-from says from which request on it refuses.
+  # The storage of the logs keeps every body it takes; the file storage.fails-from says from which request on it refuses, and
+  # storage.code with which HTTP code; storage.takes holds how many seconds a request takes.
   "POST https://logs-prod-1.grafana.net/loki/api/v1/push")
     n=$(grep -c 'grafana.net' "$dir/curl-calls")
+    move_clock "$(cat "$dir/storage.takes" 2> /dev/null || echo 0)"
     if [[ -f "$dir/storage.fails-from" && "$n" -ge "$(cat "$dir/storage.fails-from")" ]]; then
-      echo "entry too far behind"
-      # Like the real curl: an answer with an error is a failure only with --fail or --fail-with-body.
-      if [[ " $* " != *" --fail"* ]]; then exit 0; fi
-      echo "curl: (22) The requested URL returned error: 400" >&2
+      code=$(cat "$dir/storage.code" 2> /dev/null || echo 400)
+      echo "entry too far behind" > "$output"
+      code_out "$code"
+      # Like the real curl: only a code from 400 on is a failure, and only with --fail.
+      if [[ "$code" -lt 400 || " $* " != *" --fail "* ]]; then exit 0; fi
+      echo "curl: (22) The requested URL returned error: $code" >&2
       exit 22
     fi
     cat "$body" >> "$dir/storage"
     echo >> "$dir/storage"
+    code_out 204
     ;;
   "GET ${SERVICE:-}/actuator/info") answer_from info '/actuator/info$' ;;
   "GET ${SERVICE:-}/actuator/health/readiness") answer_from readiness '/actuator/health/readiness$' ;;

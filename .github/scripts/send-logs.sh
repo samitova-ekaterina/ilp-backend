@@ -18,19 +18,35 @@ fi
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 
-# One line of the log becomes "<time><tab><JSON>". GitHub begins every line with the time; a line without it keeps the time before.
+# One line of the log becomes "<time><tab><JSON>", the time in units of 100 nanoseconds. GitHub begins every line with the time; a line
+# without it keeps the time before, and the first lines take the first time of the log. A log without any time, or
+# with one that cannot be read, is not sent: its job is named, the others are sent, and the step fails at the end.
 # Colours are taken out, empty lines are left out. A line may have 256 KB in the storage; 60000 characters are at most 240 KB.
+lost=0
+mark=$'\xEF\xBB\xBF'
+time='[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}[.][0-9]{7}Z'
 while IFS=$'\t' read -r id name conclusion; do
   if [[ ! -f "$FOLDER/$id.txt" ]]; then continue; fi
-  jq -R -r -n --arg name "$name" --arg conclusion "$conclusion" --arg branch "$BRANCH" '
-    foreach inputs as $line ({time: null};
+  first=$(LC_ALL=C grep -a -m 1 -o -E "^($mark)?$time( |"$'\r'"|\$)" "$FOLDER/$id.txt" | head -n 1 | LC_ALL=C grep -a -o -E "$time" || true)
+  if [[ -z "$first" ]]; then
+    lost=$((lost + 1))
+    echo "The log of the job $name has no time in it and cannot be sent."
+    continue
+  fi
+  if ! jq -R -r -n --arg first "$first" --arg time "$time" --arg name "$name" --arg conclusion "$conclusion" --arg branch "$BRANCH" '
+    foreach inputs as $line ({time: $first};
       ($line | ltrimstr("\ufeff") | rtrimstr("\r")) as $text
-      | if $text | test("^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{7}Z( |$)")
+      | if $text | test("^" + $time + "( |$)")
         then {time: $text[0:28], text: $text[29:]} else {time, text: $text} end;
       (.text | gsub("\u001b\\[[0-9;?]*[A-Za-z]"; "")) as $text
-      | select(.time != null and ($text | test("[^[:space:]]")))
-      | "\(.time)\t\({text: (if ($text | length) > 60000 then $text[0:60000] + " [the rest of the line is cut]" else $text end),
-          about: {job_name: $name, conclusion: $conclusion, branch: $branch}} | tojson)")' "$FOLDER/$id.txt" >> "$work/lines"
+      | select($text | test("[^[:space:]]"))
+      | "\(.time[0:19] + "Z" | fromdateiso8601)\(.time[20:27])\t\({text: (if ($text | length) > 60000 then $text[0:60000] + " [the rest of the line is cut]" else $text end),
+          about: {job_name: $name, conclusion: $conclusion, branch: $branch}} | tojson)")' "$FOLDER/$id.txt" > "$work/one"; then
+    lost=$((lost + 1))
+    echo "The log of the job $name could not be read and is not sent."
+    continue
+  fi
+  cat "$work/one" >> "$work/lines"
 done < <(jq -r '.jobs[] | [.id, .name, .conclusion // "unknown"] | @tsv' "$FOLDER/jobs.json")
 if [[ ! -s "$work/lines" ]]; then
   echo "The logs of the run $RUN have no lines; nothing is sent."
@@ -40,27 +56,37 @@ fi
 # GitHub gives the time to 100 nanoseconds, the storage keeps single ones: every line gets a time later than the line before it, so
 # lines of one moment stay in the order of the log, and the same text twice stays twice.
 LC_ALL=C sort -s -t $'\t' -k 1,1 "$work/lines" \
-  | awk -F '\t' '{ second = substr($1, 1, 19); part = substr($1, 21, 7) * 100
-      if (second == before && part <= last) part = last + 1
-      if (part > 999999999) part = 999999999
+  | awk -F '\t' '{ second = substr($1, 1, 10) + 0; part = substr($1, 11, 7) * 100
+      if (second < before || (second == before && part <= last)) { second = before; part = last + 1 }
+      if (part > 999999999) { second++; part = 0 }
       before = second; last = part
-      printf "%s%09d\t%s\n", second, part, substr($0, length($1) + 2) }' \
-  | jq -R -c '(index("\t")) as $tab | .[0:$tab] as $time | .[$tab + 1:] | fromjson
-      | [(($time[0:19] + "Z" | fromdateiso8601 | tostring) + $time[19:28]), .text, .about]' > "$work/values"
+      printf "%d%09d\t%s\n", second, part, substr($0, length($1) + 2) }' \
+  | jq -R -c 'index("\t") as $tab | .[0:$tab] as $time | .[$tab + 1:] | fromjson | [$time, .text, .about]' > "$work/values"
 
 # Parts of two megabytes at most, a second apart: the storage limits how fast one stream may grow.
+# No try starts later than about nine minutes after the first one, and the last one may take a minute more.
+send_seconds=540
+try_seconds=60
+deadline=$(($(date +%s) + send_seconds))
 split --line-bytes=2000000 --numeric-suffixes --suffix-length=4 "$work/values" "$work/part-"
 sent=0
 for part in "$work"/part-*; do
   if [[ "$sent" -gt 0 ]]; then sleep 1; fi
   jq -s -c --arg repository "${GITHUB_REPOSITORY#*/}" --arg workflow "$WORKFLOW_NAME" --arg run "$RUN" --arg attempt "$ATTEMPT" \
     '{streams: [{stream: {service_name: "pipeline", repository: $repository, workflow: $workflow, run: $run, attempt: $attempt}, values: .}]}' "$part" > "$work/body"
-  # curl tries again after 408, 429, 500, 502, 503, 504, a timeout and a refused connection; the storage answers 204 without a text.
-  if ! answer=$(curl --proto '=https' --silent --show-error --fail-with-body --max-time 60 --retry 4 --retry-delay 15 --retry-connrefused \
-    --user "$LOGS_USER:$LOGS_KEY" --header 'Content-Type: application/json' --data-binary "@$work/body" "$LOGS_URL/loki/api/v1/push"); then
-    echo "The storage did not take the logs; lines sent before that: $sent of $(wc -l < "$work/values"). Its answer: ${answer:0:500}"
+  left=$((deadline - $(date +%s)))
+  code="none, the time is over"
+  : > "$work/answer"
+  # curl tries again after 408, 429, 500, 502, 503, 504, a timeout and a refused connection. Only 204 means that the lines are taken:
+  # a refusal, a redirect and 260, the answer of a storage that is closed for new logs, end the step.
+  if ((left <= 0)) || ! code=$(curl --proto '=https' --silent --show-error --max-time $((left < try_seconds ? left : try_seconds)) \
+    --retry 4 --retry-delay 15 --retry-max-time "$left" --retry-connrefused --output "$work/answer" --write-out '%{http_code}' \
+    --user "$LOGS_USER:$LOGS_KEY" --header 'Content-Type: application/json' --data-binary "@$work/body" "$LOGS_URL/loki/api/v1/push") \
+    || [[ "$code" != 204 ]]; then
+    echo "The storage did not take the logs; lines sent before that: $sent of $(wc -l < "$work/values"). Its code: $code. Its answer: $(head -c 500 "$work/answer")"
     exit 1
   fi
   sent=$((sent + $(wc -l < "$part")))
 done
 echo "Lines sent to Grafana Cloud Logs: $sent. To read them: {repository=\"${GITHUB_REPOSITORY#*/}\", run=\"$RUN\"}"
+if [[ "$lost" -gt 0 ]]; then exit 1; fi

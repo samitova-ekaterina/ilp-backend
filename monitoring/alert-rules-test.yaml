@@ -137,6 +137,26 @@ tests:
       - eval_time: 75m
         alertname: SlowServer
         exp_alerts: []
+  - name: errors of the minutes without values count when the values arrive
+    interval: 1m
+    input_series:
+      - series: 'http_server_requests_milliseconds_count{job="ilp", deployment_environment_name="deployed", instance="a", method="GET", status="500", uri="/api/v1/groups/{id}"}'
+        values: '5x40 _x30 8x20'
+    alert_rule_test:
+      - eval_time: 70m
+        alertname: ManyServerErrors
+        exp_alerts: []
+      - eval_time: 71m
+        alertname: ManyServerErrors
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+            exp_annotations:
+              summary: The server answered with an error three or more times in ten minutes
+              description: Answers 500 and above, without the health checks. The panel "Errors of the server" shows the addresses; the log of the service on Render shows the reason.
+      - eval_time: 81m
+        alertname: ManyServerErrors
+        exp_alerts: []
   - name: errors on several addresses are counted together
     interval: 1m
     input_series:

@@ -327,9 +327,9 @@ breaks "the vulnerabilities are not named" critical-libraries.sh "$tests/critica
 
 # The logs of a run for the separate storage.
 breaks "a log that GitHub does not give passes" take-logs.sh "$tests/pipeline-logs.bats" \
-  'if [[ "$lost" -gt 0 || "$taken" -eq 0 ]]; then exit 1; fi' 'if [[ "$taken" -eq 0 ]]; then exit 1; fi'
+  'if [[ "${#wanted[@]}" -gt 0 || "$taken" -eq 0 ]]; then exit 1; fi' 'if [[ "$taken" -eq 0 ]]; then exit 1; fi'
 breaks "a run without a single log passes" take-logs.sh "$tests/pipeline-logs.bats" \
-  'if [[ "$lost" -gt 0 || "$taken" -eq 0 ]]; then exit 1; fi' 'if [[ "$lost" -gt 0 ]]; then exit 1; fi'
+  'if [[ "${#wanted[@]}" -gt 0 || "$taken" -eq 0 ]]; then exit 1; fi' 'if [[ "${#wanted[@]}" -gt 0 ]]; then exit 1; fi'
 breaks "a list of the jobs that is cut is taken as whole" take-logs.sh "$tests/pipeline-logs.bats" \
   ' and .[0].total_count == (.[0].jobs | length)' ''
 breaks "the beginning of a log that was not given stays" take-logs.sh "$tests/pipeline-logs.bats" \
@@ -339,19 +339,33 @@ breaks "a skipped job is asked for its log" take-logs.sh "$tests/pipeline-logs.b
 breaks "a job that never started is asked for its log" take-logs.sh "$tests/pipeline-logs.bats" \
   '((.steps // []) | length) > 0' 'true'
 breaks "a late log is asked for only once" take-logs.sh "$tests/pipeline-logs.bats" \
-  'for try in 1 2 3 4 5 6; do' 'for try in 1; do'
+  'if (($1 >= 6 ||' 'if (($1 >= 1 ||'
 breaks "the logs go one job after another, not by the time" send-logs.sh "$tests/pipeline-logs.bats" \
   'LC_ALL=C sort -s -t $' "LC_ALL=C sort -s -k 2,2 -t \$"
 breaks "lines of one moment get one time" send-logs.sh "$tests/pipeline-logs.bats" \
-  'if (second == before && part <= last) part = last + 1' ''
+  '      if (second < before || (second == before && part <= last)) { second = before; part = last + 1 }' ''
 breaks "the time loses its last digits" send-logs.sh "$tests/pipeline-logs.bats" \
-  'substr($1, 21, 7) * 100' '0'
+  'substr($1, 11, 7) * 100' '0'
 breaks "the end of a long line is lost without a word" send-logs.sh "$tests/pipeline-logs.bats" \
   ' + " [the rest of the line is cut]"' ''
 breaks "only the first part of the logs is sent" send-logs.sh "$tests/pipeline-logs.bats" \
   '  sent=$((sent + $(wc -l < "$part")))' '  sent=$((sent + $(wc -l < "$part"))); break'
-breaks "a refusal of the storage passes" send-logs.sh "$tests/pipeline-logs.bats" \
-  '--fail-with-body --max-time' '--max-time'
+breaks "a refusal of the storage counts as sent" send-logs.sh "$tests/pipeline-logs.bats" \
+  '|| [[ "$code" != 204 ]]; then' '|| false; then'
+breaks "a log without any time is lost without a word" send-logs.sh "$tests/pipeline-logs.bats" \
+  'if [[ "$lost" -gt 0 ]]; then exit 1; fi' ''
+breaks "a try has no end when the time is over" take-logs.sh "$tests/pipeline-logs.bats" \
+  'if ((left > 0)) && curl' 'if curl'
+breaks "the last try of the sending takes more than the time left" send-logs.sh "$tests/pipeline-logs.bats" \
+  '--max-time $((left < try_seconds ? left : try_seconds))' '--max-time "$try_seconds"'
+breaks "the first lines without a time are lost" send-logs.sh "$tests/pipeline-logs.bats" \
+  'foreach inputs as $line ({time: $first};' 'foreach inputs as $line ({time: "1970-01-01T00:00:00.0000000Z"};'
+breaks "the lines at the end of a second get one time" send-logs.sh "$tests/pipeline-logs.bats" \
+  'if (part > 999999999) { second++; part = 0 }' 'if (part > 999999999) part = 999999999'
+breaks "the sending has no end" send-logs.sh "$tests/pipeline-logs.bats" \
+  'send_seconds=540' 'send_seconds=5400'
+breaks "a log that hangs takes the time of the sending" take-logs.sh "$tests/pipeline-logs.bats" \
+  '--max-time $((left < try_seconds ? left : try_seconds))' '--max-time "$try_seconds"'
 breaks "the parts go without a pause" send-logs.sh "$tests/pipeline-logs.bats" \
   'then sleep 1; fi' 'then :; fi'
 breaks "the logs go to any address" send-logs.sh "$tests/pipeline-logs.bats" \

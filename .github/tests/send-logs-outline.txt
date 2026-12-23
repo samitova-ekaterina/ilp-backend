@@ -11,7 +11,7 @@ jobs:
     name: Send the logs to Grafana Cloud
     if: ${{ github.event.workflow_run.head_repository.full_name == github.repository }}
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 25
     environment:
       name: logs
       deployment: false
