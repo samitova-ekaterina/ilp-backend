@@ -9,6 +9,11 @@ import static com.github.tomakehurst.wiremock.core.WireMockConfiguration.wireMoc
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.github.tomakehurst.wiremock.junit5.WireMockExtension;
+import io.micrometer.core.instrument.Tag;
+import io.micrometer.core.instrument.Timer;
+import io.micrometer.core.instrument.observation.DefaultMeterObservationHandler;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+import io.micrometer.observation.ObservationRegistry;
 import java.io.IOException;
 import java.net.ServerSocket;
 import java.time.Duration;
@@ -66,6 +71,26 @@ class HibpLeakedPasswordServiceTest {
 
         hibp.verify(1, getRequestedFor(urlEqualTo(ASKED_ADDRESS)));
         assertThat(hibp.getAllServeEvents()).hasSize(1);
+    }
+
+    @Test
+    void noLabelOfTheMetricsCarriesThePasswordOrItsHash() {
+        hibp.stubFor(get(anyUrl()).willReturn(aResponse().withBody(ANOTHER_REST + ":3\r\n")));
+        SimpleMeterRegistry metrics = new SimpleMeterRegistry();
+        ObservationRegistry observations = ObservationRegistry.create();
+        observations.observationConfig().observationHandler(new DefaultMeterObservationHandler(metrics));
+        HibpSettings settings = new HibpSettings(theFakeService(), LIMIT, LIMIT);
+
+        new HibpLeakedPasswordService(
+                        new HibpConfig().hibpClient(RestClient.builder().observationRegistry(observations), settings))
+                .isLeaked(PASSWORD);
+
+        Timer request = metrics.get("http.client.requests").timer();
+        assertThat(request.getId().getTag("uri")).isEqualTo("/range/{start of the hash}");
+        assertThat(metrics.getMeters())
+                .flatExtracting(meter -> meter.getId().getTags())
+                .extracting(Tag::getValue)
+                .noneMatch(value -> value.contains(HASH.substring(0, 5)) || value.contains(PASSWORD));
     }
 
     @Test

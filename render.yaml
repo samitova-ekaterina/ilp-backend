@@ -41,3 +41,12 @@ services:
         sync: false
       - key: ILP_STORAGE_SECRET_KEY
         sync: false
+      # The metrics for Grafana Cloud: the address and the key are typed in the Render Dashboard as well; the last one is a secret.
+      - key: ILP_METRICS_ENVIRONMENT
+        value: deployed
+      - key: ILP_METRICS_ENABLED
+        sync: false
+      - key: ILP_METRICS_URL
+        sync: false
+      - key: ILP_METRICS_AUTHORIZATION
+        sync: false

@@ -1,0 +1,53 @@
+# The two alert rules of the server, in the format of Prometheus: Grafana takes them with Alerting, Alert rules, Import alert rules.
+# Every start of the server has an instance name of its own, so its counters never go back. The growth over ten minutes is the
+# largest value of these minutes minus the largest one of the hour before, or the whole value when there was none: the function
+# increase() would lose the first errors after a start. No data is not an alert: the free service sleeps when nobody uses it.
+# Tested by alert-rules-test.yaml: promtool test rules alert-rules-test.yaml
+groups:
+  - name: ilp-server
+    interval: 1m
+    rules:
+      - alert: ManyServerErrors
+        expr: |
+          sum(
+            (max_over_time(http_server_requests_milliseconds_count{job="ilp", deployment_environment_name="deployed", status=~"5..", uri!~"/actuator.*"}[10m]) - max_over_time(http_server_requests_milliseconds_count{job="ilp", deployment_environment_name="deployed", status=~"5..", uri!~"/actuator.*"}[1h] offset 10m))
+            or max_over_time(http_server_requests_milliseconds_count{job="ilp", deployment_environment_name="deployed", status=~"5..", uri!~"/actuator.*"}[10m])
+          ) >= 3
+        labels:
+          severity: critical
+        # No numbers in the texts: Grafana and Prometheus put the value into a text in different ways.
+        annotations:
+          summary: The server answered with an error three or more times in ten minutes
+          description: Answers 500 and above, without the health checks. The panel "Errors of the server" shows the addresses; the log of the service on Render shows the reason.
+      - alert: SlowServer
+        # The average time of an answer. The upload of a file is left out: its time depends on the file and on the connection of the user.
+        expr: |
+          (
+            sum(
+              (
+                (max_over_time(http_server_requests_milliseconds_sum{job="ilp", deployment_environment_name="deployed", uri!~"/actuator.*"}[10m]) - max_over_time(http_server_requests_milliseconds_sum{job="ilp", deployment_environment_name="deployed", uri!~"/actuator.*"}[1h] offset 10m))
+                or max_over_time(http_server_requests_milliseconds_sum{job="ilp", deployment_environment_name="deployed", uri!~"/actuator.*"}[10m])
+              )
+              unless max_over_time(http_server_requests_milliseconds_sum{method="POST", uri="/api/v1/materials"}[10m])
+            )
+            / sum(
+              (
+                (max_over_time(http_server_requests_milliseconds_count{job="ilp", deployment_environment_name="deployed", uri!~"/actuator.*"}[10m]) - max_over_time(http_server_requests_milliseconds_count{job="ilp", deployment_environment_name="deployed", uri!~"/actuator.*"}[1h] offset 10m))
+                or max_over_time(http_server_requests_milliseconds_count{job="ilp", deployment_environment_name="deployed", uri!~"/actuator.*"}[10m])
+              )
+              unless max_over_time(http_server_requests_milliseconds_count{method="POST", uri="/api/v1/materials"}[10m])
+            ) > 2000
+          )
+          and
+          sum(
+            (
+              (max_over_time(http_server_requests_milliseconds_count{job="ilp", deployment_environment_name="deployed", uri!~"/actuator.*"}[10m]) - max_over_time(http_server_requests_milliseconds_count{job="ilp", deployment_environment_name="deployed", uri!~"/actuator.*"}[1h] offset 10m))
+              or max_over_time(http_server_requests_milliseconds_count{job="ilp", deployment_environment_name="deployed", uri!~"/actuator.*"}[10m])
+            )
+            unless max_over_time(http_server_requests_milliseconds_count{method="POST", uri="/api/v1/materials"}[10m])
+          ) >= 10
+        labels:
+          severity: warning
+        annotations:
+          summary: The server answers slowly, more than two seconds on average in ten minutes
+          description: The average over at least ten requests, without the health checks and the upload of files. The panel "Slowest addresses" shows where the time goes.

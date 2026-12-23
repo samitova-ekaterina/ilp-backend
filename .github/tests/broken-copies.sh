@@ -1,13 +1,15 @@
 #!/usr/bin/env bash
-# Breaks copies of the scripts, of RunSummary.java and of the workflow on purpose, one mistake per copy, and checks that the tests fail on every broken copy.
+# Breaks copies of the scripts, of RunSummary.java and of the workflows on purpose, one mistake per copy, and checks that the tests fail on every broken copy.
 # The job Pipeline steps runs it after the tests have passed on the real scripts; a copy that the tests miss fails the job.
 # REPORTS: the folder of the reports of those tests; the job writes them to build/pipeline-tests.
+# AT_ONCE: how many copies are tried at the same time; the machine of the job has four processors.
 # shellcheck disable=SC2016 # the texts to break are written as they stand in the scripts, with their $ signs
 set -eu
 
 tests="$(cd "$(dirname "$0")" && pwd)"
 scripts="$tests/../scripts"
 workflow="$tests/../workflows/checks.yml"
+logs_workflow="$tests/../workflows/send-logs.yml"
 reports="${REPORTS:-$tests/../../build/pipeline-tests}"
 
 # Every file of tests must have passed on the real scripts before: a test that fails always would look like a catch.
@@ -22,37 +24,52 @@ done
 
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
+at_once="${AT_ONCE:-4}"
 copies=0
 caught=0
 unchecked=0
 
-# breaks <name> <script> <tests to run> <text in the script> <text of the broken copy>
+# breaks starts the check of one copy and goes on; what the check says and how it ended is read at the end, in the order of the copies.
 breaks() {
-  local name="$1" script="$2" files="$3" old="$4" new="$5" copy content out failed planned ran original
   copies=$((copies + 1))
+  while [[ "$(jobs -p -r | wc -l)" -ge "$at_once" ]]; do
+    wait -n || true
+  done
+  try_copy "$copies" "$@" > "$work/$copies.log" 2>&1 &
+}
+
+# ends <number> <caught, unchecked or missed>: how the check of the copy ended.
+ends() {
+  echo "$2" > "$work/$1.end"
+}
+
+# try_copy <number> <name> <script> <tests to run> <text in the script> <text of the broken copy>
+try_copy() {
+  local number="$1" name="$2" script="$3" files="$4" old="$5" new="$6" copy content out failed planned ran original
   # Each copy has a folder of its own with the other scripts next to it: the scripts source the shared rules and the lookup.
-  mkdir "$work/$copies"
-  cp "$scripts"/*.sh "$scripts/RunSummary.java" "$workflow" "$work/$copies/"
+  mkdir "$work/$number"
+  cp "$scripts"/*.sh "$scripts/RunSummary.java" "$workflow" "$logs_workflow" "$work/$number/"
   original="$scripts/$script"
-  if [[ "$script" = checks.yml ]]; then original="$workflow"; fi
-  copy="$work/$copies/$script"
+  if [[ "$script" = *.yml ]]; then original="$tests/../workflows/$script"; fi
+  copy="$work/$number/$script"
   content=$(cat "$original")
   # The text must stand in the script exactly once, otherwise the copy would not be the broken one that is meant.
   if [[ "$(grep -c -F -e "$old" "$original")" -ne 1 ]]; then
-    unchecked=$((unchecked + 1))
     echo "Broken copy '$name': NOT CHECKED, the text to break is not found exactly once in $script; the script has changed, update this copy."
+    ends "$number" unchecked
     return
   fi
   printf '%s\n' "${content/"$old"/"$new"}" > "$copy"
   # The tests take every script from the folder of the copy: the broken one and the real others, also the shared rules.
   # shellcheck disable=SC2086 # the list of test files is split into words on purpose
-  out=$(env FIND_IMAGE="$work/$copies/find-image.sh" PUBLISH_IMAGE="$work/$copies/publish-image.sh" \
-    MOVE_DEVELOP_TAG="$work/$copies/move-develop-tag.sh" REGISTRY="$work/$copies/registry.sh" \
-    CHOOSE_IMAGE="$work/$copies/choose-image.sh" DEPLOY="$work/$copies/deploy.sh" \
-    CHANGED_FILES="$work/$copies/changed-files.sh" ALL_CHECKS="$work/$copies/all-checks.sh" \
-    NEW_ISSUES="$work/$copies/new-issues.sh" PULL_IMAGES="$work/$copies/pull-images.sh" \
-    CRITICAL_LIBRARIES="$work/$copies/critical-libraries.sh" RUN_SUMMARY="$work/$copies/RunSummary.java" \
-    WORKFLOW="$work/$copies/checks.yml" \
+  out=$(env FIND_IMAGE="$work/$number/find-image.sh" PUBLISH_IMAGE="$work/$number/publish-image.sh" \
+    MOVE_DEVELOP_TAG="$work/$number/move-develop-tag.sh" REGISTRY="$work/$number/registry.sh" \
+    CHOOSE_IMAGE="$work/$number/choose-image.sh" DEPLOY="$work/$number/deploy.sh" \
+    CHANGED_FILES="$work/$number/changed-files.sh" ALL_CHECKS="$work/$number/all-checks.sh" \
+    NEW_ISSUES="$work/$number/new-issues.sh" PULL_IMAGES="$work/$number/pull-images.sh" \
+    CRITICAL_LIBRARIES="$work/$number/critical-libraries.sh" RUN_SUMMARY="$work/$number/RunSummary.java" \
+    TAKE_LOGS="$work/$number/take-logs.sh" SEND_LOGS="$work/$number/send-logs.sh" \
+    WORKFLOW="$work/$number/checks.yml" LOGS_WORKFLOW="$work/$number/send-logs.yml" \
     bats --formatter tap $files 2>&1) || true
   # Only the failures of the tests themselves count: a test file that could not be prepared or closed is not a catch.
   failed=$(grep '^not ok ' <<< "$out" | grep -c -v -e 'setup_file failed' -e 'teardown_file failed' || true)
@@ -60,14 +77,15 @@ breaks() {
   planned=$(sed -n 's/^1\.\.\([0-9][0-9]*\)$/\1/p' <<< "$out" | head -n 1)
   ran=$(grep -E '^(ok|not ok) ' <<< "$out" | grep -c -v -e 'setup_file failed' -e 'teardown_file failed' || true)
   if [[ -z "$planned" || "$planned" -eq 0 || "$ran" -ne "$planned" ]]; then
-    unchecked=$((unchecked + 1))
+    ends "$number" unchecked
     echo "Broken copy '$name': NOT CHECKED, its tests did not run to the end: $ran of ${planned:-an unknown number} ran, $failed of them failed. The output of bats follows."
     echo "$out"
   elif [[ "$failed" -gt 0 ]]; then
-    caught=$((caught + 1))
+    ends "$number" caught
     echo "Broken copy '$name': caught. Tests that failed on it: $failed"
     grep '^not ok ' <<< "$out" | sed 's/^not ok [0-9]* /  - /'
   else
+    ends "$number" missed
     echo "Broken copy '$name': NOT CAUGHT, every test passed on it."
     echo "$out"
   fi
@@ -306,6 +324,76 @@ breaks "a report without the libraries passes" critical-libraries.sh "$tests/cri
   'if [[ "$libraries" -lt 50 ]]; then' 'if false; then'
 breaks "the vulnerabilities are not named" critical-libraries.sh "$tests/critical-libraries.bats" \
   'if [[ -n "$names" ]]; then' 'names=""; if false; then'
+
+# The logs of a run for the separate storage.
+breaks "a log that GitHub does not give passes" take-logs.sh "$tests/pipeline-logs.bats" \
+  'if [[ "$lost" -gt 0 || "$taken" -eq 0 ]]; then exit 1; fi' 'if [[ "$taken" -eq 0 ]]; then exit 1; fi'
+breaks "a run without a single log passes" take-logs.sh "$tests/pipeline-logs.bats" \
+  'if [[ "$lost" -gt 0 || "$taken" -eq 0 ]]; then exit 1; fi' 'if [[ "$lost" -gt 0 ]]; then exit 1; fi'
+breaks "a list of the jobs that is cut is taken as whole" take-logs.sh "$tests/pipeline-logs.bats" \
+  ' and .[0].total_count == (.[0].jobs | length)' ''
+breaks "the beginning of a log that was not given stays" take-logs.sh "$tests/pipeline-logs.bats" \
+  '  rm -f "$2"' '  :'
+breaks "a skipped job is asked for its log" take-logs.sh "$tests/pipeline-logs.bats" \
+  '.conclusion != "skipped" and' 'true and'
+breaks "a job that never started is asked for its log" take-logs.sh "$tests/pipeline-logs.bats" \
+  '((.steps // []) | length) > 0' 'true'
+breaks "a late log is asked for only once" take-logs.sh "$tests/pipeline-logs.bats" \
+  'for try in 1 2 3 4 5 6; do' 'for try in 1; do'
+breaks "the logs go one job after another, not by the time" send-logs.sh "$tests/pipeline-logs.bats" \
+  'LC_ALL=C sort -s -t $' "LC_ALL=C sort -s -k 2,2 -t \$"
+breaks "lines of one moment get one time" send-logs.sh "$tests/pipeline-logs.bats" \
+  'if (second == before && part <= last) part = last + 1' ''
+breaks "the time loses its last digits" send-logs.sh "$tests/pipeline-logs.bats" \
+  'substr($1, 21, 7) * 100' '0'
+breaks "the end of a long line is lost without a word" send-logs.sh "$tests/pipeline-logs.bats" \
+  ' + " [the rest of the line is cut]"' ''
+breaks "only the first part of the logs is sent" send-logs.sh "$tests/pipeline-logs.bats" \
+  '  sent=$((sent + $(wc -l < "$part")))' '  sent=$((sent + $(wc -l < "$part"))); break'
+breaks "a refusal of the storage passes" send-logs.sh "$tests/pipeline-logs.bats" \
+  '--fail-with-body --max-time' '--max-time'
+breaks "the parts go without a pause" send-logs.sh "$tests/pipeline-logs.bats" \
+  'then sleep 1; fi' 'then :; fi'
+breaks "the logs go to any address" send-logs.sh "$tests/pipeline-logs.bats" \
+  '^https://([a-z0-9-]+\.)+grafana\.net$' '^https://.+grafana\.net$'
+breaks "the storage gets no key" send-logs.sh "$tests/pipeline-logs.bats" \
+  '--user "$LOGS_USER:$LOGS_KEY" ' ''
+breaks "GitHub gets no key" take-logs.sh "$tests/pipeline-logs.bats" \
+  '--header "Authorization: Bearer $GITHUB_KEY" ' ''
+breaks "the address of the log itself is not followed" take-logs.sh "$tests/pipeline-logs.bats" \
+  ' --location' ''
+breaks "an empty log is taken for a log" take-logs.sh "$tests/pipeline-logs.bats" \
+  ' && [[ -s "$2" ]]' ''
+breaks "every job is said to have succeeded" send-logs.sh "$tests/pipeline-logs.bats" \
+  'about: {job_name: $name, conclusion: $conclusion' 'about: {job_name: $name, conclusion: "success"'
+breaks "the scripts of the finished run stand next to the key" send-logs.yml "$tests/pipeline-logs.bats" \
+  '          persist-credentials: false' '          ref: ${{ github.event.workflow_run.head_sha }}'
+breaks "any branch may read the key of the logs" send-logs.yml "$tests/pipeline-logs.bats" \
+  '      name: logs' '      name: other'
+breaks "every run goes to one stream" send-logs.sh "$tests/pipeline-logs.bats" \
+  'run: $run, attempt: $attempt}, values' 'attempt: $attempt}, values'
+breaks "the logs of a fork are sent" send-logs.yml "$tests/pipeline-logs.bats" \
+  'github.event.workflow_run.head_repository.full_name == github.repository' 'true'
+breaks "every step gets the key of the logs" send-logs.yml "$tests/pipeline-logs.bats" \
+  '      ATTEMPT: ${{ github.event.workflow_run.run_attempt }}' '      LOGS_KEY: ${{ secrets.GRAFANA_LOGS_KEY }}'
+breaks "every tag starts the checks" checks.yml "$tests/workflow.bats" \
+  "    tags: ['v*']" "    tags: ['v*', '**']"
+breaks "a version tag starts no checks" checks.yml "$tests/workflow.bats" \
+  "    tags: ['v*']" ''
+
+wait
+for ((number = 1; number <= copies; number++)); do
+  cat "$work/$number.log"
+  case "$(cat "$work/$number.end" 2> /dev/null || true)" in
+    caught) caught=$((caught + 1)) ;;
+    missed) ;;
+    unchecked) unchecked=$((unchecked + 1)) ;;
+    *)
+      unchecked=$((unchecked + 1))
+      echo "Broken copy number $number: NOT CHECKED, its check broke off."
+      ;;
+  esac
+done
 
 # A copy that is not checked is not a success either: the job fails until every copy is caught.
 if [[ "$unchecked" -gt 0 ]]; then

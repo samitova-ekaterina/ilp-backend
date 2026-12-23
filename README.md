@@ -87,7 +87,7 @@ The public address is `https://ilp-backend-7jv7.onrender.com`. It has no start p
 - [`render.yaml`](render.yaml) describes the service for Render: the image it runs, the plan, the region, the health check and the names of the settings.
 - Render builds nothing: after a push to `develop` with all checks green, the pipeline publishes the image to the GitHub registry, asks Render to run it by its checksum and waits until the new version answers. The deploy address is a secret of the GitHub environment `deployed`, which only `develop` may use. See [the pipeline](docs/pipeline.md).
 
-The service reads twelve values from the closed settings of the platform; none of them is in the repository:
+The service reads fifteen values from the closed settings of the platform; none of them is in the repository:
 
 | Setting | What it holds |
 |---|---|
@@ -103,6 +103,9 @@ The service reads twelve values from the closed settings of the platform; none o
 | `ILP_STORAGE_BUCKET` | The name of the bucket the files lie in |
 | `ILP_STORAGE_ACCESS_KEY` | The identifier of the key of the file storage |
 | `ILP_STORAGE_SECRET_KEY` | The secret part of the same key |
+| `ILP_METRICS_ENABLED` | `true` on the platform: the application sends its metrics to Grafana Cloud. While it is not set, nothing is sent |
+| `ILP_METRICS_URL` | The address that takes the metrics, with `/v1/metrics` at the end |
+| `ILP_METRICS_AUTHORIZATION` | The header with the key of the metrics: the word `Basic` and the user number with the key in Base64 |
 
 With the kind `s3` the application does not start while one of the other five values is empty, and the error names every empty one. On the computer of a developer none of the six is needed: files lie in the folder `ilp-files` among the temporary files, and `ILP_STORAGE_FOLDER` names another folder.
 
@@ -131,7 +134,7 @@ At start-up the application applies the migrations as `ilp_owner` and then conne
 `./gradlew check` runs the check of the code format, the fast tests, the integration tests, the coverage check and the check of the licences of the libraries. The integration tests start PostgreSQL and a stand-in for the file storage in containers, so Docker has to be running.
 
 - The coverage report is written to `build/reports/jacoco/test/html/index.html`. The build fails when less than 80 % of the lines are covered.
-- On GitHub the same checks run on every push that changes more than `.md` files, and the reports of a run are attached to it as files: [Checks](https://github.com/samitova-ekaterina/ilp-backend/actions/workflows/checks.yml?query=branch%3Adevelop).
+- On GitHub the same checks run on every push to a pull request and to `develop` that changes more than `.md` files, and the reports of a run are attached to it as files: [Checks](https://github.com/samitova-ekaterina/ilp-backend/actions/workflows/checks.yml?query=branch%3Adevelop).
 - The rules of the tests, the other commands and the mutation tests are described in [`docs/testing-conventions.md`](docs/testing-conventions.md).
 
 ### What the tests do not cover
@@ -168,17 +171,17 @@ The rows follow the requirements of the Back-end rubric of the course. "Planned"
 | Global error handling | [`GlobalExceptionHandler`](src/main/java/io/github/samitovaekaterina/ilp/common/web/GlobalExceptionHandler.java): every error is answered in one format (RFC 9457) with a permanent name from [`ErrorCode`](src/main/java/io/github/samitovaekaterina/ilp/common/error/ErrorCode.java). The refusals of Spring Security reach the same handler through [`RefusalHandler`](src/main/java/io/github/samitovaekaterina/ilp/common/security/RefusalHandler.java) | Done |
 | Logging | On the platform every line is JSON in the ECS layout: the profile `json-logs` in [`application.yaml`](src/main/resources/application.yaml), switched on in [`render.yaml`](render.yaml). Every request gets a number that stands in each log line, in the `X-Request-Id` header and in the error body: [`RequestIdFilter`](src/main/java/io/github/samitovaekaterina/ilp/common/web/RequestIdFilter.java). Events and refusals of registration, sign-in and the changes of an account (the address, the password, the switches "I teach" and "I learn") are written by [`EventLog`](src/main/java/io/github/samitovaekaterina/ilp/common/log/EventLog.java). The events of groups and learning are written the same way; the list is in [Security](#security) | Done |
 | Production deployment | Render and Neon: [How the application is deployed](#how-the-application-is-deployed). The general health address counts the database and the file storage; the readiness does not count the storage, so its failure stops neither a deployment nor the rest of the application | Done |
-| Test coverage | Unit, property-based, integration and architecture tests in [`src/test/`](src/test/); the threshold of 80 % of lines is checked on every push that changes more than `.md` files: [How to run the tests](#how-to-run-the-tests) | Done |
+| Test coverage | Unit, property-based, integration and architecture tests in [`src/test/`](src/test/); the threshold of 80 % of lines is checked on every push to a pull request and to `develop` that changes more than `.md` files: [How to run the tests](#how-to-run-the-tests) | Done |
 
 ### General constraints
 
 | Requirement | Where to look | State |
 |---|---|---|
-| No paid libraries | [`docs/library-checks.md`](docs/library-checks.md): the licences of all libraries are compared with an allowed list on every push that changes more than `.md` files | Done |
+| No paid libraries | [`docs/library-checks.md`](docs/library-checks.md): the licences of all libraries are compared with an allowed list on every push to a pull request and to `develop` that changes more than `.md` files | Done |
 | No vulnerable packages | The same document: Trivy scans the libraries packed into the application file, and a critical vulnerability fails the run | Done |
 | Version control | Git. Every piece of work is a branch and a pull request into `develop`: [pull requests](https://github.com/samitova-ekaterina/ilp-backend/pulls?q=is%3Apr), [issues](https://github.com/samitova-ekaterina/ilp-backend/issues), [milestones](https://github.com/samitova-ekaterina/ilp-backend/milestones) | Done |
 | JSON | Requests, responses and errors are JSON: [`docs/api-conventions.md`](docs/api-conventions.md#data) | Done |
-| Storing secrets | The repository holds no password, key or token. The application reads them from the environment variables listed in [How the application is deployed](#how-the-application-is-deployed). The pipeline keeps its keys in GitHub Secrets: the key of SonarQube Cloud, and the deploy address of Render in the environment `deployed`, see [the pipeline](docs/pipeline.md#secrets-and-security) | Done |
+| Storing secrets | The repository holds no password, key or token. The application reads them from the environment variables listed in [How the application is deployed](#how-the-application-is-deployed). The pipeline keeps its keys in GitHub Secrets: the key of SonarQube Cloud, the deploy address of Render in the environment `deployed`, and the key of the storage of the logs in the environment `logs`, see [the pipeline](docs/pipeline.md#secrets-and-security) | Done |
 | Automatic deployment from the repository | After a push to `develop` with all checks green, the pipeline builds the image from the [`Dockerfile`](Dockerfile), publishes it and asks Render to run it, then waits until the new version answers. The application applies the migrations at start-up | Done |
 | No own encryption protocols | Passwords: Argon2id of Spring Security, [`PasswordEncoderConfig`](src/main/java/io/github/samitovaekaterina/ilp/common/security/PasswordEncoderConfig.java). Sessions: Spring Session, kept in the database. Anti-forgery token: Spring Security. See [Security](#security) | Done |
 | No outdated or educational-only libraries | Current releases of Spring Boot, Hibernate, Liquibase and the PostgreSQL driver: [`build.gradle`](build.gradle) | Done |
@@ -189,14 +192,14 @@ The rows follow the requirements of the Back-end rubric of the course. "Planned"
 
 | Requirement | Where to look | State |
 |---|---|---|
-| CI/CD practices | Now: the workflow [`checks.yml`](.github/workflows/checks.yml) runs on every push; a push or a pull request that changes only `.md` files skips the checks of the code. Every other run builds the image; after a push to `develop` with all checks green, it pushes the image to the GitHub registry, tagged with the commit, asks Render to run the image of the newest commit of `develop` that has one, waits until the new version answers and only then moves the tag `develop` to it. The secrets of the application come from the closed settings of the platform; the deploy address is a secret of the GitHub environment `deployed`. See [`docs/pipeline.md`](docs/pipeline.md) | Done |
+| CI/CD practices | Now: the workflow [`checks.yml`](.github/workflows/checks.yml) runs on every push to a pull request and after every merge into `develop`; a change of only `.md` files skips the checks of the code. Every other run builds the image; after a push to `develop` with all checks green, it pushes the image to the GitHub registry, tagged with the commit, asks Render to run the image of the newest commit of `develop` that has one, waits until the new version answers and only then moves the tag `develop` to it. The secrets of the application come from the closed settings of the platform; the deploy address is a secret of the GitHub environment `deployed`. See [`docs/pipeline.md`](docs/pipeline.md) | Done |
 | Microservice architecture | The system is one application split into modules with checked borders | Not planned |
 | Asynchronous communication | No message queue: there is one application | Not planned |
 | Caching | A cache of the reference lists: [the task](https://github.com/samitova-ekaterina/ilp-backend/issues/420) | Planned |
-| System monitoring | Now: the state of the application at [`/actuator/health`](https://ilp-backend-7jv7.onrender.com/actuator/health). Planned: the application sends its metrics to Grafana Cloud, with a dashboard, see [the plan](docs/pipeline.md#the-maximum-requirements-the-state-and-the-plan) | Partly |
+| System monitoring | Now: the state of the application at [`/actuator/health`](https://ilp-backend-7jv7.onrender.com/actuator/health). The application sends its metrics to Grafana Cloud once a minute; the dashboard with the requests, the errors, the time of an answer, the memory and the database connections is the file [`monitoring/dashboard.json`](monitoring/dashboard.json), see [Observability](docs/pipeline.md#observability) | Done |
 | Log management system | Now: structured logs with the number of the request. Planned: a stand with Elasticsearch and Kibana where the log is searched by the number of a request, see [the plan](docs/pipeline.md#the-maximum-requirements-the-state-and-the-plan) | Partly |
 | Request tracing | The number of a request follows it through the whole application: every log line, the response header and the error body. There is one application, so a request does not pass between services | Done for one application |
-| Alerting | Messages in Teams about the result of a run and of a deployment, see [the plan](docs/pipeline.md#the-maximum-requirements-the-state-and-the-plan) | Planned |
+| Alerting | Now: two alerts on the metrics of the server, many errors and slow answers, send a letter: [`monitoring/alert-rules.yaml`](monitoring/alert-rules.yaml), see [the alerts](docs/pipeline.md#the-dashboard-and-the-alerts). Planned: messages in Teams about the result of a run and of a deployment, see [the plan](docs/pipeline.md#the-maximum-requirements-the-state-and-the-plan) | Partly |
 | Quality gates | Code format, static analysis with SonarQube Cloud, tests, coverage of at least 80 %, mutation tests with a threshold of 80 %, licences and vulnerabilities, the build of the container image and the tests of the scripts that publish and deploy it. Merging into `develop` or `main` requires a successful `All checks` job. For pull requests from this repository into `develop`, that job also requires the SonarQube Cloud quality gate to pass and no new issues in the analysis. When a pull request changes only `.md` files, these checks are skipped, and `All checks` passes after the job that reads the changed files. The pipeline deploys a new version only when all checks of the commit have passed. See [the pipeline](docs/pipeline.md) | Done |
 
 ## Security

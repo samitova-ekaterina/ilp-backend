@@ -23,6 +23,7 @@ public class HibpConfig {
         requestFactory.setReadTimeout(settings.readTimeout());
         return builder.baseUrl(settings.baseUrl())
                 .requestFactory(requestFactory)
+                .observationConvention(new AddressWithoutTheHash())
                 .build();
     }
 }

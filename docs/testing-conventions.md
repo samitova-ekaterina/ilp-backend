@@ -91,7 +91,7 @@ What a file storage must do is written once, in `FileStorageContract`: `DiskFile
 - PIT changes the code of the application in small ways, one change at a time, and runs the fast tests against every change. A change that no test notices shows a place where the tests check too little.
 - The threshold is 80 % of noticed changes; `./gradlew pitest` fails below it. The class that starts the application and the table classes are not changed.
 - The report is written to `build/reports/pitest/index.html`.
-- The mutation tests take longer than the other tests, so they are not a part of `./gradlew check`; they run as a job of their own on every push that changes more than `.md` files.
+- The mutation tests take longer than the other tests, so they are not a part of `./gradlew check`; they run as a job of their own on every push to a pull request and to `develop` that changes more than `.md` files.
 
 ## The saved API description
 
@@ -114,6 +114,6 @@ What a file storage must do is written once, in `FileStorageContract`: `DiskFile
 
 `JavadocRulesTest` checks the descriptions in the code of the server by the rules in [the code conventions](code-conventions.md). Unlike other fast tests, it reads files: the descriptions are only in the source files of `src/main/java`.
 
-## Checks on every push
+## Checks on GitHub
 
-The workflow `.github/workflows/checks.yml` runs on every push to any branch, on every pull request into `develop` or `main`, and by hand. A failed job makes the whole run fail, and a branch with a failed run is not merged. The jobs of the workflow, the order in which they run and the reports saved with a run are described in one place, [`pipeline.md`](pipeline.md); the check of the licences and of the known vulnerabilities is described in [`library-checks.md`](library-checks.md).
+The workflow `.github/workflows/checks.yml` runs on every push to the branch of a pull request into `develop` or `main`, after every merge into them, for a version tag, and by hand. A branch without a pull request is not checked, so the pull request is opened as a draft with the first push. While the branch has a conflict with its target, GitHub starts no run. A failed job makes the whole run fail, and a branch with a failed run is not merged. The jobs of the workflow, the order in which they run and the reports saved with a run are described in one place, [`pipeline.md`](pipeline.md); the check of the licences and of the known vulnerabilities is described in [`library-checks.md`](library-checks.md).
