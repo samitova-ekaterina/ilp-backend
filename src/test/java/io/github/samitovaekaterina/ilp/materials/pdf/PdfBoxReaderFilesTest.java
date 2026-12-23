@@ -196,6 +196,37 @@ class PdfBoxReaderFilesTest extends PdfReadingTestBase {
     }
 
     @Test
+    void ordersWithoutAPackingCountToo() {
+        byte[] half = " ".repeat(30_000_000).getBytes(StandardCharsets.US_ASCII);
+        Change one = document -> document.getPage(0).setContents(plain(half));
+        Change two = document -> document.getPage(0).setContents(List.of(plain(half), plain(half)));
+
+        assertThat(reader.inspect(changedPdf(folder, one, nothing()), 30).pageCount())
+                .isEqualTo(1);
+        assertRefused(changedPdf(folder, two, nothing()), UnreadablePdfException.class);
+    }
+
+    private static PDStream plain(byte[] orders) throws IOException {
+        COSStream contents = new COSStream();
+        try (OutputStream bytes = contents.createRawOutputStream()) {
+            bytes.write(orders);
+        }
+        return new PDStream(contents);
+    }
+
+    @Test
+    void everyStepOfTheUnpackingCounts() {
+        // The second packing only copies, and a file may name it as many times as it likes.
+        Change twoSteps = contentsPackedAs(squeezedMillionsOfSpaces(20), COSName.FLATE_DECODE, COSName.CRYPT);
+        Change threeSteps =
+                contentsPackedAs(squeezedMillionsOfSpaces(20), COSName.FLATE_DECODE, COSName.CRYPT, COSName.CRYPT);
+
+        assertThat(reader.inspect(changedPdf(folder, twoSteps, nothing()), 30).pageCount())
+                .isEqualTo(1);
+        assertRefused(changedPdf(folder, threeSteps, nothing()), UnreadablePdfException.class);
+    }
+
+    @Test
     void thePartsOfOnePageAreMeasuredTogether() {
         Change twoParts = document -> {
             List<PDStream> parts = new ArrayList<>();

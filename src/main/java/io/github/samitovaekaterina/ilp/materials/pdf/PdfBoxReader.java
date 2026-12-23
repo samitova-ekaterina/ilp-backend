@@ -338,14 +338,20 @@ public class PdfBoxReader implements PdfReader {
             if (!isPackedAsOrders(part)) {
                 throw new UnreadablePdfException("the orders of a page are not packed as orders");
             }
-            InputStream packed = part.createRawInputStream();
-            long size = part.getLength();
             List<COSName> packings = packingsOf(part);
+            if (packings.isEmpty()) {
+                return part.getLength();
+            }
+            // Every step counts, not only the last: the library goes through all of them each time.
+            long size = 0;
+            byte[] left = {};
             for (int step = 0; step < packings.size(); step++) {
-                LimitedBytes unpacked = new LimitedBytes(step < packings.size() - 1);
-                FilterFactory.INSTANCE.getFilter(packings.get(step)).decode(packed, unpacked, part, step);
-                size = unpacked.size;
-                packed = new ByteArrayInputStream(unpacked.kept.toByteArray());
+                try (InputStream packed = step == 0 ? part.createRawInputStream() : new ByteArrayInputStream(left);
+                        LimitedBytes unpacked = new LimitedBytes(size, step < packings.size() - 1)) {
+                    FilterFactory.INSTANCE.getFilter(packings.get(step)).decode(packed, unpacked, part, step);
+                    size = unpacked.size;
+                    left = unpacked.kept.toByteArray();
+                }
             }
             return size;
         }
@@ -369,7 +375,7 @@ public class PdfBoxReader implements PdfReader {
         }
     }
 
-    /** Counts unpacked bytes up to the most a page may have, and keeps them for the next step. */
+    /** Counts unpacked bytes, those of the earlier steps too, and keeps them for the next step. */
     private static final class LimitedBytes extends OutputStream {
 
         private final ByteArrayOutputStream kept = new ByteArrayOutputStream();
@@ -378,7 +384,8 @@ public class PdfBoxReader implements PdfReader {
 
         private long size;
 
-        LimitedBytes(boolean keeps) {
+        LimitedBytes(long sizeOfTheEarlierSteps, boolean keeps) {
+            this.size = sizeOfTheEarlierSteps;
             this.keeps = keeps;
         }
 
