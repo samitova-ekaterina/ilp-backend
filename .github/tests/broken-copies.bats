@@ -7,7 +7,7 @@ setup() {
   stage="$BATS_TEST_TMPDIR/stage"
   export REPORTS="$BATS_TEST_TMPDIR/reports"
   mkdir -p "$REPORTS" "$stage/tests" "$stage/scripts" "$stage/workflows" "$BATS_TEST_TMPDIR/bin"
-  touch "$stage/tests/toy.bats" "$stage/scripts/RunSummary.java" "$stage/workflows/checks.yml" "$stage/workflows/send-logs.yml"
+  touch "$stage/tests/toy.bats" "$stage/scripts/RunSummary.java" "$stage/workflows/checks.yml" "$stage/workflows/send-logs.yml" "$BATS_TEST_TMPDIR/docker-compose.yml"
   echo '<testsuite name="toy.bats" tests="9" failures="0" errors="0" skipped="0" time="1">' > "$REPORTS/report.xml"
   unset PART PARTS GITHUB_OUTPUT
 }

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Breaks copies of the scripts, of RunSummary.java and of the workflows on purpose, one mistake per copy, and checks that the tests fail on every broken copy.
+# Breaks copies of the scripts, of RunSummary.java and of the workflows and of the Compose file on purpose, one mistake per copy, and checks that the tests fail on every broken copy.
 # The job Pipeline steps runs it after the tests have passed on the real scripts; a copy that the tests miss fails the job.
 # REPORTS: the folder of the reports of those tests; the job writes them to build/pipeline-tests.
 # AT_ONCE: how many copies are tried at the same time; the machine of the job has four processors.
@@ -11,6 +11,7 @@ tests="$(cd "$(dirname "$0")" && pwd)"
 scripts="$tests/../scripts"
 workflow="$tests/../workflows/checks.yml"
 logs_workflow="$tests/../workflows/send-logs.yml"
+compose="$tests/../../docker-compose.yml"
 reports="${REPORTS:-$tests/../../build/pipeline-tests}"
 
 # Every file of tests must have passed on the real scripts before: a test that fails always would look like a catch.
@@ -60,9 +61,10 @@ try_copy() {
   local number="$1" name="$2" script="$3" files="$4" old="$5" new="$6" copy content without out failed planned ran original
   # Each copy has a folder of its own with the other scripts next to it: the scripts source the shared rules and the lookup.
   mkdir "$work/$number"
-  cp "$scripts"/*.sh "$scripts/RunSummary.java" "$workflow" "$logs_workflow" "$work/$number/"
+  cp "$scripts"/*.sh "$scripts/RunSummary.java" "$workflow" "$logs_workflow" "$compose" "$work/$number/"
   original="$scripts/$script"
   if [[ "$script" = *.yml ]]; then original="$tests/../workflows/$script"; fi
+  if [[ "$script" = docker-compose.yml ]]; then original="$compose"; fi
   copy="$work/$number/$script"
   content=$(cat "$original")
   # The text must stand in the script exactly once, also within one line, otherwise the copy would not be the broken one that is meant.
@@ -81,6 +83,7 @@ try_copy() {
     CHANGED_FILES="$work/$number/changed-files.sh" ALL_CHECKS="$work/$number/all-checks.sh" \
     NEW_ISSUES="$work/$number/new-issues.sh" PULL_IMAGES="$work/$number/pull-images.sh" \
     CRITICAL_LIBRARIES="$work/$number/critical-libraries.sh" RUN_SUMMARY="$work/$number/RunSummary.java" \
+    LOCAL_ENVIRONMENT="$work/$number/local-environment.sh" COMPOSE="$work/$number/docker-compose.yml" \
     TAKE_LOGS="$work/$number/take-logs.sh" SEND_LOGS="$work/$number/send-logs.sh" \
     WORKFLOW="$work/$number/checks.yml" LOGS_WORKFLOW="$work/$number/send-logs.yml" \
     bats --formatter tap $files 2>&1) || true
@@ -418,6 +421,62 @@ breaks "every tag starts the checks" checks.yml "$tests/workflow.bats" \
   "    tags: ['v*']" "    tags: ['v*', '**']"
 breaks "a version tag starts no checks" checks.yml "$tests/workflow.bats" \
   "    tags: ['v*']" ''
+# The local environment.
+breaks "the set takes an image from the registry instead of the one of this run" local-environment.sh "$tests/local-environment.bats" \
+  ' --pull never' ''
+breaks "the data of a developer is erased by the check" local-environment.sh "$tests/local-environment.bats" \
+  '${COMPOSE_PROJECT_NAME:-ilp-check}' '${COMPOSE_PROJECT_NAME:-ilp}'
+breaks "a set that did not start passes" local-environment.sh "$tests/local-environment.bats" \
+  'if ! docker compose up --detach --pull never; then' 'if ! docker compose up --detach --pull never && false; then'
+breaks "the readiness is asked instead of the general health" local-environment.sh "$tests/local-environment.bats" \
+  'body=$(ask /actuator/health 2> /dev/null)' 'body=$(ask /actuator/health/readiness 2> /dev/null)'
+breaks "any status of the general health counts as UP" local-environment.sh "$tests/local-environment.bats" \
+  ' and .status == "UP"' ''
+breaks "an answer with an HTTP error counts" local-environment.sh "$tests/local-environment.bats" \
+  'if [[ "$code" != 200 ]]; then' 'if false; then'
+breaks "the wait for the server has no end in time" local-environment.sh "$tests/local-environment.bats" \
+  'wait_seconds=180' 'wait_seconds=1800'
+breaks "any list of languages is right" local-environment.sh "$tests/local-environment.bats" \
+  'if ! jq -e -s "$rule" <<< "$body" > /dev/null; then' 'if false; then'
+breaks "a list without English is right" local-environment.sh "$tests/local-environment.bats" \
+  ' and any(.[]; .code == "en")' ''
+breaks "a language without a name is right" local-environment.sh "$tests/local-environment.bats" \
+  ' and length > 0' ''
+breaks "the logs of the services are not shown after a failure" local-environment.sh "$tests/local-environment.bats" \
+  'docker compose logs --no-color' ':'
+breaks "the data of the set stays after the check" local-environment.sh "$tests/local-environment.bats" \
+  'down --volumes' 'down'
+breaks "a set that was not removed passes" local-environment.sh "$tests/local-environment.bats" \
+  '    status=1' '    :'
+breaks "a failure is lost when the set is removed" local-environment.sh "$tests/local-environment.bats" \
+  'exit "$status"' 'exit 0'
+breaks "a password of the run is not hidden in the log" local-environment.sh "$tests/local-environment.bats" \
+  '  echo "::add-mask::$password"' '  :'
+breaks "the passwords are the same in every run" local-environment.sh "$tests/local-environment.bats" \
+  '$(openssl rand -hex 24)' '$(printf %048d 0)'
+breaks "the server is open to the whole network" docker-compose.yml "$tests/compose-file.bats" \
+  '"127.0.0.1:${ILP_SERVER_PORT:-8080}:8080"' '"${ILP_SERVER_PORT:-8080}:8080"'
+breaks "the database is open outside the set" docker-compose.yml "$tests/compose-file.bats" \
+  '    image: postgres:17.5' '    ports: ["5432:5432"]
+    image: postgres:17.5'
+breaks "a missing password of the administrator gets a value" docker-compose.yml "$tests/compose-file.bats" \
+  '${ILP_DB_ADMIN_PASSWORD:?write it in the file .env, see .env.example}' '${ILP_DB_ADMIN_PASSWORD:-postgres}'
+breaks "the database is called ready before its accounts are there" docker-compose.yml "$tests/compose-file.bats" \
+  '"-h", "127.0.0.1", ' ''
+breaks "the server does not wait for the database" docker-compose.yml "$tests/compose-file.bats" \
+  'condition: service_healthy' 'condition: service_started'
+breaks "the examples are added without being asked for" docker-compose.yml "$tests/compose-file.bats" \
+  '${ILP_LIQUIBASE_CONTEXTS:-!test}' '${ILP_LIQUIBASE_CONTEXTS:-test}'
+breaks "the uploaded files are lost with the container" docker-compose.yml "$tests/compose-file.bats" \
+  'files:/home/ilp/files' 'files:/tmp/files'
+breaks "the refusal of the check of the local environment is hidden" checks.yml "$tests/workflow.bats" \
+  'run: bash .github/scripts/local-environment.sh' 'run: bash .github/scripts/local-environment.sh || true'
+breaks "All checks does not wait for the local environment" checks.yml "$tests/workflow.bats" \
+  'image, local-environment, pipeline-steps]' 'image, pipeline-steps]'
+breaks "the local environment is checked with the image of develop" checks.yml "$tests/workflow.bats" \
+  '          ILP_SERVER_IMAGE: ilp-backend:local-check' '          ILP_SERVER_IMAGE: ghcr.io/samitova-ekaterina/ilp-backend:develop'
+breaks "the summary calls a wrong answer about the languages not asked" RunSummary.java "$tests/run-summary.bats" \
+  '"not asked" : "not the expected one: the log says why"' '"not asked" : "not asked"'
 # The end of the list.
 
 wait

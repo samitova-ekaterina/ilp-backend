@@ -1,0 +1,86 @@
+#!/usr/bin/env bats
+# The Compose file as the real docker compose reads it, with the sample of the settings; no container is started.
+
+setup() {
+  load helpers
+  root="$BATS_TEST_DIRNAME/../.."
+  sample="$root/.env.example"
+  # A variable of the computer is stronger than the file of the settings.
+  unset ILP_DB_ADMIN_PASSWORD LIQUIBASE_COMMAND_PASSWORD ILP_APP_PASSWORD ILP_LIQUIBASE_CONTEXTS ILP_SERVER_PORT ILP_SERVER_IMAGE
+  unset COMPOSE_PROJECT_NAME COMPOSE_FILE COMPOSE_PROFILES
+}
+
+# compose <file of the settings> <argument>...: the real docker compose with the file under test.
+compose() {
+  local settings="$1"
+  shift
+  docker compose --file "$COMPOSE" --env-file "$settings" "$@"
+}
+
+# value <jq filter>: a value of the whole set with the settings of the sample.
+value() { compose "$sample" config --format json | jq -c "$1"; }
+
+@test "a password that is missing or empty stops Compose, which names it" {
+  local name settings="$BATS_TEST_TMPDIR/settings"
+  for name in ILP_DB_ADMIN_PASSWORD LIQUIBASE_COMMAND_PASSWORD ILP_APP_PASSWORD; do
+    grep -v "^$name=" "$sample" > "$settings"
+    run compose "$settings" config
+    assert_failure
+    assert_output --partial "required variable $name is missing a value"
+    echo "$name=" >> "$settings"
+    run compose "$settings" config
+    assert_failure
+    assert_output --partial "required variable $name is missing a value"
+  done
+}
+
+@test "only this computer reaches the server, and nothing outside the set reaches the database" {
+  assert_equal "$(value '[.services[] | .ports[]? | [.host_ip, .published, .target]]')" '[["127.0.0.1","8080",8080]]'
+  assert_equal "$(value '.services.database.ports')" null
+}
+
+@test "the data of the database and the files of the server lie in volumes, the files where the image keeps them" {
+  local folder
+  folder=$(sed -n 's/^ENV ILP_STORAGE_FOLDER=//p' "$root/Dockerfile")
+  assert_regex "$folder" '^/home/ilp/.'
+  assert_equal "$(value '[.services[].volumes[] | select(.type == "volume") | [.source, .target]] | sort')" "[[\"database\",\"/var/lib/postgresql/data\"],[\"files\",\"$folder\"]]"
+}
+
+@test "the server waits until the database answers at its address, as at the first start it answers without one too early" {
+  assert_equal "$(value .services.server.depends_on.database.condition)" '"service_healthy"'
+  assert_equal "$(value .services.database.healthcheck.test)" '["CMD","pg_isready","-h","127.0.0.1","-U","ilp_app","-d","ilp"]'
+}
+
+@test "the examples are left out unless the settings ask for them" {
+  local settings="$BATS_TEST_TMPDIR/settings"
+  assert_equal "$(value .services.server.environment.SPRING_LIQUIBASE_CONTEXTS)" '"!test"'
+  grep PASSWORD= "$sample" > "$settings"
+  assert_equal "$(compose "$settings" config --format json | jq -r .services.server.environment.SPRING_LIQUIBASE_CONTEXTS)" '!test'
+  echo 'ILP_LIQUIBASE_CONTEXTS=test' >> "$settings"
+  assert_equal "$(compose "$settings" config --format json | jq -r .services.server.environment.SPRING_LIQUIBASE_CONTEXTS)" test
+}
+
+@test "each account has the same password in the database and in the server, and the administrator has one of its own" {
+  assert_equal "$(value '[.services.database.environment | .LIQUIBASE_COMMAND_PASSWORD, .ILP_APP_PASSWORD]')" "$(value '[.services.server.environment | .LIQUIBASE_COMMAND_PASSWORD, .ILP_APP_PASSWORD]')"
+  assert_equal "$(value '[.services.database.environment | .POSTGRES_PASSWORD, .LIQUIBASE_COMMAND_PASSWORD, .ILP_APP_PASSWORD] | unique | length')" 3
+  # The server never gets the password of the administrator.
+  assert_equal "$(value '.services.server.environment | [has("POSTGRES_PASSWORD"), has("ILP_DB_ADMIN_PASSWORD")]')" '[false,false]'
+}
+
+@test "the file of the accounts reads its passwords from the variables that the database gets, and holds none itself" {
+  local accounts="$root/local/database-accounts.sql"
+  assert_equal "$(value '[.services.database.volumes[] | select(.type == "bind") | [(.source | split("/")[-2:] | join("/")), .target, .read_only]]')" '[["local/database-accounts.sql","/docker-entrypoint-initdb.d/database-accounts.sql",true]]'
+  # Every variable that the file reads is one that the database gets, and every PASSWORD is one of those values.
+  run bash -c "sed -n 's/^\\\\getenv [a-z_]* //p' '$accounts' | sort"
+  assert_output $'ILP_APP_PASSWORD\nLIQUIBASE_COMMAND_PASSWORD'
+  assert_equal "$(grep -c PASSWORD\  "$accounts")" "$(grep -c -E "PASSWORD :'(owner|app)_password';\$" "$accounts")"
+}
+
+@test "the server is the image of develop unless another one is set" {
+  assert_equal "$(value .services.server.image)" '"ghcr.io/samitova-ekaterina/ilp-backend:develop"'
+  assert_equal "$(ILP_SERVER_IMAGE=ilp-backend:mine value .services.server.image)" '"ilp-backend:mine"'
+}
+
+@test "the database is the version of the tests" {
+  assert_equal "$(value .services.database.image)" "\"$(grep -o -E 'postgres:[^"]+' "$root/src/test/java/io/github/samitovaekaterina/ilp/TestDatabase.java")\""
+}

@@ -41,6 +41,11 @@ public class RunSummary {
                     case "image" -> List.of(
                             new Row("Image build", imageBuild()),
                             new Row("Start of the image without settings", outcome("START")));
+                    case "local-environment" -> List.of(
+                            new Row("Image build", outcome("BUILD")),
+                            new Row("Start of the database and the server", localStart()),
+                            new Row("Answer of /api/v1/languages", localAnswer()),
+                            new Row("Removal of the set", localRemoval()));
                     case "publish" -> List.of(new Row("Image in the registry", publish()));
                     case "deploy" -> List.of(
                             new Row("Image to deploy", chosenImage()),
@@ -54,12 +59,12 @@ public class RunSummary {
                                     tests(Path.of("build/pipeline-tests/fake-commands"))),
                             new Row("Tests with the real docker buildx and a fake registry", lookupTests()),
                             new Row(
-                                    "Tests of the jobs to run, of All checks, of the vulnerabilities, of the summary and of the parts",
+                                    "Tests of the jobs to run, of All checks, of the vulnerabilities, of the summary, of the parts and of the Compose file",
                                     tests(Path.of("build/pipeline-tests/run-rules"))),
                             new Row("Broken copies of the steps caught by the tests", caught()));
                     default -> throw new IllegalArgumentException(
-                            "Unknown part of the summary: changes, style, tests, mutation, libraries, image, publish, "
-                                    + "deploy or pipeline-steps is expected.");
+                            "Unknown part of the summary: changes, style, tests, mutation, libraries, image, "
+                                    + "local-environment, publish, deploy or pipeline-steps is expected.");
                 };
         System.out.println("| Check | Result |");
         System.out.println("| --- | --- |");
@@ -134,6 +139,28 @@ public class RunSummary {
         return SUCCESS.equals(System.getenv("BUILD")) && seconds != null && !seconds.isBlank()
                 ? result + " in " + seconds + " s"
                 : result;
+    }
+
+    private static String localStart() {
+        String waited = System.getenv("WAITED");
+        return waited == null || waited.isBlank() ? outcome("CHECK") : "healthy after " + waited + " s";
+    }
+
+    /** The step stops at the first failure, so without a healthy server nothing is asked. */
+    private static String localAnswer() {
+        String languages = System.getenv("LANGUAGES");
+        if (languages != null && !languages.isBlank()) {
+            return languages + " languages";
+        }
+        String waited = System.getenv("WAITED");
+        return waited == null || waited.isBlank() ? "not asked" : "not the expected one: the log says why";
+    }
+
+    private static String localRemoval() {
+        if ("true".equals(System.getenv("REMOVED"))) {
+            return "removed with its data";
+        }
+        return "failure".equals(System.getenv("CHECK")) ? "not confirmed: the log says why" : outcome("CHECK");
     }
 
     /** The address with the checksum names exactly one image; a version is added to the image of its commit. */

@@ -47,6 +47,14 @@ case "$*" in
     fi
     echo "$3"
     ;;
+  "compose up "* | "compose down "*)
+    # What the set would get: a test compares the passwords without printing them.
+    env | grep -E '^(ILP|LIQUIBASE|COMPOSE)_' | sort > "$dir/compose-$2.env"
+    exit "$(code_of "compose-$2")"
+    ;;
+  "compose ps "* | "compose logs "*)
+    echo "The $2 of the services (fake)"
+    ;;
   "tag "*)
     exit "$(code_of tag)"
     ;;

@@ -69,7 +69,49 @@ The steps assume PostgreSQL 17 and Liquibase 5 are installed. Neither the addres
    GRANT ilp_write TO ilp_app;
    ```
 
+For the local environment described below, the file [`local/database-accounts.sql`](local/database-accounts.sql) creates the same accounts and the same database.
+
 The test users all have the password `TestPassword1`; the database holds only its Argon2id hash. Their addresses are in the reserved domain `example.com`.
+
+## How to start the application on a computer
+
+The file [`docker-compose.yml`](docker-compose.yml) starts the database and the server with one command. Only Docker with Docker Compose is needed, for example Docker Desktop; neither Java nor PostgreSQL has to be installed. The commands are run in the root of the repository.
+
+1. Copy the sample of the settings and write passwords of your own, of letters and digits, into the new file `.env`. Git ignores this file:
+
+   ```
+   cp .env.example .env
+   ```
+
+2. Take the images: PostgreSQL and the server of the newest version of `develop` that runs on Render:
+
+   ```
+   docker compose pull
+   ```
+
+3. Start the set:
+
+   ```
+   docker compose up -d
+   ```
+
+In about half a minute [`http://localhost:8080/actuator/health`](http://localhost:8080/actuator/health) answers `UP`, and [`http://localhost:8080/swagger-ui.html`](http://localhost:8080/swagger-ui.html) shows the description of the API. At the first start PostgreSQL creates the accounts and the database from [`local/database-accounts.sql`](local/database-accounts.sql), and the server applies the migrations.
+
+| To do | Command |
+|---|---|
+| Read the log of the server | `docker compose logs server` |
+| Stop the set and keep the data | `docker compose down` |
+| Stop the set and erase the database and the uploaded files | `docker compose down --volumes` |
+| Run the server built from the code of this folder | `./gradlew bootJar`, then `docker build --tag ilp-backend:mine .`, then `ILP_SERVER_IMAGE=ilp-backend:mine` in `.env` and `docker compose up -d` |
+
+- **Examples.** The set starts without users. With `ILP_LIQUIBASE_CONTEXTS=test` in `.env` the first start also adds the invented users, materials and lessons of the test data. This is chosen before the first start: the examples cannot be added to a database that was created without them, the server then stops with an error, and they are removed only together with all the data.
+- **Passwords.** They are set at the first start. After a change in `.env` the server cannot enter the old database and stops, so the data is erased first.
+- **Settings of the computer.** A variable with the same name that is set in the system, for example `ILP_APP_PASSWORD`, is used instead of the line in `.env`.
+- **Port.** The server answers only on this computer. When the port 8080 is taken, `ILP_SERVER_PORT` in `.env` names another one. The database has no port outside the set; `docker compose exec database psql -U postgres -d ilp` opens it.
+- **Letters** are not sent: the set has no key of the mail service. Instead of a letter the server writes a warning to its log.
+- **The front end** is not in this set; it is started by its own command, see [its repository](https://github.com/samitova-ekaterina/ilp-frontend).
+
+In every run that checks the code the pipeline starts this set and asks it one request, see [the pipeline](docs/pipeline.md).
 
 ## How the application is deployed
 

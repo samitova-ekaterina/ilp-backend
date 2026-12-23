@@ -5,12 +5,12 @@ setup() {
   load helpers
 }
 
-# results <decision or empty> <result of Changed files> <result of the others> [<job> <result>]...: the eight results.
+# results <decision or empty> <result of Changed files> <result of the others> [<job> <result>]...: the nine results.
 results() {
   local json
   json=$(jq -n --arg only "$1" --arg first "$2" --arg rest "$3" '
     {changes: {result: $first, outputs: (if $only == "" then {} else {"markdown-only": $only} end)}}
-    + (["style", "build", "tests", "mutation", "libraries", "image", "pipeline-steps"]
+    + (["style", "build", "tests", "mutation", "libraries", "image", "local-environment", "pipeline-steps"]
       | map({key: ., value: {result: $rest, outputs: {}}}) | from_entries)')
   shift 3
   while [[ $# -gt 0 ]]; do

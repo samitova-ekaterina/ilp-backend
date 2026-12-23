@@ -3,7 +3,7 @@
 
 setup() {
   load helpers
-  unset ANALYSIS NEW_ISSUES ISSUES CRITICAL VULNERABILITIES LIBRARIES LICENCES COPIES CAUGHT UNCHECKED PART
+  unset BUILD CHECK WAITED LANGUAGES REMOVED ANALYSIS NEW_ISSUES ISSUES CRITICAL VULNERABILITIES LIBRARIES LICENCES COPIES CAUGHT UNCHECKED PART
   cd "$BATS_TEST_TMPDIR" || return 1
 }
 
@@ -27,6 +27,18 @@ row() { java "$RUN_SUMMARY" "$1" 2> /dev/null | grep -F "| $2 |"; }
   assert_equal "$(CRITICAL=0 row libraries "$name")" "| $name | 0 |"
   assert_equal "$(CRITICAL=1 VULNERABILITIES='CVE-1: a:b 1, fixed in 2' row libraries "$name")" "| $name | 1: CVE-1: a:b 1, fixed in 2 |"
   assert_equal "$(row libraries "$name")" "| $name | no report |"
+}
+
+# local_rows: the results of the four rows of the local environment.
+local_rows() { java "$RUN_SUMMARY" local-environment 2> /dev/null | tail -n +3 | sed 's/.* | \(.*\) |$/\1/'; }
+
+@test "the local environment: a right answer, a wrong one, a set that did not start, was not removed or not reached" {
+  assert_equal "$(BUILD=success CHECK=success WAITED=27 LANGUAGES=2 REMOVED=true local_rows)" $'passed\nhealthy after 27 s\n2 languages\nremoved with its data'
+  assert_equal "$(BUILD=success CHECK=failure WAITED=27 REMOVED=true local_rows)" $'passed\nhealthy after 27 s\nnot the expected one: the log says why\nremoved with its data'
+  assert_equal "$(BUILD=success CHECK=failure REMOVED=true local_rows)" $'passed\nfailed\nnot asked\nremoved with its data'
+  assert_equal "$(BUILD=success CHECK=failure WAITED=27 LANGUAGES=2 REMOVED='' local_rows)" $'passed\nhealthy after 27 s\n2 languages\nnot confirmed: the log says why'
+  assert_equal "$(BUILD=failure CHECK=skipped local_rows)" $'failed\nnot run\nnot asked\nnot run'
+  assert_equal "$(BUILD=success CHECK=cancelled local_rows)" $'passed\ncancelled\nnot asked\ncancelled'
 }
 
 @test "the broken copies: of one part, without parts, not checked, no report" {

@@ -17,6 +17,8 @@ PULL_IMAGES="${PULL_IMAGES:-$BATS_TEST_DIRNAME/../scripts/pull-images.sh}"
 CRITICAL_LIBRARIES="${CRITICAL_LIBRARIES:-$BATS_TEST_DIRNAME/../scripts/critical-libraries.sh}"
 TAKE_LOGS="${TAKE_LOGS:-$BATS_TEST_DIRNAME/../scripts/take-logs.sh}"
 SEND_LOGS="${SEND_LOGS:-$BATS_TEST_DIRNAME/../scripts/send-logs.sh}"
+LOCAL_ENVIRONMENT="${LOCAL_ENVIRONMENT:-$BATS_TEST_DIRNAME/../scripts/local-environment.sh}"
+COMPOSE="${COMPOSE:-$BATS_TEST_DIRNAME/../../docker-compose.yml}"
 RUN_SUMMARY="${RUN_SUMMARY:-$BATS_TEST_DIRNAME/../scripts/RunSummary.java}"
 WORKFLOW="${WORKFLOW:-$BATS_TEST_DIRNAME/../workflows/checks.yml}"
 LOGS_WORKFLOW="${LOGS_WORKFLOW:-$BATS_TEST_DIRNAME/../workflows/send-logs.yml}"
@@ -68,7 +70,7 @@ use_fake_git() {
 use_fake_curl() {
   cp "$BATS_TEST_DIRNAME/fake-curl/curl" "$FAKE_DOCKER/bin/curl"
   chmod +x "$FAKE_DOCKER/bin/curl"
-  mkdir -p "$FAKE_DOCKER/info" "$FAKE_DOCKER/readiness" "$FAKE_DOCKER/health"
+  mkdir -p "$FAKE_DOCKER/info" "$FAKE_DOCKER/readiness" "$FAKE_DOCKER/health" "$FAKE_DOCKER/languages"
   touch "$FAKE_DOCKER/curl-calls" "$FAKE_DOCKER/curl-arguments"
   echo 1000 > "$FAKE_DOCKER/clock"
   # shellcheck disable=SC2016 # the lines of the fake commands keep their $ signs

@@ -233,6 +233,40 @@ jobs:
           BUILD_SECONDS: ${{ steps.build.outputs.seconds }}
           START: ${{ steps.start.outcome }}
         run: java .github/scripts/RunSummary.java image | tee -a "$GITHUB_STEP_SUMMARY"
+  local-environment:
+    name: Local environment
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out the code
+        uses: actions/checkout
+      - name: Set up Java 25
+        uses: actions/setup-java
+      - name: Take the application file of the job Build
+        uses: actions/download-artifact
+      - name: Take the images that the Dockerfile and the Compose file start from
+        run: |
+          sed -nE 's/^[[:space:]]*FROM[[:space:]]+([^[:space:]]+).*/\1/Ip' Dockerfile | sort -u | xargs bash .github/scripts/pull-images.sh
+          sed -nE 's/^[[:space:]]*image:[[:space:]]+([^$[:space:]]+)[[:space:]]*$/\1/p' docker-compose.yml | sort -u | xargs bash .github/scripts/pull-images.sh
+      - name: Build the image of the server
+        id: build
+        run: docker build --tag ilp-backend:local-check .
+      - name: Start the database and the server, ask for the languages and remove the set
+        id: check
+        env:
+          ILP_SERVER_IMAGE: ilp-backend:local-check
+        run: bash .github/scripts/local-environment.sh
+      - name: Write the results to the summary of the run and to the log
+        if: always()
+        shell: bash
+        env:
+          BUILD: ${{ steps.build.outcome }}
+          CHECK: ${{ steps.check.outcome }}
+          WAITED: ${{ steps.check.outputs.waited }}
+          LANGUAGES: ${{ steps.check.outputs.languages }}
+          REMOVED: ${{ steps.check.outputs.removed }}
+        run: java .github/scripts/RunSummary.java local-environment | tee -a "$GITHUB_STEP_SUMMARY"
   pipeline-steps:
     name: Pipeline steps
     needs: changes
@@ -274,13 +308,13 @@ jobs:
         id: fake-commands
         run: |
           mkdir -p build/pipeline-tests/fake-commands
-          bats --print-output-on-failure --report-formatter junit --output build/pipeline-tests/fake-commands .github/tests/registry.bats .github/tests/find-image.bats .github/tests/publish-image.bats .github/tests/choose-image.bats .github/tests/deploy.bats .github/tests/move-develop-tag.bats .github/tests/new-issues.bats .github/tests/pull-images.bats .github/tests/pipeline-logs.bats .github/tests/workflow.bats
-      - name: Test the choice of the jobs with real git, the rule of All checks, the names of vulnerabilities, the summary and the parts of the broken copies
+          bats --print-output-on-failure --report-formatter junit --output build/pipeline-tests/fake-commands .github/tests/registry.bats .github/tests/find-image.bats .github/tests/publish-image.bats .github/tests/choose-image.bats .github/tests/deploy.bats .github/tests/move-develop-tag.bats .github/tests/new-issues.bats .github/tests/pull-images.bats .github/tests/local-environment.bats .github/tests/pipeline-logs.bats .github/tests/workflow.bats
+      - name: Test the choice of the jobs with real git, the rule of All checks, the names of vulnerabilities, the summary, the parts of the broken copies and the Compose file
         id: run-rules
         if: ${{ !cancelled() }}
         run: |
           mkdir -p build/pipeline-tests/run-rules
-          bats --print-output-on-failure --report-formatter junit --output build/pipeline-tests/run-rules .github/tests/changed-files.bats .github/tests/all-checks.bats .github/tests/critical-libraries.bats .github/tests/run-summary.bats .github/tests/broken-copies.bats
+          bats --print-output-on-failure --report-formatter junit --output build/pipeline-tests/run-rules .github/tests/changed-files.bats .github/tests/all-checks.bats .github/tests/critical-libraries.bats .github/tests/run-summary.bats .github/tests/broken-copies.bats .github/tests/compose-file.bats
       - name: Download WireMock
         id: wiremock
         if: ${{ !cancelled() && env.WIREMOCK_VERSION != '' }}
@@ -322,7 +356,7 @@ jobs:
   all-checks:
     name: All checks
     if: always()
-    needs: [changes, style, build, tests, mutation, libraries, image, pipeline-steps]
+    needs: [changes, style, build, tests, mutation, libraries, image, local-environment, pipeline-steps]
     runs-on: ubuntu-latest
     steps:
       - name: Check out the code

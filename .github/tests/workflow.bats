@@ -63,6 +63,27 @@ TEXT
       IMAGE: ghcr.io/${{ github.repository }}
 TEXT
   )"
+  assert_equal "$(job_head local-environment)" "$(cat << 'TEXT'
+  local-environment:
+    name: Local environment
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+TEXT
+  )"
+}
+
+@test "the local environment runs the image built from the application file of this run, and its failure is not hidden" {
+  assert_order local-environment 'name: Take the application file of the job Build' 'docker build ' 'bash .github/scripts/local-environment.sh' 'RunSummary.java local-environment'
+  assert_equal "$(step_text local-environment 'Build the image of the server' | sed -n 's/^        run: //p')" 'docker build --tag ilp-backend:local-check .'
+  assert_equal "$(step_text local-environment 'Start the database and the server, ask for the languages and remove the set')" "$(cat << 'TEXT'
+      - name: Start the database and the server, ask for the languages and remove the set
+        id: check
+        env:
+          ILP_SERVER_IMAGE: ilp-backend:local-check
+        run: bash .github/scripts/local-environment.sh
+TEXT
+  )"
 }
 
 @test "All checks waits for every job before it, runs always and lets its script decide" {
@@ -185,7 +206,9 @@ images_step() {
   case "$1" in
     tests) step_text tests 'Take the image of PostgreSQL' ;;
     image) step_text image 'Take the images that the Dockerfile starts from' ;;
-  esac | sed -n 's/^        run: //p'
+    # Its commands stand on the lines below "run: |".
+    local-environment) step_text local-environment 'Take the images that the Dockerfile and the Compose file start from' ;;
+  esac | sed -n -e 's/^        run: \([^|]\)/\1/p' -e 's/^          //p'
 }
 
 @test "each job takes the images that it uses itself, before it uses them" {
@@ -201,6 +224,7 @@ TEXT
   )"
   assert_order tests 'name: Take the image of PostgreSQL' './gradlew integrationTest'
   assert_order image 'name: Take the images that the Dockerfile starts from' 'docker build '
+  assert_order local-environment 'name: Take the images that the Dockerfile and the Compose file start from' 'docker build '
   cd "$BATS_TEST_DIRNAME/../.." || return 1
   run bash -e -c "$(images_step tests)"
   assert_success
@@ -209,6 +233,10 @@ TEXT
   run bash -e -c "$(images_step image)"
   assert_success
   assert_equal "$(cat "$FAKE_DOCKER/calls")" "$(grep -o -E 'eclipse-temurin:[^ ]+' Dockerfile | sort -u | sed 's/^/pull --quiet /')"
+  : > "$FAKE_DOCKER/calls"
+  run bash -e -c "$(images_step local-environment)"
+  assert_success
+  assert_equal "$(cat "$FAKE_DOCKER/calls")" "$(printf 'pull --quiet %s\n' $(grep -o -E 'eclipse-temurin:[^ ]+' Dockerfile | sort -u) $(grep -o -E 'postgres:.+' docker-compose.yml))"
 }
 
 @test "a job stops when both registries refuse its image, or when no image is found" {
@@ -218,7 +246,7 @@ TEXT
     refuses "$image"
     refuses "public.ecr.aws/docker/library/$image"
   done
-  for job in tests image; do
+  for job in tests image local-environment; do
     run bash -e -c "$(images_step "$job")"
     assert_failure
     assert_output --partial "Neither Docker Hub nor"
@@ -226,12 +254,18 @@ TEXT
   cd "$BATS_TEST_TMPDIR" || return 1
   mkdir -p .github/scripts src/test/java/io/github/samitovaekaterina/ilp
   cp "$PULL_IMAGES" .github/scripts/pull-images.sh
-  touch Dockerfile src/test/java/io/github/samitovaekaterina/ilp/TestDatabase.java
-  for job in tests image; do
+  touch Dockerfile docker-compose.yml src/test/java/io/github/samitovaekaterina/ilp/TestDatabase.java
+  for job in tests image local-environment; do
     run bash -e -c "$(images_step "$job")"
     assert_failure
     assert_output --partial "No image is named"
   done
+  # A Compose file in which no image is found is not hidden by a Dockerfile in which one is.
+  echo 'FROM a:1' > Dockerfile
+  echo '    image: ${ILP_SERVER_IMAGE:-a:1}' > docker-compose.yml
+  run bash -e -c "$(images_step local-environment)"
+  assert_failure
+  assert_output --partial "No image is named"
 }
 
 @test "the step of the Dockerfile finds every form of FROM" {

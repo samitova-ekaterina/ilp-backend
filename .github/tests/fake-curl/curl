@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# A fake curl command for the tests of the scripts: it plays Render and the server for the deploy step, SonarQube Cloud for the
+# A fake curl command for the tests of the scripts: it plays Render and the server for the deploy step and for the local environment, SonarQube Cloud for the
 # new issues, and GitHub and the storage of the logs for the logs of a run, from the folder $FAKE_DOCKER, and logs every call with its method and address.
 set -eu
 
@@ -149,6 +149,7 @@ case "$method $url" in
   "GET ${SERVICE:-}/actuator/info") answer_from info '/actuator/info$' ;;
   "GET ${SERVICE:-}/actuator/health/readiness") answer_from readiness '/actuator/health/readiness$' ;;
   "GET ${SERVICE:-}/actuator/health") answer_from health '/actuator/health$' ;;
+  "GET ${SERVICE:-}/api/v1/languages") answer_from languages '/api/v1/languages$' ;;
   *)
     echo "fake curl: unexpected call: $method $url" | tee -a "$dir/unexpected" >&2
     exit 99
