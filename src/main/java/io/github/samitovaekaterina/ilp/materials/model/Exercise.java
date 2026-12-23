@@ -1,5 +1,6 @@
 package io.github.samitovaekaterina.ilp.materials.model;
 
+import io.github.samitovaekaterina.ilp.common.json.FrozenJson;
 import io.github.samitovaekaterina.ilp.common.model.BaseEntity;
 import jakarta.persistence.Column;
 import jakarta.persistence.Embedded;
@@ -53,7 +54,7 @@ public class Exercise extends BaseEntity {
 
     protected Exercise() {}
 
-    /** Creates a draft. Expects a shared body that has passed the check against the schema of the type. */
+    /** Creates a draft and keeps a copy of the shared body. Expects one checked against the schema of the type. */
     public Exercise(
             ParsingRun parsingRun,
             Long exerciseTypeId,
@@ -64,7 +65,7 @@ public class Exercise extends BaseEntity {
         this.parsingRun = parsingRun;
         this.exerciseTypeId = exerciseTypeId;
         this.heading = heading;
-        this.sharedBody = sharedBody;
+        this.sharedBody = FrozenJson.copyOf(sharedBody);
         this.sourcePage = sourcePage;
         this.publicCode = publicCode;
         this.status = ExerciseStatus.DRAFT;
@@ -87,7 +88,7 @@ public class Exercise extends BaseEntity {
     }
 
     public Map<String, Object> getSharedBody() {
-        return sharedBody;
+        return FrozenJson.copyOf(sharedBody);
     }
 
     public int getSourcePage() {

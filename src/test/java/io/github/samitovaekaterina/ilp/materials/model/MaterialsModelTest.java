@@ -1,0 +1,125 @@
+package io.github.samitovaekaterina.ilp.materials.model;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.NullSource;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.test.util.ReflectionTestUtils;
+
+/** What the table classes keep and refuse by themselves, without a database. */
+class MaterialsModelTest {
+
+    private static final Instant NOW = Instant.parse("2026-12-01T08:30:00Z");
+
+    private final ParsingRun run = new ParsingRun(null, NOW);
+
+    @Test
+    void aBodyChangesNeitherWithTheValueItWasMadeOfNorThroughTheValueItGives() {
+        List<Object> parts = new ArrayList<>(List.of("a part"));
+        Map<String, Object> body = new HashMap<>(Map.of("parts", parts));
+        Task task = new Task(null, 1, "She wears ____.", body, 3, 2);
+
+        parts.clear();
+        List<?> given = (List<?>) task.getBody().get("parts");
+
+        assertThatThrownBy(given::clear).isInstanceOf(UnsupportedOperationException.class);
+        assertThat(task.getBody()).isEqualTo(Map.of("parts", List.of("a part")));
+    }
+
+    @Test
+    void aSharedBodyChangesNeitherWithTheValueItWasMadeOfNorThroughTheValueItGives() {
+        List<Object> bank = new ArrayList<>(List.of("boots"));
+        Map<String, Object> sharedBody = new HashMap<>(Map.of("bank", bank));
+        Exercise exercise = new Exercise(run, 1L, null, sharedBody, 3, "CODE");
+
+        bank.clear();
+        List<?> given = (List<?>) exercise.getSharedBody().get("bank");
+
+        assertThatThrownBy(given::clear).isInstanceOf(UnsupportedOperationException.class);
+        assertThat(exercise.getSharedBody()).isEqualTo(Map.of("bank", List.of("boots")));
+    }
+
+    @Test
+    void anExerciseWithoutASharedPartGivesNone() {
+        assertThat(new Exercise(run, 1L, null, null, 3, "CODE").getSharedBody()).isNull();
+    }
+
+    @Test
+    void aNewLinkIsEqualOnlyToItselfAndASavedOneToEveryReadingOfItsRow() {
+        ExerciseSupportMaterial first = link(1L, 2L);
+        ExerciseSupportMaterial second = link(1L, 2L);
+        ExerciseSupportMaterial saved = saved(link(1L, 2L));
+        ExerciseSupportMaterial readAgain = saved(link(1L, 2L));
+        ExerciseSupportMaterial same = first;
+
+        assertThat(first).isEqualTo(same).isNotEqualTo(second).isNotEqualTo(saved);
+        assertThat(saved).isNotEqualTo(first).isEqualTo(readAgain).hasSameHashCodeAs(readAgain);
+        assertThat(saved).isNotEqualTo(saved(link(1L, 3L))).isNotEqualTo(saved(link(3L, 2L)));
+    }
+
+    @Test
+    void aLinkToATextIsRefused() {
+        assertRefused(
+                () -> SupportMaterial.link(run, SupportKind.TEXT, null, "https://example.org", 1),
+                "A link leads to a video or an audio, not to a text");
+    }
+
+    @ParameterizedTest
+    @NullSource
+    @ValueSource(strings = {"", " "})
+    void aSupportingMaterialWithoutWhatItsOriginRequiresIsRefused(String nothing) {
+        assertRefused(() -> SupportMaterial.text(run, null, nothing, 1), "A supporting text has no text");
+        assertRefused(() -> SupportMaterial.link(run, SupportKind.VIDEO, null, nothing, 1), "A link has no address");
+    }
+
+    @Test
+    void aSupportingMaterialThatWasNotFoundHasATitle() {
+        assertRefused(
+                () -> SupportMaterial.missing(run, SupportKind.TEXT, null),
+                "A supporting material that was not found has no title");
+        assertThat(SupportMaterial.missing(run, SupportKind.TEXT, "Track 7").getTitle())
+                .isEqualTo("Track 7");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"", " "})
+    void anEmptyTitleIsRefusedWhereverTheMaterialComesFrom(String empty) {
+        String reason = "The title of a supporting material is empty";
+        assertRefused(() -> SupportMaterial.text(run, empty, "Once upon a time...", 1), reason);
+        assertRefused(() -> SupportMaterial.link(run, SupportKind.AUDIO, empty, "https://example.org", 1), reason);
+        assertRefused(() -> SupportMaterial.missing(run, SupportKind.AUDIO, empty), reason);
+    }
+
+    @Test
+    void aFlagWithoutItsTargetIsRefused() {
+        assertRefused(() -> Flag.onTask(null, "g1", "boots", 1L, "CODE", NOW), "A flag has no task");
+        assertRefused(() -> Flag.onExercise(null, "boots", 1L, "CODE", NOW), "A flag has no exercise");
+    }
+
+    private static void assertRefused(ThrowingCallable making, String reason) {
+        assertThatThrownBy(making).isInstanceOf(IllegalArgumentException.class).hasMessage(reason);
+    }
+
+    private ExerciseSupportMaterial link(Long exerciseId, Long supportMaterialId) {
+        Exercise exercise = new Exercise(run, 1L, null, null, 3, "CODE");
+        SupportMaterial text = SupportMaterial.text(run, null, "Once upon a time...", 5);
+        ReflectionTestUtils.setField(exercise, "id", exerciseId);
+        ReflectionTestUtils.setField(text, "id", supportMaterialId);
+        return new ExerciseSupportMaterial(exercise, text);
+    }
+
+    // The library calls this method after a link is written or read.
+    private static ExerciseSupportMaterial saved(ExerciseSupportMaterial link) {
+        link.remember();
+        return link;
+    }
+}

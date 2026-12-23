@@ -91,7 +91,14 @@ public class ExerciseSupportMaterial implements Persistable<ExerciseSupportMater
 
     @Override
     public boolean equals(Object other) {
-        return other instanceof ExerciseSupportMaterial link && getId().equals(link.getId());
+        if (this == other) {
+            return true;
+        }
+        // The key is known before saving, so only saved links are compared by it: a new one is equal only to itself.
+        return other instanceof ExerciseSupportMaterial link
+                && !isNew()
+                && !link.isNew()
+                && getId().equals(link.getId());
     }
 
     @Override

@@ -120,6 +120,35 @@ class MaterialsMappingIT extends IntegrationTestBase {
     }
 
     @Test
+    void whatIsReadFromTheDatabaseCannotBeChangedInMemory() {
+        Exercise exercise = exercises.save(new Exercise(
+                savedRun(),
+                null,
+                new ExerciseHeading(null, null, "Do the exercise."),
+                Map.of("bank", List.of("boots")),
+                3,
+                codes.publicCode()));
+        Map<String, Object> body = Map.of("parts", List.of(Map.of("id", "g1")));
+        Long id =
+                tasks.save(new Task(exercise, 1, "She wears ____.", body, 3, 2)).getId();
+        Long runId = exercise.getParsingRun().getId();
+        fill("parsing_run", runId, "outcome = 'completed', finished_at = started_at, pages_without_text = '{2,3}'");
+
+        List<?> parts = (List<?>) tasks.findById(id).orElseThrow().getBody().get("parts");
+        List<?> bank = (List<?>) exercises
+                .findById(exercise.getId())
+                .orElseThrow()
+                .getSharedBody()
+                .get("bank");
+        List<Integer> pages = runs.findById(runId).orElseThrow().getPagesWithoutText();
+
+        assertThat(pages).containsExactly(2, 3);
+        assertThatThrownBy(parts::clear).isInstanceOf(UnsupportedOperationException.class);
+        assertThatThrownBy(bank::clear).isInstanceOf(UnsupportedOperationException.class);
+        assertThatThrownBy(pages::clear).isInstanceOf(UnsupportedOperationException.class);
+    }
+
+    @Test
     void jsonColumnsAreReadAndWrittenByTheSameJacksonAsTheApi() {
         // Both lines of Jackson lie on the classpath, and without the setting Hibernate would take the older one.
         assertThat(entityManagerFactory
@@ -289,8 +318,9 @@ class MaterialsMappingIT extends IntegrationTestBase {
         String codeOfFirst = codes.publicCode();
         String codeOfSecond = codes.publicCode();
 
-        Flag onTask = flags.findById(flags.save(Flag.onTask(task, "g1", reason, codeOfFirst, STARTED))
-                        .getId())
+        Flag onTask = flags.findById(
+                        flags.save(Flag.onTask(task, "g1", "Polite and smart sons", reason, codeOfFirst, STARTED))
+                                .getId())
                 .orElseThrow();
         Flag onExercise = flags.findById(
                         flags.save(Flag.onExercise(exercise, "12. boots", reason, codeOfSecond, UPLOADED))
@@ -300,7 +330,7 @@ class MaterialsMappingIT extends IntegrationTestBase {
         assertThat(onTask.getTask()).isEqualTo(task);
         assertThat(onTask.getExercise()).isNull();
         assertThat(onTask.getPlaceInTask()).isEqualTo("g1");
-        assertThat(onTask.getOriginalValue()).isNull();
+        assertThat(onTask.getOriginalValue()).isEqualTo("Polite and smart sons");
         assertThat(onTask.getFlagReasonId()).isEqualTo(reason);
         assertThat(onTask.getPublicCode()).isEqualTo(codeOfFirst);
         assertThat(onTask.getPlacedAt()).isEqualTo(STARTED);
@@ -324,7 +354,7 @@ class MaterialsMappingIT extends IntegrationTestBase {
         Exercise exercise = exercises.save(new Exercise(run, null, heading, null, 12, codes.publicCode()));
         Task task = tasks.save(new Task(exercise, 4, "She wears ____.", Map.of(), 3, 2));
         Long reason = idOf("flag_reason", "code", "key_not_matched");
-        Flag onTask = flags.save(Flag.onTask(task, "g1", reason, codes.publicCode(), STARTED));
+        Flag onTask = flags.save(Flag.onTask(task, "g1", "Polite and smart sons", reason, codes.publicCode(), STARTED));
         Flag onExercise = flags.save(Flag.onExercise(exercise, "12. boots", reason, codes.publicCode(), STARTED));
 
         assertThat(stored("file_location", "material", material)).isEqualTo("materials/one.pdf");
@@ -338,7 +368,10 @@ class MaterialsMappingIT extends IntegrationTestBase {
         assertThat(stored("source_page", "task", task.getId())).isEqualTo("3");
         assertThat(stored("position_on_page", "task", task.getId())).isEqualTo("2");
         assertThat(stored("place_in_task", "flag", onTask.getId())).isEqualTo("g1");
-        assertThat(stored("original_value", "flag", onTask.getId())).isNull();
+        assertThat(stored("original_value", "flag", onTask.getId())).isEqualTo("Polite and smart sons");
+        assertThat(stored("task_id", "flag", onTask.getId()))
+                .isEqualTo(task.getId().toString());
+        assertThat(stored("exercise_id", "flag", onTask.getId())).isNull();
         assertThat(stored("original_value", "flag", onExercise.getId())).isEqualTo("12. boots");
         assertThat(stored("place_in_task", "flag", onExercise.getId())).isNull();
     }
@@ -350,7 +383,7 @@ class MaterialsMappingIT extends IntegrationTestBase {
         ParsingRun run = runs.findById(exercise.getParsingRun().getId()).orElseThrow();
         Long material = run.getMaterial().getId();
         Long reason = idOf("flag_reason", "code", "key_not_matched");
-        Long flag = flags.save(Flag.onTask(task, null, reason, codes.publicCode(), STARTED))
+        Long flag = flags.save(Flag.onTask(task, null, null, reason, codes.publicCode(), STARTED))
                 .getId();
         // Every column gets a value of its own, so a class that reads its neighbour is seen.
         fill(

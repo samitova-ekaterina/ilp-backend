@@ -10,6 +10,7 @@ import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
 import java.time.Instant;
+import java.util.Collections;
 import java.util.List;
 import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
@@ -61,6 +62,6 @@ public class ParsingRun extends BaseEntity {
     }
 
     public List<Integer> getPagesWithoutText() {
-        return pagesWithoutText;
+        return pagesWithoutText == null ? null : Collections.unmodifiableList(pagesWithoutText);
     }
 }

@@ -5,6 +5,7 @@ import com.networknt.schema.Schema;
 import com.networknt.schema.SchemaException;
 import com.networknt.schema.SchemaRegistry;
 import com.networknt.schema.SpecificationVersion;
+import io.github.samitovaekaterina.ilp.common.json.FrozenJson;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
@@ -49,7 +50,8 @@ public class BodyValidator {
     }
 
     private List<Error> findFaults(Map<String, Object> schema, BodySection section, Map<String, Object> value) {
-        Schema parsed = parsedSchemas.computeIfAbsent(schema, this::parse);
+        // The key is a copy: a caller who changes a schema later must not change the key of the one already read.
+        Schema parsed = parsedSchemas.computeIfAbsent(FrozenJson.copyOf(schema), this::parse);
         if (!parsed.getSchemaNode().path("properties").has(section.getWord())) {
             throw new InvalidBodyException("The schema has no section " + section.getWord());
         }

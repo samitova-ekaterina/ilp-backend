@@ -3,11 +3,12 @@ package io.github.samitovaekaterina.ilp.moduleexample.repository;
 import io.github.samitovaekaterina.ilp.moduleexample.model.ExampleMaterial;
 import java.util.Optional;
 import org.springframework.data.jpa.repository.Modifying;
+import org.springframework.data.jpa.repository.NativeQuery;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.NoRepositoryBean;
 import org.springframework.data.repository.Repository;
 
-/** Has the right parent and deletes in three ways: the rule must name each and leave the other methods alone. */
+/** Has the right parent and deletes in many ways: the rule must name each and leave the other methods alone. */
 @NoRepositoryBean
 public interface ErasingRepository extends Repository<ExampleMaterial, Long> {
 
@@ -22,4 +23,21 @@ public interface ErasingRepository extends Repository<ExampleMaterial, Long> {
     @Modifying
     @Query("DELETE FROM ExampleMaterial m WHERE m.name = :name")
     int clean(String name);
+
+    @Modifying
+    @NativeQuery("TRUNCATE core.example_material")
+    void empty();
+
+    // The text of this query lies with the table class.
+    @Modifying
+    @Query(name = "ExampleMaterial.sweep")
+    int findAndSweep(String name);
+
+    // The library would look for a query with the name of this method in a file.
+    void wipe(String name);
+
+    @Query("SELECT m FROM ExampleMaterial m WHERE m.name = :name")
+    Optional<ExampleMaterial> newest(String name);
+
+    long countByName(String name);
 }

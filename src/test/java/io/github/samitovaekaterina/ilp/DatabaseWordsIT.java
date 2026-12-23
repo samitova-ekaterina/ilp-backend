@@ -10,6 +10,7 @@ import jakarta.persistence.metamodel.Attribute;
 import jakarta.persistence.metamodel.EntityType;
 import java.lang.reflect.Field;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
@@ -51,19 +52,48 @@ class DatabaseWordsIT extends IntegrationTestBase {
                 .isEqualTo(inTheDatabase);
     }
 
+    // The comparison above sees a set of words, so it does not notice two constants that swapped their words.
+    @Test
+    void everyConstantCarriesTheWordOfItsOwnName() {
+        Map<String, String> wrong = new TreeMap<>();
+        for (EntityType<?> entity : entityManagerFactory.getMetamodel().getEntities()) {
+            for (Attribute<?, ?> attribute : entity.getAttributes()) {
+                if (attribute.getJavaType().isEnum()) {
+                    wrong.putAll(constantsWithAnotherWord(attribute.getJavaType()));
+                }
+            }
+        }
+
+        // A name in Java cannot begin with a digit.
+        assertThat(wrong).isEqualTo(Map.of("AgeGroup.FROM_14_TO_17", "14-17"));
+    }
+
+    private static Map<String, String> constantsWithAnotherWord(Class<?> enumType) {
+        return Stream.of(enumType.getEnumConstants())
+                .map(constant -> (Enum<?>) constant)
+                .filter(constant -> !constant.name().toLowerCase(Locale.ROOT).equals(wordOf(constant)))
+                .collect(Collectors.toMap(
+                        constant -> enumType.getSimpleName() + "." + constant.name(), DatabaseWordsIT::wordOf));
+    }
+
     private static String columnOf(Field field) {
         Column column = field.getAnnotation(Column.class);
         return column == null || column.name().isEmpty() ? field.getName() : column.name();
     }
 
     private static Set<String> wordsOf(Class<?> enumType) {
+        return Stream.of(enumType.getEnumConstants())
+                .map(constant -> wordOf((Enum<?>) constant))
+                .collect(Collectors.toCollection(TreeSet::new));
+    }
+
+    private static String wordOf(Enum<?> constant) {
+        Class<?> enumType = constant.getDeclaringClass();
         Field word = Stream.of(enumType.getDeclaredFields())
                 .filter(field -> field.isAnnotationPresent(EnumeratedValue.class))
                 .findFirst()
                 .orElseThrow(() -> new AssertionError(enumType + " does not name its words in the database"));
-        return Stream.of(enumType.getEnumConstants())
-                .map(constant -> (String) ReflectionTestUtils.getField(constant, word.getName()))
-                .collect(Collectors.toCollection(TreeSet::new));
+        return (String) ReflectionTestUtils.getField(constant, word.getName());
     }
 
     // The checks of this column alone: a check of several columns says which words go together, not which exist.

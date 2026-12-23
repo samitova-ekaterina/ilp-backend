@@ -1,5 +1,6 @@
 package io.github.samitovaekaterina.ilp.reference.model;
 
+import io.github.samitovaekaterina.ilp.common.json.FrozenJson;
 import io.github.samitovaekaterina.ilp.common.model.BaseEntity;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
@@ -40,10 +41,10 @@ public class ExerciseType extends BaseEntity {
     }
 
     public Map<String, Object> getRecognitionFeatures() {
-        return recognitionFeatures;
+        return FrozenJson.copyOf(recognitionFeatures);
     }
 
     public Map<String, Object> getBodySchema() {
-        return bodySchema;
+        return FrozenJson.copyOf(bodySchema);
     }
 }

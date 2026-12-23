@@ -1,6 +1,7 @@
 package io.github.samitovaekaterina.ilp.reference.model;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import io.github.samitovaekaterina.ilp.IntegrationTestBase;
 import io.github.samitovaekaterina.ilp.reference.repository.ExerciseTypeRepository;
@@ -55,6 +56,16 @@ class CatalogueMappingIT extends IntegrationTestBase {
         assertThat(types.stream().collect(Collectors.toMap(ExerciseType::getCode, ExerciseType::getBodySchema)))
                 .isEqualTo(storedByCode(
                         "SELECT code, body_schema::text AS value FROM core.exercise_type", CatalogueMappingIT::asMap));
+    }
+
+    @Test
+    void theFeaturesAndTheSchemaOfATypeCannotBeChangedInMemory() {
+        ExerciseType type = exerciseTypes.findAll().getFirst();
+        Map<?, ?> features = type.getRecognitionFeatures();
+        Map<?, ?> sections = (Map<?, ?>) type.getBodySchema().get("properties");
+
+        assertThatThrownBy(features::clear).isInstanceOf(UnsupportedOperationException.class);
+        assertThatThrownBy(sections::clear).isInstanceOf(UnsupportedOperationException.class);
     }
 
     @Test

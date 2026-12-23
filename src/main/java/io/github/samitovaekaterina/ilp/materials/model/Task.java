@@ -1,5 +1,6 @@
 package io.github.samitovaekaterina.ilp.materials.model;
 
+import io.github.samitovaekaterina.ilp.common.json.FrozenJson;
 import io.github.samitovaekaterina.ilp.common.model.BaseEntity;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
@@ -38,7 +39,10 @@ public class Task extends BaseEntity {
 
     protected Task() {}
 
-    /** Creates a task. Expects a body that has passed the check against the schema of the type of the exercise. */
+    /**
+     * Creates a task and keeps a copy of the body. Expects a body checked against the schema of the type. A body with a
+     * part whose answer was not found in the key is saved without this check.
+     */
     public Task(
             Exercise exercise,
             int numberInExercise,
@@ -49,7 +53,7 @@ public class Task extends BaseEntity {
         this.exercise = exercise;
         this.numberInExercise = numberInExercise;
         this.text = text;
-        this.body = body;
+        this.body = FrozenJson.copyOf(body);
         this.sourcePage = sourcePage;
         this.positionOnPage = positionOnPage;
     }
@@ -67,7 +71,7 @@ public class Task extends BaseEntity {
     }
 
     public Map<String, Object> getBody() {
-        return body;
+        return FrozenJson.copyOf(body);
     }
 
     public int getSourcePage() {

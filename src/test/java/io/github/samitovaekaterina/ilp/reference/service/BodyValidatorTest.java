@@ -10,6 +10,8 @@ import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.github.tomakehurst.wiremock.junit5.WireMockExtension;
+import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
@@ -160,6 +162,29 @@ class BodyValidatorTest {
 
         assertThat(parsedSchemas()).hasSize(2);
         assertThat(parsedSchemas().get(free)).isNotNull().isSameAs(read);
+    }
+
+    @Test
+    void aSchemaChangedByTheCallerIsReadAnew() {
+        Map<String, Object> limits = new HashMap<>(Map.of("type", "array", "minItems", 2, "maxItems", 5));
+        Map<String, Object> schema = schemaOfParts(limits);
+        Map<String, Object> value = Map.of("parts", List.of("a", "b"));
+        int before = schema.hashCode();
+        validator.check(schema, BodySection.BODY, value);
+
+        limits.putAll(Map.of("minItems", 3, "maxItems", 4));
+
+        // The hash is the same on purpose: with another one the old entry would not be found anyway.
+        assertThat(schema.hashCode()).isEqualTo(before);
+        assertThatThrownBy(() -> validator.check(schema, BodySection.BODY, value))
+                .isInstanceOf(InvalidBodyException.class)
+                .hasMessageContaining("/body/parts minItems");
+        validator.check(schemaOfParts(Map.of("type", "array", "minItems", 2, "maxItems", 5)), BodySection.BODY, value);
+        assertThat(parsedSchemas()).hasSize(2);
+    }
+
+    private static Map<String, Object> schemaOfParts(Map<String, Object> limits) {
+        return Map.of("properties", Map.of("body", Map.of("properties", Map.of("parts", limits))));
     }
 
     private void assertAddressIsNotOpened(String address) {

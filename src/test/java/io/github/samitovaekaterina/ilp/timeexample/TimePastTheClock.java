@@ -7,13 +7,19 @@ import java.time.InstantSource;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
+import java.time.chrono.ChronoLocalDate;
+import java.time.chrono.ThaiBuddhistChronology;
 import java.util.Calendar;
 import java.util.Date;
 import java.util.GregorianCalendar;
+import java.util.Locale;
+import java.util.TimeZone;
 import java.util.function.Supplier;
 import org.hibernate.annotations.CreationTimestamp;
 import org.hibernate.annotations.CurrentTimestamp;
 import org.hibernate.annotations.UpdateTimestamp;
+import org.springframework.data.annotation.CreatedDate;
+import org.springframework.data.annotation.LastModifiedDate;
 
 /** Learns the present moment in the ways that pass the common clock by: the rule must name each of them. */
 // The old classes of dates are here on purpose: they are ways past the clock too.
@@ -28,6 +34,18 @@ public class TimePastTheClock {
 
     @CurrentTimestamp
     Instant setByTheDatabase;
+
+    @CreatedDate
+    Instant setBySpringAtTheCreation;
+
+    @LastModifiedDate
+    Instant setBySpringAtEveryChange;
+
+    // Hibernate reads the mark here when a class gives its values by methods and not by fields.
+    @CreationTimestamp
+    public Instant getSetThroughAMethod() {
+        return setAtTheCreation;
+    }
 
     public Instant byItself() {
         return Instant.now();
@@ -59,6 +77,26 @@ public class TimePastTheClock {
 
     public Calendar byANewCalendar() {
         return new GregorianCalendar();
+    }
+
+    public Calendar byACalendarOfAZone() {
+        return new GregorianCalendar(TimeZone.getTimeZone("UTC"));
+    }
+
+    public Calendar byACalendarOfACountry() {
+        return new GregorianCalendar(Locale.ROOT);
+    }
+
+    public Calendar byACalendarOfAZoneAndACountry() {
+        return new GregorianCalendar(TimeZone.getTimeZone("UTC"), Locale.ROOT);
+    }
+
+    public ChronoLocalDate byAnotherChronology() {
+        return ThaiBuddhistChronology.INSTANCE.dateNow();
+    }
+
+    public Calendar byAGivenDate() {
+        return new GregorianCalendar(2026, Calendar.DECEMBER, 1);
     }
 
     public Clock byAClockOfItsOwn() {

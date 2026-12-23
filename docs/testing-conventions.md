@@ -112,17 +112,18 @@ What a file storage must do is written once, in `FileStorageContract`: `DiskFile
 
 The rules of the module `materials`:
 
-- a table class has no public setter and no public field that can change: a row changes only through a method named after an action;
+- a table class has no public setter and no public field that can change, not even an inherited one: a row changes only through a method named after an action. A table class is known by the package `model` or by its mark, such as `@Entity`;
 - a repository is an interface with the one parent `Repository`, so it has only the methods written in it;
-- no repository deletes, neither by the name of a method (`delete...`, `remove...`) nor by the text of its query.
+- no repository deletes, neither by the name of a method (`delete...`, `remove...`) nor by a query with `DELETE` or `TRUNCATE`;
+- a repository method shows what it does: it has the text of its query, or its name begins with `find`, `count`, `exists` or `save`. Queries called by a name are not used, because their text lies elsewhere.
 
-The library that reads JSON Schema is called only by `BodyValidator`; this rule is for the whole application. The package `moduleexample` among the tests is a small module that breaks these rules, the layers and the borders on purpose, and the tests expect every mistake to be named. The rules do not see a deletion made past the repositories, by `EntityManager` or `JdbcTemplate`, or by a procedure of the database that a query calls.
+The library that reads JSON Schema is called only by `BodyValidator`; this rule is for the whole application. The package `moduleexample` among the tests is a small module that breaks these rules, the layers and the borders on purpose, and the tests expect every mistake to be named. The table classes of `tableexample` do the same for an inherited setter and for a class in another package; they lie outside the packages of the application, or its tests would look for their table. The rules do not see a deletion made past the repositories, by `EntityManager` or `JdbcTemplate`, or by a procedure of the database that a query calls.
 
-The rule of the clock: a class takes the present moment only from the clock it was given, the one of `ClockConfig`. Then a test can move the time, and every moment has the precision of the database. `Instant.now()`, `System.currentTimeMillis()`, a new `Date` and a field that Hibernate fills with the time break the rule; `System.nanoTime()` is free, because it only measures how long something took. The class `TimePastTheClock` in the package `timeexample` among the tests goes past the clock in these and other ways, and the test expects the rule to name each of them. The rule does not see the functions of time inside the text of a query.
+The rule of the clock: a class takes the present moment only from the clock it was given, the one of `ClockConfig`. Then a test can move the time, and every moment has the precision of the database. `Instant.now()`, `System.currentTimeMillis()`, a new `Date` or a new calendar without a given date break the rule, and so does a field or a getter that Hibernate or Spring Data fills with the time; `System.nanoTime()` is free, because it only measures how long something took. The class `TimePastTheClock` in the package `timeexample` among the tests goes past the clock in these and other ways, and the test expects the rule to name each of them. The rule does not see the functions of time inside the text of a query, nor a version column of a type of time.
 
 ## The words of the database
 
-When a table class has a column with a fixed list of words, the field is an enum, and each value of the enum names its word in the database. `DatabaseWordsIT` finds the enum fields that stand directly in the table classes and compares the words of each enum with the check constraint of its column. A word missing on either side fails the test, so a new enum needs no test of this kind of its own. The test does not look into a group of fields such as `MaterialFile`, and a column that no class describes yet is not compared.
+When a table class has a column with a fixed list of words, the field is an enum, and each value of the enum names its word in the database. `DatabaseWordsIT` finds the enum fields that stand directly in the table classes and compares the words of each enum with the check constraint of its column. A word missing on either side fails the test. The same test checks that each constant carries the word of its own name: `NOT_PARSED` is `not_parsed`. So a new enum needs no test of this kind of its own. The test does not look into a group of fields such as `MaterialFile`, and a column that no class describes yet is not compared.
 
 ## The rules of the descriptions
 

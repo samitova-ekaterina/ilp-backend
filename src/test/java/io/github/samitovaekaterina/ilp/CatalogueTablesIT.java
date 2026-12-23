@@ -287,24 +287,35 @@ class CatalogueTablesIT {
 
         // An answer was given in the type the task was shown in; a task without a type has no schema and is left out.
         List<Map<String, Object>> values = owner.queryForList("""
-                SELECT 'SHARED_BODY' AS section, e.id, t.body_schema::text AS schema, e.shared_body::text AS value
+                SELECT 'SHARED_BODY' AS section, e.id, t.code, t.body_schema::text AS schema, e.shared_body::text AS value
                   FROM core.exercise e
                   JOIN core.exercise_type t ON t.id = e.exercise_type_id
                  WHERE e.shared_body IS NOT NULL
                 UNION ALL
-                SELECT 'BODY', k.id, t.body_schema::text, k.body::text
+                SELECT 'BODY', k.id, t.code, t.body_schema::text, k.body::text
                   FROM core.task k
                   JOIN core.exercise e ON e.id = k.exercise_id
                   JOIN core.exercise_type t ON t.id = e.exercise_type_id
                 UNION ALL
-                SELECT 'ANSWER_CONTENT', a.id, t.body_schema::text, a.content::text
+                SELECT 'ANSWER_CONTENT', a.id, t.code, t.body_schema::text, a.content::text
                   FROM core.answer a
                   JOIN core.task k ON k.id = a.task_id
                   JOIN core.exercise e ON e.id = k.exercise_id
                   JOIN core.exercise_type t ON t.id = coalesce(a.shown_as_exercise_type_id, e.exercise_type_id)
                 """);
 
-        assertThat(values).extracting(row -> row.get("section")).contains("SHARED_BODY", "BODY", "ANSWER_CONTENT");
+        // The numbers are read apart from the joins above: a join that loses rows would check fewer values in silence.
+        assertChecked(values, "SHARED_BODY", "core.exercise WHERE shared_body IS NOT NULL");
+        assertChecked(values, "BODY", """
+                core.task WHERE exercise_id NOT IN (SELECT id FROM core.exercise WHERE exercise_type_id IS NULL)""");
+        assertChecked(values, "ANSWER_CONTENT", "core.answer");
+        // The schemas of the type shown and of the type in the document are equal here, so the type itself is compared.
+        assertThat(values)
+                .filteredOn(row -> row.get("section").equals("ANSWER_CONTENT")
+                        && idsOf("core.answer WHERE shown_as_exercise_type_id IS NOT NULL")
+                                .contains(row.get("id")))
+                .extracting(row -> row.get("code"))
+                .containsExactly("gap_bank_typed");
         for (Map<String, Object> row : values) {
             Map<String, Object> schema = asMap(row.get("schema"));
             Map<String, Object> value = asMap(row.get("value"));
@@ -470,6 +481,18 @@ class CatalogueTablesIT {
                     .as(change)
                     .isFalse();
         }
+    }
+
+    private static void assertChecked(List<Map<String, Object>> values, String section, String rows) {
+        assertThat(values)
+                .filteredOn(row -> row.get("section").equals(section))
+                .extracting(row -> (Long) row.get("id"))
+                .isNotEmpty()
+                .containsExactlyInAnyOrderElementsOf(idsOf(rows));
+    }
+
+    private static List<Long> idsOf(String rows) {
+        return owner.queryForList("SELECT id FROM " + rows, Long.class);
     }
 
     private static Map<String, Object> asMap(Object json) {

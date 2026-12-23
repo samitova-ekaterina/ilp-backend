@@ -10,6 +10,7 @@ import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
 import java.time.Instant;
+import org.springframework.util.Assert;
 
 /** A doubtful place in a task or an exercise that the author of the material must confirm or correct. */
 @Entity
@@ -53,17 +54,29 @@ public class Flag extends BaseEntity {
 
     protected Flag() {}
 
-    /** Creates a flag of parsing on a task. The place is the id of a part of its body, or null for all of it. */
-    public static Flag onTask(Task task, String placeInTask, Long flagReasonId, String publicCode, Instant placedAt) {
+    /**
+     * Creates a flag of parsing on a task. The place is the id of a part of its body, or null for all of it. The value
+     * is what the document gives for this place and parsing could not use, or null.
+     */
+    public static Flag onTask(
+            Task task,
+            String placeInTask,
+            String originalValue,
+            Long flagReasonId,
+            String publicCode,
+            Instant placedAt) {
+        Assert.notNull(task, "A flag has no task");
         Flag flag = new Flag(flagReasonId, publicCode, placedAt);
         flag.task = task;
         flag.placeInTask = placeInTask;
+        flag.originalValue = originalValue;
         return flag;
     }
 
     /** Creates a flag of parsing on an exercise. The value is what the document gives and no task took, or null. */
     public static Flag onExercise(
             Exercise exercise, String originalValue, Long flagReasonId, String publicCode, Instant placedAt) {
+        Assert.notNull(exercise, "A flag has no exercise");
         Flag flag = new Flag(flagReasonId, publicCode, placedAt);
         flag.exercise = exercise;
         flag.originalValue = originalValue;
