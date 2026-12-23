@@ -1,0 +1,158 @@
+package io.github.samitovaekaterina.ilp.materials.service;
+
+import static io.github.samitovaekaterina.ilp.materials.pdf.TestPdfs.changedPdf;
+import static io.github.samitovaekaterina.ilp.materials.pdf.TestPdfs.image;
+import static io.github.samitovaekaterina.ilp.materials.pdf.TestPdfs.nothing;
+import static io.github.samitovaekaterina.ilp.materials.pdf.TestPdfs.pagesWithText;
+import static io.github.samitovaekaterina.ilp.materials.pdf.TestPdfs.pdf;
+import static io.github.samitovaekaterina.ilp.materials.pdf.TestPdfs.protection;
+import static io.github.samitovaekaterina.ilp.materials.pdf.TestPdfs.text;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import io.github.samitovaekaterina.ilp.common.error.ErrorCode;
+import io.github.samitovaekaterina.ilp.common.error.RefusalException;
+import io.github.samitovaekaterina.ilp.materials.pdf.PdfBoxReader;
+import io.github.samitovaekaterina.ilp.materials.pdf.PdfReader;
+import io.github.samitovaekaterina.ilp.materials.pdf.TestPdfs.Change;
+import io.github.samitovaekaterina.ilp.materials.pdf.TestPdfs.Drawing;
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Arrays;
+import java.util.Collections;
+import org.apache.pdfbox.pdmodel.encryption.AccessPermission;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+class UploadedFileCheckTest {
+
+    private static final int MAX_PAGES = 30;
+
+    private static final int PLENTY = 1_000_000;
+
+    private final PdfReader reader = new PdfBoxReader();
+
+    @TempDir
+    private Path folder;
+
+    @Test
+    void aSuitableFileIsToldByItsSizeAndItsPages() throws IOException {
+        Path file = pdf(folder, text("Lesson"), nothing());
+
+        assertThat(check(PLENTY).check(file)).isEqualTo(new CheckedFile((int) Files.size(file), 2));
+    }
+
+    @Test
+    void aFileOfExactlyTheLargestSizeIsAccepted() throws IOException {
+        Path file = pdf(folder, text("Lesson"));
+        int size = (int) Files.size(file);
+
+        assertThat(check(size).check(file).sizeBytes()).isEqualTo(size);
+    }
+
+    @Test
+    void aFileLargerByOneByteIsRefusedAsTooLarge() throws IOException {
+        Path file = pdf(folder, text("Lesson"));
+
+        assertRefused(check((int) Files.size(file) - 1), file, ErrorCode.FILE_TOO_LARGE);
+    }
+
+    @Test
+    void aFileThatIsNotAPdfIsRefusedWhateverItsName() throws IOException {
+        Path file = Files.writeString(folder.resolve("lesson.pdf"), "Just a text.");
+
+        assertRefused(check(PLENTY), file, ErrorCode.UNREADABLE_FILE);
+    }
+
+    @Test
+    void aPdfIsAcceptedWhateverItsName() throws IOException {
+        Path file = Files.move(pdf(folder, text("Lesson")), folder.resolve("lesson.txt"));
+
+        assertThat(check(PLENTY).check(file).pageCount()).isEqualTo(1);
+    }
+
+    @Test
+    void aDamagedPdfIsRefusedAsUnreadable() throws IOException {
+        byte[] whole = Files.readAllBytes(pdf(folder, text("Lesson")));
+        Path file = Files.write(folder.resolve("half.pdf"), Arrays.copyOf(whole, whole.length / 2));
+
+        assertRefused(check(PLENTY), file, ErrorCode.UNREADABLE_FILE);
+    }
+
+    @Test
+    void aFileUnderAPasswordIsRefusedAsProtected() {
+        Path file = changedPdf(folder, protection("open me", new AccessPermission()), text("Lesson"));
+
+        assertRefused(check(PLENTY), file, ErrorCode.PASSWORD_PROTECTED);
+    }
+
+    @Test
+    void aFileWhoseOwnerForbidsTakingTheTextIsRefusedForThatReason() {
+        Path file = changedPdf(folder, forbiddenToTakeTheText(), text("Lesson"));
+
+        assertRefused(check(PLENTY), file, ErrorCode.EXTRACTION_NOT_ALLOWED);
+    }
+
+    @Test
+    void thirtyPagesAreAcceptedAndThirtyOneAreNot() {
+        assertThat(check(PLENTY).check(pdf(folder, pagesWithText(30))).pageCount())
+                .isEqualTo(30);
+        assertRefused(check(PLENTY), pdf(folder, pagesWithText(31)), ErrorCode.TOO_MANY_PAGES);
+    }
+
+    @Test
+    void aFileWithoutTextOnAnyPageIsRefusedForThatReason() {
+        Path file = pdf(folder, image(10, 10, 300, 400), nothing());
+
+        assertRefused(check(PLENTY), file, ErrorCode.NO_TEXT_LAYER);
+    }
+
+    // Each file below has two faults: the answer names the one that is checked first.
+
+    @Test
+    void theSizeIsCheckedBeforeTheFileIsOpened() throws IOException {
+        Path file = Files.writeString(folder.resolve("lesson.pdf"), "Just a text.");
+
+        assertRefused(check(5), file, ErrorCode.FILE_TOO_LARGE);
+    }
+
+    @Test
+    void theRightIsCheckedBeforeThePages() {
+        Path file = changedPdf(folder, forbiddenToTakeTheText(), pagesWithText(31));
+
+        assertRefused(check(PLENTY), file, ErrorCode.EXTRACTION_NOT_ALLOWED);
+    }
+
+    @Test
+    void thePagesAreCheckedBeforeTheText() {
+        Path file = pdf(folder, Collections.nCopies(31, nothing()).toArray(Drawing[]::new));
+
+        assertRefused(check(PLENTY), file, ErrorCode.TOO_MANY_PAGES);
+    }
+
+    @Test
+    void aFileThatIsNotOnTheDiskIsAFailureOfTheServerAndNotARefusal() {
+        Path missing = folder.resolve("missing.pdf");
+
+        assertThatThrownBy(() -> check(PLENTY).check(missing)).isInstanceOf(UncheckedIOException.class);
+    }
+
+    private UploadedFileCheck check(int maxSizeBytes) {
+        return new UploadedFileCheck(reader, maxSizeBytes, MAX_PAGES);
+    }
+
+    private static Change forbiddenToTakeTheText() {
+        AccessPermission rights = new AccessPermission();
+        rights.setCanExtractContent(false);
+        return protection("", rights);
+    }
+
+    private static void assertRefused(UploadedFileCheck check, Path file, ErrorCode reason) {
+        assertThatThrownBy(() -> check.check(file))
+                .isInstanceOfSatisfying(
+                        RefusalException.class,
+                        refusal -> assertThat(refusal.getErrorCode()).isEqualTo(reason));
+    }
+}

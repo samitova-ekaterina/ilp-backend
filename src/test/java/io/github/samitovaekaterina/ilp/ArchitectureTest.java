@@ -33,6 +33,7 @@ import io.github.samitovaekaterina.ilp.groups.model.LearningLink;
 import io.github.samitovaekaterina.ilp.groups.repository.LearningLinkRepository;
 import io.github.samitovaekaterina.ilp.groups.repository.StudyGroupRepository;
 import io.github.samitovaekaterina.ilp.groups.service.LearningLinks;
+import io.github.samitovaekaterina.ilp.materials.pdf.PdfBoxReader;
 import io.github.samitovaekaterina.ilp.moduleexample.WideRepository;
 import io.github.samitovaekaterina.ilp.moduleexample.model.ExampleMaterial;
 import io.github.samitovaekaterina.ilp.moduleexample.persistence.MarkedRepository;
@@ -294,6 +295,22 @@ class ArchitectureTest {
                 .isInstanceOf(AssertionError.class)
                 .hasMessageContaining("callsTheLibraryItself")
                 .hasMessageNotContaining(BodyValidator.class.getSimpleName() + ".");
+    }
+
+    @Test
+    void onlyThePdfBoxReaderKnowsTheLibraryOfPdf() {
+        onlyThePdfBoxReaderCallsTheLibraryOfPdf().check(CODE);
+    }
+
+    @Test
+    void theRuleOfTheLibraryOfPdfNamesAnotherClassThatCallsEitherPartOfIt() {
+        ArchRule rule = onlyThePdfBoxReaderCallsTheLibraryOfPdf();
+
+        assertThatThrownBy(() -> rule.check(MODULE_EXAMPLE))
+                .isInstanceOf(AssertionError.class)
+                .hasMessageContaining("countsThePagesByTheLibraryItself")
+                .hasMessageContaining("asksAFontOfTheLibrary")
+                .hasMessageNotContaining("<" + PdfBoxReader.class.getName());
     }
 
     @Test
@@ -592,6 +609,16 @@ class ArchitectureTest {
                 .should()
                 .dependOnClassesThat()
                 .resideInAPackage("com.networknt..");
+    }
+
+    // The classes inside the reader belong to it: they are what the library calls back.
+    private static ArchRule onlyThePdfBoxReaderCallsTheLibraryOfPdf() {
+        return noClasses()
+                .that()
+                .doNotBelongToAnyOf(PdfBoxReader.class)
+                .should()
+                .dependOnClassesThat()
+                .resideInAnyPackage("org.apache.pdfbox..", "org.apache.fontbox..");
     }
 
     private static ArchRule timeComesFromTheCommonClock() {

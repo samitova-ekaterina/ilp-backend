@@ -53,6 +53,8 @@ The prepared answers of these services are written in the test that uses them, n
 
 Fast tests of a service that needs tables use stand-ins held in memory instead of the database. `TestRegistration`, `TestSignIn`, `TestAttempts` and `TestGroups` assemble the real services on such stand-ins; `TestClock` is a clock that stands still until the test moves it; `CapturedLog` gives the lines a class writes to the log, as lines and not as the text of the console. `TestGroups` also gives a stand-in random source, so a test knows the codes of groups and invitations in advance.
 
+`TestPdfs` builds the PDF files of the tests in code, so a test knows the place, the font and the colour of everything on a page. No PDF of a textbook is kept for these tests.
+
 Mockito, which comes with the test starters of Spring Boot, is used in one place only: `SecurityConfigTest` gives the method of the configuration a stand-in `HttpSecurity`, a class of Spring Security that only a context of Spring assembles.
 
 ## Running
@@ -118,7 +120,7 @@ The rules of the module `materials`:
 - no repository deletes, neither by the name of a method (`delete...`, `remove...`) nor by a query with `DELETE` or `TRUNCATE`;
 - a repository method shows what it does: it has the text of its query, or its name begins with `find`, `count`, `exists` or `save`. A query called by its name, a query inside another annotation and a call by `@Procedure` break the rule, because what they do is written elsewhere. A repository is known by its package, by its parent or by the annotation `@RepositoryDefinition`.
 
-The library that reads JSON Schema is called only by `BodyValidator`; this rule is for the whole application. The package `moduleexample` among the tests is a small module that breaks these rules, the layers and the borders on purpose, and the tests expect every mistake to be named. The table classes of `tableexample` do the same for an inherited setter and for a class in another package; they lie outside the packages of the application, or its tests would look for their table. The rules do not see a deletion made past the repositories, by `EntityManager` or `JdbcTemplate`, or by a procedure of the database that a query calls.
+The library that reads JSON Schema is called only by `BodyValidator`, and the library that reads PDF only by `PdfBoxReader` and the classes inside it; these rules are for the whole application. The package `moduleexample` among the tests is a small module that breaks these rules, the layers and the borders on purpose, and the tests expect every mistake to be named. The table classes of `tableexample` do the same for an inherited setter and for a class in another package; they lie outside the packages of the application, or its tests would look for their table. The rules do not see a deletion made past the repositories, by `EntityManager` or `JdbcTemplate`, or by a procedure of the database that a query calls.
 
 A link between table classes is read only when it is asked for and has no cascade. This rule is for the whole application too, but `TableLinksTest` checks it and not `ArchitectureTest`: a link has several annotations of JPA and Hibernate that change its reading, and some of them are stronger than the word `LAZY`. So the test asks Hibernate how it understood each link. It needs no database. The table class `LinkedTable` in `tableexample` has a wrong link of each kind, and two more table classes have a wrong link in the key.
 

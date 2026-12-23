@@ -1,0 +1,20 @@
+package io.github.samitovaekaterina.ilp.materials.pdf;
+
+import java.nio.file.Path;
+import java.util.function.BooleanSupplier;
+
+/** Reads PDF files for the upload and for the parsing, so that neither of them knows the library behind it. */
+public interface PdfReader {
+
+    /**
+     * Counts the pages and looks for text on the first {@code pagesToSearch} of them. The search ends at the first page
+     * with text. Refuses a file that is damaged, needs a password or forbids taking its text with a {@link PdfException}.
+     */
+    PdfInspection inspect(Path file, int pagesToSearch);
+
+    /**
+     * Reads the whole document. Asks {@code timeIsLeft} after every page and stops with
+     * {@link ReadingTimeExceededException} when it is not. Refuses the same files as the inspection.
+     */
+    PdfDocument read(Path file, BooleanSupplier timeIsLeft);
+}

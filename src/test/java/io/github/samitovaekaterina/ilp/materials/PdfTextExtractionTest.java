@@ -2,28 +2,28 @@ package io.github.samitovaekaterina.ilp.materials;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import io.github.samitovaekaterina.ilp.materials.pdf.PdfBoxReader;
+import io.github.samitovaekaterina.ilp.materials.pdf.PdfLine;
 import java.io.IOException;
 import java.io.InputStream;
-import org.apache.pdfbox.Loader;
-import org.apache.pdfbox.pdmodel.PDDocument;
-import org.apache.pdfbox.text.PDFTextStripper;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 class PdfTextExtractionTest {
 
     @Test
-    void textInBothLanguagesIsReadFromThePdf() throws IOException {
-        byte[] pdf;
+    void textInBothLanguagesIsReadFromThePdf(@TempDir Path folder) throws IOException {
+        Path pdf = folder.resolve("two-languages.pdf");
         try (InputStream file = getClass().getResourceAsStream("/pdf/two-languages.pdf")) {
-            pdf = file.readAllBytes();
+            Files.copy(file, pdf);
         }
 
-        String text;
-        try (PDDocument document = Loader.loadPDF(pdf)) {
-            text = new PDFTextStripper().getText(document);
-        }
+        var pages = new PdfBoxReader().read(pdf, () -> true).pages();
 
-        assertThat(text)
+        assertThat(pages.getFirst().lines())
+                .extracting(PdfLine::text)
                 .contains("Exercise 1. Fill in the gaps.")
                 .contains("Упражнение 1. Вставьте пропущенные слова.");
     }

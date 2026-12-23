@@ -32,7 +32,8 @@ These rules apply to every request the server accepts. They are checked in code 
 | 403 | The role of the user has no right to do this, or a changing request came without the anti-forgery token |
 | 404 | There is no such address or item. Only a signed-in user gets this answer, see "Sign-in and access" |
 | 409 | The request contradicts the current state |
-| 415 | The type of the sent data is not supported |
+| 413 | The sent file is larger than allowed |
+| 415 | The type of the sent data is not supported, or the sent file is not a whole PDF |
 | 429 | Too many attempts in a row; the `Retry-After` header holds the number of seconds to wait |
 | 500 | An unexpected error on the server |
 
@@ -111,7 +112,15 @@ A refusal by a rule of the application has a name of its own:
 | 409 | `invitation.revoked` | The code belongs to an invitation the teacher has revoked, also when its time has passed as well |
 | 409 | `invitation.expired` | The code belongs to an invitation whose time has passed. The teacher can give a new one |
 | 409 | `invitation.own-group` | The teacher of a group sends the code of its own invitation: a teacher cannot join the own group |
+| 413 | `material.file-too-large` | The file of an upload is larger than the limit |
+| 415 | `material.unreadable-file` | The file of an upload is not a PDF or is damaged. A file is known by its content, not by its name or by the type the browser sends |
+| 400 | `material.password-protected` | The file of an upload opens only with a password |
+| 400 | `material.extraction-not-allowed` | The owner of the file forbids taking its text |
+| 400 | `material.too-many-pages` | The file has more pages than the limit |
+| 400 | `material.no-text-layer` | No page of the file has text, as in a scan. A file with text on some of its pages is accepted |
 | 429 | `auth.too-many-attempts` | Too many attempts in a row for one e-mail address: failed sign-ins, registrations with a taken address, requests for a letter, wrong current passwords in the settings or codes of invitations without joining. The `Retry-After` header holds the number of seconds until the next attempt is accepted |
+
+A file with several faults is answered with the first of them. They are checked in this order: the size, whether the file opens, the right to take its text, the number of pages, the text.
 
 A value that stands in no link is answered as invalid input: the field `value` with the reason `unknown`; a code that belongs to no invitation, the same way under the field `code`. A wrong current password in the settings is answered the same way, not as 401: the field `currentPassword` with the reason `incorrect`.
 

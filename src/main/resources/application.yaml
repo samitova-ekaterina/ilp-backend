@@ -101,6 +101,10 @@ ilp:
 springdoc:
   default-produces-media-type: application/json
 logging:
+  level:
+    # One damaged file makes this library write up to a million lines, some with words of the file.
+    org.apache.pdfbox: "off"
+    org.apache.fontbox: "off"
   pattern:
     correlation: "[%X{http.request.id:-}] "
 management:
