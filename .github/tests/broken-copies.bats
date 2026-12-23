@@ -1,57 +1,151 @@
 #!/usr/bin/env bats
-# The parts of the broken copies: together they try every copy once. A fake bats answers at once, so no copy is really tested here.
+# The script that tries the broken copies: how it deals them out to the machines and what it says when one of them is not caught.
+# No real script is broken here: a text that has changed must stop its own copy only, not these tests on every machine.
 
 setup() {
   load helpers
+  stage="$BATS_TEST_TMPDIR/stage"
   export REPORTS="$BATS_TEST_TMPDIR/reports"
-  mkdir -p "$REPORTS" "$BATS_TEST_TMPDIR/bin"
-  local file
-  for file in "$BATS_TEST_DIRNAME"/*.bats; do
-    echo "<testsuite name=\"$(basename "$file")\" tests=\"9\" failures=\"0\" errors=\"0\" skipped=\"0\" time=\"1\">"
-  done > "$REPORTS/report.xml"
+  mkdir -p "$REPORTS" "$stage/tests" "$stage/scripts" "$stage/workflows" "$BATS_TEST_TMPDIR/bin"
+  touch "$stage/tests/toy.bats" "$stage/scripts/RunSummary.java" "$stage/workflows/checks.yml" "$stage/workflows/send-logs.yml"
+  echo '<testsuite name="toy.bats" tests="9" failures="0" errors="0" skipped="0" time="1">' > "$REPORTS/report.xml"
   unset PART PARTS GITHUB_OUTPUT
 }
 
-# every_copy <ok or not ok>: the answer of the fake bats about every copy.
-every_copy() {
-  printf '#!/usr/bin/env bash\nprintf "1..1\\n%s 1 a test\\n"\n' "$1" > "$BATS_TEST_TMPDIR/bin/bats"
+# declared: the names of the copies in the list of the real script, in its order.
+declared() { sed -n 's/^breaks "\([^"]*\)" .*/\1/p' "$BATS_TEST_DIRNAME/broken-copies.sh"; }
+
+# real_list: the script with its own list; every copy is caught at once, and nothing is broken or tested.
+real_list() {
+  cat > "$BATS_TEST_TMPDIR/caught" << 'CAUGHT'
+try_copy() { ends "$1" caught; echo "Broken copy '$2': caught. Tests that failed on it: 1"; }
+CAUGHT
+  sed "/^# The list of the copies\.$/r $BATS_TEST_TMPDIR/caught" "$BATS_TEST_DIRNAME/broken-copies.sh" > "$stage/tests/broken-copies.sh"
+}
+
+# toy_list <end>...: a short list instead; the ends are caught, missed, closed, stopped, stale (no such text), double (two such texts), dead.
+toy_list() {
+  local number=0 end script list="$BATS_TEST_TMPDIR/list"
+  : > "$list"
+  : > "$stage/scripts/toy.sh"
+  for end in "$@"; do
+    number=$((number + 1))
+    script=toy.sh
+    case "$end" in
+      stale) ;;
+      double) printf 'line-%s.\nline-%s.\n' "$number" "$number" >> "$stage/scripts/toy.sh" ;;
+      dead) script=missing.sh ;;
+      *) echo "line-$number." >> "$stage/scripts/toy.sh" ;;
+    esac
+    echo "breaks 'copy $number' $script toy.bats 'line-$number.' '$end'" >> "$list"
+  done
+  awk -v list="$list" '/^# The end of the list\.$/ { skip = 0 } !skip { print } /^# The list of the copies\.$/ { while ((getline line < list) > 0) print line; skip = 1 }' \
+    "$BATS_TEST_DIRNAME/broken-copies.sh" > "$stage/tests/broken-copies.sh"
+  # The fake bats finds in the broken script what it has to answer.
+  cat > "$BATS_TEST_TMPDIR/bin/bats" << 'FAKE'
+#!/usr/bin/env bash
+case "$(grep -o -x -e caught -e missed -e closed -e stopped "$(dirname "$FIND_IMAGE")/toy.sh")" in
+  caught) printf '1..2\nok 1 one\nnot ok 2 two\n' ;;
+  missed) printf '1..2\nok 1 one\nok 2 two\n' ;;
+  closed) printf '1..1\nok 1 one\nnot ok 2 teardown_file failed\n' ;;
+  stopped) printf '1..2\nnot ok 1 one\n' ;;
+esac
+FAKE
   chmod +x "$BATS_TEST_TMPDIR/bin/bats"
 }
 
-# try <part> <parts>: the copies of one part.
-try() { run env "PART=$1" "PARTS=$2" "GITHUB_OUTPUT=$BATS_TEST_TMPDIR/output-$1" "PATH=$BATS_TEST_TMPDIR/bin:$PATH" bash "$BATS_TEST_DIRNAME/broken-copies.sh"; }
+# try [<part> <parts>]: the copies of one part, or all of them.
+try() {
+  local share=()
+  if [[ $# -gt 0 ]]; then share=("PART=$1" "PARTS=$2"); fi
+  rm -f "$BATS_TEST_TMPDIR/output"
+  run env "${share[@]}" "GITHUB_OUTPUT=$BATS_TEST_TMPDIR/output" "PATH=$BATS_TEST_TMPDIR/bin:$PATH" bash "$stage/tests/broken-copies.sh"
+}
 
 names() { sed -n "s/^Broken copy '\(.*\)': caught\. .*/\1/p" <<< "$output"; }
 
+@test "no two copies of the list have the same name" {
+  assert [ -n "$(declared)" ]
+  assert_equal "$(declared | sort | uniq -d)" ''
+}
+
 @test "the three parts together try every copy of the list once, and each says how many it has tried" {
-  local part all tried='' count=0
-  every_copy 'not ok'
-  # Every copy of the list starts with the word breaks at the beginning of its line.
-  all=$(sed -n 's/^breaks "\([^"]*\)" .*/\1/p' "$BATS_TEST_DIRNAME/broken-copies.sh" | sort)
+  local part all tried=''
+  real_list
+  all=$(declared | wc -l)
   for part in 1 2 3; do
     try "$part" 3
     assert_success
-    assert_line "This is the part $part of 3; the copies of all parts: $(wc -l <<< "$all")."
+    assert_line "This is the part $part of 3; the copies of all parts: $all."
     assert_line "Broken copies caught by the tests: $(names | wc -l) of $(names | wc -l)."
-    assert_equal "$(cat "$BATS_TEST_TMPDIR/output-$part")" "$(printf 'part=%s of 3\ncopies=%s\ncaught=%s\nunchecked=0' "$part" "$(names | wc -l)" "$(names | wc -l)")"
+    assert_equal "$(cat "$BATS_TEST_TMPDIR/output")" "$(printf 'part=%s of 3\ncopies=%s\ncaught=%s\nunchecked=0' "$part" "$(names | wc -l)" "$(names | wc -l)")"
     # No machine gets much more work than another one.
-    assert [ "$(($(names | wc -l) * 3 - $(wc -l <<< "$all")))" -lt 3 ]
+    assert [ "$(($(names | wc -l) * 3 - all))" -lt 3 ]
     tried+=$(names)$'\n'
-    count=$((count + $(names | wc -l)))
   done
-  assert_equal "$(sed '/^$/d' <<< "$tried" | sort)" "$all"
-  assert_equal "$count" "$(wc -l <<< "$all")"
+  assert_equal "$(sed '/^$/d' <<< "$tried" | sort)" "$(declared | sort)"
 }
 
-@test "a part fails when the tests miss one of its copies" {
-  every_copy ok
+@test "one copy that the tests miss fails its part, also when all the others are caught" {
+  toy_list caught missed caught caught
+  try 1 2
+  assert_success
+  try 2 2
+  assert_failure 1
+  assert_line "Broken copy 'copy 2': NOT CAUGHT, every test passed on it."
+  assert_line 'Broken copies caught by the tests: 1 of 2.'
+  assert_equal "$(cat "$BATS_TEST_TMPDIR/output")" $'part=2 of 2\ncopies=2\ncaught=1\nunchecked=0'
+}
+
+@test "a failure while the tests are closed is not a catch" {
+  toy_list caught closed
+  try
+  assert_failure 1
+  assert_line "Broken copy 'copy 2': NOT CAUGHT, every test passed on it."
+  assert_line 'Broken copies caught by the tests: 1 of 2.'
+}
+
+@test "one copy whose tests broke off fails its part and is counted as not checked, although a test failed on it" {
+  toy_list caught caught stopped
+  try
+  assert_failure 1
+  assert_line --partial "Broken copy 'copy 3': NOT CHECKED, its tests did not run to the end: 1 of 2 ran, 1 of them failed."
+  assert_line 'Broken copies caught by the tests: 2 of 3; not checked: 1.'
+  assert_equal "$(cat "$BATS_TEST_TMPDIR/output")" $'part=1 of 1\ncopies=3\ncaught=2\nunchecked=1'
+}
+
+@test "a copy whose own check broke off without a word is counted as not checked" {
+  toy_list caught dead
+  try
+  assert_failure 1
+  assert_line 'Broken copy number 2: NOT CHECKED, its check broke off.'
+  assert_line 'Broken copies caught by the tests: 1 of 2; not checked: 1.'
+}
+
+@test "a text that stands in the script twice is not broken: it is not known which place is meant" {
+  toy_list double caught
+  try
+  assert_failure 1
+  assert_line --partial "Broken copy 'copy 1': NOT CHECKED, the text to break is not found exactly once in toy.sh"
+  assert_line 'Broken copies caught by the tests: 1 of 2; not checked: 1.'
+}
+
+@test "a text that is not in the script any more stops its own copy only: the other parts are green, the rest of its part is tried" {
+  toy_list caught caught stale caught caught caught
+  for part in 1 2; do
+    try "$part" 3
+    assert_success
+    assert_line 'Broken copies caught by the tests: 2 of 2.'
+  done
   try 3 3
   assert_failure 1
-  assert_line --regexp '^Broken copies caught by the tests: 0 of [1-9][0-9]*\.$'
+  assert_line --partial "Broken copy 'copy 3': NOT CHECKED, the text to break is not found exactly once in toy.sh"
+  assert_line --partial "Broken copy 'copy 6': caught."
+  assert_line 'Broken copies caught by the tests: 1 of 2; not checked: 1.'
 }
 
 @test "a part that does not exist stops the step before any copy is tried" {
-  every_copy 'not ok'
+  toy_list caught
   for wrong in '0 3' '4 3' ' 3' '1 ' 'one 3' '1 three' '-1 3'; do
     try "${wrong% *}" "${wrong#* }"
     assert_failure 1

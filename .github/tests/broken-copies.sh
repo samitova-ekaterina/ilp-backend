@@ -103,6 +103,7 @@ try_copy() {
   fi
 }
 
+# The list of the copies.
 # The shared rules for the answers of the registry.
 rules="$tests/registry.bats $tests/find-image.bats $tests/publish-image.bats $tests/choose-image.bats $tests/move-develop-tag.bats"
 breaks "the old wide rule for a missing image" registry.sh "$rules" \
@@ -416,6 +417,7 @@ breaks "every tag starts the checks" checks.yml "$tests/workflow.bats" \
   "    tags: ['v*']" "    tags: ['v*', '**']"
 breaks "a version tag starts no checks" checks.yml "$tests/workflow.bats" \
   "    tags: ['v*']" ''
+# The end of the list.
 
 wait
 for ((number = 1; number <= copies; number++)); do
