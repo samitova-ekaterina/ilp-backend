@@ -23,7 +23,7 @@ import org.springframework.data.annotation.LastModifiedDate;
 
 /** Learns the present moment in the ways that pass the common clock by: the rule must name each of them. */
 // The old classes of dates are here on purpose: they are ways past the clock too.
-@SuppressWarnings("java:S2143")
+@SuppressWarnings({"java:S2143", "java:S3252"})
 public class TimePastTheClock {
 
     @CreationTimestamp
@@ -73,6 +73,14 @@ public class TimePastTheClock {
 
     public Calendar byACalendar() {
         return Calendar.getInstance();
+    }
+
+    public Calendar byACalendarThroughItsHeir() {
+        return GregorianCalendar.getInstance();
+    }
+
+    public Calendar byACalendarOfACountryThroughItsHeir() {
+        return GregorianCalendar.getInstance(Locale.ROOT);
     }
 
     public Calendar byANewCalendar() {

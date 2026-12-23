@@ -34,11 +34,6 @@ spring:
     open-in-view: false
     hibernate:
       ddl-auto: validate
-    properties:
-      hibernate:
-        type:
-          # Without it Hibernate takes Jackson 2, which another library brings, and the API works with Jackson 3.
-          json_format_mapper: org.hibernate.type.format.jackson.Jackson3JsonFormatMapper
   session:
     timeout: ${ilp.security.session-lifetime}
     jdbc:

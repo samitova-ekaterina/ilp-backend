@@ -10,9 +10,11 @@ import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.github.tomakehurst.wiremock.junit5.WireMockExtension;
+import java.math.BigDecimal;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -181,6 +183,28 @@ class BodyValidatorTest {
                 .hasMessageContaining("/body/parts minItems");
         validator.check(schemaOfParts(Map.of("type", "array", "minItems", 2, "maxItems", 5)), BodySection.BODY, value);
         assertThat(parsedSchemas()).hasSize(2);
+    }
+
+    @Test
+    void aFractionIsComparedWithALimitWithoutRounding() {
+        Map<String, Object> schema = schemaOfParts(Map.of("maximum", 1));
+
+        validator.check(schema, BodySection.BODY, Map.of("parts", new BigDecimal("0.99999999999999999")));
+
+        Map<String, Object> above = Map.of("parts", new BigDecimal("1.00000000000000001"));
+        assertThatThrownBy(() -> validator.check(schema, BodySection.BODY, above))
+                .isInstanceOf(InvalidBodyException.class)
+                .hasMessageContaining("/body/parts maximum");
+    }
+
+    @Test
+    void aSchemaWithANumberThatCanBeChangedIsRefused() {
+        Map<String, Object> schema = schemaOfParts(Map.of("minItems", new AtomicInteger(1)));
+        Map<String, Object> value = Map.of("parts", List.of("a"));
+
+        assertThatThrownBy(() -> validator.check(schema, BodySection.BODY, value))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("AtomicInteger");
     }
 
     private static Map<String, Object> schemaOfParts(Map<String, Object> limits) {

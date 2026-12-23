@@ -11,6 +11,7 @@ import java.util.Map;
 import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.NullSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.test.util.ReflectionTestUtils;
@@ -86,8 +87,25 @@ class MaterialsModelTest {
         assertRefused(
                 () -> SupportMaterial.missing(run, SupportKind.TEXT, null),
                 "A supporting material that was not found has no title");
-        assertThat(SupportMaterial.missing(run, SupportKind.TEXT, "Track 7").getTitle())
-                .isEqualTo("Track 7");
+    }
+
+    @ParameterizedTest
+    @EnumSource(SupportKind.class)
+    void aSupportingMaterialThatWasNotFoundKeepsItsKindAndItsTitle(SupportKind kind) {
+        SupportMaterial missing = SupportMaterial.missing(run, kind, "Track 7");
+
+        assertThat(missing.getKind()).isEqualTo(kind);
+        assertThat(missing.getTitle()).isEqualTo("Track 7");
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = SupportKind.class, names = "TEXT", mode = EnumSource.Mode.EXCLUDE)
+    void aLinkKeepsItsKindItsTitleAndItsAddress(SupportKind kind) {
+        SupportMaterial link = SupportMaterial.link(run, kind, "Track 7", "https://example.org/7", 1);
+
+        assertThat(link.getKind()).isEqualTo(kind);
+        assertThat(link.getTitle()).isEqualTo("Track 7");
+        assertThat(link.getAddress()).isEqualTo("https://example.org/7");
     }
 
     @ParameterizedTest

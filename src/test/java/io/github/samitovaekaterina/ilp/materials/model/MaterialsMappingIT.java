@@ -14,7 +14,9 @@ import io.github.samitovaekaterina.ilp.materials.repository.MaterialRepository;
 import io.github.samitovaekaterina.ilp.materials.repository.ParsingRunRepository;
 import io.github.samitovaekaterina.ilp.materials.repository.SupportMaterialRepository;
 import io.github.samitovaekaterina.ilp.materials.repository.TaskRepository;
+import jakarta.persistence.EntityManager;
 import jakarta.persistence.EntityManagerFactory;
+import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.HashMap;
 import java.util.List;
@@ -29,6 +31,8 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 /** Every save and every reading here is a transaction of its own, so what is read comes from the database. */
 class MaterialsMappingIT extends IntegrationTestBase {
@@ -45,6 +49,12 @@ class MaterialsMappingIT extends IntegrationTestBase {
 
     @Autowired
     private EntityManagerFactory entityManagerFactory;
+
+    @Autowired
+    private EntityManager entityManager;
+
+    @Autowired
+    private PlatformTransactionManager transactionManager;
 
     @Autowired
     private MaterialRepository materials;
@@ -89,7 +99,7 @@ class MaterialsMappingIT extends IntegrationTestBase {
 
     @Test
     void aTaskBodyIsWrittenAndReadWithoutLoss() {
-        Map<String, Object> anchor = new HashMap<>(Map.of("x", 0.1, "y", 1));
+        Map<String, Object> anchor = new HashMap<>(Map.of("x", new BigDecimal("0.99999999999999999"), "y", 1));
         // A key without a value is not the same as no key.
         anchor.put("note", null);
         Map<String, Object> body = Map.of(
@@ -117,6 +127,22 @@ class MaterialsMappingIT extends IntegrationTestBase {
                         .queryForObject(
                                 "SELECT body #>> '{parts,0,key,1}' FROM core.task WHERE id = ?", String.class, id))
                 .isEqualTo("a pair of boots");
+        assertThat(asOwner()
+                        .queryForObject(
+                                "SELECT body #>> '{parts,0,anchor,x}' FROM core.task WHERE id = ?", String.class, id))
+                .isEqualTo("0.99999999999999999");
+    }
+
+    @Test
+    void aTaskSavedAgainWithoutAChangeIsNotWrittenOnceMore() {
+        Map<String, Object> body = Map.of("whole", 5L, "share", 0.5, "power", new BigDecimal("1E+5"));
+        Task task = tasks.save(new Task(savedExercise(), 1, "She wears ____.", body, 3, 2));
+        // The number of the transaction that wrote the row last.
+        String writtenBy = stored("xmin::text", "task", task.getId());
+
+        tasks.save(task);
+
+        assertThat(stored("xmin::text", "task", task.getId())).isEqualTo(writtenBy);
     }
 
     @Test
@@ -418,7 +444,12 @@ class MaterialsMappingIT extends IntegrationTestBase {
         SupportMaterial text = readAnew(SupportMaterial.text(run, "Stephanie's Story", "Once upon a time...", 5));
         SupportMaterial link = readAnew(SupportMaterial.link(run, SupportKind.VIDEO, null, "https://video.test/1", 6));
         SupportMaterial missing = readAnew(SupportMaterial.missing(run, SupportKind.AUDIO, "Track 7"));
+        SupportMaterial audio =
+                readAnew(SupportMaterial.link(run, SupportKind.AUDIO, "Track 8", "https://audio.test/8", 7));
 
+        assertThat(audio.getKind()).isEqualTo(SupportKind.AUDIO);
+        assertThat(audio.getTitle()).isEqualTo("Track 8");
+        assertThat(audio.getAddress()).isEqualTo("https://audio.test/8");
         assertThat(text.getParsingRun()).isEqualTo(run);
         assertThat(text.getKind()).isEqualTo(SupportKind.TEXT);
         assertThat(text.getOrigin()).isEqualTo(SupportOrigin.DOCUMENT);
@@ -458,6 +489,24 @@ class MaterialsMappingIT extends IntegrationTestBase {
         assertThat(read).isEqualTo(saved).hasSameHashCodeAs(saved);
         assertThat(saved.isNew()).isFalse();
         assertThat(read.isNew()).isFalse();
+    }
+
+    @Test
+    void theStandInObjectOfALinkIsComparedWithoutLoadingTheRow() {
+        ParsingRun run = savedRun();
+        Exercise exercise = savedExerciseOf(run);
+        SupportMaterial text = supportMaterials.save(SupportMaterial.text(run, null, "Once upon a time...", 5));
+        ExerciseSupportMaterial saved = exerciseSupportMaterials.save(new ExerciseSupportMaterial(exercise, text));
+        ExerciseSupportMaterial fresh = new ExerciseSupportMaterial(exercise, text);
+
+        // Outside a transaction the row cannot be loaded, so a comparison that needs it would fail.
+        ExerciseSupportMaterial standIn = new TransactionTemplate(transactionManager)
+                .execute(status -> entityManager.getReference(ExerciseSupportMaterial.class, saved.getId()));
+
+        assertThat(standIn).isEqualTo(saved).hasSameHashCodeAs(saved).isNotEqualTo(fresh);
+        assertThat(saved).isEqualTo(standIn);
+        assertThat(fresh).isNotEqualTo(standIn);
+        assertThat(Hibernate.isInitialized(standIn)).isFalse();
     }
 
     @Test

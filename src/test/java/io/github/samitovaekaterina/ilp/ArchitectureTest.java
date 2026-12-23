@@ -1,6 +1,7 @@
 package io.github.samitovaekaterina.ilp;
 
 import static com.tngtech.archunit.core.domain.properties.CanBeAnnotated.Predicates.annotatedWith;
+import static com.tngtech.archunit.core.domain.properties.CanBeAnnotated.Predicates.metaAnnotatedWith;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.methods;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
@@ -34,6 +35,7 @@ import io.github.samitovaekaterina.ilp.groups.repository.StudyGroupRepository;
 import io.github.samitovaekaterina.ilp.groups.service.LearningLinks;
 import io.github.samitovaekaterina.ilp.moduleexample.WideRepository;
 import io.github.samitovaekaterina.ilp.moduleexample.model.ExampleMaterial;
+import io.github.samitovaekaterina.ilp.moduleexample.persistence.MarkedRepository;
 import io.github.samitovaekaterina.ilp.moduleexample.repository.ErasingRepository;
 import io.github.samitovaekaterina.ilp.moduleexample.repository.UpwardRepository;
 import io.github.samitovaekaterina.ilp.moduleexample.service.ReachesPastAService;
@@ -59,12 +61,15 @@ import jakarta.persistence.Entity;
 import jakarta.persistence.MappedSuperclass;
 import java.lang.annotation.Annotation;
 import java.time.Clock;
+import java.time.InstantSource;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Calendar;
 import java.util.Date;
 import java.util.GregorianCalendar;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
@@ -74,9 +79,12 @@ import org.hibernate.annotations.UpdateTimestamp;
 import org.junit.jupiter.api.Test;
 import org.springframework.data.annotation.CreatedDate;
 import org.springframework.data.annotation.LastModifiedDate;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.NativeQuery;
 import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.jpa.repository.query.Procedure;
 import org.springframework.data.repository.Repository;
+import org.springframework.data.repository.RepositoryDefinition;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
@@ -132,17 +140,21 @@ class ArchitectureTest {
     // A query without a text is made by the library from such a name, and only these names are used here.
     private static final Pattern READING_OR_SAVING_NAME = Pattern.compile("^(find|count|exists|save)");
 
+    // With one of these, also inside another mark, the library does not make the query from the name.
+    private static final List<Class<? extends Annotation>> NOT_MADE_OF_A_NAME =
+            List.of(Query.class, Modifying.class, Procedure.class);
+
     // The calls that answer with the present moment of the system though their name is not "now".
-    private static final Set<String> CLOCKS_OF_THE_SYSTEM = Set.of(
-            "java.time.Clock.system",
-            "java.time.Clock.systemUTC",
-            "java.time.Clock.systemDefaultZone",
-            "java.time.Clock.tickMillis",
-            "java.time.Clock.tickSeconds",
-            "java.time.Clock.tickMinutes",
-            "java.time.InstantSource.system",
-            "java.lang.System.currentTimeMillis",
-            "java.util.Calendar.getInstance");
+    // They are looked for with the heirs of the class: GregorianCalendar.getInstance() is the method of Calendar.
+    private static final Map<Class<?>, Set<String>> CLOCKS_OF_THE_SYSTEM = Map.of(
+            Clock.class,
+            Set.of("system", "systemUTC", "systemDefaultZone", "tickMillis", "tickSeconds", "tickMinutes"),
+            InstantSource.class,
+            Set.of("system"),
+            System.class,
+            Set.of("currentTimeMillis"),
+            Calendar.class,
+            Set.of("getInstance"));
 
     // With these on a field or on its getter a library or the database sets the moment, and a test cannot move it.
     private static final List<Class<? extends Annotation>> TIME_SET_BY_A_LIBRARY = List.of(
@@ -241,12 +253,17 @@ class ArchitectureTest {
                 .hasMessageContaining(WideRepository.class.getSimpleName() + " is not an interface with the one parent")
                 .hasMessageContaining(
                         UpwardRepository.class.getSimpleName() + " is not an interface with the one parent")
-                .hasMessageContaining(".deleteById(java.lang.Long) deletes rows")
+                .hasMessageContaining(ErasingRepository.class.getSimpleName() + ".deleteById(")
                 .hasMessageContaining(".removeByName(java.lang.String) deletes rows")
                 .hasMessageContaining(".clean(java.lang.String) deletes rows")
                 .hasMessageContaining(".empty() deletes rows")
                 .hasMessageContaining(".findAndSweep(java.lang.String) does not show what its query does")
+                .hasMessageContaining(".findAndErase(java.lang.String) does not show what its query does")
+                .hasMessageContaining(".findAndCall(java.lang.String) does not show what its query does")
                 .hasMessageContaining(".wipe(java.lang.String) does not show what its query does")
+                .hasMessageContaining(
+                        MarkedRepository.class.getSimpleName() + " is not an interface with the one parent")
+                .hasMessageContaining(MarkedRepository.class.getSimpleName() + ".deleteById(")
                 .hasMessageNotContaining(ErasingRepository.class.getSimpleName() + " is not")
                 .hasMessageNotContaining(".save(")
                 .hasMessageNotContaining(".findById(")
@@ -404,6 +421,8 @@ class ArchitectureTest {
                 .hasMessageContaining(".inMilliseconds()")
                 .hasMessageContaining(".asADate()")
                 .hasMessageContaining(".byACalendar()")
+                .hasMessageContaining(".byACalendarThroughItsHeir()")
+                .hasMessageContaining(".byACalendarOfACountryThroughItsHeir()")
                 .hasMessageContaining(".byANewCalendar()")
                 .hasMessageContaining(".byACalendarOfAZone()")
                 .hasMessageContaining(".byACalendarOfACountry()")
@@ -475,13 +494,14 @@ class ArchitectureTest {
         };
     }
 
-    // A repository is known by its package or by its parent, so one put into another package is seen too.
+    // A repository is known by its package, its parent or its mark, so one put into another package is seen too.
     private static ArchRule repositoriesDeleteNothing(String module) {
         return classes()
                 .that()
                 .resideInAPackage(module + ".repository..")
                 .or(JavaClass.Predicates.resideInAPackage(module + "..")
-                        .and(JavaClass.Predicates.assignableTo(Repository.class)))
+                        .and(JavaClass.Predicates.assignableTo(Repository.class)
+                                .or(metaAnnotatedWith(RepositoryDefinition.class))))
                 .should(haveTheOneParentAndNoDeletion());
     }
 
@@ -511,22 +531,21 @@ class ArchitectureTest {
     // The library deletes by the name of a method; a method with another name can do it by the text of its query.
     private static boolean deletes(JavaMethod method) {
         return DELETING_NAME.matcher(method.getName()).find()
-                || DELETING_QUERY.matcher(propertyOfTheQuery(method, "value")).find();
+                || DELETING_QUERY.matcher(textOfTheQuery(method)).find();
     }
 
-    // A query called by its name has its text elsewhere: with a class or in a file, which this test does not read.
+    // The text of a query must stand on the method itself: not behind a name, in another mark or in the database.
     private static boolean hidesItsQuery(JavaMethod method) {
-        String text = propertyOfTheQuery(method, "value");
-        return !propertyOfTheQuery(method, "name").isBlank()
-                || (text.isBlank()
-                        && !READING_OR_SAVING_NAME.matcher(method.getName()).find());
+        boolean madeOfItsName = READING_OR_SAVING_NAME.matcher(method.getName()).find()
+                && NOT_MADE_OF_A_NAME.stream().noneMatch(method::isMetaAnnotatedWith);
+        return textOfTheQuery(method).isBlank() && !madeOfItsName;
     }
 
-    private static String propertyOfTheQuery(JavaMethod method, String property) {
+    private static String textOfTheQuery(JavaMethod method) {
         return method.getAnnotations().stream()
                 .filter(annotation -> annotation.getRawType().isEquivalentTo(Query.class)
                         || annotation.getRawType().isEquivalentTo(NativeQuery.class))
-                .flatMap(annotation -> annotation.get(property).stream())
+                .flatMap(annotation -> annotation.get("value").stream())
                 .map(Object::toString)
                 .collect(Collectors.joining());
     }
@@ -600,7 +619,9 @@ class ArchitectureTest {
         return now
                 || newDate
                 || newCalendar
-                || CLOCKS_OF_THE_SYSTEM.contains(target.getOwner().getName() + "." + target.getName());
+                || CLOCKS_OF_THE_SYSTEM.entrySet().stream()
+                        .anyMatch(clock -> target.getOwner().isAssignableTo(clock.getKey())
+                                && clock.getValue().contains(target.getName()));
     }
 
     // A method with any of these marks is an address, and the API description lists its refusals.

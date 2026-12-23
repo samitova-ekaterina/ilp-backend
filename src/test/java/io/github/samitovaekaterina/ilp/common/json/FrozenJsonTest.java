@@ -3,18 +3,27 @@ package io.github.samitovaekaterina.ilp.common.json;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.math.BigDecimal;
+import java.math.BigInteger;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 class FrozenJsonTest {
 
     @Test
     void theCopyIsEqualToTheValueAndKeepsNulls() {
-        Map<String, Object> value = new HashMap<>(Map.of("text", "a", "number", 1, "share", 0.5, "yes", true));
+        Map<String, Object> value =
+                new HashMap<>(Map.of("text", "a", "number", 1, "share", new BigDecimal("0.5"), "yes", true));
         value.put("nothing", null);
         value.put("list", Arrays.asList("a", null, Map.of("deep", List.of(1))));
 
@@ -51,11 +60,59 @@ class FrozenJsonTest {
     }
 
     @Test
-    void aValueThatIsNotJsonIsRefused() {
-        Map<String, Object> value = Map.of("text", new StringBuilder("a"));
+    void aNumberTakesTheFormInWhichJsonIsReadBack() {
+        BigInteger huge = BigInteger.TWO.pow(63);
+        BigDecimal exact = new BigDecimal("0.99999999999999999");
 
-        assertThatThrownBy(() -> FrozenJson.copyOf(value))
+        assertThat(copyOf((byte) 5)).isEqualTo(5);
+        assertThat(copyOf((short) 5)).isEqualTo(5);
+        assertThat(copyOf(5L)).isEqualTo(5);
+        assertThat(copyOf(BigInteger.valueOf(5))).isEqualTo(5);
+        assertThat(copyOf(Integer.MIN_VALUE)).isEqualTo(Integer.MIN_VALUE);
+        assertThat(copyOf(Integer.MAX_VALUE + 1L)).isEqualTo(2_147_483_648L);
+        assertThat(copyOf(BigInteger.valueOf(Long.MAX_VALUE))).isEqualTo(Long.MAX_VALUE);
+        assertThat(copyOf(huge)).isEqualTo(huge);
+        assertThat(copyOf(0.1)).isEqualTo(new BigDecimal("0.1"));
+        assertThat(copyOf(0.1f)).isEqualTo(new BigDecimal("0.1"));
+        assertThat(copyOf(exact)).isEqualTo(exact);
+        assertThat(copyOf(new BigDecimal("1E+5"))).isEqualTo(100_000);
+        assertThat(copyOf(1.5e7)).isEqualTo(15_000_000);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"1E+999", "-1E+999", "1E-1000"})
+    void aNumberOfAThousandDigitsIsTheLongest(String longest) {
+        BigDecimal number = new BigDecimal(longest);
+        BigDecimal longer = number.scaleByPowerOfTen(number.scale() < 0 ? 1 : -1);
+
+        assertThat(copyOf(number)).isNotNull();
+        assertThatThrownBy(() -> copyOf(longer))
                 .isInstanceOf(IllegalArgumentException.class)
-                .hasMessageContaining("java.lang.StringBuilder");
+                .hasMessage("Not a number that can be read back: over 1000 digits");
+    }
+
+    @ParameterizedTest
+    @MethodSource("notJson")
+    void aValueThatIsNotJsonOrCanBeChangedIsRefused(Object value) {
+        assertThatThrownBy(() -> copyOf(value))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageStartingWith("Not a ");
+    }
+
+    private static Stream<Object> notJson() {
+        return Stream.of(
+                new StringBuilder("a"),
+                new AtomicInteger(1),
+                new AtomicLong(1),
+                Double.NaN,
+                Double.POSITIVE_INFINITY,
+                Float.NaN,
+                Map.of(1, "a number for a key"));
+    }
+
+    private static Object copyOf(Object value) {
+        return FrozenJson.copyOf(Map.of("list", List.of(value))).get("list") instanceof List<?> list
+                ? list.getFirst()
+                : null;
     }
 }

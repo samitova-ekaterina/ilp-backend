@@ -19,12 +19,16 @@ import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 import tools.jackson.core.type.TypeReference;
+import tools.jackson.databind.DeserializationFeature;
 import tools.jackson.databind.json.JsonMapper;
 
 /** What the classes read is compared with the rows themselves, so a new row of the catalogue breaks no test. */
 class CatalogueMappingIT extends IntegrationTestBase {
 
-    private static final JsonMapper JSON = JsonMapper.builder().build();
+    // As the JSON columns are read: with rounded fractions a loss would be on both sides and stay unseen.
+    private static final JsonMapper JSON = JsonMapper.builder()
+            .enable(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS)
+            .build();
 
     @Autowired
     private ExerciseTypeRepository exerciseTypes;

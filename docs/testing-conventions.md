@@ -115,7 +115,7 @@ The rules of the module `materials`:
 - a table class has no public setter and no public field that can change, not even an inherited one: a row changes only through a method named after an action. A table class is known by the package `model` or by its mark, such as `@Entity`;
 - a repository is an interface with the one parent `Repository`, so it has only the methods written in it;
 - no repository deletes, neither by the name of a method (`delete...`, `remove...`) nor by a query with `DELETE` or `TRUNCATE`;
-- a repository method shows what it does: it has the text of its query, or its name begins with `find`, `count`, `exists` or `save`. Queries called by a name are not used, because their text lies elsewhere.
+- a repository method shows what it does: it has the text of its query, or its name begins with `find`, `count`, `exists` or `save`. A query called by its name, a query inside another annotation and a call by `@Procedure` break the rule, because what they do is written elsewhere. A repository is known by its package, by its parent or by the annotation `@RepositoryDefinition`.
 
 The library that reads JSON Schema is called only by `BodyValidator`; this rule is for the whole application. The package `moduleexample` among the tests is a small module that breaks these rules, the layers and the borders on purpose, and the tests expect every mistake to be named. The table classes of `tableexample` do the same for an inherited setter and for a class in another package; they lie outside the packages of the application, or its tests would look for their table. The rules do not see a deletion made past the repositories, by `EntityManager` or `JdbcTemplate`, or by a procedure of the database that a query calls.
 

@@ -14,6 +14,7 @@ import jakarta.persistence.Table;
 import jakarta.persistence.Transient;
 import java.io.Serializable;
 import java.util.Objects;
+import org.hibernate.proxy.HibernateProxy;
 import org.springframework.data.domain.Persistable;
 
 /** An exercise that rests on a supporting material of the same run of parsing. */
@@ -89,20 +90,28 @@ public class ExerciseSupportMaterial implements Persistable<ExerciseSupportMater
         isNew = false;
     }
 
+    // Both methods are final as in BaseEntity: a stand-in object of Hibernate answers them without loading the row.
     @Override
-    public boolean equals(Object other) {
+    @SuppressWarnings("java:S8947")
+    public final boolean equals(Object other) {
         if (this == other) {
             return true;
         }
         // The key is known before saving, so only saved links are compared by it: a new one is equal only to itself.
         return other instanceof ExerciseSupportMaterial link
-                && !isNew()
-                && !link.isNew()
+                && hasRow(this)
+                && hasRow(link)
                 && getId().equals(link.getId());
     }
 
     @Override
-    public int hashCode() {
+    @SuppressWarnings("java:S8947")
+    public final int hashCode() {
         return getId().hashCode();
+    }
+
+    // Hibernate makes a stand-in object only for a row, and asking the object itself would load that row.
+    private static boolean hasRow(ExerciseSupportMaterial link) {
+        return link instanceof HibernateProxy || !link.isNew();
     }
 }

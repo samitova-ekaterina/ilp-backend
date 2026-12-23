@@ -30,6 +30,7 @@ import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.SingleConnectionDataSource;
 import tools.jackson.core.type.TypeReference;
+import tools.jackson.databind.DeserializationFeature;
 import tools.jackson.databind.json.JsonMapper;
 
 @Tag("integration")
@@ -88,6 +89,11 @@ class CatalogueTablesIT {
     private static final String MIGRATION = "db/changelog/migrations/0059_catalogue_and_recognition_words.sql";
 
     private static final String ENGLISH = "(SELECT id FROM core.language WHERE code = 'en')";
+
+    // As the JSON columns are read: a fraction is not rounded, so a value just past a limit does not pass.
+    private static final JsonMapper EXACT_JSON = JsonMapper.builder()
+            .enable(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS)
+            .build();
 
     private static JdbcTemplate owner;
 
@@ -275,8 +281,7 @@ class CatalogueTablesIT {
 
         assertThat(types)
                 .hasSize(34)
-                .allSatisfy(type -> assertThat(
-                                standard.validate(JsonMapper.shared().readTree((String) type.get("body_schema"))))
+                .allSatisfy(type -> assertThat(standard.validate(EXACT_JSON.readTree((String) type.get("body_schema"))))
                         .as("%s", type.get("code"))
                         .isEmpty());
     }
@@ -310,10 +315,10 @@ class CatalogueTablesIT {
                 core.task WHERE exercise_id NOT IN (SELECT id FROM core.exercise WHERE exercise_type_id IS NULL)""");
         assertChecked(values, "ANSWER_CONTENT", "core.answer");
         // The schemas of the type shown and of the type in the document are equal here, so the type itself is compared.
+        List<Long> adapted = idsOf("core.answer WHERE shown_as_exercise_type_id IS NOT NULL");
         assertThat(values)
-                .filteredOn(row -> row.get("section").equals("ANSWER_CONTENT")
-                        && idsOf("core.answer WHERE shown_as_exercise_type_id IS NOT NULL")
-                                .contains(row.get("id")))
+                .filteredOn(row -> row.get("section").equals("ANSWER_CONTENT"))
+                .filteredOn(row -> adapted.contains((Long) row.get("id")))
                 .extracting(row -> row.get("code"))
                 .containsExactly("gap_bank_typed");
         for (Map<String, Object> row : values) {
@@ -496,7 +501,7 @@ class CatalogueTablesIT {
     }
 
     private static Map<String, Object> asMap(Object json) {
-        return JsonMapper.shared().readValue((String) json, new TypeReference<>() {});
+        return EXACT_JSON.readValue((String) json, new TypeReference<>() {});
     }
 
     private static String word(String purpose, String phrase, String scale) {
