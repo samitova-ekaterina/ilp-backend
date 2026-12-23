@@ -242,6 +242,10 @@
       },
       "MaterialResponse" : {
         "properties" : {
+          "audience" : {
+            "description" : "Whom the material is for, students or self.",
+            "type" : "string"
+          },
           "id" : {
             "type" : "string"
           },
@@ -271,11 +275,15 @@
             "type" : "string"
           }
         },
-        "required" : [ "id", "level", "name", "pageCount", "sizeBytes", "status", "studyLanguage", "uploadedAt" ],
+        "required" : [ "audience", "id", "level", "name", "pageCount", "sizeBytes", "status", "studyLanguage", "uploadedAt" ],
         "type" : "object"
       },
       "MaterialUploadRequest" : {
         "properties" : {
+          "audience" : {
+            "description" : "Whom the material is for, students or self, and self when the field is not sent.",
+            "type" : "string"
+          },
           "file" : {
             "description" : "A PDF within the limits of an upload, and its name becomes the name of the material.",
             "format" : "binary",
@@ -2267,7 +2275,7 @@
     },
     "/api/v1/materials" : {
       "post" : {
-        "description" : "Saves a PDF as a material of the signed-in user. The answer comes before the material is parsed. The name of the material is the name of the file, cut to 100 characters.",
+        "description" : "Saves a PDF as a material of the signed-in user. Its name is the name of the file, cut to 100 characters. The answer comes before the material is parsed. Only teachers may upload for students, only learners for themselves. The first own material in a language opens an own course.",
         "operationId" : "upload",
         "parameters" : [ {
           "description" : "The anti-forgery token, the value of the XSRF-TOKEN cookie that the server has given.",

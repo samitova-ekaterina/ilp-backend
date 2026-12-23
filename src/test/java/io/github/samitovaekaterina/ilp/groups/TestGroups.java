@@ -2,12 +2,14 @@ package io.github.samitovaekaterina.ilp.groups;
 
 import io.github.samitovaekaterina.ilp.common.code.RandomCodes;
 import io.github.samitovaekaterina.ilp.common.time.TestClock;
+import io.github.samitovaekaterina.ilp.groups.model.Course;
 import io.github.samitovaekaterina.ilp.groups.model.GroupMembership;
 import io.github.samitovaekaterina.ilp.groups.model.Invitation;
 import io.github.samitovaekaterina.ilp.groups.model.LearningLink;
 import io.github.samitovaekaterina.ilp.groups.model.LearningLinkBreak;
 import io.github.samitovaekaterina.ilp.groups.model.LinkKind;
 import io.github.samitovaekaterina.ilp.groups.model.StudyGroup;
+import io.github.samitovaekaterina.ilp.groups.repository.CourseRepository;
 import io.github.samitovaekaterina.ilp.groups.repository.GroupMembershipRepository;
 import io.github.samitovaekaterina.ilp.groups.repository.InvitationRepository;
 import io.github.samitovaekaterina.ilp.groups.repository.LearningLinkBreakRepository;
@@ -20,6 +22,7 @@ import io.github.samitovaekaterina.ilp.groups.service.LearningLinks;
 import io.github.samitovaekaterina.ilp.groups.service.StudyGroups;
 import io.github.samitovaekaterina.ilp.groups.service.TeacherGroups;
 import io.github.samitovaekaterina.ilp.users.TestRegistration;
+import java.sql.SQLException;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -29,6 +32,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.random.RandomGenerator;
 import java.util.stream.Stream;
+import org.hibernate.exception.ConstraintViolationException;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.test.util.ReflectionTestUtils;
 
@@ -72,6 +76,9 @@ public final class TestGroups {
 
     public final List<LearningLinkBreak> savedBreaks = new ArrayList<>();
 
+    /** The courses given to the database, also those of an operation that failed: a stand-in takes nothing back. */
+    public final List<Course> savedCourses = new ArrayList<>();
+
     /** The numbers of the learning links whose rows were locked, in the order of the locks. */
     public final List<Long> lockedLinks = new ArrayList<>();
 
@@ -80,6 +87,9 @@ public final class TestGroups {
 
     /** Set by a test: the group is gone when its row is to be locked, as when the account of its teacher is removed. */
     public boolean theGroupIsGoneAtTheLock;
+
+    /** Set by a test: so many savings of an own link are refused because another request opens the course first. */
+    public int otherRequestsOpenTheOwnCourse;
 
     private long lastGroupId;
 
@@ -123,6 +133,7 @@ public final class TestGroups {
                 new Links(),
                 new Memberships(),
                 new Breaks(),
+                new Courses(),
                 registration.accounts(clock),
                 registration.learning(clock),
                 registration.languages(),
@@ -167,10 +178,15 @@ public final class TestGroups {
 
     /** A link with an own course that existed before the test: no teacher, in Russian, open. */
     public LearningLink selfDirectedLinkOf(long learnerId, String publicCode) {
-        LearningLink link = linkOf(learnerId, 0, publicCode, null);
-        ReflectionTestUtils.setField(link, "kind", LinkKind.SELF_DIRECTED);
-        ReflectionTestUtils.setField(link, "teacherUserId", null);
-        ReflectionTestUtils.setField(link, "studyLanguageId", TestRegistration.ID_OF_RUSSIAN);
+        return selfDirectedLinkOf(learnerId, TestRegistration.ID_OF_RUSSIAN, publicCode, null);
+    }
+
+    /** The same in the given language; open without an end. Its course has the number 1000. */
+    public LearningLink selfDirectedLinkOf(long learnerId, long languageId, String publicCode, Instant endedAt) {
+        LearningLink link = LearningLink.withOwnCourse(learnerId, 1000L, languageId, publicCode, NOW_OF_A_LINK);
+        ReflectionTestUtils.setField(link, "id", ++lastLinkId);
+        ReflectionTestUtils.setField(link, "endedAt", endedAt);
+        savedLinks.add(link);
         return link;
     }
 
@@ -325,14 +341,34 @@ public final class TestGroups {
         }
     }
 
+    /** A refusal of the database as the repositories pass it on, with the name of the broken rule. */
+    public static DataIntegrityViolationException refusedBy(String constraint) {
+        return new DataIntegrityViolationException(
+                "refused", new ConstraintViolationException("refused", new SQLException("refused"), constraint));
+    }
+
+    private final class Courses implements CourseRepository {
+
+        @Override
+        public Course save(Course course) {
+            ReflectionTestUtils.setField(course, "id", 500L + savedCourses.size());
+            savedCourses.add(course);
+            return course;
+        }
+    }
+
     private final class Links implements LearningLinkRepository {
 
         @Override
         public LearningLink save(LearningLink link) {
+            if (link.getKind() == LinkKind.SELF_DIRECTED) {
+                refuseASecondOpenOwnCourse(link);
+            }
             // What the database does: of the links of a learner with a teacher in a language one at most is open.
             boolean anotherIsOpen = savedLinks.stream()
                     .anyMatch(other -> other.getEndedAt() == null
                             && other.getLearnerUserId().equals(link.getLearnerUserId())
+                            && link.getTeacherUserId() != null
                             && link.getTeacherUserId().equals(other.getTeacherUserId())
                             && other.getStudyLanguageId().equals(link.getStudyLanguageId()));
             if (anotherIsOpen) {
@@ -359,6 +395,28 @@ public final class TestGroups {
                             .thenComparing(LearningLink::getId, Comparator.<Long>reverseOrder()))
                     .map(LearningLink::getId)
                     .toList();
+        }
+
+        private void refuseASecondOpenOwnCourse(LearningLink link) {
+            if (otherRequestsOpenTheOwnCourse > 0) {
+                otherRequestsOpenTheOwnCourse--;
+                // The course of the other request is seen only after its last refusal of this one.
+                if (otherRequestsOpenTheOwnCourse == 0) {
+                    selfDirectedLinkOf(link.getLearnerUserId(), link.getStudyLanguageId(), "TTTTTTTTTT", null);
+                }
+                throw refusedBy("uq_learning_link__open_self_directed");
+            }
+        }
+
+        @Override
+        public Optional<Long> findIdOfTheOpenOwnCourse(Long learnerId, Long languageId) {
+            return savedLinks.stream()
+                    .filter(link -> link.getKind() == LinkKind.SELF_DIRECTED
+                            && link.getLearnerUserId().equals(learnerId)
+                            && link.getStudyLanguageId().equals(languageId)
+                            && link.getEndedAt() == null)
+                    .map(LearningLink::getCourseId)
+                    .findFirst();
         }
 
         @Override

@@ -16,6 +16,13 @@ import io.github.samitovaekaterina.ilp.common.error.InvalidInputException;
 import io.github.samitovaekaterina.ilp.common.error.InvalidInputException.Violation;
 import io.github.samitovaekaterina.ilp.common.error.RefusalException;
 import io.github.samitovaekaterina.ilp.common.log.CapturedLog;
+import io.github.samitovaekaterina.ilp.common.security.Role;
+import io.github.samitovaekaterina.ilp.common.security.SignedInUser;
+import io.github.samitovaekaterina.ilp.groups.TestGroups;
+import io.github.samitovaekaterina.ilp.groups.model.Course;
+import io.github.samitovaekaterina.ilp.groups.model.DecisionMode;
+import io.github.samitovaekaterina.ilp.groups.model.LearningLink;
+import io.github.samitovaekaterina.ilp.groups.model.LinkKind;
 import io.github.samitovaekaterina.ilp.materials.TestMaterials;
 import io.github.samitovaekaterina.ilp.materials.model.Material;
 import io.github.samitovaekaterina.ilp.materials.model.MaterialFile;
@@ -27,6 +34,7 @@ import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Set;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -36,10 +44,14 @@ import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.core.io.ByteArrayResource;
 import org.springframework.core.io.FileSystemResource;
 import org.springframework.core.io.Resource;
+import org.springframework.dao.DataIntegrityViolationException;
 
 class MaterialUploadTest {
 
-    private static final long ANNA = 5;
+    private static final long ID_OF_ANNA = 5;
+
+    private static final SignedInUser ANNA =
+            new SignedInUser(ID_OF_ANNA, "anna@example.com", Set.of(Role.LEARNER, Role.TEACHER));
 
     private static final RuntimeException REFUSED_BY_THE_DATABASE = new IllegalStateException("The row is refused");
 
@@ -69,7 +81,7 @@ class MaterialUploadTest {
 
         Material saved = materials.savedMaterials.getFirst();
         String key = materials.storedFiles.keySet().iterator().next();
-        assertThat(saved.getOwnerUserId()).isEqualTo(ANNA);
+        assertThat(saved.getOwnerUserId()).isEqualTo(ID_OF_ANNA);
         assertThat(saved.getName()).isEqualTo("Unit 5");
         assertThat(saved.getFile()).isEqualTo(new MaterialFile(key, lesson.length, 2, true));
         assertThat(saved.getCefrLevelId()).isEqualTo(ID_OF_B1);
@@ -81,7 +93,7 @@ class MaterialUploadTest {
         assertThat(materials.storedFiles.get(key)).isEqualTo(lesson);
         assertThat(answer)
                 .isEqualTo(new OwnMaterial(
-                        saved.getPublicCode(), "Unit 5", "B1", "en", "processing", lesson.length, 2, NOW));
+                        saved.getPublicCode(), "Unit 5", "B1", "en", "students", "processing", lesson.length, 2, NOW));
         assertThat(workingFolder).isEmptyDirectory();
     }
 
@@ -111,12 +123,130 @@ class MaterialUploadTest {
     }
 
     @Test
+    void theFirstMaterialForOneselfOpensAnOwnCourseWithALinkWithoutATeacher() {
+        try (CapturedLog log = CapturedLog.of(MaterialUpload.class)) {
+            OwnMaterial answer = upload.upload(ANNA, formFor("self"));
+
+            Course course = materials.groups.savedCourses.getFirst();
+            LearningLink link = materials.groups.savedLinks.getFirst();
+            assertThat(course.getName()).isEqualTo("English");
+            assertThat(course.getOwnerUserId()).isEqualTo(ID_OF_ANNA);
+            assertThat(course.getCreatedAt()).isEqualTo(materials.groups.clock.instant());
+            assertThat(link.getKind()).isEqualTo(LinkKind.SELF_DIRECTED);
+            assertThat(link.getLearnerUserId()).isEqualTo(ID_OF_ANNA);
+            assertThat(link.getTeacherUserId()).isNull();
+            assertThat(link.getCourseId()).isEqualTo(course.getId());
+            assertThat(link.getStudyLanguageId()).isEqualTo(ID_OF_ENGLISH);
+            assertThat(link.getStartedAt()).isEqualTo(course.getCreatedAt());
+            assertThat(link.getEndedAt()).isNull();
+            assertThat(link.getPublicCode()).hasSize(10);
+            assertThat(List.of(
+                            link.getLevelDecisionMode(), link.getAdaptationDecisionMode(), link.getQueueDecisionMode()))
+                    .containsOnly(DecisionMode.SYSTEM);
+            assertThat(materials.savedMaterials.getFirst().getCourseId()).isEqualTo(course.getId());
+            assertThat(answer.audience()).isEqualTo("self");
+            assertThat(log.lines()).containsExactly("INFO course-create: user 5");
+        }
+    }
+
+    @Test
+    void theNextMaterialForOneselfInTheLanguageGoesIntoTheSameCourse() {
+        upload.upload(ANNA, formFor("self"));
+
+        try (CapturedLog log = CapturedLog.of(MaterialUpload.class)) {
+            upload.upload(ANNA, formFor("self"));
+
+            assertThat(log.lines()).isEmpty();
+        }
+        assertThat(materials.groups.savedCourses).hasSize(1);
+        assertThat(materials.groups.savedLinks).hasSize(1);
+        assertThat(materials.savedMaterials)
+                .extracting(Material::getCourseId)
+                .containsExactly(
+                        materials.groups.savedCourses.getFirst().getId(),
+                        materials.groups.savedCourses.getFirst().getId());
+    }
+
+    @Test
+    void aCourseOfAnotherLearnerInAnotherLanguageOrOfAnEndedLinkIsNotTaken() {
+        materials.groups.selfDirectedLinkOf(ID_OF_ANNA + 1, ID_OF_ENGLISH, "AAAAAAAAAA", null);
+        materials.groups.selfDirectedLinkOf(ID_OF_ANNA, ID_OF_ENGLISH + 1, "BBBBBBBBBB", null);
+        materials.groups.selfDirectedLinkOf(ID_OF_ANNA, ID_OF_ENGLISH, "CCCCCCCCCC", NOW);
+
+        upload.upload(ANNA, formFor("self"));
+
+        assertThat(materials.savedMaterials.getFirst().getCourseId())
+                .isEqualTo(materials.groups.savedCourses.getFirst().getId());
+    }
+
+    @Test
+    void aFormThatDoesNotSayWhomTheMaterialIsForMeansTheUserAlone() {
+        assertThat(upload.upload(ANNA, formFor(null)).audience()).isEqualTo("self");
+    }
+
+    @ParameterizedTest
+    @CsvSource({"students, LEARNER", "self, TEACHER", ", TEACHER"})
+    void anAudienceTheRolesDoNotAllowIsRefusedBeforeTheFileIsLookedAt(String audience, Role onlyRole) {
+        SignedInUser user = new SignedInUser(ID_OF_ANNA, "anna@example.com", Set.of(onlyRole));
+        NewMaterial form = new NewMaterial(
+                new UploadedFile("Unit 5.pdf", new ByteArrayResource("no pdf".getBytes())), "B1", "en", audience, true);
+
+        assertRefused(user, form, ErrorCode.FORBIDDEN);
+        assertNothingIsKept();
+    }
+
+    @ParameterizedTest
+    @CsvSource({"students, TEACHER", "self, LEARNER"})
+    void oneRoleIsEnoughForItsAudience(String audience, Role onlyRole) {
+        SignedInUser user = new SignedInUser(ID_OF_ANNA, "anna@example.com", Set.of(onlyRole));
+
+        assertThat(upload.upload(user, formFor(audience)).audience()).isEqualTo(audience);
+    }
+
+    @Test
+    void whenAnotherRequestOpensTheCourseFirstTheSameFileGoesIntoThatCourse() {
+        materials.groups.otherRequestsOpenTheOwnCourse = 1;
+
+        try (CapturedLog log = CapturedLog.of(MaterialUpload.class)) {
+            upload.upload(ANNA, formFor("self"));
+
+            // The other request writes the event: this one has created no course that stays.
+            assertThat(log.lines()).isEmpty();
+        }
+        assertThat(materials.savedMaterials).hasSize(1);
+        assertThat(materials.savedMaterials.getFirst().getCourseId()).isEqualTo(1000L);
+        assertThat(materials.storedFiles).hasSize(1);
+    }
+
+    @Test
+    void theOperationIsRepeatedOnceAndNotWithoutEnd() {
+        materials.groups.otherRequestsOpenTheOwnCourse = 2;
+
+        assertThatThrownBy(() -> upload.upload(ANNA, formFor("self")))
+                .isInstanceOf(DataIntegrityViolationException.class);
+
+        assertThat(materials.groups.otherRequestsOpenTheOwnCourse).isZero();
+        assertNothingIsKept();
+    }
+
+    @Test
+    void aRefusalOfAnotherRuleOfTheDatabaseIsNotRepeated() {
+        materials.theRowIsRefusedWith = TestGroups.refusedBy("uq_material__public_code");
+
+        assertThatThrownBy(() -> upload.upload(ANNA, formFor("students"))).isSameAs(materials.theRowIsRefusedWith);
+
+        assertThat(materials.steps).containsExactly("a file is stored", "the time is read", "a file is deleted");
+        assertNothingIsKept();
+    }
+
+    @Test
     void everyFaultOfTheFormIsNamedInOneAnswerAndNothingIsKept() {
         assertFaults(
-                new NewMaterial(null, null, null, false),
+                new NewMaterial(null, null, null, "friends", false),
                 new Violation("file", "missing"),
                 new Violation("level", "not-blank"),
                 new Violation("studyLanguage", "not-blank"),
+                new Violation("audience", "unknown"),
                 new Violation("rightsConfirmed", "assert-true"));
     }
 
@@ -135,7 +265,8 @@ class MaterialUploadTest {
     })
     void aWordThatIsNotInItsListIsNamedAsUnknown(String level, String language, String field) {
         assertFaults(
-                new NewMaterial(new UploadedFile("Unit 5.pdf", new ByteArrayResource(lesson)), level, language, true),
+                new NewMaterial(
+                        new UploadedFile("Unit 5.pdf", new ByteArrayResource(lesson)), level, language, "self", true),
                 new Violation(field, "unknown"));
     }
 
@@ -143,7 +274,8 @@ class MaterialUploadTest {
     @CsvSource({"' ', en, level", "B1, '', studyLanguage"})
     void aWordOfSpacesOnlyIsNamedAsNotFilledIn(String level, String language, String field) {
         assertFaults(
-                new NewMaterial(new UploadedFile("Unit 5.pdf", new ByteArrayResource(lesson)), level, language, true),
+                new NewMaterial(
+                        new UploadedFile("Unit 5.pdf", new ByteArrayResource(lesson)), level, language, "self", true),
                 new Violation(field, "not-blank"));
     }
 
@@ -161,7 +293,11 @@ class MaterialUploadTest {
     void theFormIsCheckedBeforeTheFile() {
         assertFaults(
                 new NewMaterial(
-                        new UploadedFile("Unit 5.pdf", new ByteArrayResource("no pdf".getBytes())), "B1", "en", false),
+                        new UploadedFile("Unit 5.pdf", new ByteArrayResource("no pdf".getBytes())),
+                        "B1",
+                        "en",
+                        "self",
+                        false),
                 new Violation("rightsConfirmed", "assert-true"));
     }
 
@@ -229,7 +365,11 @@ class MaterialUploadTest {
     }
 
     private void assertRefused(NewMaterial form, ErrorCode reason) {
-        assertThatThrownBy(() -> upload.upload(ANNA, form))
+        assertRefused(ANNA, form, reason);
+    }
+
+    private void assertRefused(SignedInUser user, NewMaterial form, ErrorCode reason) {
+        assertThatThrownBy(() -> upload.upload(user, form))
                 .isInstanceOfSatisfying(
                         RefusalException.class,
                         refusal -> assertThat(refusal.getErrorCode()).isEqualTo(reason));
@@ -243,11 +383,17 @@ class MaterialUploadTest {
     }
 
     private static NewMaterial form(String fileName, byte[] content) {
-        return new NewMaterial(new UploadedFile(fileName, new ByteArrayResource(content)), "B1", "en", true);
+        return new NewMaterial(
+                new UploadedFile(fileName, new ByteArrayResource(content)), "B1", "en", "students", true);
+    }
+
+    private NewMaterial formFor(String audience) {
+        return new NewMaterial(
+                new UploadedFile("Unit 5.pdf", new ByteArrayResource(lesson)), "B1", "en", audience, true);
     }
 
     private static NewMaterial form(Resource content) {
-        return new NewMaterial(new UploadedFile("Unit 5.pdf", content), "B1", "en", true);
+        return new NewMaterial(new UploadedFile("Unit 5.pdf", content), "B1", "en", "students", true);
     }
 
     // A form refused before the file is looked at makes no folder at all.

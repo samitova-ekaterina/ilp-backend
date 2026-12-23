@@ -17,6 +17,7 @@ import java.util.ArrayList;
 import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.dao.DataIntegrityViolationException;
 
 class LearningLinksTest {
 
@@ -165,5 +166,15 @@ class LearningLinksTest {
                 .isInstanceOfSatisfying(
                         RefusalException.class,
                         refusal -> assertThat(refusal.getErrorCode()).isEqualTo(ErrorCode.NOT_FOUND));
+    }
+
+    @Test
+    void onlyTheRuleOfOneOpenOwnCourseMeansThatAnotherRequestHasOpenedIt() {
+        assertThat(LearningLinks.isOpenedByAnotherRequest(TestGroups.refusedBy("uq_learning_link__open_self_directed")))
+                .isTrue();
+        assertThat(LearningLinks.isOpenedByAnotherRequest(TestGroups.refusedBy("uq_learning_link__open_triple")))
+                .isFalse();
+        assertThat(LearningLinks.isOpenedByAnotherRequest(new DataIntegrityViolationException("refused")))
+                .isFalse();
     }
 }

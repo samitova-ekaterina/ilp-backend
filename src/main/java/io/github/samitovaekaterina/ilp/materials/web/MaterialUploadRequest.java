@@ -15,6 +15,9 @@ public record MaterialUploadRequest(
         @Schema(description = "The code of a language from the list of languages of materials.")
         String studyLanguage,
 
+        @Schema(description = "Whom the material is for, students or self, and self when the field is not sent.")
+        String audience,
+
         @Schema(description = "Must be true, the user confirms the right to upload the file.")
         String rightsConfirmed) {
 

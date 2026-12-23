@@ -369,6 +369,10 @@ class ArchitectureTest {
         assertThatThrownBy(() -> rule.check(EXAMPLE))
                 .isInstanceOf(AssertionError.class)
                 .hasMessageContaining("changeWithoutTheLock")
+                .hasMessageContaining("changeByItsOwnAnswerWithoutTheLock")
+                .hasMessageContaining("changeByAStaticMethodWithoutTheLock")
+                .hasMessageContaining("changeSeveralByAStaticMethodWithoutTheLock")
+                .hasMessageNotContaining("createWithoutALock")
                 .hasMessageNotContaining("changeUnderTheLock");
     }
 
@@ -742,7 +746,7 @@ class ArchitectureTest {
             public void check(JavaMethod method, ConditionEvents events) {
                 boolean changes = usesOf(method).stream()
                         .anyMatch(use ->
-                                use.owner().isEquivalentTo(row) && !use.name().matches(READING));
+                                use.owner().isEquivalentTo(row) && !use.name().matches(READING) && !creates(use));
                 if (!changes) {
                     return;
                 }
@@ -758,6 +762,16 @@ class ArchitectureTest {
                 }
             }
         };
+    }
+
+    // A new row has no lock to take: a static method that is given no row can only create one.
+    private static boolean creates(Use use) {
+        return use.owner().getMethods().stream()
+                .filter(method -> method.getName().equals(use.name()))
+                .allMatch(method -> method.getModifiers().contains(JavaModifier.STATIC)
+                        && method.getParameterTypes().stream()
+                                .flatMap(type -> type.getAllInvolvedRawTypes().stream())
+                                .noneMatch(type -> type.equals(use.owner())));
     }
 
     // Which row is locked the rule cannot see: that is checked by the tests with the database.

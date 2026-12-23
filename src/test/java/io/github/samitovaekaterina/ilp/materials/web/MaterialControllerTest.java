@@ -57,7 +57,7 @@ class MaterialControllerTest {
         assertThat(answer.getStatusCode()).isEqualTo(HttpStatus.CREATED);
         assertThat(answer.getHeaders().getLocation()).isEqualTo(URI.create("/api/v1/materials/" + id));
         assertThat(answer.getBody())
-                .isEqualTo(new MaterialResponse(id, "Unit 5", "B1", "en", "processing", lesson.length, 1, NOW));
+                .isEqualTo(new MaterialResponse(id, "Unit 5", "B1", "en", "self", "processing", lesson.length, 1, NOW));
         assertThat(materials.savedMaterials.getFirst().getOwnerUserId()).isEqualTo(5L);
     }
 
@@ -75,7 +75,7 @@ class MaterialControllerTest {
 
     @Test
     void aFormWithoutAFileIsAnsweredAsAFaultOfTheForm() {
-        MaterialUploadRequest form = new MaterialUploadRequest(null, "B1", "en", "true");
+        MaterialUploadRequest form = new MaterialUploadRequest(null, "B1", "en", null, "true");
 
         InvalidInputException refusal =
                 catchThrowableOfType(InvalidInputException.class, () -> controller.upload(form, ANNA));
@@ -98,6 +98,10 @@ class MaterialControllerTest {
 
     private static MaterialUploadRequest form(byte[] content, String rightsConfirmed) {
         return new MaterialUploadRequest(
-                new MockMultipartFile("file", "Unit 5.pdf", "application/pdf", content), "B1", "en", rightsConfirmed);
+                new MockMultipartFile("file", "Unit 5.pdf", "application/pdf", content),
+                "B1",
+                "en",
+                null,
+                rightsConfirmed);
     }
 }

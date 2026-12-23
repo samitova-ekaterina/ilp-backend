@@ -11,6 +11,9 @@ public record MaterialResponse(
         String level,
         String studyLanguage,
 
+        @Schema(description = "Whom the material is for, students or self.")
+        String audience,
+
         @Schema(description = "One of the words processing, parsed, text_not_extracted and not_parsed.")
         String status,
 
@@ -24,6 +27,7 @@ public record MaterialResponse(
                 material.name(),
                 material.level(),
                 material.studyLanguage(),
+                material.audience(),
                 material.status(),
                 material.sizeBytes(),
                 material.pageCount(),

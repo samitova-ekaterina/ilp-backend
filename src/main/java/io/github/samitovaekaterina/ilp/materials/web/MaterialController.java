@@ -51,16 +51,19 @@ public class MaterialController {
     })
     @Operation(
             summary = "Upload a material",
-            description = "Saves a PDF as a material of the signed-in user. The answer comes before the material is "
-                    + "parsed. The name of the material is the name of the file, cut to 100 characters.")
+            description = "Saves a PDF as a material of the signed-in user. Its name is the name of the file, cut to "
+                    + "100 characters. The answer comes before the material is parsed. Only teachers may upload for "
+                    + "students, only learners for themselves. The first own material in a language opens an own "
+                    + "course.")
     public ResponseEntity<MaterialResponse> upload(
             @ModelAttribute MaterialUploadRequest form, Authentication authentication) {
         OwnMaterial material = materialUpload.upload(
-                SignedInUser.from(authentication).id(),
+                SignedInUser.from(authentication),
                 new NewMaterial(
                         uploaded(form.file()),
                         form.level(),
                         form.studyLanguage(),
+                        form.audience(),
                         Boolean.parseBoolean(form.rightsConfirmed())));
         return ResponseEntity.created(URI.create(ADDRESS + "/" + material.id())).body(MaterialResponse.from(material));
     }

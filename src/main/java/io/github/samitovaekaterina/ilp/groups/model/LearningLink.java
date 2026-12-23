@@ -24,6 +24,10 @@ public class LearningLink extends BaseEntity {
     @Column(name = "teacher_user_id")
     private Long teacherUserId;
 
+    // Only a link without a teacher has a course; the database keeps the two together.
+    @Column(name = "course_id")
+    private Long courseId;
+
     @Column(name = "study_language_id", nullable = false)
     private Long studyLanguageId;
 
@@ -53,21 +57,40 @@ public class LearningLink extends BaseEntity {
 
     protected LearningLink() {}
 
+    private LearningLink(
+            LinkKind kind,
+            Long learnerUserId,
+            Long studyLanguageId,
+            String publicCode,
+            Instant startedAt,
+            DecisionMode everyChange) {
+        this.kind = kind;
+        this.learnerUserId = learnerUserId;
+        this.studyLanguageId = studyLanguageId;
+        this.publicCode = publicCode;
+        this.startedAt = startedAt;
+        this.levelDecisionMode = everyChange;
+        this.adaptationDecisionMode = everyChange;
+        this.queueDecisionMode = everyChange;
+    }
+
     /**
      * Creates a link of a learner with a teacher. The user decides its changes, and the system changes nothing alone.
      */
     public static LearningLink withTeacher(
             Long learnerUserId, Long teacherUserId, Long studyLanguageId, String publicCode, Instant startedAt) {
-        LearningLink link = new LearningLink();
-        link.kind = LinkKind.WITH_TEACHER;
-        link.learnerUserId = learnerUserId;
+        LearningLink link = new LearningLink(
+                LinkKind.WITH_TEACHER, learnerUserId, studyLanguageId, publicCode, startedAt, DecisionMode.SELF);
         link.teacherUserId = teacherUserId;
-        link.studyLanguageId = studyLanguageId;
-        link.publicCode = publicCode;
-        link.startedAt = startedAt;
-        link.levelDecisionMode = DecisionMode.SELF;
-        link.adaptationDecisionMode = DecisionMode.SELF;
-        link.queueDecisionMode = DecisionMode.SELF;
+        return link;
+    }
+
+    /** Creates a link of a learner with an own course. The system decides its changes, because no teacher does. */
+    public static LearningLink withOwnCourse(
+            Long learnerUserId, Long courseId, Long studyLanguageId, String publicCode, Instant startedAt) {
+        LearningLink link = new LearningLink(
+                LinkKind.SELF_DIRECTED, learnerUserId, studyLanguageId, publicCode, startedAt, DecisionMode.SYSTEM);
+        link.courseId = courseId;
         return link;
     }
 
@@ -81,6 +104,10 @@ public class LearningLink extends BaseEntity {
 
     public Long getTeacherUserId() {
         return teacherUserId;
+    }
+
+    public Long getCourseId() {
+        return courseId;
     }
 
     public Long getStudyLanguageId() {

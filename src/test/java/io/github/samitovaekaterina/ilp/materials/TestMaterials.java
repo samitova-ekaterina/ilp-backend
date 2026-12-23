@@ -2,6 +2,7 @@ package io.github.samitovaekaterina.ilp.materials;
 
 import io.github.samitovaekaterina.ilp.common.code.RandomCodes;
 import io.github.samitovaekaterina.ilp.common.time.TestClock;
+import io.github.samitovaekaterina.ilp.groups.TestGroups;
 import io.github.samitovaekaterina.ilp.materials.model.Material;
 import io.github.samitovaekaterina.ilp.materials.pdf.PdfBoxReader;
 import io.github.samitovaekaterina.ilp.materials.repository.MaterialRepository;
@@ -49,6 +50,9 @@ public final class TestMaterials {
 
     public final TestClock clock = new TestClock(NOW);
 
+    /** The learning links and the own courses. */
+    public final TestGroups groups = new TestGroups();
+
     public final List<Material> savedMaterials = new ArrayList<>();
 
     /** The stored files by their keys, in the order of storing. */
@@ -89,7 +93,7 @@ public final class TestMaterials {
                 new LanguageService(languages),
                 new UploadedFileCheck(new PdfBoxReader(), LARGEST_FILE, MOST_PAGES),
                 new Files(),
-                new Materials(new Rows(), new RandomCodes(new Random(1)), events::add, clock),
+                new Materials(new Rows(), groups.learningLinks(), new RandomCodes(new Random(1)), events::add, clock),
                 settings);
     }
 

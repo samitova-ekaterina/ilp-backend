@@ -100,7 +100,15 @@ class MaterialUploadIT extends IntegrationTestBase {
         assertThat(material.fieldNames())
                 .toIterable()
                 .containsExactlyInAnyOrder(
-                        "id", "name", "level", "studyLanguage", "status", "sizeBytes", "pageCount", "uploadedAt");
+                        "id",
+                        "name",
+                        "level",
+                        "studyLanguage",
+                        "audience",
+                        "status",
+                        "sizeBytes",
+                        "pageCount",
+                        "uploadedAt");
         assertThat(material.path("name").asText()).isEqualTo("Глагол to be");
         assertThat(material.path("level").asText()).isEqualTo("B1");
         assertThat(material.path("studyLanguage").asText()).isEqualTo("en");

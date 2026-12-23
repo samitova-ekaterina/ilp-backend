@@ -1,8 +1,13 @@
 package io.github.samitovaekaterina.ilp.materials.service;
 
+import io.github.samitovaekaterina.ilp.common.error.ErrorCode;
 import io.github.samitovaekaterina.ilp.common.error.InvalidInputException;
 import io.github.samitovaekaterina.ilp.common.error.InvalidInputException.Violation;
+import io.github.samitovaekaterina.ilp.common.error.RefusalException;
 import io.github.samitovaekaterina.ilp.common.log.EventLog;
+import io.github.samitovaekaterina.ilp.common.security.Role;
+import io.github.samitovaekaterina.ilp.common.security.SignedInUser;
+import io.github.samitovaekaterina.ilp.groups.service.LearningLinks;
 import io.github.samitovaekaterina.ilp.materials.model.Material;
 import io.github.samitovaekaterina.ilp.materials.model.MaterialFile;
 import io.github.samitovaekaterina.ilp.reference.service.CefrLevelInfo;
@@ -18,18 +23,22 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Function;
+import java.util.function.Supplier;
 import org.springframework.core.io.FileSystemResource;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 
 /** Turns an uploaded file into a material: checks the form and the file, then saves the file and the row. */
 @Service
 public class MaterialUpload {
 
+    static final String COURSE_CREATE = "course-create";
     static final String ORPHAN_FILE = "orphan-file";
 
     static final String FILE = "file";
     static final String LEVEL = "level";
     static final String STUDY_LANGUAGE = "studyLanguage";
+    static final String AUDIENCE = "audience";
     static final String RIGHTS_CONFIRMED = "rightsConfirmed";
 
     // The names of the reasons are the ones the check of a form gives: the front end has one text for each.
@@ -70,11 +79,11 @@ public class MaterialUpload {
 
     /**
      * Saves an uploaded file as a material of the user that waits for parsing. Refuses with every fault of the form in
-     * one answer. Then refuses a file that cannot become a material. A refused upload leaves neither a row nor a file.
-     * When the row cannot be saved, the stored file is deleted. A file that cannot be deleted is written to the event
-     * log with its key.
+     * one answer. Then refuses an audience the roles of the user do not allow, and a file that cannot become a material.
+     * A refused upload leaves neither a row nor a file. A stored file whose row cannot be saved is deleted. A file that
+     * stays and an own course just created are written to the event log.
      */
-    public OwnMaterial upload(Long userId, NewMaterial form) {
+    public OwnMaterial upload(SignedInUser user, NewMaterial form) {
         List<Violation> faults = new ArrayList<>();
         String name = nameOf(form.file(), faults);
         CefrLevelInfo level = chosen(LEVEL, form.level(), cefrLevelService.findAll(), CefrLevelInfo::name, faults);
@@ -84,28 +93,60 @@ public class MaterialUpload {
                 languageService.findStudyLanguages(),
                 StudyLanguage::code,
                 faults);
+        // A form of a user who only learns has no such field: there is nothing to choose.
+        Audience audience = form.audience() == null
+                ? Audience.SELF
+                : Audience.of(form.audience()).orElse(null);
+        if (audience == null) {
+            faults.add(new Violation(AUDIENCE, UNKNOWN));
+        }
         if (!form.rightsConfirmed()) {
             faults.add(new Violation(RIGHTS_CONFIRMED, ASSERT_TRUE));
         }
         if (!faults.isEmpty()) {
             throw new InvalidInputException(faults);
         }
+        if (!user.roles().contains(audience == Audience.STUDENTS ? Role.TEACHER : Role.LEARNER)) {
+            throw new RefusalException(ErrorCode.FORBIDDEN);
+        }
         try (TemporaryCopy copy = TemporaryCopy.of(form.file().content(), workingFolder)) {
             CheckedFile checked = fileCheck.check(copy.path());
             String key = storage.put(FileKind.MATERIAL, new FileSystemResource(copy.path()));
             // Every file that passed the check has text on one of its pages at least.
             MaterialFile file = new MaterialFile(key, checked.sizeBytes(), checked.pageCount(), true);
-            Material saved = savedOrTheFileDeleted(userId, name, file, language, level);
-            return ownMaterial(saved, language, level);
+            SavedMaterial saved = savedOrTheFileDeleted(user.id(), name, file, language, level, audience);
+            // After the operation: a course that was not saved does not get into the log.
+            if (saved.courseCreated()) {
+                EVENTS.event(COURSE_CREATE, user.id());
+            }
+            return ownMaterial(saved.material(), language, level, audience);
         }
     }
 
-    private Material savedOrTheFileDeleted(
-            Long userId, String name, MaterialFile file, StudyLanguage language, CefrLevelInfo level) {
+    private SavedMaterial savedOrTheFileDeleted(
+            Long userId,
+            String name,
+            MaterialFile file,
+            StudyLanguage language,
+            CefrLevelInfo level,
+            Audience audience) {
         try {
-            return materials.save(userId, name, file, language.id(), level.id());
+            return savedAlsoBesideAnotherFirstUpload(
+                    () -> materials.save(userId, name, file, language, level, audience));
         } catch (RuntimeException e) {
             deleteStored(file.location());
+            throw e;
+        }
+    }
+
+    // Two first uploads at once: the other one has just opened the course, and a new operation finds it.
+    private static SavedMaterial savedAlsoBesideAnotherFirstUpload(Supplier<SavedMaterial> operation) {
+        try {
+            return operation.get();
+        } catch (DataIntegrityViolationException e) {
+            if (LearningLinks.isOpenedByAnotherRequest(e)) {
+                return operation.get();
+            }
             throw e;
         }
     }
@@ -155,12 +196,14 @@ public class MaterialUpload {
                 });
     }
 
-    private static OwnMaterial ownMaterial(Material material, StudyLanguage language, CefrLevelInfo level) {
+    private static OwnMaterial ownMaterial(
+            Material material, StudyLanguage language, CefrLevelInfo level, Audience audience) {
         return new OwnMaterial(
                 material.getPublicCode(),
                 material.getName(),
                 level.name(),
                 language.code(),
+                audience.getWord(),
                 material.getProcessingStatus().getWord(),
                 material.getFile().sizeBytes(),
                 material.getFile().pageCount(),

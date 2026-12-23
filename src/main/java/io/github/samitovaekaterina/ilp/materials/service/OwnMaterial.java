@@ -8,6 +8,7 @@ public record OwnMaterial(
         String name,
         String level,
         String studyLanguage,
+        String audience,
         String status,
         int sizeBytes,
         int pageCount,
