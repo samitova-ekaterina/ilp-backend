@@ -13,6 +13,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import io.github.samitovaekaterina.ilp.common.error.ErrorCode;
 import io.github.samitovaekaterina.ilp.common.error.RefusalException;
 import io.github.samitovaekaterina.ilp.materials.pdf.PdfBoxReader;
+import io.github.samitovaekaterina.ilp.materials.pdf.PdfDocument;
+import io.github.samitovaekaterina.ilp.materials.pdf.PdfInspection;
 import io.github.samitovaekaterina.ilp.materials.pdf.PdfReader;
 import io.github.samitovaekaterina.ilp.materials.pdf.TestPdfs.Change;
 import io.github.samitovaekaterina.ilp.materials.pdf.TestPdfs.Drawing;
@@ -20,8 +22,11 @@ import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.List;
+import java.util.function.BooleanSupplier;
 import org.apache.pdfbox.pdmodel.encryption.AccessPermission;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -110,6 +115,27 @@ class UploadedFileCheckTest {
     }
 
     // Each file below has two faults: the answer names the one that is checked first.
+
+    @Test
+    void textIsLookedForOnNoMorePagesThanAFileMayHave() throws IOException {
+        List<Integer> pagesToSearch = new ArrayList<>();
+        PdfReader reader = new PdfReader() {
+            @Override
+            public PdfInspection inspect(Path file, int most) {
+                pagesToSearch.add(most);
+                return new PdfInspection(1, true);
+            }
+
+            @Override
+            public PdfDocument read(Path file, BooleanSupplier timeIsLeft) {
+                throw new AssertionError("The check reads no whole document");
+            }
+        };
+
+        new UploadedFileCheck(reader, 100, 7).check(Files.writeString(folder.resolve("lesson.pdf"), "a PDF"));
+
+        assertThat(pagesToSearch).containsExactly(7);
+    }
 
     @Test
     void theSizeIsCheckedBeforeTheFileIsOpened() throws IOException {

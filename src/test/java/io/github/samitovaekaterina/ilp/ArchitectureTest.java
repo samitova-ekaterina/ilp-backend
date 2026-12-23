@@ -34,6 +34,7 @@ import io.github.samitovaekaterina.ilp.groups.repository.LearningLinkRepository;
 import io.github.samitovaekaterina.ilp.groups.repository.StudyGroupRepository;
 import io.github.samitovaekaterina.ilp.groups.service.LearningLinks;
 import io.github.samitovaekaterina.ilp.materials.pdf.PdfBoxReader;
+import io.github.samitovaekaterina.ilp.materials.pdf.TestPdfs;
 import io.github.samitovaekaterina.ilp.moduleexample.WideRepository;
 import io.github.samitovaekaterina.ilp.moduleexample.model.ExampleMaterial;
 import io.github.samitovaekaterina.ilp.moduleexample.persistence.MarkedRepository;
@@ -64,6 +65,7 @@ import jakarta.persistence.Entity;
 import jakarta.persistence.MappedSuperclass;
 import java.lang.annotation.Annotation;
 import java.time.Clock;
+import java.time.Instant;
 import java.time.InstantSource;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -311,6 +313,11 @@ class ArchitectureTest {
                 .hasMessageContaining("countsThePagesByTheLibraryItself")
                 .hasMessageContaining("asksAFontOfTheLibrary")
                 .hasMessageNotContaining("<" + PdfBoxReader.class.getName());
+        // A neighbour of the reader in the same package gets no leave either.
+        JavaClasses neighbour = new ClassFileImporter().importClasses(TestPdfs.class);
+        assertThatThrownBy(() -> rule.check(neighbour))
+                .isInstanceOf(AssertionError.class)
+                .hasMessageContaining(TestPdfs.class.getSimpleName());
     }
 
     @Test
@@ -372,6 +379,9 @@ class ArchitectureTest {
                 .hasMessageContaining("changeByItsOwnAnswerWithoutTheLock")
                 .hasMessageContaining("changeByAStaticMethodWithoutTheLock")
                 .hasMessageContaining("changeSeveralByAStaticMethodWithoutTheLock")
+                .hasMessageContaining("changeByAMethodOfTheParentWithoutTheLock")
+                .hasMessageContaining("changeAnythingByAStaticMethodWithoutTheLock")
+                .hasMessageNotContaining("createWithEveryPlainValueWithoutALock")
                 .hasMessageNotContaining("createWithoutALock")
                 .hasMessageNotContaining("changeUnderTheLock");
     }
@@ -764,14 +774,24 @@ class ArchitectureTest {
         };
     }
 
-    // A new row has no lock to take: a static method that is given no row can only create one.
+    // A new row has no lock to take: a static method of the row that is given only plain values can but create one.
     private static boolean creates(Use use) {
-        return use.owner().getMethods().stream()
+        List<JavaMethod> named = use.owner().getMethods().stream()
                 .filter(method -> method.getName().equals(use.name()))
-                .allMatch(method -> method.getModifiers().contains(JavaModifier.STATIC)
-                        && method.getParameterTypes().stream()
-                                .flatMap(type -> type.getAllInvolvedRawTypes().stream())
-                                .noneMatch(type -> type.equals(use.owner())));
+                .toList();
+        // None is named when the method comes from a parent of the row: whatever it does, it does to a row that exists.
+        return !named.isEmpty()
+                && named.stream()
+                        .allMatch(method -> method.getModifiers().contains(JavaModifier.STATIC)
+                                && method.getRawParameterTypes().stream().allMatch(ArchitectureTest::isAPlainValue));
+    }
+
+    private static boolean isAPlainValue(JavaClass type) {
+        return type.isPrimitive()
+                || type.isEnum()
+                || type.isAssignableTo(Number.class)
+                || type.isEquivalentTo(String.class)
+                || type.isEquivalentTo(Instant.class);
     }
 
     // Which row is locked the rule cannot see: that is checked by the tests with the database.

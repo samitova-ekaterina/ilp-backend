@@ -302,6 +302,7 @@
             "type" : "string"
           }
         },
+        "required" : [ "file", "level", "rightsConfirmed", "studyLanguage" ],
         "type" : "object"
       },
       "MeResponse" : {
@@ -2380,7 +2381,7 @@
                 }
               }
             },
-            "description" : "material.file-too-large: The file is larger than allowed.",
+            "description" : "material.file-too-large: The file, or the form it is sent in, is larger than allowed.",
             "headers" : {
               "X-Request-Id" : {
                 "description" : "The number the server gave to this request.",

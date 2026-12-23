@@ -1,6 +1,8 @@
 package io.github.samitovaekaterina.ilp.oneplaceexample;
 
+import java.time.Instant;
 import java.util.List;
+import java.util.concurrent.TimeUnit;
 
 /** The one place that may change an example row: one of its changes keeps the rule, the other forgets the lock. */
 public class ExampleOnePlace {
@@ -18,6 +20,18 @@ public class ExampleOnePlace {
     // A new row is not in the database yet, so there is nothing to lock.
     public ExampleRow createWithoutALock(String name) {
         return ExampleRow.named(name);
+    }
+
+    public ExampleRow createWithEveryPlainValueWithoutALock(Instant moment) {
+        return ExampleRow.ofEveryPlainValue(1, 2L, "new", moment, TimeUnit.DAYS);
+    }
+
+    public void changeByAMethodOfTheParentWithoutTheLock(long id) {
+        rows.findById(id).touch();
+    }
+
+    public void changeAnythingByAStaticMethodWithoutTheLock(long id) {
+        ExampleRow.clear(rows.findById(id));
     }
 
     public ExampleRow changeByItsOwnAnswerWithoutTheLock(long id) {

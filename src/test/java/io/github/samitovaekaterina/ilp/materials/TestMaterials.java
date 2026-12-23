@@ -31,6 +31,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Random;
+import java.util.function.Consumer;
 import org.springframework.core.io.Resource;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.util.unit.DataSize;
@@ -63,6 +64,9 @@ public final class TestMaterials {
 
     /** The steps that leave a trace, in their order: a file is stored, the time is read, a file is deleted. */
     public final List<String> steps = new ArrayList<>();
+
+    /** Set by a test: what happens to the copy of the file right after it is stored. */
+    public Consumer<Path> atTheStoring = copy -> {};
 
     /** Set by a test: the database refuses the row. */
     public RuntimeException theRowIsRefusedWith;
@@ -133,6 +137,7 @@ public final class TestMaterials {
             String key = kind.newKey();
             try {
                 storedFiles.put(key, content.getContentAsByteArray());
+                atTheStoring.accept(content.getFilePath());
             } catch (IOException e) {
                 throw new UncheckedIOException(e);
             }

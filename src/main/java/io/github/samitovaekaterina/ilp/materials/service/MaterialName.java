@@ -18,8 +18,7 @@ final class MaterialName {
     /** Returns the name without folders, the extension and control characters, cut to the length of a name. */
     static String of(String fileName) {
         String withoutFolders = FOLDERS.matcher(fileName).replaceFirst("");
-        String withoutExtension = EXTENSION.matcher(withoutFolders).replaceFirst("");
-        return DisplayName.shortened(
-                CONTROL_CHARACTERS.matcher(withoutExtension).replaceAll(""));
+        String visible = CONTROL_CHARACTERS.matcher(withoutFolders).replaceAll("");
+        return DisplayName.shortened(EXTENSION.matcher(visible).replaceFirst(""));
     }
 }

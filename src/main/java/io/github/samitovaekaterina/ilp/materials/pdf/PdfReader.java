@@ -14,7 +14,8 @@ public interface PdfReader {
 
     /**
      * Reads the whole document. Asks {@code timeIsLeft} after every page and stops with
-     * {@link ReadingTimeExceededException} when it is not. Refuses the same files as the inspection.
+     * {@link ReadingTimeExceededException} when it is not. Refuses the same files as the inspection. Refuses
+     * also a fault on a page that the inspection did not reach.
      */
     PdfDocument read(Path file, BooleanSupplier timeIsLeft);
 }

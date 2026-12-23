@@ -31,6 +31,7 @@ class MaterialNameTest {
     @Test
     void controlCharactersAreLeftOut() {
         assertThat(MaterialName.of("Un\u0000it\n \u00075\u009F.pdf")).isEqualTo("Unit 5");
+        assertThat(MaterialName.of("Unit 5.p\u0000df\u0001")).isEqualTo("Unit 5");
     }
 
     @Test

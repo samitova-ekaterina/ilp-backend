@@ -10,6 +10,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import io.github.samitovaekaterina.ilp.AntiForgery;
 import io.github.samitovaekaterina.ilp.IntegrationTestBase;
 import io.github.samitovaekaterina.ilp.TestUsers;
+import io.github.samitovaekaterina.ilp.storage.StorageSettings;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.net.URI;
@@ -21,6 +22,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.Arrays;
+import java.util.List;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -49,6 +51,9 @@ class UploadThroughTheServerIT extends IntegrationTestBase {
     @Autowired
     private MockMvc mockMvc;
 
+    @Autowired
+    private StorageSettings storage;
+
     @LocalServerPort
     private int port;
 
@@ -66,8 +71,16 @@ class UploadThroughTheServerIT extends IntegrationTestBase {
     }
 
     @AfterEach
-    void removeTheUsersWithTheirMaterials() {
+    void removeTheUsersWithTheirMaterialsAndFiles() throws IOException {
+        List<String> files = asOwner()
+                .queryForList(
+                        "SELECT file_location FROM core.material WHERE owner_user_id = ?",
+                        String.class,
+                        users.idOf("anna"));
         users.removeAll();
+        for (String file : files) {
+            Files.delete(Path.of(storage.disk().folder()).resolve(file));
+        }
     }
 
     @Test
@@ -92,6 +105,14 @@ class UploadThroughTheServerIT extends IntegrationTestBase {
 
         assertRefusedAsTooLarge(answer);
         assertWrittenToTheLog("material.file-too-large", output);
+    }
+
+    @Test
+    void aFileOverTheLimitWithoutTheAntiForgeryTokenIsRefusedForTheToken() throws Exception {
+        HttpResponse<String> answer = send(form("Unit 5.pdf", lessonOf(LARGEST + 1)), false);
+
+        assertThat(answer.statusCode()).isEqualTo(403);
+        assertThat(JSON.readTree(answer.body()).path("code").asText()).isEqualTo("auth.csrf");
     }
 
     @Test
@@ -172,14 +193,20 @@ class UploadThroughTheServerIT extends IntegrationTestBase {
     }
 
     private HttpResponse<String> send(byte[] body) throws Exception {
+        return send(body, true);
+    }
+
+    private HttpResponse<String> send(byte[] body, boolean withTheToken) throws Exception {
         try (HttpClient client = HttpClient.newHttpClient()) {
-            HttpRequest request = HttpRequest.newBuilder(URI.create("http://localhost:" + port + "/api/v1/materials"))
+            HttpRequest.Builder request = HttpRequest.newBuilder(
+                            URI.create("http://localhost:" + port + "/api/v1/materials"))
                     .header("Content-Type", "multipart/form-data; boundary=" + BOUNDARY)
                     .header("Cookie", "SESSION=" + session + "; " + AntiForgery.COOKIE + "=token")
-                    .header(AntiForgery.HEADER, "token")
-                    .POST(HttpRequest.BodyPublishers.ofByteArray(body))
-                    .build();
-            return client.send(request, HttpResponse.BodyHandlers.ofString());
+                    .POST(HttpRequest.BodyPublishers.ofByteArray(body));
+            if (withTheToken) {
+                request.header(AntiForgery.HEADER, "token");
+            }
+            return client.send(request.build(), HttpResponse.BodyHandlers.ofString());
         }
     }
 }

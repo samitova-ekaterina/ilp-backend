@@ -5,10 +5,12 @@ import static io.github.samitovaekaterina.ilp.materials.pdf.TestPdfs.text;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.jayway.jsonpath.JsonPath;
 import io.github.samitovaekaterina.ilp.AntiForgery;
 import io.github.samitovaekaterina.ilp.IntegrationTestBase;
 import io.github.samitovaekaterina.ilp.TestLocks;
@@ -21,6 +23,7 @@ import io.github.samitovaekaterina.ilp.materials.service.UploadedFile;
 import io.github.samitovaekaterina.ilp.storage.StorageSettings;
 import jakarta.servlet.http.Cookie;
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
@@ -115,6 +118,58 @@ class MaterialAudienceIT extends IntegrationTestBase {
                 .containsEntry("owner_user_id", users.idOf("anna"))
                 .containsEntry("materials", 2L);
         assertThat(coursesOf("anna")).isEqualTo(1);
+    }
+
+    @Test
+    void anOwnCourseInAnotherLanguageAnEndedOneAndALinkWithATeacherAreNotTaken() throws Exception {
+        Cookie anna = users.learner("anna");
+        Cookie boris = users.teacher("boris");
+        upload(anna, "self").andExpect(status().isCreated());
+        Long ended = courseOfTheLastMaterialOf("anna");
+        // No request ends such a link or gives a second language of materials yet, so the rows are changed here.
+        asOwner().update("UPDATE core.learning_link SET ended_at = now() WHERE course_id = ?", ended);
+
+        upload(anna, "self").andExpect(status().isCreated());
+        Long inAnotherLanguage = courseOfTheLastMaterialOf("anna");
+        assertThat(inAnotherLanguage).isNotEqualTo(ended);
+        asOwner()
+                .update(
+                        "UPDATE core.learning_link SET study_language_id ="
+                                + " (SELECT id FROM core.language WHERE code = 'ru') WHERE course_id = ?",
+                        inAnotherLanguage);
+        linkWithATeacher(boris, anna);
+
+        upload(anna, "self").andExpect(status().isCreated());
+        Long third = courseOfTheLastMaterialOf("anna");
+        assertThat(third).isNotNull().isNotIn(ended, inAnotherLanguage);
+        // Now the learner has both links in one language, and the one with the teacher has no course.
+        upload(anna, "self").andExpect(status().isCreated());
+        assertThat(courseOfTheLastMaterialOf("anna")).isEqualTo(third);
+        assertThat(coursesOf("anna")).isEqualTo(3);
+    }
+
+    private Long courseOfTheLastMaterialOf(String user) {
+        return asOwner()
+                .queryForObject(
+                        "SELECT course_id FROM core.material WHERE owner_user_id = ? ORDER BY id DESC LIMIT 1",
+                        Long.class,
+                        users.idOf(user));
+    }
+
+    private void linkWithATeacher(Cookie teacher, Cookie learner) throws Exception {
+        String group = users.send(
+                        post("/api/v1/groups"),
+                        teacher,
+                        Map.of("name", "Evening group", "studyLanguage", "en", "displayName", "Boris"))
+                .andExpect(status().isCreated())
+                .andReturn()
+                .getResponse()
+                .getContentAsString(StandardCharsets.UTF_8);
+        users.send(
+                        post("/api/v1/memberships"),
+                        learner,
+                        Map.of("code", JsonPath.<String>read(group, "$.invitation.code"), "displayName", "Anna"))
+                .andExpect(status().isCreated());
     }
 
     @Test

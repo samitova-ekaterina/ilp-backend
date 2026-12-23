@@ -1,10 +1,12 @@
 package io.github.samitovaekaterina.ilp.materials.pdf;
 
+import static io.github.samitovaekaterina.ilp.materials.pdf.TestPdfs.PAGE;
 import static io.github.samitovaekaterina.ilp.materials.pdf.TestPdfs.actualText;
 import static io.github.samitovaekaterina.ilp.materials.pdf.TestPdfs.changedPdf;
 import static io.github.samitovaekaterina.ilp.materials.pdf.TestPdfs.font;
 import static io.github.samitovaekaterina.ilp.materials.pdf.TestPdfs.fontWhereZMeans;
 import static io.github.samitovaekaterina.ilp.materials.pdf.TestPdfs.link;
+import static io.github.samitovaekaterina.ilp.materials.pdf.TestPdfs.orders;
 import static io.github.samitovaekaterina.ilp.materials.pdf.TestPdfs.pdf;
 import static io.github.samitovaekaterina.ilp.materials.pdf.TestPdfs.text;
 import static io.github.samitovaekaterina.ilp.materials.pdf.TestPdfs.textInAFont;
@@ -14,12 +16,17 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import io.github.samitovaekaterina.ilp.materials.pdf.TestPdfs.Drawing;
 import java.io.IOException;
+import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.stream.Stream;
+import org.apache.pdfbox.cos.COSDictionary;
 import org.apache.pdfbox.cos.COSName;
+import org.apache.pdfbox.pdmodel.PDResources;
 import org.apache.pdfbox.pdmodel.common.PDRectangle;
 import org.apache.pdfbox.pdmodel.font.PDFont;
 import org.apache.pdfbox.pdmodel.font.Standard14Fonts.FontName;
+import org.apache.pdfbox.pdmodel.graphics.form.PDFormXObject;
 import org.apache.pdfbox.pdmodel.graphics.state.RenderingMode;
 import org.apache.pdfbox.util.Matrix;
 import org.junit.jupiter.api.Test;
@@ -27,6 +34,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 class PdfBoxReaderTextTest extends PdfReadingTestBase {
 
@@ -263,6 +271,39 @@ class PdfBoxReaderTextTest extends PdfReadingTestBase {
 
         assertThat(onlyWordOf(little).font().italic()).isFalse();
         assertThat(onlyWordOf(left).font().italic()).isFalse();
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void theTextInsideAPartOfThePageIsReadToo(boolean withItsOwnTransparency) {
+        Path file = changedPdf(
+                folder,
+                document -> {
+                    PDFormXObject part = new PDFormXObject(document);
+                    part.setBBox(PAGE);
+                    part.setResources(new PDResources());
+                    part.getResources().put(COSName.getPDFName("F"), font(FontName.HELVETICA));
+                    try (OutputStream bytes = part.getStream().createOutputStream()) {
+                        bytes.write("BT /F 12 Tf 50 500 Td (Lesson) Tj ET".getBytes(StandardCharsets.US_ASCII));
+                    }
+                    if (withItsOwnTransparency) {
+                        COSDictionary group = new COSDictionary();
+                        group.setItem(COSName.S, COSName.TRANSPARENCY);
+                        part.getCOSObject().setItem(COSName.GROUP, group);
+                    }
+                    document.getPage(0).getResources().put(COSName.getPDFName("Part"), part);
+                },
+                orders("/Part Do"));
+
+        assertThat(textsOf(read(file).pages().getFirst())).containsExactly("Lesson");
+    }
+
+    @Test
+    void aWordRaisedOverItsLineKeepsItsHeight() {
+        PdfWord word = onlyWordOf(together(orders("5 Ts"), text("word", FontName.HELVETICA, 8, 50, 500)));
+
+        assertPlace(word.place(), 50, 600 - 505 - 8, word.place().width(), 8);
+        assertThat(word.place().width()).isGreaterThan(8);
     }
 
     @Test

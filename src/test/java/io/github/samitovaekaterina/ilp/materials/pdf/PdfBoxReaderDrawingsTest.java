@@ -242,6 +242,24 @@ class PdfBoxReaderDrawingsTest extends PdfReadingTestBase {
         assertPlace(word.place(), 50, 100 - 12, length, 12);
     }
 
+    // Beyond the corner, then only touching the right side and the upper side of the page.
+    @ParameterizedTest
+    @CsvSource({"1000, 1000", "400, 0", "0, 600"})
+    void aVisiblePartThatLiesOutsideThePageMeansTheWholePage(float left, float low) {
+        Path file = changedPdf(
+                folder,
+                document -> document.getPage(0).setCropBox(new PDRectangle(left, low, 50, 50)),
+                together(orders("50 80 100 20 re f"), text("word", FontName.HELVETICA, 12, 50, 80)));
+
+        PdfPage page = read(file).pages().getFirst();
+
+        assertThat(page.width()).isEqualTo(400);
+        assertThat(page.height()).isEqualTo(600);
+        assertPlace(page.filledRectangles().getFirst().place(), 50, 600 - 80 - 20, 100, 20);
+        assertThat(page.lines().getFirst().words().getFirst().place().left()).isCloseTo(50, within(CLOSE));
+        assertThat(page.lines().getFirst().words().getFirst().place().top()).isCloseTo(600 - 80 - 12, within(CLOSE));
+    }
+
     @Test
     void placesAreCountedFromTheCornerOfTheVisiblePart() {
         Path file = changedPdf(

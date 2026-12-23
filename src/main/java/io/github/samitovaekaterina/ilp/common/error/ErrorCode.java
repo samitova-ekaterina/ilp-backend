@@ -36,7 +36,10 @@ public enum ErrorCode {
     INVITATION_EXPIRED(HttpStatus.CONFLICT, "invitation.expired", "The time of the invitation has passed."),
     INVITATION_REVOKED(HttpStatus.CONFLICT, "invitation.revoked", "The teacher has revoked the invitation."),
     OWN_GROUP(HttpStatus.CONFLICT, "invitation.own-group", "The teacher of the group cannot join it."),
-    FILE_TOO_LARGE(HttpStatus.CONTENT_TOO_LARGE, "material.file-too-large", "The file is larger than allowed."),
+    FILE_TOO_LARGE(
+            HttpStatus.CONTENT_TOO_LARGE,
+            "material.file-too-large",
+            "The file, or the form it is sent in, is larger than allowed."),
     UNSUPPORTED_MEDIA_TYPE(
             HttpStatus.UNSUPPORTED_MEDIA_TYPE,
             "common.unsupported-media-type",

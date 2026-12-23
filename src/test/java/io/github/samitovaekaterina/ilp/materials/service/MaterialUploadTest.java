@@ -150,6 +150,39 @@ class MaterialUploadTest {
     }
 
     @Test
+    void theMomentOfTheMaterialIsReadAfterTheCourseIsOpened() {
+        // The opening may wait for another upload of the same user.
+        materials.groups.clock.onEachReading(() -> materials.steps.add("the course is opened"));
+
+        upload.upload(ANNA, formFor("self"));
+
+        assertThat(materials.steps).containsExactly("a file is stored", "the course is opened", "the time is read");
+    }
+
+    @Test
+    void aCopyThatCannotBeDeletedDoesNotTurnASavedMaterialIntoAFailure() {
+        materials.atTheStoring = this::putAFolderInPlaceOfTheCopy;
+
+        try (CapturedLog log = CapturedLog.of(TemporaryCopy.class)) {
+            upload.upload(ANNA, formFor("students"));
+
+            assertThat(log.lines()).containsExactly("WARN A temporary copy of an uploaded file was not deleted");
+        }
+        assertThat(materials.savedMaterials).hasSize(1);
+        assertThat(materials.storedFiles).hasSize(1);
+    }
+
+    // A folder with something in it is not deleted, whatever the system.
+    private void putAFolderInPlaceOfTheCopy(Path copy) {
+        try {
+            Files.delete(copy);
+            Files.createDirectories(copy.resolve("something"));
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+
+    @Test
     void theNextMaterialForOneselfInTheLanguageGoesIntoTheSameCourse() {
         upload.upload(ANNA, formFor("self"));
 
