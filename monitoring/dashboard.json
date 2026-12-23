@@ -1,0 +1,410 @@
+{
+  "title": "ILP server",
+  "uid": "ilp-server",
+  "description": "The state of the server of ILP. Kept in the repository ilp-backend, monitoring/dashboard.json; a change is made in the file and imported again.",
+  "tags": [
+    "ilp"
+  ],
+  "timezone": "browser",
+  "schemaVersion": 41,
+  "refresh": "1m",
+  "time": {
+    "from": "now-3h",
+    "to": "now"
+  },
+  "editable": true,
+  "templating": {
+    "list": [
+      {
+        "name": "datasource",
+        "label": "Storage of the metrics",
+        "type": "datasource",
+        "query": "prometheus",
+        "hide": 0
+      },
+      {
+        "name": "environment",
+        "label": "Environment",
+        "type": "query",
+        "datasource": {
+          "type": "prometheus",
+          "uid": "${datasource}"
+        },
+        "query": {
+          "query": "label_values(jvm_memory_used_bytes{job=\"ilp\"}, deployment_environment_name)",
+          "refId": "environment"
+        },
+        "refresh": 2,
+        "sort": 1,
+        "includeAll": false,
+        "multi": false,
+        "current": {
+          "text": "deployed",
+          "value": "deployed"
+        }
+      }
+    ]
+  },
+  "panels": [
+    {
+      "id": 1,
+      "type": "timeseries",
+      "title": "Requests",
+      "description": "Requests in the last ten minutes by the class of the answer, without the health checks.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "interval": "1m",
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0,
+          "custom": {
+            "drawStyle": "line",
+            "fillOpacity": 10,
+            "showPoints": "auto",
+            "spanNulls": false
+          }
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "sum by (outcome) ((max_over_time(http_server_requests_milliseconds_count{job=\"ilp\", deployment_environment_name=\"$environment\", uri!~\"/actuator.*\"}[10m]) - max_over_time(http_server_requests_milliseconds_count{job=\"ilp\", deployment_environment_name=\"$environment\", uri!~\"/actuator.*\"}[1h] offset 10m)) or max_over_time(http_server_requests_milliseconds_count{job=\"ilp\", deployment_environment_name=\"$environment\", uri!~\"/actuator.*\"}[10m]))",
+          "legendFormat": "{{outcome}}"
+        }
+      ],
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "id": 2,
+      "type": "timeseries",
+      "title": "Errors of the server",
+      "description": "Answers 500 and above in the last ten minutes, by address. The alert ManyServerErrors counts them the same way: three are enough.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "interval": "1m",
+      "gridPos": {
+        "x": 12,
+        "y": 0,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0,
+          "custom": {
+            "drawStyle": "line",
+            "fillOpacity": 10,
+            "showPoints": "auto",
+            "spanNulls": false
+          }
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "sum by (method, uri, status) ((max_over_time(http_server_requests_milliseconds_count{job=\"ilp\", deployment_environment_name=\"$environment\", status=~\"5..\", uri!~\"/actuator.*\"}[10m]) - max_over_time(http_server_requests_milliseconds_count{job=\"ilp\", deployment_environment_name=\"$environment\", status=~\"5..\", uri!~\"/actuator.*\"}[1h] offset 10m)) or max_over_time(http_server_requests_milliseconds_count{job=\"ilp\", deployment_environment_name=\"$environment\", status=~\"5..\", uri!~\"/actuator.*\"}[10m])) > 0",
+          "legendFormat": "{{status}} {{method}} {{uri}}"
+        }
+      ],
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "id": 3,
+      "type": "timeseries",
+      "title": "Average time of an answer",
+      "description": "Over the last ten minutes, without the health checks. The alert SlowServer starts above two seconds; it leaves out the upload of files.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "interval": "1m",
+      "gridPos": {
+        "x": 0,
+        "y": 8,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ms",
+          "min": 0,
+          "custom": {
+            "drawStyle": "line",
+            "fillOpacity": 10,
+            "showPoints": "auto",
+            "spanNulls": false
+          }
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "sum ((max_over_time(http_server_requests_milliseconds_sum{job=\"ilp\", deployment_environment_name=\"$environment\", uri!~\"/actuator.*\"}[10m]) - max_over_time(http_server_requests_milliseconds_sum{job=\"ilp\", deployment_environment_name=\"$environment\", uri!~\"/actuator.*\"}[1h] offset 10m)) or max_over_time(http_server_requests_milliseconds_sum{job=\"ilp\", deployment_environment_name=\"$environment\", uri!~\"/actuator.*\"}[10m])) / (sum ((max_over_time(http_server_requests_milliseconds_count{job=\"ilp\", deployment_environment_name=\"$environment\", uri!~\"/actuator.*\"}[10m]) - max_over_time(http_server_requests_milliseconds_count{job=\"ilp\", deployment_environment_name=\"$environment\", uri!~\"/actuator.*\"}[1h] offset 10m)) or max_over_time(http_server_requests_milliseconds_count{job=\"ilp\", deployment_environment_name=\"$environment\", uri!~\"/actuator.*\"}[10m])) > 0)",
+          "legendFormat": "average"
+        }
+      ],
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "id": 4,
+      "type": "table",
+      "title": "Slowest addresses",
+      "description": "The average time by address over the chosen period, the ten slowest.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "interval": "1m",
+      "gridPos": {
+        "x": 12,
+        "y": 8,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ms",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "topk(10, sum by (method, uri) ((max_over_time(http_server_requests_milliseconds_sum{job=\"ilp\", deployment_environment_name=\"$environment\", uri!~\"/actuator.*\"}[$__range]) - max_over_time(http_server_requests_milliseconds_sum{job=\"ilp\", deployment_environment_name=\"$environment\", uri!~\"/actuator.*\"}[1h] offset $__range)) or max_over_time(http_server_requests_milliseconds_sum{job=\"ilp\", deployment_environment_name=\"$environment\", uri!~\"/actuator.*\"}[$__range])) / (sum by (method, uri) ((max_over_time(http_server_requests_milliseconds_count{job=\"ilp\", deployment_environment_name=\"$environment\", uri!~\"/actuator.*\"}[$__range]) - max_over_time(http_server_requests_milliseconds_count{job=\"ilp\", deployment_environment_name=\"$environment\", uri!~\"/actuator.*\"}[1h] offset $__range)) or max_over_time(http_server_requests_milliseconds_count{job=\"ilp\", deployment_environment_name=\"$environment\", uri!~\"/actuator.*\"}[$__range])) > 0))",
+          "legendFormat": "",
+          "instant": true,
+          "range": false,
+          "format": "table"
+        }
+      ],
+      "transformations": [
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "Time": true
+            },
+            "renameByName": {
+              "method": "Method",
+              "uri": "Address",
+              "Value": "Average time"
+            }
+          }
+        },
+        {
+          "id": "sortBy",
+          "options": {
+            "sort": [
+              {
+                "field": "Average time",
+                "desc": true
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "type": "timeseries",
+      "title": "Memory",
+      "description": "The memory of the Java machine: the heap holds the objects of the application, the rest holds its classes and code. While two servers run during a deployment, the larger value is shown.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "interval": "1m",
+      "gridPos": {
+        "x": 0,
+        "y": 16,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "bytes",
+          "min": 0,
+          "custom": {
+            "drawStyle": "line",
+            "fillOpacity": 10,
+            "showPoints": "auto",
+            "spanNulls": false
+          }
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "max by (area) (sum by (area, instance) (jvm_memory_used_bytes{job=\"ilp\", deployment_environment_name=\"$environment\"}))",
+          "legendFormat": "{{area}}"
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "max(sum by (instance) (jvm_memory_max_bytes{job=\"ilp\", deployment_environment_name=\"$environment\", area=\"heap\"} > 0))",
+          "legendFormat": "limit of the heap"
+        }
+      ],
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "id": 6,
+      "type": "timeseries",
+      "title": "Database connections",
+      "description": "Connections of the pool: in use, free, and requests that wait for one. Waiting requests mean that the pool is too small or the database is slow.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "interval": "1m",
+      "gridPos": {
+        "x": 12,
+        "y": 16,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0,
+          "custom": {
+            "drawStyle": "line",
+            "fillOpacity": 10,
+            "showPoints": "auto",
+            "spanNulls": false
+          }
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "max(hikaricp_connections_active{job=\"ilp\", deployment_environment_name=\"$environment\"})",
+          "legendFormat": "in use"
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "max(hikaricp_connections_idle{job=\"ilp\", deployment_environment_name=\"$environment\"})",
+          "legendFormat": "free"
+        },
+        {
+          "refId": "C",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "max(hikaricp_connections_pending{job=\"ilp\", deployment_environment_name=\"$environment\"})",
+          "legendFormat": "waiting"
+        },
+        {
+          "refId": "D",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "max(hikaricp_connections_max{job=\"ilp\", deployment_environment_name=\"$environment\"})",
+          "legendFormat": "limit"
+        }
+      ],
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    }
+  ]
+}

@@ -1,23 +1,27 @@
 #!/usr/bin/env bash
-# A fake curl command for the tests of the scripts: it plays Render and the server for the deploy step and SonarQube Cloud
-# for the new issues, from the folder $FAKE_DOCKER, and logs every call with its method and address.
+# A fake curl command for the tests of the scripts: it plays Render and the server for the deploy step, SonarQube Cloud for the
+# new issues, and GitHub and the storage of the logs for the logs of a run, from the folder $FAKE_DOCKER, and logs every call with its method and address.
 set -eu
 
 dir="${FAKE_DOCKER:?the tests set FAKE_DOCKER}"
 url="${*: -1}"
 method=GET
-# Like the real curl: --data makes the request a POST.
-if [[ " $* " == *" --data "* ]]; then method=POST; fi
+# Like the real curl: --data and --data-binary make the request a POST.
+if [[ " $* " == *" --data "* || " $* " == *" --data-binary "* ]]; then method=POST; fi
 echo "$method $url" >> "$dir/curl-calls"
 echo "$*" >> "$dir/curl-arguments"
 # The limit of --max-time and the format of --write-out, read from the arguments as the real curl reads them.
 max_time=""
 write_out=""
+output=""
+body=""
 previous=""
 for argument in "$@"; do
   case "$previous" in
     --max-time) max_time="$argument" ;;
     --write-out) write_out="$argument" ;;
+    --output) output="$argument" ;;
+    --data-binary) body="${argument#@}" ;;
   esac
   previous="$argument"
 done
@@ -25,11 +29,12 @@ done
 # move_clock <seconds>: the time that the call takes moves the fake clock.
 move_clock() { echo $(($(cat "$dir/clock") + $1)) > "$dir/clock"; }
 
-# code_out <HTTP code>: what --write-out adds after the answer; the scripts ask only for the HTTP code on a line of its own.
+# code_out <HTTP code>: what --write-out adds after the answer; the scripts ask only for the HTTP code, alone or on a line of its own.
 code_out() {
   case "$write_out" in
     '') ;;
     '\n%{http_code}') printf '\n%s' "$1" ;;
+    '%{http_code}') printf '%s' "$1" ;;
     *)
       echo "fake curl: unexpected --write-out: $write_out" | tee -a "$dir/unexpected" >&2
       exit 99
@@ -92,6 +97,54 @@ case "$method $url" in
   "GET https://sonarcloud.io/api/issues/search?componentKeys=the_project&pullRequest=7&resolved=false&ps=100")
     cat "$dir/sonar-issues"
     exit "$(cat "$dir/sonar-issues.code" 2> /dev/null || echo 0)"
+    ;;
+  # The folder github holds the answers of GitHub; <name>.fails holds how many questions about it fail first, <name>.takes how many
+  # seconds an answer takes: past the limit of --max-time curl stops with code 28 and leaves the beginning of the text in the file.
+  "GET https://api.github.com/repos/samitova-ekaterina/ilp-backend/actions/"*)
+    name=${url#*/actions/}
+    name=${name%%\?*}
+    file="$dir/github/${name//\//_}"
+    takes=$(cat "$file.takes" 2> /dev/null || echo 0)
+    if [[ "$takes" -gt "$max_time" ]]; then
+      move_clock "$max_time"
+      echo "cut" > "$output"
+      exit 28
+    fi
+    move_clock "$takes"
+    fails=$(cat "$file.fails" 2> /dev/null || echo 0)
+    if [[ "$fails" -gt 0 ]]; then
+      echo $((fails - 1)) > "$file.fails"
+      # A failed transfer can leave the beginning of the text in the file.
+      echo "cut" > "$output"
+      if [[ " $* " != *" --fail "* ]]; then exit 0; fi
+      echo "curl: (22) The requested URL returned error: 404" >&2
+      exit 22
+    fi
+    if [[ ! -f "$file" ]]; then
+      echo "fake curl: the test gave no answer for: $method $url" | tee -a "$dir/unexpected" >&2
+      exit 99
+    fi
+    # Like the real GitHub: a log lies at another address, and without --location the answer is empty.
+    if [[ "$name" = jobs/* && " $* " != *" --location "* ]]; then file=/dev/null; fi
+    cat "$file" > "$output"
+    ;;
+  # The storage of the logs keeps every body it takes; the file storage.fails-from says from which request on it refuses, and
+  # storage.code with which HTTP code; storage.takes holds how many seconds a request takes.
+  "POST https://logs-prod-1.grafana.net/loki/api/v1/push")
+    n=$(grep -c 'grafana.net' "$dir/curl-calls")
+    move_clock "$(cat "$dir/storage.takes" 2> /dev/null || echo 0)"
+    if [[ -f "$dir/storage.fails-from" && "$n" -ge "$(cat "$dir/storage.fails-from")" ]]; then
+      code=$(cat "$dir/storage.code" 2> /dev/null || echo 400)
+      echo "entry too far behind" > "$output"
+      code_out "$code"
+      # Like the real curl: only a code from 400 on is a failure, and only with --fail.
+      if [[ "$code" -lt 400 || " $* " != *" --fail "* ]]; then exit 0; fi
+      echo "curl: (22) The requested URL returned error: $code" >&2
+      exit 22
+    fi
+    cat "$body" >> "$dir/storage"
+    echo >> "$dir/storage"
+    code_out 204
     ;;
   "GET ${SERVICE:-}/actuator/info") answer_from info '/actuator/info$' ;;
   "GET ${SERVICE:-}/actuator/health/readiness") answer_from readiness '/actuator/health/readiness$' ;;

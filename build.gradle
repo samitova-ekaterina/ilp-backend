@@ -68,6 +68,8 @@ repositories {
 }
 
 dependencies {
+	// The library below sends the metrics only together with this module of Spring Boot.
+	implementation 'org.springframework.boot:spring-boot-opentelemetry'
 	implementation 'org.springframework.boot:spring-boot-starter-actuator'
 	implementation 'org.springframework.boot:spring-boot-starter-data-jpa'
 	implementation 'org.springframework.boot:spring-boot-starter-liquibase'
@@ -90,6 +92,7 @@ dependencies {
 		exclude group: 'com.ethlo.time', module: 'itu'
 	}
 	runtimeOnly 'org.postgresql:postgresql'
+	runtimeOnly 'io.micrometer:micrometer-registry-otlp'
 	testImplementation 'com.tngtech.archunit:archunit:1.5.0'
 	testImplementation 'org.springframework.boot:spring-boot-starter-security-test'
 	testImplementation 'org.springframework.boot:spring-boot-starter-webmvc-test'

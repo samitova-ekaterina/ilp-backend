@@ -110,6 +110,23 @@ management:
         enabled: false
       exposure:
         include: health,info
+  opentelemetry:
+    resource-attributes:
+      deployment.environment.name: ${ILP_METRICS_ENVIRONMENT:local}
+      # A new name at every start: during a deployment two servers run at once, and their counters must not mix.
+      service.instance.id: ${random.uuid}
+  otlp:
+    metrics:
+      export:
+        # Off on a developer's computer and in tests: the address and the key are set only on the hosting platform.
+        enabled: ${ILP_METRICS_ENABLED:false}
+        url: ${ILP_METRICS_URL:}
+        headers:
+          Authorization: ${ILP_METRICS_AUTHORIZATION:}
+        step: 1m
+        # Short: the metrics are sent in a thread of their own, and a silent service must not hold it for long.
+        connect-timeout: 5s
+        read-timeout: 10s
 ---
 spring:
   config:

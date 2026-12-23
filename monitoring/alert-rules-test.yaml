@@ -1,0 +1,406 @@
+# The tests of alert-rules.yaml: promtool test rules alert-rules-test.yaml
+# One value a minute, as the server sends them; "_" is a minute without a value, 5x10 means 5 and then ten times the same.
+rule_files:
+  - alert-rules.yaml
+evaluation_interval: 1m
+tests:
+  - name: no data at all is not an alert
+    interval: 1m
+    input_series:
+      - series: 'http_server_requests_milliseconds_count{job="ilp", deployment_environment_name="deployed", instance="a", method="GET", status="200", uri="/api/v1/groups/{id}"}'
+        values: '_x30'
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: ManyServerErrors
+        exp_alerts: []
+      - eval_time: 20m
+        alertname: SlowServer
+        exp_alerts: []
+  - name: three errors of a running server are an alert, and it ends ten minutes later
+    interval: 1m
+    input_series:
+      - series: 'http_server_requests_milliseconds_count{job="ilp", deployment_environment_name="deployed", instance="a", method="GET", status="500", uri="/api/v1/groups/{id}"}'
+        values: '2x20 3 4 5x20'
+    alert_rule_test:
+      - eval_time: 22m
+        alertname: ManyServerErrors
+        exp_alerts: []
+      - eval_time: 23m
+        alertname: ManyServerErrors
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+            exp_annotations:
+              summary: The server answered with an error three or more times in ten minutes
+              description: Answers 500 and above, without the health checks. The panel "Errors of the server" shows the addresses; the log of the service on Render shows the reason.
+      - eval_time: 30m
+        alertname: ManyServerErrors
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+            exp_annotations:
+              summary: The server answered with an error three or more times in ten minutes
+              description: Answers 500 and above, without the health checks. The panel "Errors of the server" shows the addresses; the log of the service on Render shows the reason.
+      - eval_time: 31m
+        alertname: ManyServerErrors
+        exp_alerts: []
+  - name: three errors spread over eleven minutes are not an alert, over ten they are
+    interval: 1m
+    input_series:
+      - series: 'http_server_requests_milliseconds_count{job="ilp", deployment_environment_name="deployed", instance="a", method="GET", status="500", uri="/api/v1/groups/{id}"}'
+        values: '0x20 1x10 2 3x20'
+      - series: 'http_server_requests_milliseconds_count{job="ilp", deployment_environment_name="deployed", instance="a", method="GET", status="500", uri="/api/v1/users/me"}'
+        values: '0x60 1x7 2 3x20'
+    alert_rule_test:
+      - eval_time: 33m
+        alertname: ManyServerErrors
+        exp_alerts: []
+      - eval_time: 70m
+        alertname: ManyServerErrors
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+            exp_annotations:
+              summary: The server answered with an error three or more times in ten minutes
+              description: Answers 500 and above, without the health checks. The panel "Errors of the server" shows the addresses; the log of the service on Render shows the reason.
+      - eval_time: 71m
+        alertname: ManyServerErrors
+        exp_alerts: []
+  - name: two errors are not an alert
+    interval: 1m
+    input_series:
+      - series: 'http_server_requests_milliseconds_count{job="ilp", deployment_environment_name="deployed", instance="a", method="GET", status="503", uri="/api/v1/groups/{id}"}'
+        values: '0x20 1 2x20'
+    alert_rule_test:
+      - eval_time: 25m
+        alertname: ManyServerErrors
+        exp_alerts: []
+  - name: the first errors after a start count, although the counter was not there before
+    interval: 1m
+    input_series:
+      - series: 'http_server_requests_milliseconds_count{job="ilp", deployment_environment_name="deployed", instance="a", method="GET", status="500", uri="/api/v1/groups/{id}"}'
+        values: '_x20 3x20'
+    alert_rule_test:
+      - eval_time: 21m
+        alertname: ManyServerErrors
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+            exp_annotations:
+              summary: The server answered with an error three or more times in ten minutes
+              description: Answers 500 and above, without the health checks. The panel "Errors of the server" shows the addresses; the log of the service on Render shows the reason.
+      - eval_time: 35m
+        alertname: ManyServerErrors
+        exp_alerts: []
+  - name: a new start of the server repeats no old errors
+    interval: 1m
+    input_series:
+      - series: 'http_server_requests_milliseconds_count{job="ilp", deployment_environment_name="deployed", instance="a", method="GET", status="500", uri="/api/v1/groups/{id}"}'
+        values: '7x20 _x20'
+      - series: 'http_server_requests_milliseconds_count{job="ilp", deployment_environment_name="deployed", instance="b", method="GET", status="500", uri="/api/v1/groups/{id}"}'
+        values: '_x19 1x20'
+    alert_rule_test:
+      - eval_time: 21m
+        alertname: ManyServerErrors
+        exp_alerts: []
+      - eval_time: 25m
+        alertname: ManyServerErrors
+        exp_alerts: []
+  - name: minutes without values repeat no old errors
+    interval: 1m
+    input_series:
+      - series: 'http_server_requests_milliseconds_count{job="ilp", deployment_environment_name="deployed", instance="a", method="GET", status="500", uri="/api/v1/groups/{id}"}'
+        values: '5x40 _x7 5x20'
+    alert_rule_test:
+      - eval_time: 50m
+        alertname: ManyServerErrors
+        exp_alerts: []
+      - eval_time: 56m
+        alertname: ManyServerErrors
+        exp_alerts: []
+      - eval_time: 58m
+        alertname: ManyServerErrors
+        exp_alerts: []
+  - name: half an hour without values repeats no old errors and no old slow answers
+    interval: 1m
+    input_series:
+      - series: 'http_server_requests_milliseconds_count{job="ilp", deployment_environment_name="deployed", instance="a", method="GET", status="500", uri="/api/v1/groups/{id}"}'
+        values: '5x40 _x30 5x20'
+      - series: 'http_server_requests_milliseconds_count{job="ilp", deployment_environment_name="deployed", instance="a", method="GET", status="200", uri="/api/v1/groups/{id}"}'
+        values: '12x40 _x30 12x20'
+      - series: 'http_server_requests_milliseconds_sum{job="ilp", deployment_environment_name="deployed", instance="a", method="GET", status="200", uri="/api/v1/groups/{id}"}'
+        values: '90000x40 _x30 90000x20'
+    alert_rule_test:
+      - eval_time: 75m
+        alertname: ManyServerErrors
+        exp_alerts: []
+      - eval_time: 75m
+        alertname: SlowServer
+        exp_alerts: []
+  - name: errors of the minutes without values count when the values arrive
+    interval: 1m
+    input_series:
+      - series: 'http_server_requests_milliseconds_count{job="ilp", deployment_environment_name="deployed", instance="a", method="GET", status="500", uri="/api/v1/groups/{id}"}'
+        values: '5x40 _x30 8x20'
+    alert_rule_test:
+      - eval_time: 70m
+        alertname: ManyServerErrors
+        exp_alerts: []
+      - eval_time: 71m
+        alertname: ManyServerErrors
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+            exp_annotations:
+              summary: The server answered with an error three or more times in ten minutes
+              description: Answers 500 and above, without the health checks. The panel "Errors of the server" shows the addresses; the log of the service on Render shows the reason.
+      - eval_time: 81m
+        alertname: ManyServerErrors
+        exp_alerts: []
+  - name: errors on several addresses are counted together
+    interval: 1m
+    input_series:
+      - series: 'http_server_requests_milliseconds_count{job="ilp", deployment_environment_name="deployed", instance="a", method="GET", status="500", uri="/api/v1/groups/{id}"}'
+        values: '0x20 1x20'
+      - series: 'http_server_requests_milliseconds_count{job="ilp", deployment_environment_name="deployed", instance="a", method="GET", status="511", uri="/api/v1/users/me"}'
+        values: '0x20 2x20'
+    alert_rule_test:
+      - eval_time: 22m
+        alertname: ManyServerErrors
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+            exp_annotations:
+              summary: The server answered with an error three or more times in ten minutes
+              description: Answers 500 and above, without the health checks. The panel "Errors of the server" shows the addresses; the log of the service on Render shows the reason.
+  - name: refusals and the health checks are not errors of the server
+    interval: 1m
+    input_series:
+      - series: 'http_server_requests_milliseconds_count{job="ilp", deployment_environment_name="deployed", instance="a", method="GET", status="404", uri="/api/v1/groups/{id}"}'
+        values: '0+5x30'
+      - series: 'http_server_requests_milliseconds_count{job="ilp", deployment_environment_name="deployed", instance="a", method="GET", status="503", uri="/actuator/health"}'
+        values: '0+5x30'
+    alert_rule_test:
+      - eval_time: 25m
+        alertname: ManyServerErrors
+        exp_alerts: []
+  - name: a server on the computer of a developer raises no alert
+    interval: 1m
+    input_series:
+      - series: 'http_server_requests_milliseconds_count{job="ilp", deployment_environment_name="local", instance="a", method="GET", status="500", uri="/api/v1/groups/{id}"}'
+        values: '0+5x30'
+      - series: 'http_server_requests_milliseconds_sum{job="ilp", deployment_environment_name="local", instance="a", method="GET", status="200", uri="/api/v1/groups/{id}"}'
+        values: '0+50000x30'
+      - series: 'http_server_requests_milliseconds_count{job="ilp", deployment_environment_name="local", instance="a", method="GET", status="200", uri="/api/v1/groups/{id}"}'
+        values: '0+5x30'
+    alert_rule_test:
+      - eval_time: 25m
+        alertname: ManyServerErrors
+        exp_alerts: []
+      - eval_time: 25m
+        alertname: SlowServer
+        exp_alerts: []
+  - name: another application raises no alert
+    interval: 1m
+    input_series:
+      - series: 'http_server_requests_milliseconds_count{job="other", deployment_environment_name="deployed", instance="a", method="GET", status="500", uri="/api/v1/groups/{id}"}'
+        values: '0+5x30'
+      - series: 'http_server_requests_milliseconds_sum{job="other", deployment_environment_name="deployed", instance="a", method="GET", status="200", uri="/api/v1/groups/{id}"}'
+        values: '0+50000x30'
+      - series: 'http_server_requests_milliseconds_count{job="other", deployment_environment_name="deployed", instance="a", method="GET", status="200", uri="/api/v1/groups/{id}"}'
+        values: '0+5x30'
+    alert_rule_test:
+      - eval_time: 25m
+        alertname: ManyServerErrors
+        exp_alerts: []
+      - eval_time: 25m
+        alertname: SlowServer
+        exp_alerts: []
+  - name: slow answers are an alert
+    interval: 1m
+    input_series:
+      - series: 'http_server_requests_milliseconds_count{job="ilp", deployment_environment_name="deployed", instance="a", method="GET", status="200", uri="/api/v1/groups/{id}"}'
+        values: '0+1x30'
+      - series: 'http_server_requests_milliseconds_sum{job="ilp", deployment_environment_name="deployed", instance="a", method="GET", status="200", uri="/api/v1/groups/{id}"}'
+        values: '0+2001x30'
+    alert_rule_test:
+      - eval_time: 25m
+        alertname: SlowServer
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+            exp_annotations:
+              summary: The server answers slowly, more than two seconds on average in ten minutes
+              description: The average over at least ten requests, without the health checks and the upload of files. The panel "Slowest addresses" shows where the time goes.
+  - name: answers of exactly two seconds are not an alert
+    interval: 1m
+    input_series:
+      - series: 'http_server_requests_milliseconds_count{job="ilp", deployment_environment_name="deployed", instance="a", method="GET", status="200", uri="/api/v1/groups/{id}"}'
+        values: '0+1x30'
+      - series: 'http_server_requests_milliseconds_sum{job="ilp", deployment_environment_name="deployed", instance="a", method="GET", status="200", uri="/api/v1/groups/{id}"}'
+        values: '0+2000x30'
+    alert_rule_test:
+      - eval_time: 25m
+        alertname: SlowServer
+        exp_alerts: []
+  - name: slow answers of more than ten minutes ago are forgotten
+    interval: 1m
+    input_series:
+      - series: 'http_server_requests_milliseconds_count{job="ilp", deployment_environment_name="deployed", instance="a", method="GET", status="200", uri="/api/v1/groups/{id}"}'
+        values: '0x20 12x20'
+      - series: 'http_server_requests_milliseconds_sum{job="ilp", deployment_environment_name="deployed", instance="a", method="GET", status="200", uri="/api/v1/groups/{id}"}'
+        values: '0x20 90000x20'
+    alert_rule_test:
+      - eval_time: 25m
+        alertname: SlowServer
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+            exp_annotations:
+              summary: The server answers slowly, more than two seconds on average in ten minutes
+              description: The average over at least ten requests, without the health checks and the upload of files. The panel "Slowest addresses" shows where the time goes.
+      - eval_time: 30m
+        alertname: SlowServer
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+            exp_annotations:
+              summary: The server answers slowly, more than two seconds on average in ten minutes
+              description: The average over at least ten requests, without the health checks and the upload of files. The panel "Slowest addresses" shows where the time goes.
+      - eval_time: 31m
+        alertname: SlowServer
+        exp_alerts: []
+  - name: nine slow answers are too few to judge, with uploads, health checks and another server beside them too
+    interval: 1m
+    input_series:
+      - series: 'http_server_requests_milliseconds_count{job="ilp", deployment_environment_name="deployed", instance="a", method="GET", status="200", uri="/api/v1/groups/{id}"}'
+        values: '0x20 9x20'
+      - series: 'http_server_requests_milliseconds_sum{job="ilp", deployment_environment_name="deployed", instance="a", method="GET", status="200", uri="/api/v1/groups/{id}"}'
+        values: '0x20 90000x20'
+      - series: 'http_server_requests_milliseconds_count{job="ilp", deployment_environment_name="deployed", instance="a", method="POST", status="200", uri="/api/v1/materials"}'
+        values: '0+5x40'
+      - series: 'http_server_requests_milliseconds_sum{job="ilp", deployment_environment_name="deployed", instance="a", method="POST", status="200", uri="/api/v1/materials"}'
+        values: '0+15000x40'
+      - series: 'http_server_requests_milliseconds_count{job="ilp", deployment_environment_name="deployed", instance="a", method="GET", status="200", uri="/actuator/health"}'
+        values: '0+5x40'
+      - series: 'http_server_requests_milliseconds_sum{job="ilp", deployment_environment_name="deployed", instance="a", method="GET", status="200", uri="/actuator/health"}'
+        values: '0+15000x40'
+      - series: 'http_server_requests_milliseconds_count{job="ilp", deployment_environment_name="local", instance="a", method="GET", status="200", uri="/api/v1/groups/{id}"}'
+        values: '0+5x40'
+      - series: 'http_server_requests_milliseconds_sum{job="ilp", deployment_environment_name="local", instance="a", method="GET", status="200", uri="/api/v1/groups/{id}"}'
+        values: '0+15000x40'
+      - series: 'http_server_requests_milliseconds_count{job="other", deployment_environment_name="deployed", instance="a", method="GET", status="200", uri="/api/v1/groups/{id}"}'
+        values: '0+5x40'
+      - series: 'http_server_requests_milliseconds_sum{job="other", deployment_environment_name="deployed", instance="a", method="GET", status="200", uri="/api/v1/groups/{id}"}'
+        values: '0+15000x40'
+    alert_rule_test:
+      - eval_time: 23m
+        alertname: SlowServer
+        exp_alerts: []
+  - name: quick answers beside slow health checks and other slow servers are not an alert
+    interval: 1m
+    input_series:
+      - series: 'http_server_requests_milliseconds_count{job="ilp", deployment_environment_name="deployed", instance="a", method="GET", status="200", uri="/api/v1/groups/{id}"}'
+        values: '0+2x40'
+      - series: 'http_server_requests_milliseconds_sum{job="ilp", deployment_environment_name="deployed", instance="a", method="GET", status="200", uri="/api/v1/groups/{id}"}'
+        values: '0+20x40'
+      - series: 'http_server_requests_milliseconds_count{job="ilp", deployment_environment_name="deployed", instance="a", method="GET", status="200", uri="/actuator/health"}'
+        values: '0+5x40'
+      - series: 'http_server_requests_milliseconds_sum{job="ilp", deployment_environment_name="deployed", instance="a", method="GET", status="200", uri="/actuator/health"}'
+        values: '0+90000x40'
+      - series: 'http_server_requests_milliseconds_count{job="ilp", deployment_environment_name="local", instance="a", method="GET", status="200", uri="/api/v1/groups/{id}"}'
+        values: '0+5x40'
+      - series: 'http_server_requests_milliseconds_sum{job="ilp", deployment_environment_name="local", instance="a", method="GET", status="200", uri="/api/v1/groups/{id}"}'
+        values: '0+90000x40'
+      - series: 'http_server_requests_milliseconds_count{job="other", deployment_environment_name="deployed", instance="a", method="GET", status="200", uri="/api/v1/groups/{id}"}'
+        values: '0+5x40'
+      - series: 'http_server_requests_milliseconds_sum{job="other", deployment_environment_name="deployed", instance="a", method="GET", status="200", uri="/api/v1/groups/{id}"}'
+        values: '0+90000x40'
+    alert_rule_test:
+      - eval_time: 25m
+        alertname: SlowServer
+        exp_alerts: []
+  - name: the errors of a server that has stopped count for ten minutes
+    interval: 1m
+    input_series:
+      - series: 'http_server_requests_milliseconds_count{job="ilp", deployment_environment_name="deployed", instance="a", method="GET", status="500", uri="/api/v1/groups/{id}"}'
+        values: '0x19 3 _x30'
+    alert_rule_test:
+      - eval_time: 29m
+        alertname: ManyServerErrors
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+            exp_annotations:
+              summary: The server answered with an error three or more times in ten minutes
+              description: Answers 500 and above, without the health checks. The panel "Errors of the server" shows the addresses; the log of the service on Render shows the reason.
+      - eval_time: 31m
+        alertname: ManyServerErrors
+        exp_alerts: []
+  - name: ten slow answers right after a start are enough
+    interval: 1m
+    input_series:
+      - series: 'http_server_requests_milliseconds_count{job="ilp", deployment_environment_name="deployed", instance="a", method="GET", status="200", uri="/api/v1/groups/{id}"}'
+        values: '_x20 10x20'
+      - series: 'http_server_requests_milliseconds_sum{job="ilp", deployment_environment_name="deployed", instance="a", method="GET", status="200", uri="/api/v1/groups/{id}"}'
+        values: '_x20 25000x20'
+    alert_rule_test:
+      - eval_time: 21m
+        alertname: SlowServer
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+            exp_annotations:
+              summary: The server answers slowly, more than two seconds on average in ten minutes
+              description: The average over at least ten requests, without the health checks and the upload of files. The panel "Slowest addresses" shows where the time goes.
+  - name: quick health checks and other quick servers do not hide slow answers
+    interval: 1m
+    input_series:
+      - series: 'http_server_requests_milliseconds_count{job="ilp", deployment_environment_name="local", instance="a", method="GET", status="200", uri="/api/v1/groups/{id}"}'
+        values: '0+60x30'
+      - series: 'http_server_requests_milliseconds_sum{job="ilp", deployment_environment_name="local", instance="a", method="GET", status="200", uri="/api/v1/groups/{id}"}'
+        values: '0+60x30'
+      - series: 'http_server_requests_milliseconds_count{job="other", deployment_environment_name="deployed", instance="a", method="GET", status="200", uri="/api/v1/groups/{id}"}'
+        values: '0+60x30'
+      - series: 'http_server_requests_milliseconds_sum{job="other", deployment_environment_name="deployed", instance="a", method="GET", status="200", uri="/api/v1/groups/{id}"}'
+        values: '0+60x30'
+      - series: 'http_server_requests_milliseconds_count{job="ilp", deployment_environment_name="deployed", instance="a", method="GET", status="200", uri="/api/v1/groups/{id}"}'
+        values: '0+1x30'
+      - series: 'http_server_requests_milliseconds_sum{job="ilp", deployment_environment_name="deployed", instance="a", method="GET", status="200", uri="/api/v1/groups/{id}"}'
+        values: '0+2500x30'
+      - series: 'http_server_requests_milliseconds_count{job="ilp", deployment_environment_name="deployed", instance="a", method="GET", status="200", uri="/actuator/health/liveness"}'
+        values: '0+60x30'
+      - series: 'http_server_requests_milliseconds_sum{job="ilp", deployment_environment_name="deployed", instance="a", method="GET", status="200", uri="/actuator/health/liveness"}'
+        values: '0+60x30'
+    alert_rule_test:
+      - eval_time: 25m
+        alertname: SlowServer
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+            exp_annotations:
+              summary: The server answers slowly, more than two seconds on average in ten minutes
+              description: The average over at least ten requests, without the health checks and the upload of files. The panel "Slowest addresses" shows where the time goes.
+  - name: a slow upload of files is not an alert, a slow list of the materials is
+    interval: 1m
+    input_series:
+      - series: 'http_server_requests_milliseconds_count{job="ilp", deployment_environment_name="deployed", instance="a", method="POST", status="200", uri="/api/v1/materials"}'
+        values: '0+1x60'
+      - series: 'http_server_requests_milliseconds_sum{job="ilp", deployment_environment_name="deployed", instance="a", method="POST", status="200", uri="/api/v1/materials"}'
+        values: '0+30000x60'
+      - series: 'http_server_requests_milliseconds_count{job="ilp", deployment_environment_name="deployed", instance="a", method="GET", status="200", uri="/api/v1/materials"}'
+        values: '0+1x60'
+      - series: 'http_server_requests_milliseconds_sum{job="ilp", deployment_environment_name="deployed", instance="a", method="GET", status="200", uri="/api/v1/materials"}'
+        values: '0+100x30 6000+3000x30'
+    alert_rule_test:
+      - eval_time: 25m
+        alertname: SlowServer
+        exp_alerts: []
+      - eval_time: 45m
+        alertname: SlowServer
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+            exp_annotations:
+              summary: The server answers slowly, more than two seconds on average in ten minutes
+              description: The average over at least ten requests, without the health checks and the upload of files. The panel "Slowest addresses" shows where the time goes.

@@ -47,6 +47,7 @@ No test that runs with `./gradlew check` or in the pipeline sends a request to a
 | The mail service Brevo | `IntegrationTestBase` puts `RecordingMailService` in the place of the mail service; it keeps the letters in memory. A test takes it with `@Autowired`, empties it before each test with `forgetLetters()` and reads what was "sent" with `letters()` | `BrevoMailServiceTest` binds `MockRestServiceServer` to the HTTP client: the test states the request it expects and the answer Brevo would give, and no request leaves the test |
 | The leaked-password service Have I Been Pwned | `IntegrationTestBase` puts in its place a stand-in to which no password is known (`TestLeakedPasswordConfiguration`). The list of leaked passwords kept in the project is not replaced, so a test of a refused password takes a password from that list | `HibpLeakedPasswordServiceTest` starts WireMock, a real HTTP server on a free port of the computer, and checks the request, the reading of the answer, an error status and an answer that comes too late |
 | The file storage with the S3 interface | `IntegrationTestBase` sets the kind `disk` and gives a new folder in `build/tmp/stored-files` for every run, whatever variables the computer has. `S3FileStorageIT` starts S3Mock in a container and checks that files come back whole | `S3FileStorageTest` starts WireMock and checks the address, the signature header, the repeated sending, the refusals and an answer that comes too late |
+| The storage of the metrics in Grafana Cloud | `IntegrationTestBase` switches the sending off, whatever variables the computer has; the values are only counted in memory. `MetricLabelsIT` sets the two variables that switch the sending on and checks that nothing that sends metrics is started | There is none: the metrics are sent by the library Micrometer |
 
 The prepared answers of these services are written in the test that uses them, next to the check: an answer is one or two lines, and a reader sees the request, the answer and the expectation together. There is no folder with files of answers.
 
@@ -91,7 +92,7 @@ What a file storage must do is written once, in `FileStorageContract`: `DiskFile
 - PIT changes the code of the application in small ways, one change at a time, and runs the fast tests against every change. A change that no test notices shows a place where the tests check too little.
 - The threshold is 80 % of noticed changes; `./gradlew pitest` fails below it. The class that starts the application and the table classes are not changed.
 - The report is written to `build/reports/pitest/index.html`.
-- The mutation tests take longer than the other tests, so they are not a part of `./gradlew check`; they run as a job of their own on every push that changes more than `.md` files.
+- The mutation tests take longer than the other tests, so they are not a part of `./gradlew check`; they run as a job of their own on every push to a pull request and to `develop` that changes more than `.md` files.
 
 ## The saved API description
 
@@ -131,6 +132,6 @@ When a table class has a column with a fixed list of words, the field is an enum
 
 `JavadocRulesTest` checks the descriptions in the code of the server by the rules in [the code conventions](code-conventions.md). Unlike other fast tests, it reads files: the descriptions are only in the source files of `src/main/java`.
 
-## Checks on every push
+## Checks on GitHub
 
-The workflow `.github/workflows/checks.yml` runs on every push to any branch, on every pull request into `develop` or `main`, and by hand. A failed job makes the whole run fail, and a branch with a failed run is not merged. The jobs of the workflow, the order in which they run and the reports saved with a run are described in one place, [`pipeline.md`](pipeline.md); the check of the licences and of the known vulnerabilities is described in [`library-checks.md`](library-checks.md).
+The workflow `.github/workflows/checks.yml` runs on every push to the branch of a pull request into `develop` or `main`, after every merge into them, for a version tag, and by hand. A branch without a pull request is not checked, so the pull request is opened as a draft with the first push. While the branch has a conflict with its target, GitHub starts no run. A failed job makes the whole run fail, and a branch with a failed run is not merged. The jobs of the workflow, the order in which they run and the reports saved with a run are described in one place, [`pipeline.md`](pipeline.md); the check of the licences and of the known vulnerabilities is described in [`library-checks.md`](library-checks.md).

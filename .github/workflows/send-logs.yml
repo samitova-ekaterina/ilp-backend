@@ -1,0 +1,53 @@
+name: Send the logs
+
+# A workflow of its own: the log of a run is whole only when the run has ended, and a failure here does not turn that run red.
+# GitHub starts it from the file and the scripts of develop, whatever branch the finished run belongs to.
+on:
+  workflow_run:
+    workflows: [Checks]
+    types: [completed]
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  send:
+    name: Send the logs to Grafana Cloud
+    # Only the runs of this repository: the code of a fork could write anything into its log.
+    if: ${{ github.event.workflow_run.head_repository.full_name == github.repository }}
+    runs-on: ubuntu-latest
+    # Eight minutes for taking the logs, nine and a last try for sending them, the rest for the setup; pipeline-logs.bats checks the sum.
+    timeout-minutes: 25
+    # The GitHub environment logs gives its key only to develop, so the workflow file of another branch cannot read it.
+    environment:
+      name: logs
+      deployment: false
+    env:
+      RUN: ${{ github.event.workflow_run.id }}
+      ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+    steps:
+      - name: Check out the scripts
+        uses: actions/checkout@v6
+        with:
+          # No ref here: the scripts of the finished run must never run next to the key.
+          persist-credentials: false
+      - name: Take the logs of the run from GitHub
+        id: take
+        env:
+          GITHUB_KEY: ${{ secrets.GITHUB_TOKEN }}
+          FOLDER: ${{ runner.temp }}/logs
+        # The job Pipeline steps of the workflow Checks tests the script.
+        run: bash .github/scripts/take-logs.sh
+      - name: Send the logs to the storage
+        # Runs also when GitHub did not give one of the logs: the others are sent.
+        if: ${{ !cancelled() && steps.take.outcome != 'skipped' }}
+        env:
+          FOLDER: ${{ runner.temp }}/logs
+          WORKFLOW_NAME: ${{ github.event.workflow_run.name }}
+          BRANCH: ${{ github.event.workflow_run.head_branch }}
+          LOGS_URL: ${{ vars.GRAFANA_LOGS_URL }}
+          LOGS_USER: ${{ vars.GRAFANA_LOGS_USER }}
+          # The key only writes logs and is given to this step only. The job Pipeline steps tests the script.
+          LOGS_KEY: ${{ secrets.GRAFANA_LOGS_KEY }}
+        run: bash .github/scripts/send-logs.sh
