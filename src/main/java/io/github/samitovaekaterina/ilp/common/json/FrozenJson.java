@@ -18,7 +18,8 @@ public final class FrozenJson {
 
     /**
      * Gives a copy that cannot be changed. Null gives null. A key without a value stays in the copy. A number takes the
-     * form in which it is read from a column.
+     * form in which it is read from a column. Refuses a number that is not finite or has more than 1000 digits. Refuses
+     * the less usual classes of numbers, such as AtomicInteger. Refuses a key that is not a text.
      */
     public static Map<String, Object> copyOf(Map<String, Object> object) {
         return object == null ? null : copyOfObject(object);
@@ -28,7 +29,7 @@ public final class FrozenJson {
         Map<String, Object> copy = new LinkedHashMap<>();
         object.forEach((key, value) -> {
             if (!(key instanceof String name)) {
-                throw new IllegalArgumentException("Not a key of JSON: " + key);
+                throw new IllegalArgumentException("Not a key of JSON: it is not a text");
             }
             copy.put(name, copyOfValue(value));
         });
@@ -79,7 +80,7 @@ public final class FrozenJson {
         if ((kind == Double.class || kind == Float.class) && Double.isFinite(number.doubleValue())) {
             return new BigDecimal(number.toString());
         }
-        throw new IllegalArgumentException("Not a number of JSON: " + number + " of " + kind);
+        throw new IllegalArgumentException("Not a number of JSON: " + kind);
     }
 
     private static Number smallest(BigInteger number) {

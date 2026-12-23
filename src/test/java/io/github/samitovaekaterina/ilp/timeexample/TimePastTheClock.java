@@ -41,6 +41,12 @@ public class TimePastTheClock {
     @LastModifiedDate
     Instant setBySpringAtEveryChange;
 
+    @CreatedByAMark
+    Instant setByAMarkAtTheCreation;
+
+    @ChangedByAMark
+    Instant setByAMarkAtEveryChange;
+
     // Hibernate reads the mark here when a class gives its values by methods and not by fields.
     @CreationTimestamp
     public Instant getSetThroughAMethod() {
@@ -109,6 +115,22 @@ public class TimePastTheClock {
 
     public Clock byAClockOfItsOwn() {
         return Clock.system(ZoneOffset.UTC);
+    }
+
+    public Clock byAClockOfTheWorld() {
+        return Clock.systemUTC();
+    }
+
+    public Clock byAClockOfTheComputer() {
+        return Clock.systemDefaultZone();
+    }
+
+    public Clock byAClockThatTicksInMilliseconds() {
+        return Clock.tickMillis(ZoneOffset.UTC);
+    }
+
+    public Clock byAClockThatTicksInMinutes() {
+        return Clock.tickMinutes(ZoneOffset.UTC);
     }
 
     public Clock byATickingClock() {

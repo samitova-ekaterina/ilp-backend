@@ -2,6 +2,7 @@ package io.github.samitovaekaterina.ilp.moduleexample.repository;
 
 import io.github.samitovaekaterina.ilp.moduleexample.model.ExampleMaterial;
 import io.github.samitovaekaterina.ilp.moduleexample.persistence.Erase;
+import io.github.samitovaekaterina.ilp.moduleexample.persistence.Latest;
 import java.util.Optional;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.NativeQuery;
@@ -39,6 +40,14 @@ public interface ErasingRepository extends Repository<ExampleMaterial, Long> {
     @Modifying
     @Erase
     int findAndErase(String name);
+
+    // The mark alone hides the query: nothing else here breaks the rule.
+    @Latest
+    Optional<ExampleMaterial> findByAMark(String name);
+
+    // A change without a text: only this mark tells that the name is not the query.
+    @Modifying
+    int findAndChange(String name);
 
     // Nothing here shows what the procedure of the database does.
     @Procedure("core.example_procedure")

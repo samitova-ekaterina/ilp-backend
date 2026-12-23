@@ -3,6 +3,7 @@ package io.github.samitovaekaterina.ilp;
 import static com.tngtech.archunit.core.domain.properties.CanBeAnnotated.Predicates.annotatedWith;
 import static com.tngtech.archunit.core.domain.properties.CanBeAnnotated.Predicates.metaAnnotatedWith;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
+import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.members;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.methods;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
 import static com.tngtech.archunit.library.Architectures.layeredArchitecture;
@@ -14,6 +15,7 @@ import com.tngtech.archunit.core.domain.JavaAnnotation;
 import com.tngtech.archunit.core.domain.JavaClass;
 import com.tngtech.archunit.core.domain.JavaClasses;
 import com.tngtech.archunit.core.domain.JavaCodeUnitAccess;
+import com.tngtech.archunit.core.domain.JavaEnumConstant;
 import com.tngtech.archunit.core.domain.JavaField;
 import com.tngtech.archunit.core.domain.JavaMember;
 import com.tngtech.archunit.core.domain.JavaMethod;
@@ -54,11 +56,18 @@ import io.github.samitovaekaterina.ilp.users.model.AppUser;
 import io.github.samitovaekaterina.ilp.users.repository.AppUserRepository;
 import io.github.samitovaekaterina.ilp.users.service.Accounts;
 import io.github.samitovaekaterina.tableexample.module.model.HeirTable;
+import io.github.samitovaekaterina.tableexample.module.persistence.StrayKey;
+import io.github.samitovaekaterina.tableexample.module.persistence.StrayParent;
 import io.github.samitovaekaterina.tableexample.module.persistence.StrayTable;
 import io.github.samitovaekaterina.tableexample.shared.OpenBase;
 import jakarta.persistence.Embeddable;
 import jakarta.persistence.Entity;
+import jakarta.persistence.FetchType;
+import jakarta.persistence.ManyToMany;
+import jakarta.persistence.ManyToOne;
 import jakarta.persistence.MappedSuperclass;
+import jakarta.persistence.OneToMany;
+import jakarta.persistence.OneToOne;
 import java.lang.annotation.Annotation;
 import java.time.Clock;
 import java.time.InstantSource;
@@ -115,7 +124,8 @@ class ArchitectureTest {
             new ClassFileImporter().importPackages(AddressesWithoutAList.class.getPackageName());
 
     // An example that learns the present moment past the common clock; it lies with the tests too.
-    private static final JavaClasses TIME_EXAMPLE = new ClassFileImporter().importClasses(TimePastTheClock.class);
+    private static final JavaClasses TIME_EXAMPLE =
+            new ClassFileImporter().importPackages(TimePastTheClock.class.getPackageName());
 
     private static final String MATERIALS = ROOT + ".materials";
 
@@ -145,10 +155,11 @@ class ArchitectureTest {
             List.of(Query.class, Modifying.class, Procedure.class);
 
     // The calls that answer with the present moment of the system though their name is not "now".
-    // They are looked for with the heirs of the class: GregorianCalendar.getInstance() is the method of Calendar.
+    // They are looked for with the heirs of the class: GregorianCalendar.getInstance() is the method of Calendar,
+    // and Clock.system() is caught as one of InstantSource.
     private static final Map<Class<?>, Set<String>> CLOCKS_OF_THE_SYSTEM = Map.of(
             Clock.class,
-            Set.of("system", "systemUTC", "systemDefaultZone", "tickMillis", "tickSeconds", "tickMinutes"),
+            Set.of("systemUTC", "systemDefaultZone", "tickMillis", "tickSeconds", "tickMinutes"),
             InstantSource.class,
             Set.of("system"),
             System.class,
@@ -156,13 +167,18 @@ class ArchitectureTest {
             Calendar.class,
             Set.of("getInstance"));
 
-    // With these on a field or on its getter a library or the database sets the moment, and a test cannot move it.
+    // With these on a field or on its getter, also inside another mark, a library or the database sets the moment, and
+    // a
+    // test cannot move it.
     private static final List<Class<? extends Annotation>> TIME_SET_BY_A_LIBRARY = List.of(
             CreationTimestamp.class,
             UpdateTimestamp.class,
             CurrentTimestamp.class,
             CreatedDate.class,
             LastModifiedDate.class);
+
+    private static final List<Class<? extends Annotation>> LINKS =
+            List.of(ManyToOne.class, OneToOne.class, OneToMany.class, ManyToMany.class);
 
     private static final Set<String> NAMES_OF_THE_PRESENT = Set.of("now", "dateNow");
 
@@ -225,7 +241,9 @@ class ArchitectureTest {
                 .hasMessageContaining(HeirTable.class.getSimpleName() + " has the public setter")
                 .hasMessageContaining(OpenBase.class.getSimpleName() + ".setOwner(")
                 .hasMessageContaining(StrayTable.class.getSimpleName() + " has the public setter")
-                .hasMessageContaining(StrayTable.class.getSimpleName() + ".setNote(");
+                .hasMessageContaining(StrayTable.class.getSimpleName() + ".setNote(")
+                .hasMessageContaining(StrayKey.class.getSimpleName() + " has the public setter")
+                .hasMessageContaining(StrayParent.class.getSimpleName() + " has the public setter");
     }
 
     @Test
@@ -259,6 +277,8 @@ class ArchitectureTest {
                 .hasMessageContaining(".empty() deletes rows")
                 .hasMessageContaining(".findAndSweep(java.lang.String) does not show what its query does")
                 .hasMessageContaining(".findAndErase(java.lang.String) does not show what its query does")
+                .hasMessageContaining(".findByAMark(java.lang.String) does not show what its query does")
+                .hasMessageContaining(".findAndChange(java.lang.String) does not show what its query does")
                 .hasMessageContaining(".findAndCall(java.lang.String) does not show what its query does")
                 .hasMessageContaining(".wipe(java.lang.String) does not show what its query does")
                 .hasMessageContaining(
@@ -405,6 +425,8 @@ class ArchitectureTest {
                 .hasMessageContaining(".setByTheDatabase gets")
                 .hasMessageContaining(".setBySpringAtTheCreation gets")
                 .hasMessageContaining(".setBySpringAtEveryChange gets")
+                .hasMessageContaining(".setByAMarkAtTheCreation gets")
+                .hasMessageContaining(".setByAMarkAtEveryChange gets")
                 .hasMessageContaining(".getSetThroughAMethod() gets");
     }
 
@@ -429,10 +451,34 @@ class ArchitectureTest {
                 .hasMessageContaining(".byACalendarOfAZoneAndACountry()")
                 .hasMessageContaining(".byAnotherChronology()")
                 .hasMessageContaining(".byAClockOfItsOwn()")
+                .hasMessageContaining(".byAClockOfTheWorld()")
+                .hasMessageContaining(".byAClockOfTheComputer()")
                 .hasMessageContaining(".byATickingClock()")
+                .hasMessageContaining(".byAClockThatTicksInMilliseconds()")
+                .hasMessageContaining(".byAClockThatTicksInMinutes()")
                 .hasMessageContaining(".byASource()")
                 .hasMessageNotContaining(".byAGivenDate(")
                 .hasMessageNotContaining(".byTheGivenClock(");
+    }
+
+    @Test
+    void aLinkBetweenTableClassesIsReadOnlyWhenAskedForAndHasNoCascade() {
+        linksAreLazyAndHaveNoCascade().check(CODE);
+    }
+
+    @Test
+    void theRuleOfTheLinksNamesAnEagerLinkAndACascadeAndNotALazyLink() {
+        ArchRule rule = linksAreLazyAndHaveNoCascade();
+
+        assertThatThrownBy(() -> rule.check(TABLE_EXAMPLE))
+                .isInstanceOf(AssertionError.class)
+                .hasMessageContaining(".eagerWithoutAWord is read at once")
+                .hasMessageContaining(".eagerOneToOne is read at once")
+                .hasMessageContaining(".eagerList is read at once")
+                .hasMessageContaining(".withACascade has a cascade")
+                .hasMessageNotContaining(".withACascade is read")
+                .hasMessageNotContaining(".eagerWithoutAWord has")
+                .hasMessageNotContaining(".lazy ");
     }
 
     private static ArchRule layersGoDownwards() {
@@ -578,6 +624,31 @@ class ArchitectureTest {
                 .resideInAPackage("com.networknt..");
     }
 
+    private static ArchRule linksAreLazyAndHaveNoCascade() {
+        return members().should(beLazyLinksWithoutACascade());
+    }
+
+    private static ArchCondition<JavaMember> beLazyLinksWithoutACascade() {
+        return new ArchCondition<>("be read only when asked for and have no cascade when they link table classes") {
+            @Override
+            public void check(JavaMember member, ConditionEvents events) {
+                for (JavaAnnotation<?> link : member.getAnnotations()) {
+                    if (LINKS.stream().noneMatch(link.getRawType()::isEquivalentTo)) {
+                        continue;
+                    }
+                    if (!((JavaEnumConstant) link.get("fetch").orElseThrow())
+                            .name()
+                            .equals(FetchType.LAZY.name())) {
+                        events.add(SimpleConditionEvent.violated(member, member.getFullName() + " is read at once"));
+                    }
+                    if (((Object[]) link.get("cascade").orElseThrow()).length > 0) {
+                        events.add(SimpleConditionEvent.violated(member, member.getFullName() + " has a cascade"));
+                    }
+                }
+            }
+        };
+    }
+
     private static ArchRule timeComesFromTheCommonClock() {
         return classes()
                 .that()
@@ -595,7 +666,7 @@ class ArchitectureTest {
                     }
                 }
                 for (JavaMember member : origin.getMembers()) {
-                    if (TIME_SET_BY_A_LIBRARY.stream().anyMatch(member::isAnnotatedWith)) {
+                    if (TIME_SET_BY_A_LIBRARY.stream().anyMatch(member::isMetaAnnotatedWith)) {
                         events.add(SimpleConditionEvent.violated(
                                 member, member.getFullName() + " gets its moment from a library or the database"));
                     }

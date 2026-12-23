@@ -104,10 +104,27 @@ class FrozenJsonTest {
                 new StringBuilder("a"),
                 new AtomicInteger(1),
                 new AtomicLong(1),
+                new HeirOfBigDecimal("1.5"),
+                new HeirOfBigInteger("15"),
                 Double.NaN,
                 Double.POSITIVE_INFINITY,
                 Float.NaN,
                 Map.of(1, "a number for a key"));
+    }
+
+    // An heir can change the value it gives, so it is refused though its parent is let in.
+    private static class HeirOfBigDecimal extends BigDecimal {
+
+        HeirOfBigDecimal(String number) {
+            super(number);
+        }
+    }
+
+    private static class HeirOfBigInteger extends BigInteger {
+
+        HeirOfBigInteger(String number) {
+            super(number);
+        }
     }
 
     private static Object copyOf(Object value) {

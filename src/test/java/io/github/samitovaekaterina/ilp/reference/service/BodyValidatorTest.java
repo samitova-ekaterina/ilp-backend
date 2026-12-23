@@ -198,13 +198,72 @@ class BodyValidatorTest {
     }
 
     @Test
+    void aFractionInTheSchemaIsReadWithoutRounding() {
+        Map<String, Object> schema = schemaOfParts(Map.of("maximum", new BigDecimal("0.99999999999999999")));
+        Map<String, Object> value = Map.of("parts", 1);
+
+        assertThatThrownBy(() -> validator.check(schema, BodySection.BODY, value))
+                .isInstanceOf(InvalidBodyException.class)
+                .hasMessageContaining("/body/parts maximum");
+    }
+
+    @Test
     void aSchemaWithANumberThatCanBeChangedIsRefused() {
         Map<String, Object> schema = schemaOfParts(Map.of("minItems", new AtomicInteger(1)));
         Map<String, Object> value = Map.of("parts", List.of("a"));
 
         assertThatThrownBy(() -> validator.check(schema, BodySection.BODY, value))
-                .isInstanceOf(IllegalArgumentException.class)
-                .hasMessageContaining("AtomicInteger");
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessage("The schema cannot be used")
+                .hasStackTraceContaining("AtomicInteger");
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+        "minimum, 9223372036854775807",
+        "minimum, 9223372036854775808",
+        "minimum, 9223372036854775808.0",
+        "maximum, -9223372036854775809",
+        "maximum, -9223372036854775809.0",
+        "exclusiveMinimum, 9223372036854775808.0",
+        "exclusiveMaximum, -9223372036854775809.0"
+    })
+    void anIntegerOutsideTheRangeOfLongIsComparedWithALimit(String limit, BigDecimal number) {
+        Map<String, Object> schema = schemaOfParts(Map.of("type", "integer", limit, 1));
+        Map<String, Object> value = Map.of("parts", number);
+
+        assertThatCode(() -> validator.check(schema, BodySection.BODY, value)).doesNotThrowAnyException();
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+        "minimum, -9223372036854775809",
+        "minimum, -9223372036854775809.0",
+        "minimum, -9223372036854775809.5",
+        "maximum, 9223372036854775808.0",
+        "maximum, 9223372036854775808.5",
+        "exclusiveMinimum, -9223372036854775809.5",
+        "exclusiveMaximum, 9223372036854775808.5"
+    })
+    void aNumberOutsideTheRangeOfLongAndPastALimitIsRefused(String limit, BigDecimal number) {
+        Map<String, Object> schema = schemaOfParts(Map.of("type", "integer", limit, 1));
+        Map<String, Object> value = Map.of("parts", number);
+
+        assertThatThrownBy(() -> validator.check(schema, BodySection.BODY, value))
+                .isInstanceOf(InvalidBodyException.class)
+                .hasMessageContaining("/body/parts " + limit)
+                .hasMessageNotContaining("9223372036854775");
+    }
+
+    @Test
+    void aValueThatATableClassWouldRefuseIsRefusedWithoutTheValueInTheWords() {
+        Map<String, Object> schema = schemaOfParts(Map.of("type", "integer"));
+        Map<String, Object> value = Map.of("parts", new BigDecimal("7E+1000"));
+
+        assertThatThrownBy(() -> validator.check(schema, BodySection.BODY, value))
+                .isInstanceOf(InvalidBodyException.class)
+                .hasMessage("The value cannot be saved as JSON")
+                .hasRootCauseMessage("Not a number that can be read back: over 1000 digits");
     }
 
     private static Map<String, Object> schemaOfParts(Map<String, Object> limits) {

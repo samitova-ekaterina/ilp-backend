@@ -12,6 +12,7 @@ import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.stream.Collectors;
 import org.springframework.stereotype.Component;
+import tools.jackson.databind.DeserializationFeature;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -24,6 +25,13 @@ public class BodyValidator {
 
     private final JsonMapper json = JsonMapper.shared();
 
+    // The library compares an integer with a limit of the size of long as a long, and a number outside that range is a
+    // failure there. A limit read as BigInteger is compared exactly.
+    private final JsonMapper schemas = JsonMapper.builder()
+            .enable(DeserializationFeature.USE_BIG_INTEGER_FOR_INTS)
+            .enable(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS)
+            .build();
+
     // A schema is data of the catalogue, so an address in it must never make the server load anything.
     private final SchemaRegistry registry = SchemaRegistry.withDefaultDialect(
             SpecificationVersion.DRAFT_2020_12,
@@ -33,19 +41,30 @@ public class BodyValidator {
     private final Map<Map<String, Object>, Schema> parsedSchemas = new ConcurrentHashMap<>();
 
     /**
-     * Checks a value against one section of a schema. Refuses a value that does not fit the section. Refuses any value
-     * when the schema has no such section. A schema that cannot be used is a fault of the catalogue, not of the value.
+     * Checks a value against one section of a schema. Refuses a value that does not fit the section or cannot be saved
+     * as JSON. Refuses any value when the schema has no such section. A schema that cannot be used is a fault of the
+     * catalogue, not of the value.
      */
     public void check(Map<String, Object> schema, BodySection section, Map<String, Object> value) {
+        Map<String, Object> checked = asItIsSaved(value);
         List<Error> faults;
         try {
-            faults = findFaults(schema, section, value);
-        } catch (SchemaException e) {
+            faults = findFaults(schema, section, checked);
+        } catch (SchemaException | IllegalArgumentException e) {
             throw new IllegalStateException("The schema cannot be used", e);
         }
         if (!faults.isEmpty()) {
             throw new InvalidBodyException(
                     "The value does not fit the schema. Faults: " + faults.size() + ", first: " + describe(faults));
+        }
+    }
+
+    // The table classes keep the same copy, so a value they would refuse is refused here.
+    private static Map<String, Object> asItIsSaved(Map<String, Object> value) {
+        try {
+            return FrozenJson.copyOf(value);
+        } catch (IllegalArgumentException e) {
+            throw new InvalidBodyException("The value cannot be saved as JSON", e);
         }
     }
 
@@ -60,7 +79,7 @@ public class BodyValidator {
     }
 
     private Schema parse(Map<String, Object> schema) {
-        JsonNode tree = json.valueToTree(schema);
+        JsonNode tree = schemas.readTree(schemas.writeValueAsString(schema));
         return registry.getSchema(tree);
     }
 
