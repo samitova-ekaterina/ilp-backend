@@ -23,21 +23,29 @@ CAUGHT
   sed "/^# The list of the copies\.$/r $BATS_TEST_TMPDIR/caught" "$BATS_TEST_DIRNAME/broken-copies.sh" > "$stage/tests/broken-copies.sh"
 }
 
-# toy_list <end>...: a short list instead; the ends are caught, missed, closed, stopped, stale (no such text), double (two such texts), dead.
+# toy_list <end>...: the script with a short list instead; the case below says what each end is, the fake bats says the others.
 toy_list() {
-  local number=0 end script list="$BATS_TEST_TMPDIR/list"
+  local number=0 end script text list="$BATS_TEST_TMPDIR/list"
   : > "$list"
   : > "$stage/scripts/toy.sh"
   for end in "$@"; do
     number=$((number + 1))
     script=toy.sh
+    text="line-$number."
     case "$end" in
+      # Not in the script.
       stale) ;;
+      # No text at all.
+      empty) text= ;;
+      # On two lines.
       double) printf 'line-%s.\nline-%s.\n' "$number" "$number" >> "$stage/scripts/toy.sh" ;;
+      # Twice on one line.
+      twins) echo "line-$number. || line-$number." >> "$stage/scripts/toy.sh" ;;
+      # The check cannot even read the script.
       dead) script=missing.sh ;;
       *) echo "line-$number." >> "$stage/scripts/toy.sh" ;;
     esac
-    echo "breaks 'copy $number' $script toy.bats 'line-$number.' '$end'" >> "$list"
+    echo "breaks 'copy $number' $script toy.bats '$text' '$end'" >> "$list"
   done
   awk -v list="$list" '/^# The end of the list\.$/ { skip = 0 } !skip { print } /^# The list of the copies\.$/ { while ((getline line < list) > 0) print line; skip = 1 }' \
     "$BATS_TEST_DIRNAME/broken-copies.sh" > "$stage/tests/broken-copies.sh"
@@ -122,12 +130,14 @@ names() { sed -n "s/^Broken copy '\(.*\)': caught\. .*/\1/p" <<< "$output"; }
   assert_line 'Broken copies caught by the tests: 1 of 2; not checked: 1.'
 }
 
-@test "a text that stands in the script twice is not broken: it is not known which place is meant" {
-  toy_list double caught
+@test "a text that stands in the script twice, on two lines or on one, or that is empty is not broken: it is not known which place is meant" {
+  toy_list double caught twins empty
   try
   assert_failure 1
-  assert_line --partial "Broken copy 'copy 1': NOT CHECKED, the text to break is not found exactly once in toy.sh"
-  assert_line 'Broken copies caught by the tests: 1 of 2; not checked: 1.'
+  assert_line "Broken copy 'copy 1': NOT CHECKED, the text to break is not found exactly once in toy.sh; the script has changed, update this copy."
+  assert_line "Broken copy 'copy 3': NOT CHECKED, the text to break is not found exactly once in toy.sh; the script has changed, update this copy."
+  assert_line "Broken copy 'copy 4': NOT CHECKED, the text to break is not found exactly once in toy.sh; the script has changed, update this copy."
+  assert_line 'Broken copies caught by the tests: 1 of 4; not checked: 3.'
 }
 
 @test "a text that is not in the script any more stops its own copy only: the other parts are green, the rest of its part is tried" {

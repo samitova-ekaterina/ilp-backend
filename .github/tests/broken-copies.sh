@@ -57,7 +57,7 @@ ends() {
 
 # try_copy <number> <name> <script> <tests to run> <text in the script> <text of the broken copy>
 try_copy() {
-  local number="$1" name="$2" script="$3" files="$4" old="$5" new="$6" copy content out failed planned ran original
+  local number="$1" name="$2" script="$3" files="$4" old="$5" new="$6" copy content without out failed planned ran original
   # Each copy has a folder of its own with the other scripts next to it: the scripts source the shared rules and the lookup.
   mkdir "$work/$number"
   cp "$scripts"/*.sh "$scripts/RunSummary.java" "$workflow" "$logs_workflow" "$work/$number/"
@@ -65,8 +65,9 @@ try_copy() {
   if [[ "$script" = *.yml ]]; then original="$tests/../workflows/$script"; fi
   copy="$work/$number/$script"
   content=$(cat "$original")
-  # The text must stand in the script exactly once, otherwise the copy would not be the broken one that is meant.
-  if [[ "$(grep -c -F -e "$old" "$original")" -ne 1 ]]; then
+  # The text must stand in the script exactly once, also within one line, otherwise the copy would not be the broken one that is meant.
+  without="${content//"$old"/}"
+  if [[ -z "$old" || $((${#content} - ${#without})) -ne "${#old}" ]]; then
     echo "Broken copy '$name': NOT CHECKED, the text to break is not found exactly once in $script; the script has changed, update this copy."
     ends "$number" unchecked
     return
