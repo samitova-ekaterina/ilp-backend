@@ -40,16 +40,30 @@ taken() {
 stored() { jq -s -r "$1" "$FAKE_DOCKER/storage"; }
 
 @test "the logs of all jobs of the attempt are taken, without the skipped ones and those that never started" {
-  run_has "$(job 1 Build success)" "$(job 2 'Code style' failure)" "$(job 3 Publish skipped)" "$(job 4 Deploy cancelled '[]')"
+  run_has "$(job 1 Build success)" "$(job 2 'Code style' failure)" "$(job 3 Publish skipped)" "$(job 4 Deploy cancelled '[]')" "$(job 5 Tests failure '[]')"
   log_of 1 one
   log_of 2 two
   run bash "$TAKE_LOGS"
   assert_success
-  assert_output "Logs taken: 2; not given by GitHub: 0."
+  assert_output "$(printf '%s\n' 'The job Deploy ended before its first step (cancelled), so it has no log.' \
+    'The job Tests ended before its first step (failure), so it has no log.' 'Logs taken: 2; not given by GitHub: 0.')"
   assert_equal "$(cat "$FOLDER/1.txt" "$FOLDER/2.txt")" onetwo
   assert_equal "$(curl_calls 'GET https://api.github.com/')" 3
   # Every question carries the key and stays on HTTPS, also after GitHub sends it on to the address of the log.
   assert_equal "$(grep -c -e '--proto =https --proto-redir =https .*--fail --location --max-time 120 --header Authorization: Bearer key-of-github ' "$FAKE_DOCKER/curl-arguments")" 3
+}
+
+@test "a job of the list that cannot be read stops both steps, and no job is lost without a word" {
+  run_has "$(job 1 Build success)" "$(job 2 'Code style' success true)" "$(job 3 Tests success)"
+  run bash "$TAKE_LOGS"
+  assert_failure
+  refute_output --partial "Logs taken"
+  taken 1 Build '2026-12-23T00:00:01.0000000Z one\n'
+  jq -c '.jobs += [{id: 2, name: {}, conclusion: "success"}]' "$FOLDER/jobs.json" > "$FOLDER/new.json"
+  mv "$FOLDER/new.json" "$FOLDER/jobs.json"
+  run bash "$SEND_LOGS"
+  assert_failure
+  refute_output --partial "Lines sent"
 }
 
 @test "a log that is late is asked for again" {
@@ -221,6 +235,19 @@ stored() { jq -s -r "$1" "$FAKE_DOCKER/storage"; }
   assert_equal "$(stored '.[].streams[].values[][1]')" one
 }
 
+@test "a log without any text is named, the others are sent, and the step fails" {
+  # Only the time and a space, only the time, only colours.
+  for empty in '2026-12-23T00:00:02.0000000Z \n' '2026-12-23T00:00:02.0000000Z\n' '2026-12-23T00:00:02.0000000Z \033[36;1m\033[0m\n'; do
+    : > "$FAKE_DOCKER/storage"
+    taken 1 Build '2026-12-23T00:00:01.0000000Z one\n' 2 'Code style' "$empty" 3 Tests '2026-12-23T00:00:03.0000000Z three\n'
+    run bash "$SEND_LOGS"
+    assert_failure
+    assert_line "The log of the job Code style has no text in it, there is nothing to send."
+    assert_line --partial "Lines sent to Grafana Cloud Logs: 2."
+    assert_equal "$(stored '[.[].streams[].values[][1]] | join(" ")')" "one three"
+  done
+}
+
 @test "a log of one line keeps its time behind the mark of the file and before the end of a line of Windows" {
   taken 1 Build '\xEF\xBB\xBF2026-12-23T00:00:01.0000000Z one\r\n' 2 'Code style' '2026-12-23T00:00:02.0000000Z\r\ntwo\r\n'
   run bash "$SEND_LOGS"
@@ -311,7 +338,8 @@ stored() { jq -s -r "$1" "$FAKE_DOCKER/storage"; }
   taken 1 Build '2026-12-23T00:00:01.0000000Z \n'
   run bash "$SEND_LOGS"
   assert_failure
-  assert_output "The logs of the run 77 have no lines; nothing is sent."
+  assert_line "The log of the job Build has no text in it, there is nothing to send."
+  assert_line "The logs of the run 77 have no lines; nothing is sent."
   assert_equal "$(curl_calls .)" 0
 }
 

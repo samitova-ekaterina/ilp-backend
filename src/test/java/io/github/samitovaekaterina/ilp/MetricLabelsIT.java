@@ -7,15 +7,19 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import io.micrometer.core.instrument.Meter;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.Tag;
+import io.micrometer.core.instrument.push.PushMeterRegistry;
 import jakarta.servlet.http.Cookie;
 import java.util.List;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 
 /** The metrics go to an outside service, so their labels must not tell anything about a user. */
+// As on a computer that has the variables of the real server; the address leads nowhere.
+@TestPropertySource(properties = {"ILP_METRICS_ENABLED=true", "ILP_METRICS_URL=http://localhost:9/v1/metrics"})
 class MetricLabelsIT extends IntegrationTestBase {
 
     private static final String DOMAIN = "metric-labels.test";
@@ -28,6 +32,9 @@ class MetricLabelsIT extends IntegrationTestBase {
 
     @Autowired
     private MeterRegistry metrics;
+
+    @Autowired
+    private List<MeterRegistry> registries;
 
     private TestUsers users;
 
@@ -44,6 +51,11 @@ class MetricLabelsIT extends IntegrationTestBase {
     @AfterEach
     void removeTheUser() {
         users.removeAll();
+    }
+
+    @Test
+    void theTestsSendNoMetricsEvenWithTheVariablesOfTheServer() {
+        assertThat(registries).isNotEmpty().noneMatch(PushMeterRegistry.class::isInstance);
     }
 
     @Test

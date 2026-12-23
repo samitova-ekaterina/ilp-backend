@@ -36,6 +36,8 @@ public abstract class IntegrationTestBase {
         // Even when a developer has the variables of a real storage set, the tests keep their files on this computer.
         registry.add("ilp.storage.kind", () -> "disk");
         registry.add("ilp.storage.disk.folder", () -> storageFolder().toString());
+        // The same with the variables of the real server: the tests send no metrics anywhere.
+        registry.add("management.otlp.metrics.export.enabled", () -> "false");
     }
 
     /** For a test that prepares reference data: the account of the application may not change it. */

@@ -338,6 +338,8 @@ breaks "a skipped job is asked for its log" take-logs.sh "$tests/pipeline-logs.b
   '.conclusion != "skipped" and' 'true and'
 breaks "a job that never started is asked for its log" take-logs.sh "$tests/pipeline-logs.bats" \
   '((.steps // []) | length) > 0' 'true'
+breaks "a job that ended before its first step is not named" take-logs.sh "$tests/pipeline-logs.bats" \
+  'select((.steps // []) == [] and' 'select(false and'
 breaks "a late log is asked for only once" take-logs.sh "$tests/pipeline-logs.bats" \
   'if (($1 >= 6 ||' 'if (($1 >= 1 ||'
 breaks "the logs go one job after another, not by the time" send-logs.sh "$tests/pipeline-logs.bats" \
@@ -354,6 +356,8 @@ breaks "a refusal of the storage counts as sent" send-logs.sh "$tests/pipeline-l
   '|| [[ "$code" != 204 ]]; then' '|| false; then'
 breaks "a log without any time is lost without a word" send-logs.sh "$tests/pipeline-logs.bats" \
   'if [[ "$lost" -gt 0 ]]; then exit 1; fi' ''
+breaks "a log without any text is lost without a word" send-logs.sh "$tests/pipeline-logs.bats" \
+  'if [[ ! -s "$work/one" ]]; then' 'if false; then'
 breaks "a try has no end when the time is over" take-logs.sh "$tests/pipeline-logs.bats" \
   'if ((left > 0)) && curl' 'if curl'
 breaks "the last try of the sending takes more than the time left" send-logs.sh "$tests/pipeline-logs.bats" \

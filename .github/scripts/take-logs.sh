@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Takes the log of every job of a finished run from GitHub into a folder, for the step that sends them to the storage of the logs.
-# A job that was skipped, or stopped before its first step, has no log. A log that GitHub does not give is named and fails the
+# A skipped job has no log; a job that ended before its first step has none either and is named. A log that GitHub does not give is named and fails the
 # step after the others are taken. Tested by the job Pipeline steps: .github/tests/pipeline-logs.bats.
 set -eu
 
@@ -48,7 +48,9 @@ if [[ ! -f "$FOLDER/jobs.json" ]] \
 fi
 
 # Every log is asked for once before any of them is asked for again, so one that hangs does not take the time of the others.
-mapfile -t wanted < <(jq -r '.jobs[] | select(.conclusion != "skipped" and ((.steps // []) | length) > 0) | [.id, .name] | @tsv' "$FOLDER/jobs.json")
+list=$(jq -r '.jobs[] | select(.conclusion != "skipped" and ((.steps // []) | length) > 0) | [.id, .name] | @tsv' "$FOLDER/jobs.json")
+mapfile -t wanted < <(printf '%s' "$list")
+jq -r '.jobs[] | select((.steps // []) == [] and .conclusion != "skipped") | "The job \(.name) ended before its first step (\(.conclusion)), so it has no log."' "$FOLDER/jobs.json"
 all=${#wanted[@]}
 try=1
 while true; do

@@ -19,12 +19,13 @@ work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 
 # One line of the log becomes "<time><tab><JSON>", the time in units of 100 nanoseconds. GitHub begins every line with the time; a line
-# without it keeps the time before, and the first lines take the first time of the log. A log without any time, or
-# with one that cannot be read, is not sent: its job is named, the others are sent, and the step fails at the end.
+# without it keeps the time before, and the first lines take the first time of the log. A log without any time,
+# with one that cannot be read, or without any text is not sent: its job is named, the others are sent, and the step fails at the end.
 # Colours are taken out, empty lines are left out. A line may have 256 KB in the storage; 60000 characters are at most 240 KB.
 lost=0
 mark=$'\xEF\xBB\xBF'
 time='[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}[.][0-9]{7}Z'
+jq -r '.jobs[] | [.id, .name, .conclusion // "unknown"] | @tsv' "$FOLDER/jobs.json" > "$work/jobs"
 while IFS=$'\t' read -r id name conclusion; do
   if [[ ! -f "$FOLDER/$id.txt" ]]; then continue; fi
   first=$(LC_ALL=C grep -a -m 1 -o -E "^($mark)?$time( |"$'\r'"|\$)" "$FOLDER/$id.txt" | head -n 1 | LC_ALL=C grep -a -o -E "$time" || true)
@@ -46,8 +47,13 @@ while IFS=$'\t' read -r id name conclusion; do
     echo "The log of the job $name could not be read and is not sent."
     continue
   fi
+  if [[ ! -s "$work/one" ]]; then
+    lost=$((lost + 1))
+    echo "The log of the job $name has no text in it, there is nothing to send."
+    continue
+  fi
   cat "$work/one" >> "$work/lines"
-done < <(jq -r '.jobs[] | [.id, .name, .conclusion // "unknown"] | @tsv' "$FOLDER/jobs.json")
+done < "$work/jobs"
 if [[ ! -s "$work/lines" ]]; then
   echo "The logs of the run $RUN have no lines; nothing is sent."
   exit 1
