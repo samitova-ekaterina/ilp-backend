@@ -14,6 +14,7 @@ import io.github.samitovaekaterina.ilp.storage.service.FileStorage;
 import io.github.samitovaekaterina.ilp.users.service.DisplayName;
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Function;
@@ -50,17 +51,21 @@ public class MaterialUpload {
 
     private final Materials materials;
 
+    private final Path workingFolder;
+
     public MaterialUpload(
             CefrLevelService cefrLevelService,
             LanguageService languageService,
             UploadedFileCheck fileCheck,
             FileStorage storage,
-            Materials materials) {
+            Materials materials,
+            UploadSettings settings) {
         this.cefrLevelService = cefrLevelService;
         this.languageService = languageService;
         this.fileCheck = fileCheck;
         this.storage = storage;
         this.materials = materials;
+        this.workingFolder = Path.of(settings.workingFolder());
     }
 
     /**
@@ -85,7 +90,7 @@ public class MaterialUpload {
         if (!faults.isEmpty()) {
             throw new InvalidInputException(faults);
         }
-        try (TemporaryCopy copy = TemporaryCopy.of(form.file().content())) {
+        try (TemporaryCopy copy = TemporaryCopy.of(form.file().content(), workingFolder)) {
             CheckedFile checked = fileCheck.check(copy.path());
             String key = storage.put(FileKind.MATERIAL, new FileSystemResource(copy.path()));
             // Every file that passed the check has text on one of its pages at least.

@@ -17,6 +17,7 @@ import java.net.URI;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Set;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -33,12 +34,18 @@ class MaterialControllerTest {
     private static final Authentication ANNA =
             new SignedInUser(5L, "anna@example.com", Set.of(Role.LEARNER)).toAuthentication();
 
-    private final TestMaterials materials = new TestMaterials();
-
-    private final MaterialController controller = new MaterialController(materials.materialUpload());
-
     @TempDir
     private Path folder;
+
+    private TestMaterials materials;
+
+    private MaterialController controller;
+
+    @BeforeEach
+    void prepareTheUpload() {
+        materials = new TestMaterials(folder);
+        controller = new MaterialController(materials.materialUpload());
+    }
 
     @Test
     void anUploadedFileIsAnsweredWithTheAddressOfTheMaterial() throws IOException {
@@ -83,7 +90,8 @@ class MaterialControllerTest {
 
     @Test
     void theLimitsAreTheOnesOfTheSettings() {
-        UploadLimitsController limits = new UploadLimitsController(new UploadSettings(DataSize.ofKilobytes(2), 7));
+        UploadLimitsController limits =
+                new UploadLimitsController(new UploadSettings(DataSize.ofKilobytes(2), 7, "work"));
 
         assertThat(limits.uploadLimits()).isEqualTo(new UploadLimitsResponse(2048, 7));
     }

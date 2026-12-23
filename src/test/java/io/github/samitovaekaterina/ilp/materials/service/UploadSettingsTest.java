@@ -13,6 +13,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.NullSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.boot.test.context.ConfigDataApplicationContextInitializer;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.util.unit.DataSize;
@@ -22,12 +24,13 @@ class UploadSettingsTest {
 
     private final ApplicationContextRunner application = new ApplicationContextRunner()
             .withInitializer(new ConfigDataApplicationContextInitializer())
+            .withPropertyValues("java.io.tmpdir=/temporary")
             .withUserConfiguration(PdfBoxReader.class, UploadConfig.class, UploadRequestConfig.class);
 
     @Test
     void withoutAnyVariableAFileMayHaveFiftyMegabytesAndThirtyPages() {
         application.run(context -> assertThat(context.getBean(UploadSettings.class))
-                .isEqualTo(new UploadSettings(DataSize.ofMegabytes(50), 30)));
+                .isEqualTo(new UploadSettings(DataSize.ofMegabytes(50), 30, "/temporary/ilp-uploads")));
     }
 
     @Test
@@ -35,7 +38,7 @@ class UploadSettingsTest {
         application
                 .withPropertyValues("ILP_UPLOAD_MAX_FILE_SIZE=20MB", "ILP_UPLOAD_MAX_PAGES=12")
                 .run(context -> assertThat(context.getBean(UploadSettings.class))
-                        .isEqualTo(new UploadSettings(DataSize.ofMegabytes(20), 12)));
+                        .isEqualTo(new UploadSettings(DataSize.ofMegabytes(20), 12, "/temporary/ilp-uploads")));
     }
 
     @Test
@@ -105,6 +108,16 @@ class UploadSettingsTest {
 
     @Test
     void aLimitThatIsNotSetAtAllIsNamedToo() {
-        assertThatThrownBy(() -> new UploadSettings(null, 30)).hasMessageContaining("max-file-size is empty");
+        assertThatThrownBy(() -> new UploadSettings(null, 30, "work")).hasMessageContaining("max-file-size is empty");
+        assertThatThrownBy(() -> new UploadSettings(DataSize.ofMegabytes(1), null, "work"))
+                .hasMessageContaining("max-pages is empty");
+    }
+
+    @ParameterizedTest
+    @NullSource
+    @ValueSource(strings = {"", " "})
+    void theFolderOfTheWorkIsNeededToo(String folder) {
+        assertThatThrownBy(() -> new UploadSettings(DataSize.ofMegabytes(1), 30, folder))
+                .hasMessage("The setting ilp.materials.upload.working-folder is empty");
     }
 }

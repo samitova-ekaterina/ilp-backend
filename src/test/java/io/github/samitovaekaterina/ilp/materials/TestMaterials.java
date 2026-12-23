@@ -7,6 +7,7 @@ import io.github.samitovaekaterina.ilp.materials.pdf.PdfBoxReader;
 import io.github.samitovaekaterina.ilp.materials.repository.MaterialRepository;
 import io.github.samitovaekaterina.ilp.materials.service.MaterialUpload;
 import io.github.samitovaekaterina.ilp.materials.service.Materials;
+import io.github.samitovaekaterina.ilp.materials.service.UploadSettings;
 import io.github.samitovaekaterina.ilp.materials.service.UploadedFileCheck;
 import io.github.samitovaekaterina.ilp.reference.TestCefrLevels;
 import io.github.samitovaekaterina.ilp.reference.TestLanguages;
@@ -21,6 +22,7 @@ import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
+import java.nio.file.Path;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -30,6 +32,7 @@ import java.util.Optional;
 import java.util.Random;
 import org.springframework.core.io.Resource;
 import org.springframework.test.util.ReflectionTestUtils;
+import org.springframework.util.unit.DataSize;
 
 /** The upload of materials on stand-ins held in memory, with the real check of a file: for fast tests of the rules. */
 public final class TestMaterials {
@@ -72,7 +75,11 @@ public final class TestMaterials {
     public final CefrLevelRepository levels =
             TestCefrLevels.repositoryOf(TestCefrLevels.level(11, "A1", 1), TestCefrLevels.level(ID_OF_B1, "B1", 3));
 
-    public TestMaterials() {
+    private final UploadSettings settings;
+
+    /** The folder is the one an uploaded file lies in while it is checked. */
+    public TestMaterials(Path workingFolder) {
+        settings = new UploadSettings(DataSize.ofBytes(LARGEST_FILE), MOST_PAGES, workingFolder.toString());
         clock.onEachReading(() -> steps.add("the time is read"));
     }
 
@@ -82,7 +89,8 @@ public final class TestMaterials {
                 new LanguageService(languages),
                 new UploadedFileCheck(new PdfBoxReader(), LARGEST_FILE, MOST_PAGES),
                 new Files(),
-                new Materials(new Rows(), new RandomCodes(new Random(1)), events::add, clock));
+                new Materials(new Rows(), new RandomCodes(new Random(1)), events::add, clock),
+                settings);
     }
 
     private final class Rows implements MaterialRepository {

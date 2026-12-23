@@ -26,8 +26,7 @@ import java.io.InputStream;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.Set;
-import java.util.stream.Collectors;
+import java.util.List;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -44,21 +43,24 @@ class MaterialUploadTest {
 
     private static final RuntimeException REFUSED_BY_THE_DATABASE = new IllegalStateException("The row is refused");
 
-    private final TestMaterials materials = new TestMaterials();
+    private TestMaterials materials;
 
-    private final MaterialUpload upload = materials.materialUpload();
+    private MaterialUpload upload;
 
     @TempDir
     private Path folder;
 
     private byte[] lesson;
 
-    private Set<Path> temporaryFilesBefore;
+    private Path workingFolder;
 
     @BeforeEach
     void aLessonOfTwoPages() throws IOException {
         lesson = Files.readAllBytes(pdf(folder, text("Lesson"), nothing()));
-        temporaryFilesBefore = temporaryFiles();
+        // The folder is not there yet, as after the system has cleaned its temporary files.
+        workingFolder = folder.resolve("work/uploads");
+        materials = new TestMaterials(workingFolder);
+        upload = materials.materialUpload();
     }
 
     @Test
@@ -80,6 +82,7 @@ class MaterialUploadTest {
         assertThat(answer)
                 .isEqualTo(new OwnMaterial(
                         saved.getPublicCode(), "Unit 5", "B1", "en", "processing", lesson.length, 2, NOW));
+        assertThat(workingFolder).isEmptyDirectory();
     }
 
     @Test
@@ -199,7 +202,7 @@ class MaterialUploadTest {
             assertThat(log.fieldsOf(0))
                     .containsExactly("event.action=orphan-file", "event.outcome=failure", "file.path=" + key);
         }
-        assertThat(temporaryFiles()).isEqualTo(temporaryFilesBefore);
+        assertThat(filesInWork()).isEmpty();
     }
 
     @Test
@@ -236,7 +239,7 @@ class MaterialUploadTest {
         assertThat(materials.savedMaterials).isEmpty();
         assertThat(materials.storedFiles).isEmpty();
         assertThat(materials.events).isEmpty();
-        assertThat(temporaryFiles()).isEqualTo(temporaryFilesBefore);
+        assertThat(filesInWork()).isEmpty();
     }
 
     private static NewMaterial form(String fileName, byte[] content) {
@@ -247,10 +250,13 @@ class MaterialUploadTest {
         return new NewMaterial(new UploadedFile("Unit 5.pdf", content), "B1", "en", true);
     }
 
-    private static Set<Path> temporaryFiles() {
-        try (Stream<Path> files = Files.list(Path.of(System.getProperty("java.io.tmpdir")))) {
-            return files.filter(file -> file.getFileName().toString().startsWith("ilp-upload-"))
-                    .collect(Collectors.toSet());
+    // A form refused before the file is looked at makes no folder at all.
+    private List<Path> filesInWork() {
+        if (Files.notExists(workingFolder)) {
+            return List.of();
+        }
+        try (Stream<Path> files = Files.list(workingFolder)) {
+            return files.toList();
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }

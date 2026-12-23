@@ -21,9 +21,11 @@ final class TemporaryCopy implements AutoCloseable {
         this.path = path;
     }
 
-    static TemporaryCopy of(Resource content) {
+    static TemporaryCopy of(Resource content, Path folder) {
         try {
-            TemporaryCopy copy = new TemporaryCopy(Files.createTempFile("ilp-upload-", ".pdf"));
+            // Made anew each time: the system may clean its temporary files while the application works.
+            Files.createDirectories(folder);
+            TemporaryCopy copy = new TemporaryCopy(Files.createTempFile(folder, "upload-", ".pdf"));
             try (InputStream bytes = content.getInputStream()) {
                 Files.copy(bytes, copy.path, StandardCopyOption.REPLACE_EXISTING);
                 return copy;
