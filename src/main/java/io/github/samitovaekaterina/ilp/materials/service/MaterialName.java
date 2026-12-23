@@ -9,7 +9,7 @@ final class MaterialName {
     // Some browsers send the whole path, with the separators of the user's system.
     private static final Pattern FOLDERS = Pattern.compile("^.*[/\\\\]", Pattern.DOTALL);
 
-    private static final Pattern EXTENSION = Pattern.compile("\\.pdf\\s*$", Pattern.CASE_INSENSITIVE);
+    private static final Pattern EXTENSION = Pattern.compile("\\.pdf$", Pattern.CASE_INSENSITIVE);
 
     private static final Pattern CONTROL_CHARACTERS = Pattern.compile("\\p{Cc}");
 
@@ -19,6 +19,8 @@ final class MaterialName {
     static String of(String fileName) {
         String withoutFolders = FOLDERS.matcher(fileName).replaceFirst("");
         String visible = CONTROL_CHARACTERS.matcher(withoutFolders).replaceAll("");
-        return DisplayName.shortened(EXTENSION.matcher(visible).replaceFirst(""));
+        // By the spaces of the rule of names: a no-break space after the extension must not keep it in the name.
+        String whole = DisplayName.withoutSpacesAtTheEdges(visible);
+        return DisplayName.shortened(EXTENSION.matcher(whole).replaceFirst(""));
     }
 }

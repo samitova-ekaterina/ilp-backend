@@ -93,7 +93,7 @@ class MaterialControllerTest {
                 .getAnnotation(Refuses.class);
 
         assertThat(named.value())
-                .contains(ErrorCode.BAD_REQUEST)
+                .contains(ErrorCode.BAD_REQUEST, ErrorCode.UNSUPPORTED_MEDIA_TYPE)
                 .containsAll(Arrays.stream(ErrorCode.values())
                         .filter(reason -> reason.getCode().startsWith("material."))
                         .toList());

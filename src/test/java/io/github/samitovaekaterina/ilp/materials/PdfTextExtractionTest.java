@@ -20,7 +20,7 @@ class PdfTextExtractionTest {
             Files.copy(file, pdf);
         }
 
-        var pages = new PdfBoxReader().read(pdf, () -> true).pages();
+        var pages = new PdfBoxReader(folder.toString()).read(pdf, () -> true).pages();
 
         assertThat(pages.getFirst().lines())
                 .extracting(PdfLine::text)

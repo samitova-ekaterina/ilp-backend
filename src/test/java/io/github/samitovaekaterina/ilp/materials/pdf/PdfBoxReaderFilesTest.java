@@ -15,9 +15,9 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import io.github.samitovaekaterina.ilp.materials.pdf.TestPdfs.Change;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
-import java.io.File;
 import java.io.IOException;
 import java.io.OutputStream;
+import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -25,9 +25,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HexFormat;
 import java.util.List;
-import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
-import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import java.util.zip.Deflater;
 import java.util.zip.DeflaterOutputStream;
@@ -63,11 +61,41 @@ class PdfBoxReaderFilesTest extends PdfReadingTestBase {
     }
 
     @Test
-    void textIsLookedForOnlyOnTheFirstPages() {
-        Path file = pdf(folder, nothing(), nothing(), text("here"));
+    void noTextIsLookedForInAFileWithTooManyPages() {
+        // The reading of the first page would refuse the file.
+        Path file = pdf(folder, orders("n ".repeat(1_000_001)), text("here"));
 
-        assertThat(reader.inspect(file, 2)).isEqualTo(new PdfInspection(3, false));
-        assertThat(reader.inspect(file, 3)).isEqualTo(new PdfInspection(3, true));
+        assertThat(reader.inspect(file, 1)).isEqualTo(new PdfInspection(2, false));
+        assertThatThrownBy(() -> reader.inspect(file, 2)).isInstanceOf(UnreadablePdfException.class);
+    }
+
+    @Test
+    void theInspectionStopsAtTheFirstPageWithTextAndTheReadingGoesOn() {
+        Path file = pdf(folder, text("here"), orders("n ".repeat(1_000_001)));
+
+        assertThat(reader.inspect(file, 2)).isEqualTo(new PdfInspection(2, true));
+        assertThatThrownBy(() -> read(file)).isInstanceOf(UnreadablePdfException.class);
+    }
+
+    @Test
+    void aFileThatIsNotThereIsAFailureOfTheServer() {
+        Path gone = folder.resolve("gone.pdf");
+
+        assertThatThrownBy(() -> reader.inspect(gone, 30))
+                .isInstanceOf(UncheckedIOException.class)
+                .hasMessage("The PDF cannot be opened");
+        assertThatThrownBy(() -> read(gone)).isInstanceOf(UncheckedIOException.class);
+    }
+
+    @Test
+    void aDiskWithoutAPlaceForTheWorkingDataIsAFailureOfTheServer() throws IOException {
+        Path file = pdf(folder, text("Lesson"));
+        // A file in the place of the folder.
+        Files.writeString(workingFolder(), "");
+
+        assertThatThrownBy(() -> reader.inspect(file, 30))
+                .isInstanceOf(UncheckedIOException.class)
+                .hasMessage("The working data of a PDF has no place on the disk");
     }
 
     @Test
@@ -467,12 +495,11 @@ class PdfBoxReaderFilesTest extends PdfReadingTestBase {
                 166
                 %%EOF
                 """);
-        Set<String> before = temporaryFilesOfTheLibrary();
 
         assertRefused(file, UnreadablePdfException.class);
 
         assertThat(isHeldOpen(file)).isFalse();
-        assertThat(temporaryFilesOfTheLibrary()).isEqualTo(before);
+        assertThat(temporaryFilesOfTheLibrary()).isEmpty();
         // Another system lets no one delete a file that is held open.
         Files.delete(file);
     }
@@ -555,11 +582,22 @@ class PdfBoxReaderFilesTest extends PdfReadingTestBase {
     }
 
     @Test
+    void theWorkingDataLiesInTheGivenFolderOnlyWhileAFileIsRead() {
+        // What the library takes out of the protection it keeps outside the memory.
+        Path file = changedPdf(folder, protection("", new AccessPermission()), text("Lesson"));
+        List<Path> during = new ArrayList<>();
+
+        reader.read(file, () -> during.addAll(temporaryFilesOfTheLibrary()));
+
+        assertThat(during).isNotEmpty();
+        assertThat(temporaryFilesOfTheLibrary()).isEmpty();
+    }
+
+    @Test
     void noTemporaryFileIsLeftAfterAReadingOrARefusal() throws IOException {
         Path good = pdf(folder, text("Lesson"), image(10, 10, 50, 50));
         Path locked = changedPdf(folder, protection("open me", new AccessPermission()), text("Lesson"));
         Path broken = Files.writeString(folder.resolve("broken.pdf"), "not a PDF");
-        Set<String> before = temporaryFilesOfTheLibrary();
 
         read(good);
         reader.inspect(good, 30);
@@ -567,15 +605,16 @@ class PdfBoxReaderFilesTest extends PdfReadingTestBase {
         assertRefused(broken, UnreadablePdfException.class);
         assertThatThrownBy(() -> reader.read(good, () -> false)).isInstanceOf(ReadingTimeExceededException.class);
 
-        assertThat(temporaryFilesOfTheLibrary()).isEqualTo(before);
+        assertThat(temporaryFilesOfTheLibrary()).isEmpty();
         Files.delete(good);
     }
 
-    private static Set<String> temporaryFilesOfTheLibrary() throws IOException {
-        try (Stream<Path> files = Files.list(new File(System.getProperty("java.io.tmpdir")).toPath())) {
-            return files.map(file -> file.getFileName().toString())
-                    .filter(name -> name.startsWith("PDFBox"))
-                    .collect(Collectors.toSet());
+    // The folder of this reader alone: other programs of the computer may work with the library too.
+    private List<Path> temporaryFilesOfTheLibrary() {
+        try (Stream<Path> files = Files.list(workingFolder())) {
+            return files.toList();
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
         }
     }
 }

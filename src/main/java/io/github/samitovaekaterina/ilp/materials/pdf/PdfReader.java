@@ -7,10 +7,11 @@ import java.util.function.BooleanSupplier;
 public interface PdfReader {
 
     /**
-     * Counts the pages and looks for text on the first {@code pagesToSearch} of them. The search ends at the first page
-     * with text. Refuses a file that is damaged, needs a password or forbids taking its text with a {@link PdfException}.
+     * Counts the pages and looks for text up to the first page that has it. In a file with more than {@code mostPages}
+     * pages looks for no text. Refuses a file that is damaged, needs a password or forbids taking its text with a
+     * {@link PdfException}.
      */
-    PdfInspection inspect(Path file, int pagesToSearch);
+    PdfInspection inspect(Path file, int mostPages);
 
     /**
      * Reads the whole document. Asks {@code timeIsLeft} after every page and stops with

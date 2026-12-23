@@ -12,12 +12,17 @@ import static io.github.samitovaekaterina.ilp.materials.pdf.TestPdfs.text;
 import static io.github.samitovaekaterina.ilp.materials.pdf.TestPdfs.together;
 import static io.github.samitovaekaterina.ilp.materials.pdf.TestPdfs.write;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.within;
 
+import io.github.samitovaekaterina.ilp.materials.pdf.TestPdfs.Change;
+import io.github.samitovaekaterina.ilp.materials.pdf.TestPdfs.Drawing;
 import java.awt.Color;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
+import java.util.stream.Collectors;
+import org.apache.pdfbox.cos.COSDictionary;
 import org.apache.pdfbox.cos.COSName;
 import org.apache.pdfbox.pdmodel.PDResources;
 import org.apache.pdfbox.pdmodel.common.PDRectangle;
@@ -25,6 +30,9 @@ import org.apache.pdfbox.pdmodel.font.Standard14Fonts.FontName;
 import org.apache.pdfbox.pdmodel.graphics.color.PDColor;
 import org.apache.pdfbox.pdmodel.graphics.color.PDPattern;
 import org.apache.pdfbox.pdmodel.graphics.form.PDFormXObject;
+import org.apache.pdfbox.pdmodel.graphics.form.PDTransparencyGroup;
+import org.apache.pdfbox.pdmodel.graphics.state.PDExtendedGraphicsState;
+import org.apache.pdfbox.pdmodel.interactive.action.PDURIDictionary;
 import org.apache.pdfbox.pdmodel.interactive.annotation.PDAnnotationLink;
 import org.apache.pdfbox.util.Matrix;
 import org.junit.jupiter.api.Test;
@@ -282,5 +290,264 @@ class PdfBoxReaderDrawingsTest extends PdfReadingTestBase {
 
         assertThat(document.pages()).extracting(PdfPage::number).containsExactly(1, 2, 3, 4);
         assertThat(document.pagesWithoutText()).containsExactly(1, 3);
+    }
+
+    // What a filling really covers.
+
+    @ParameterizedTest
+    @CsvSource({
+        // The angle; the frame of a rectangle of 100 by 40 that is turned around its corner at 200, 200.
+        "30, 180, 315.36, 106.60, 84.64",
+        "45, 171.72, 301.01, 98.99, 98.99",
+        "90, 160, 300, 40, 100"
+    })
+    void aRectangleTurnedByAnyAngleHasTheFrameAroundIt(double angle, float left, float top, float width, float height) {
+        PdfPage page = onlyPageOf((document, sheet, content) -> {
+            content.transform(Matrix.getRotateInstance(Math.toRadians(angle), 200, 200));
+            content.addRect(0, 0, 100, 40);
+            content.fill();
+        });
+
+        assertThat(page.filledRectangles()).hasSize(1);
+        assertPlace(page.filledRectangles().getFirst().place(), left, top, width, height);
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+        // The whole and what is cut out of its middle, by both rules of filling and by the direction of the second.
+        "10 10 100 100 re 30 30 20 20 re f*, 10",
+        "10 10 100 100 re 30 30 20 20 re f, '10 30'",
+        "10 10 100 100 re 30 50 20 -20 re f, 10",
+        // The empty part reaches the middle, and a thin frame is left of the whole.
+        "10 10 100 100 re 11 11 98 98 re f*, 10",
+        "10 10 100 100 re 11 11 98 98 re B*, 10",
+        // Two apart and one inside the empty part of another.
+        "10 10 20 20 re 50 10 20 20 re f*, '10 50'",
+        "10 10 100 100 re 30 30 60 60 re 50 50 20 20 re f*, '10 50'",
+        // What is cut out is drawn by lines, and a rectangle is cut out of what is drawn by curves.
+        "10 10 100 100 re 30 30 m 50 30 l 50 50 l 30 50 l f*, 10",
+        "10 10 m 10 200 200 200 200 10 c 90 30 20 20 re f*, ''",
+        // Only the corners are cut out of the whole.
+        "10 10 90 90 re 10 10 9 9 re 91 10 9 9 re 10 91 9 9 re 91 91 9 9 re f*, 10",
+        // Only the middles of the sides are cut out of the whole.
+        "10 10 90 90 re 50 10 10 5 re 50 95 10 5 re 10 50 5 10 re 95 50 5 10 re f*, 10",
+        // The same place twice leaves nothing by the second rule.
+        "10 10 20 20 re 10 10 20 20 re f*, ''",
+        // A figure of lines after a rectangle begins at its corner.
+        "10 10 20 20 re 60 10 l 60 40 l 10 40 l f, '10 10'"
+    })
+    void whatTheFillingLeavesEmptyIsNotAFilledRectangle(String drawing, String lefts) {
+        assertThat(onlyPageOf(orders(drawing)).filledRectangles().stream()
+                        .map(filled -> String.valueOf(Math.round(filled.place().left())))
+                        .collect(Collectors.joining(" ")))
+                .isEqualTo(lefts);
+    }
+
+    @Test
+    void theSearchOfEmptyPartsHasAnEnd() {
+        // Every rectangle is compared with all the others: without a limit the page would take hours.
+        String many = "10 10 20 20 re ".repeat(200_000) + "f";
+
+        assertThat(onlyPageOf(orders(many)).filledRectangles()).hasSize(200_000);
+    }
+
+    @Test
+    void noMoreThanTwoHundredThousandFiguresAreKeptAtOnce() {
+        Path told = pdf(folder, orders("10 10 20 20 re f ".repeat(200_000) + "0 0 m n"));
+        Path inOnePath = pdf(folder, orders("0 0 m ".repeat(200_001) + "n"));
+        Path inManyPaths = pdf(folder, orders("0 0 m n ".repeat(400_000)));
+
+        assertThatThrownBy(() -> read(told)).isInstanceOf(UnreadablePdfException.class);
+        assertThatThrownBy(() -> read(inOnePath)).isInstanceOf(UnreadablePdfException.class);
+        assertThat(read(inManyPaths).pages()).hasSize(1);
+    }
+
+    @ParameterizedTest
+    @CsvSource({"1000, 400000", "1001, 400", "1e38, 400"})
+    void aUnitThatIsAMistakeOfTheFileIsPassedOver(float unit, float width) {
+        Path file = changedPdf(folder, document -> document.getPage(0).setUserUnit(unit), nothing());
+
+        assertThat(read(file).pages().getFirst().width()).isEqualTo(width);
+    }
+
+    @Test
+    void theAddressesOfAPageMayHaveAMillionCharactersAndNotOneMore() {
+        // The beginning counts for each link: it is written anew in each address.
+        String beginning = "https://example.org/" + "a".repeat(480) + "/";
+        Path most = changedPdf(folder, commonBeginning(beginning), manyLinks(400, 1_999));
+        Path tooMany = changedPdf(folder, commonBeginning(beginning), manyLinks(400, 2_000));
+
+        assertThat(read(most).pages().getFirst().links()).hasSize(400);
+        assertThatThrownBy(() -> read(tooMany)).isInstanceOf(UnreadablePdfException.class);
+    }
+
+    private static Drawing manyLinks(int count, int length) {
+        return (document, sheet, content) -> {
+            for (int number = 0; number < count; number++) {
+                link("b".repeat(length), new PDRectangle(50, 480, 100, 20)).on(document, sheet, content);
+            }
+        };
+    }
+
+    private static Change commonBeginning(String address) {
+        return document -> {
+            COSDictionary common = new COSDictionary();
+            common.setString(COSName.getPDFName("Base"), address);
+            document.getDocumentCatalog().setURI(new PDURIDictionary(common));
+        };
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+        // Cut to a place aside, to a part of the rectangle, to nothing; the cutting ends with its state.
+        "300 300 50 50 re W n 10 10 100 100 re f, 0",
+        "300 300 50 50 re W* n 10 10 100 100 re f, 0",
+        "50 50 10 10 re W n 10 10 100 100 re f, 1",
+        "110 10 50 50 re W n 10 10 100 100 re f, 0",
+        "10 110 50 50 re W n 10 10 100 100 re f, 0",
+        "109.984375 10 50 50 re W n 10 10 100 100 re f, 0",
+        "10 109.984375 50 50 re W n 10 10 100 100 re f, 0",
+        "109.96875 109.96875 50 50 re W n 10 10 100 100 re f, 1",
+        "10 10 50 50 re W n 200 200 50 50 re W n 10 10 100 100 re f, 0",
+        "q 300 300 50 50 re W n Q 10 10 100 100 re f, 1",
+        "300 300 50 50 re W n q Q 10 10 100 100 re f, 0",
+        // A path cuts only what is drawn after it, and an empty one cuts nothing.
+        "10 10 100 100 re W f, 1",
+        "10 10 100 100 re W S 300 300 50 50 re f, 0",
+        "W n 10 10 100 100 re f, 1",
+        "10 10 200 200 re W n 300 300 10 10 re n 10 10 100 100 re f, 1",
+        // Outside the page.
+        "1000 10 100 100 re f, 0"
+    })
+    void onlyWhatIsNotCutOffIsTold(String drawing, int seen) {
+        PdfPage page = onlyPageOf(orders(drawing));
+
+        assertThat(page.filledRectangles()).hasSize(seen);
+    }
+
+    // The page itself is the first state.
+    @ParameterizedTest
+    @CsvSource({"999, 0", "1000, 1"})
+    void aCutInsideTooManyStatesIsNotCounted(int states, int seen) {
+        PdfPage page = onlyPageOf(orders("q ".repeat(states) + "300 300 50 50 re W n 10 10 100 100 re f"));
+
+        assertThat(page.filledRectangles()).hasSize(seen);
+    }
+
+    @Test
+    void manyCutsInsideEachOtherDoNotFillTheMemory() {
+        PdfPage page = onlyPageOf(orders("q 10 10 200 200 re W n ".repeat(190_000) + "10 10 100 100 re f"));
+
+        assertThat(page.filledRectangles()).hasSize(1);
+    }
+
+    @ParameterizedTest
+    @CsvSource({"300, 0", "50, 1"})
+    void aPictureThatIsCutOffIsNotTold(int cut, int seen) {
+        PdfPage page = onlyPageOf(together(orders(cut + " " + cut + " 50 50 re W n"), image(10, 10, 100, 100)));
+
+        assertThat(page.images()).hasSize(seen);
+    }
+
+    @ParameterizedTest
+    @CsvSource({"0, 0", "0.01, 1"})
+    void whatIsWhollyTransparentIsNotTold(float opacity, int seen) {
+        PdfPage page = onlyPageOf((document, sheet, content) -> {
+            content.saveGraphicsState();
+            content.setGraphicsStateParameters(opacity(opacity));
+            image(10, 10, 100, 100).on(document, sheet, content);
+            orders("10 10 100 100 re f").on(document, sheet, content);
+            content.restoreGraphicsState();
+        });
+
+        assertThat(page.images()).hasSize(seen);
+        assertThat(page.filledRectangles()).hasSize(seen);
+    }
+
+    @ParameterizedTest
+    @CsvSource({"0, 0", "0.5, 1"})
+    void aGroupThatIsWhollyTransparentIsNotTold(float opacity, int seen) {
+        PdfPage page = onlyPageOf((document, sheet, content) -> {
+            PDTransparencyGroup group = new PDTransparencyGroup(document);
+            group.setBBox(new PDRectangle(0, 0, 200, 200));
+            COSDictionary kind = new COSDictionary();
+            kind.setItem(COSName.S, COSName.TRANSPARENCY);
+            group.getCOSObject().setItem(COSName.GROUP, kind);
+            try (var bytes = group.getStream().createOutputStream()) {
+                bytes.write("10 10 100 100 re f".getBytes(StandardCharsets.US_ASCII));
+            }
+            content.setGraphicsStateParameters(opacity(opacity));
+            content.drawForm(group);
+        });
+
+        assertThat(page.filledRectangles()).hasSize(seen);
+    }
+
+    private static PDExtendedGraphicsState opacity(float share) {
+        PDExtendedGraphicsState state = new PDExtendedGraphicsState();
+        state.setNonStrokingAlphaConstant(share);
+        return state;
+    }
+
+    // Units and addresses the file names once for all.
+
+    @ParameterizedTest
+    @CsvSource({"0, 800, 1200, 20, 1080, 60, 80, 100, 176", "90, 1200, 800, 40, 20, 80, 60, 1000, 100"})
+    void aPageInLargerUnitsIsCountedInPoints(
+            int turn,
+            float width,
+            float height,
+            float left,
+            float top,
+            float placeWidth,
+            float placeHeight,
+            float wordLeft,
+            float wordTop) {
+        Path file = changedPdf(
+                folder,
+                document -> {
+                    document.getPage(0).setUserUnit(2);
+                    document.getPage(0).setRotation(turn);
+                },
+                together(orders("10 20 30 40 re f"), image(10, 20, 30, 40), text("word")));
+
+        PdfPage page = read(file).pages().getFirst();
+        PdfWord word = page.lines().getFirst().words().getFirst();
+
+        assertThat(page.width()).isEqualTo(width);
+        assertThat(page.height()).isEqualTo(height);
+        assertPlace(page.filledRectangles().getFirst().place(), left, top, placeWidth, placeHeight);
+        assertPlace(page.images().getFirst(), left, top, placeWidth, placeHeight);
+        assertThat(word.font().size()).isEqualTo(24);
+        assertThat(word.place().left()).isCloseTo(wordLeft, within(CLOSE));
+        assertThat(word.place().top()).isCloseTo(wordTop, within(CLOSE));
+    }
+
+    @Test
+    void anEmptyAddressIsNoLinkAlsoWithACommonBeginning() {
+        Path file = changedPdf(
+                folder, commonBeginning("https://example.org/"), link(" ", new PDRectangle(50, 480, 100, 20)));
+
+        assertThat(read(file).pages().getFirst().links()).isEmpty();
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+        "https://example.org/books/, unit1.pdf, https://example.org/books/unit1.pdf",
+        "https://example.org/books/, /unit1.pdf?a=b#c, https://example.org/unit1.pdf?a=b#c",
+        "https://example.org/books/, ../unit 1.pdf, https://example.org/unit%201.pdf",
+        "https://example.org/books/, https://other.org/a, https://other.org/a",
+        "https://example.org/books/, mailto:anna@example.org, mailto:anna@example.org",
+        "https://example.org/books/, a%zz, a%zz",
+        "https://example.org/watch?a=b#c, ?v=d, https://example.org/watch?v=d",
+        "https://example.org/my books/, unit1.pdf, https://example.org/my%20books/unit1.pdf",
+        "'https://example.org/\0books/', 'unit\0001.pdf', https://example.org/books/unit1.pdf",
+        ", unit1.pdf, unit1.pdf",
+        ", https://example.org/a b, https://example.org/a b"
+    })
+    void anAddressIsJoinedToTheBeginningTheFileNamesForAll(String base, String address, String whole) {
+        Path file = changedPdf(folder, commonBeginning(base), link(address, new PDRectangle(50, 480, 100, 20)));
+
+        assertThat(read(file).pages().getFirst().links().getFirst().address()).isEqualTo(whole);
     }
 }

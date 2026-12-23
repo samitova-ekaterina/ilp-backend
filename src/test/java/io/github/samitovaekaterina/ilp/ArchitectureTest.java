@@ -75,6 +75,7 @@ import java.util.GregorianCalendar;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
@@ -381,6 +382,8 @@ class ArchitectureTest {
                 .hasMessageContaining("changeSeveralByAStaticMethodWithoutTheLock")
                 .hasMessageContaining("changeByAMethodOfTheParentWithoutTheLock")
                 .hasMessageContaining("changeAnythingByAStaticMethodWithoutTheLock")
+                .hasMessageContaining("changeAfterTheSearchOfTheSameNameAsTheLocking")
+                .hasMessageNotContaining("createByTheNameOfAChangeWithoutALock")
                 .hasMessageNotContaining("createWithEveryPlainValueWithoutALock")
                 .hasMessageNotContaining("createWithoutALock")
                 .hasMessageNotContaining("changeUnderTheLock");
@@ -776,14 +779,16 @@ class ArchitectureTest {
 
     // A new row has no lock to take: a static method of the row that is given only plain values can but create one.
     private static boolean creates(Use use) {
-        List<JavaMethod> named = use.owner().getMethods().stream()
-                .filter(method -> method.getName().equals(use.name()))
-                .toList();
-        // None is named when the method comes from a parent of the row: whatever it does, it does to a row that exists.
-        return !named.isEmpty()
-                && named.stream()
-                        .allMatch(method -> method.getModifiers().contains(JavaModifier.STATIC)
-                                && method.getRawParameterTypes().stream().allMatch(ArchitectureTest::isAPlainValue));
+        // None is found when the method comes from a parent of the row: whatever it does, it does to a row that exists.
+        return methodOf(use)
+                .filter(method -> method.getModifiers().contains(JavaModifier.STATIC)
+                        && method.getRawParameterTypes().stream().allMatch(ArchitectureTest::isAPlainValue))
+                .isPresent();
+    }
+
+    // By the types too: a class may have several methods of one name.
+    private static Optional<JavaMethod> methodOf(Use use) {
+        return use.owner().tryGetMethod(use.name(), use.parameterTypes());
     }
 
     private static boolean isAPlainValue(JavaClass type) {
@@ -803,11 +808,7 @@ class ArchitectureTest {
             if (use.name().equals(LOCK)) {
                 locked.add(use.owner().getName());
             } else if (use.owner().equals(method.getOwner())) {
-                for (JavaMethod own : method.getOwner().getMethods()) {
-                    if (own.getName().equals(use.name())) {
-                        collectLocks(own, seen, locked);
-                    }
-                }
+                methodOf(use).ifPresent(own -> collectLocks(own, seen, locked));
             }
         }
     }
@@ -815,14 +816,20 @@ class ArchitectureTest {
     // A reference to a method, such as links::lockById, counts as a call: the method runs all the same.
     private static List<Use> usesOf(JavaMethod method) {
         List<Use> uses = new ArrayList<>();
-        method.getMethodCallsFromSelf()
-                .forEach(call -> uses.add(new Use(call.getTarget().getName(), call.getTargetOwner())));
-        method.getMethodReferencesFromSelf()
-                .forEach(reference -> uses.add(new Use(reference.getTarget().getName(), reference.getTargetOwner())));
+        method.getMethodCallsFromSelf().forEach(call -> uses.add(useOf(call.getTarget())));
+        method.getMethodReferencesFromSelf().forEach(reference -> uses.add(useOf(reference.getTarget())));
         return uses;
     }
 
-    private record Use(String name, JavaClass owner) {}
+    private static Use useOf(CodeUnitAccessTarget target) {
+        return new Use(target.getName(), target.getOwner(), namesOf(target.getRawParameterTypes()));
+    }
+
+    private static String[] namesOf(List<JavaClass> types) {
+        return types.stream().map(JavaClass::getName).toArray(String[]::new);
+    }
+
+    private record Use(String name, JavaClass owner, String... parameterTypes) {}
 
     private static String moduleOf(JavaClass javaClass) {
         String name = javaClass.getPackageName();

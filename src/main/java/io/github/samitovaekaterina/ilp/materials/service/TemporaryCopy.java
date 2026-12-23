@@ -29,7 +29,7 @@ final class TemporaryCopy implements AutoCloseable {
             try (InputStream bytes = content.getInputStream()) {
                 Files.copy(bytes, copy.path, StandardCopyOption.REPLACE_EXISTING);
                 return copy;
-            } catch (IOException e) {
+            } catch (IOException | RuntimeException e) {
                 copy.close();
                 throw e;
             }

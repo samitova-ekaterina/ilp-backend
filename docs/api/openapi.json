@@ -2276,7 +2276,7 @@
     },
     "/api/v1/materials" : {
       "post" : {
-        "description" : "Saves a PDF as a material of the signed-in user. Its name is the name of the file, cut to 100 characters. The answer comes before the material is parsed. Only teachers may upload for students, only learners for themselves. The first own material in a language opens an own course.",
+        "description" : "Saves a PDF as a material of the signed-in user. Its name is the name of the file without the path and the extension, cut to 100 characters. The answer comes before the material is parsed. Only teachers may upload for students, only learners for themselves. The first own material in a language opens an own course.",
         "operationId" : "upload",
         "parameters" : [ {
           "description" : "The anti-forgery token, the value of the XSRF-TOKEN cookie that the server has given.",
@@ -2294,7 +2294,8 @@
                 "$ref" : "#/components/schemas/MaterialUploadRequest"
               }
             }
-          }
+          },
+          "required" : true
         },
         "responses" : {
           "201" : {
@@ -2307,6 +2308,15 @@
             },
             "description" : "The material is saved and waits for parsing.",
             "headers" : {
+              "Location" : {
+                "description" : "The address of the new material.",
+                "required" : true,
+                "schema" : {
+                  "format" : "uri-reference",
+                  "type" : "string"
+                },
+                "style" : "simple"
+              },
               "X-Request-Id" : {
                 "description" : "The number the server gave to this request.",
                 "required" : true,
@@ -2400,7 +2410,7 @@
                 }
               }
             },
-            "description" : "material.unreadable-file: The file is not a PDF or it is damaged.",
+            "description" : "common.unsupported-media-type: The type of the sent data is not supported. material.unreadable-file: The file is not a PDF or it is damaged.",
             "headers" : {
               "X-Request-Id" : {
                 "description" : "The number the server gave to this request.",

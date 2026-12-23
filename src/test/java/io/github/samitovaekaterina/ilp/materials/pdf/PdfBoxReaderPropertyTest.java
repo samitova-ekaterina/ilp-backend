@@ -27,7 +27,7 @@ class PdfBoxReaderPropertyTest {
 
     private static byte[] whole;
 
-    private final PdfReader reader = new PdfBoxReader();
+    private final PdfReader reader = new PdfBoxReader(folder.toString());
 
     @BeforeContainer
     static void buildAFile() throws IOException {

@@ -40,7 +40,7 @@ public class ExampleRow extends ExampleParent {
         return name != null;
     }
 
-    // A new row with the name of the change below: the rule must go on seeing that change.
+    // A new row with the name of the change below: the rule must allow this one and go on seeing that change.
     public static ExampleRow changeName(String first, String second) {
         return named(first + second);
     }

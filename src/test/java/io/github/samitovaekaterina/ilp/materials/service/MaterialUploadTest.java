@@ -45,6 +45,7 @@ import org.springframework.core.io.ByteArrayResource;
 import org.springframework.core.io.FileSystemResource;
 import org.springframework.core.io.Resource;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.transaction.TransactionSystemException;
 
 class MaterialUploadTest {
 
@@ -291,6 +292,7 @@ class MaterialUploadTest {
     @Test
     void aFileWhoseNameLeavesNothingForTheMaterialIsNamedAsNotFilledIn() {
         assertFaults(form(" .pdf", lesson), new Violation("file", "not-blank"));
+        assertFaults(form(".pdf\u00A0", lesson), new Violation("file", "not-blank"));
     }
 
     @ParameterizedTest
@@ -358,6 +360,47 @@ class MaterialUploadTest {
     }
 
     @Test
+    void whenTheEndOfTheOperationIsNotConfirmedTheFileStaysAndIsWrittenDown() {
+        // The row may be in the database: the connection was lost after the order to keep it.
+        materials.theEndFailsWith = new TransactionSystemException("No answer");
+
+        try (CapturedLog log = CapturedLog.of(MaterialUpload.class)) {
+            assertThatThrownBy(() -> upload.upload(ANNA, form("Unit 5.pdf", lesson)))
+                    .isSameAs(materials.theEndFailsWith);
+
+            String key = materials.storedFiles.keySet().iterator().next();
+            assertThat(log.lines()).containsExactly("ERROR possible-orphan-file failed: file.path " + key);
+        }
+        assertThat(materials.savedMaterials)
+                .singleElement()
+                .satisfies(saved -> assertThat(materials.storedFiles)
+                        .containsOnlyKeys(saved.getFile().location()));
+        assertThat(filesInWork()).isEmpty();
+    }
+
+    @Test
+    void whenTheDatabaseRefusesTheRowAtTheEndOfTheOperationTheFileIsDeleted() {
+        materials.theEndFailsWith = new DataIntegrityViolationException("refused");
+
+        assertThatThrownBy(() -> upload.upload(ANNA, form("Unit 5.pdf", lesson)))
+                .isSameAs(materials.theEndFailsWith);
+
+        assertThat(materials.savedMaterials).isEmpty();
+        assertThat(materials.storedFiles).isEmpty();
+    }
+
+    @Test
+    void whenTheRepeatedOperationFailsBeforeItsEndTheFileIsDeleted() {
+        // The first attempt has written everything and is refused at its end; the second one does not get so far.
+        materials.theEndFailsWith = TestGroups.refusedBy("uq_learning_link__open_self_directed");
+        materials.atTheEnd = () -> materials.theRowIsRefusedWith = REFUSED_BY_THE_DATABASE;
+
+        assertThatThrownBy(() -> upload.upload(ANNA, formFor("self"))).isSameAs(REFUSED_BY_THE_DATABASE);
+
+        assertThat(materials.storedFiles).isEmpty();
+    }
+
+    @Test
     void aFileThatCannotBeDeletedIsWrittenDownWithItsKeyAndTheFirstFailureIsAnswered() {
         materials.theRowIsRefusedWith = REFUSED_BY_THE_DATABASE;
         materials.theStorageDeletesNothing = true;
@@ -382,9 +425,21 @@ class MaterialUploadTest {
                 throw new IOException("The connection is lost");
             }
         };
+        Resource torn = new ByteArrayResource(lesson) {
+            @Override
+            public InputStream getInputStream() {
+                return new InputStream() {
+                    @Override
+                    public int read() {
+                        throw new UncheckedIOException(new IOException("The connection is lost"));
+                    }
+                };
+            }
+        };
         Resource gone = new FileSystemResource(folder.resolve("gone.pdf"));
 
         assertThatThrownBy(() -> upload.upload(ANNA, form(broken))).isInstanceOf(UncheckedIOException.class);
+        assertThatThrownBy(() -> upload.upload(ANNA, form(torn))).isInstanceOf(UncheckedIOException.class);
         assertThatThrownBy(() -> upload.upload(ANNA, form(gone))).isInstanceOf(UncheckedIOException.class);
         assertNothingIsKept();
     }

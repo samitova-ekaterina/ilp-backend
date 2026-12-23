@@ -55,7 +55,7 @@ Fast tests of a service that needs tables use stand-ins held in memory instead o
 
 `TestMaterials` assembles the upload of materials the same way, with a file storage in memory. `TestPdfs` builds the PDF files of the tests in code, so a test knows the place, the font and the colour of everything on a page. No PDF of a textbook is kept for these tests.
 
-Mockito, which comes with the test starters of Spring Boot, is used in one place only: `SecurityConfigTest` gives the method of the configuration a stand-in `HttpSecurity`, a class of Spring Security that only a context of Spring assembles.
+Mockito, which comes with the test starters of Spring Boot, is used in two places only. `SecurityConfigTest` gives the method of the configuration a stand-in `HttpSecurity`, a class of Spring Security that only a context of Spring assembles. `MaterialUploadIT` makes the real store of materials refuse one row, which no request can bring about.
 
 ## Running
 
@@ -111,7 +111,7 @@ What a file storage must do is written once, in `FileStorageContract`: `DiskFile
 
 ## The rules of the architecture
 
-`ArchitectureTest` checks the layers, the borders of the modules, what controllers return, the rule of one place, the rule of the clock and the rules of the module `materials`. An account is changed only by `Accounts`, and a learning link or a membership only by `LearningLinks`. These classes lock a row before changing it; tests with the database check it is the right row. A rule that finds nothing may also be a rule that cannot find anything. So the rule of one place is also tried on an example that breaks it on purpose. The package `oneplaceexample` among the tests holds an example row and its one place. The one place changes the row once without the lock, and another class changes it past the one place, by a call and by a reference to the method. The test expects the rule to name these mistakes, but not the change under the lock or a reading.
+`ArchitectureTest` checks the layers, the borders of the modules, what controllers return, the rule of one place, the rule of the clock and the rules of the module `materials`. An account is changed only by `Accounts`, and a learning link or a membership only by `LearningLinks`. These classes lock a row before changing it; tests with the database check it is the right row. A rule that finds nothing may also be a rule that cannot find anything. So the rule of one place is also tried on an example that breaks it on purpose. The package `oneplaceexample` among the tests holds an example row and its one place. The one place changes the row without the lock in several ways, such as through a static method, through a method of the parent class or after a search that only has the name of the locking one. Another class changes the row past the one place, by a call and by a reference to the method. The test expects the rule to name these mistakes, but not the change under the lock, the making of a new row or a reading.
 
 The rules of the module `materials`:
 

@@ -22,6 +22,7 @@ import io.github.samitovaekaterina.ilp.AntiForgery;
 import io.github.samitovaekaterina.ilp.IntegrationTestBase;
 import io.github.samitovaekaterina.ilp.TestUsers;
 import io.github.samitovaekaterina.ilp.materials.repository.MaterialRepository;
+import io.github.samitovaekaterina.ilp.materials.service.MaterialUploaded;
 import io.github.samitovaekaterina.ilp.storage.StorageSettings;
 import jakarta.servlet.http.Cookie;
 import java.io.IOException;
@@ -32,20 +33,30 @@ import java.time.Instant;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.stream.Stream;
 import org.apache.pdfbox.pdmodel.encryption.AccessPermission;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.annotation.Import;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.mock.web.MockMultipartFile;
+import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.MockMultipartHttpServletRequestBuilder;
+import org.springframework.transaction.event.TransactionPhase;
+import org.springframework.transaction.event.TransactionalEventListener;
 
+// The limits are named here: a developer may have others in the variables of the computer.
+@TestPropertySource(properties = {"ilp.materials.upload.max-file-size=50MB", "ilp.materials.upload.max-pages=30"})
+@Import(MaterialUploadIT.WhatIsToldAfterTheEnd.class)
 class MaterialUploadIT extends IntegrationTestBase {
 
     private static final String MATERIALS = "/api/v1/materials";
@@ -61,6 +72,9 @@ class MaterialUploadIT extends IntegrationTestBase {
     @MockitoSpyBean
     private MaterialRepository repository;
 
+    @Autowired
+    private WhatIsToldAfterTheEnd told;
+
     @TempDir
     private Path folder;
 
@@ -75,6 +89,7 @@ class MaterialUploadIT extends IntegrationTestBase {
         users = new TestUsers(mockMvc, "material-upload.test");
         anna = users.learner("anna");
         filesBefore = storedFiles();
+        told.materials.clear();
     }
 
     @AfterEach
@@ -208,8 +223,28 @@ class MaterialUploadIT extends IntegrationTestBase {
                 .andExpect(jsonPath("$.pageCount").value(30));
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"", "false"})
+    void onlyTheMissingConfirmationIsNamedWhenTheRestIsRight(String word) throws Exception {
+        MockMultipartHttpServletRequestBuilder form =
+                multipart(MATERIALS).file(file("Unit 5.pdf", Files.readAllBytes(pdf(folder, text("Lesson")))));
+        form.param("level", "B1").param("studyLanguage", "en");
+        if (!word.isEmpty()) {
+            form.param("rightsConfirmed", word);
+        }
+
+        send(form)
+                .andExpect(status().isBadRequest())
+                .andExpect(content().json("""
+                        {"errors": [{"field": "rightsConfirmed", "code": "assert-true"}]}
+                        """))
+                .andExpect(jsonPath("$.errors.length()").value(1));
+
+        assertNothingIsKept();
+    }
+
     @Test
-    void whenTheRowIsNotSavedTheAnswerIsAFailureAndTheFileIsDeleted() throws Exception {
+    void whenTheRowIsNotSavedTheAnswerIsAFailureAndTheFileIsDeletedWithTheNewCourse() throws Exception {
         doThrow(new DataIntegrityViolationException("refused")).when(repository).save(any());
 
         upload(file("Unit 5.pdf", Files.readAllBytes(pdf(folder, text("Lesson")))), "B1", "en", "true")
@@ -217,6 +252,31 @@ class MaterialUploadIT extends IntegrationTestBase {
                 .andExpect(jsonPath("$.code").value("common.internal-error"));
 
         assertNothingIsKept();
+        assertThat(told.materials).isEmpty();
+    }
+
+    @Test
+    void theNumberOfAMaterialIsToldOnceAfterTheEndOfTheOperation() throws Exception {
+        upload(file("Unit 5.pdf", Files.readAllBytes(pdf(folder, text("Lesson")))), "B1", "en", "true")
+                .andExpect(status().isCreated());
+
+        assertThat(told.materials)
+                .containsExactly(asOwner()
+                        .queryForObject(
+                                "SELECT id FROM core.material WHERE owner_user_id = ?",
+                                Long.class,
+                                users.idOf("anna")));
+    }
+
+    /** Hears of a material the way the parsing will: only when the row is there for everyone. */
+    static class WhatIsToldAfterTheEnd {
+
+        private final List<Long> materials = new CopyOnWriteArrayList<>();
+
+        @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
+        void hear(MaterialUploaded event) {
+            materials.add(event.materialId());
+        }
     }
 
     @Test
@@ -247,6 +307,14 @@ class MaterialUploadIT extends IntegrationTestBase {
                         .queryForObject(
                                 "SELECT count(*) FROM core.material WHERE owner_user_id = ?",
                                 Integer.class,
+                                users.idOf("anna")))
+                .isZero();
+        assertThat(asOwner()
+                        .queryForObject(
+                                "SELECT (SELECT count(*) FROM core.course WHERE owner_user_id = ?)"
+                                        + " + (SELECT count(*) FROM core.learning_link WHERE learner_user_id = ?)",
+                                Integer.class,
+                                users.idOf("anna"),
                                 users.idOf("anna")))
                 .isZero();
         assertThat(newFiles()).isEmpty();

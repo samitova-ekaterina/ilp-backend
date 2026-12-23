@@ -32,8 +32,7 @@ public record UploadSettings(DataSize maxFileSize, Integer maxPages, String work
             throw empty(setting);
         }
         if (value < 1 || value > Integer.MAX_VALUE) {
-            throw new IllegalArgumentException(
-                    "The setting " + setting + " must be from 1 to " + Integer.MAX_VALUE + ", and it is " + value);
+            throw new IllegalArgumentException("The setting " + setting + " must be from 1 to " + Integer.MAX_VALUE);
         }
     }
 

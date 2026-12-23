@@ -23,11 +23,14 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.util.Arrays;
 import java.util.List;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.system.CapturedOutput;
@@ -64,10 +67,13 @@ class UploadThroughTheServerIT extends IntegrationTestBase {
 
     private String session;
 
+    private List<Path> filesBefore;
+
     @BeforeEach
     void aLearnerIsSignedIn() throws Exception {
         users = new TestUsers(mockMvc, "upload-through-the-server.test");
         session = users.learner("anna").getValue();
+        filesBefore = storedFiles();
     }
 
     @AfterEach
@@ -107,12 +113,31 @@ class UploadThroughTheServerIT extends IntegrationTestBase {
         assertWrittenToTheLog("material.file-too-large", output);
     }
 
+    // Each field and the file are within the limit of one part: only all of them together are too much.
+    @ParameterizedTest
+    @CsvSource({"11, 413", "10, 201"})
+    void theFieldsAndTheFileAreCountedTogether(int fields, int status) throws Exception {
+        ByteArrayOutputStream body = new ByteArrayOutputStream();
+        for (int number = 0; number < fields; number++) {
+            body.write(field("more" + number, "x".repeat(LARGEST - 100)));
+        }
+        body.write(form("Unit 5.pdf", lessonOf(LARGEST)));
+
+        HttpResponse<String> answer = send(body.toByteArray());
+
+        assertThat(answer.statusCode()).isEqualTo(status);
+        if (status == 413) {
+            assertRefusedAsTooLarge(answer);
+        }
+    }
+
     @Test
     void aFileOverTheLimitWithoutTheAntiForgeryTokenIsRefusedForTheToken() throws Exception {
         HttpResponse<String> answer = send(form("Unit 5.pdf", lessonOf(LARGEST + 1)), false);
 
         assertThat(answer.statusCode()).isEqualTo(403);
         assertThat(JSON.readTree(answer.body()).path("code").asText()).isEqualTo("auth.csrf");
+        assertNothingIsKept();
     }
 
     @Test
@@ -132,8 +157,22 @@ class UploadThroughTheServerIT extends IntegrationTestBase {
 
         assertThat(answer.statusCode()).isEqualTo(400);
         assertThat(JSON.readTree(answer.body()).path("code").asText()).isEqualTo("common.bad-request");
-        assertThat(materialsOfAnna()).isZero();
+        assertNothingIsKept();
         assertWrittenToTheLog("common.bad-request", output);
+    }
+
+    @Test
+    void aFileSentAsATextIsAnsweredAsAFieldOfAnotherKind() throws Exception {
+        ByteArrayOutputStream body = new ByteArrayOutputStream();
+        body.write(field("file", "just a text"));
+        body.write(("--" + BOUNDARY + "--\r\n").getBytes(StandardCharsets.UTF_8));
+
+        HttpResponse<String> answer = send(body.toByteArray());
+
+        assertThat(answer.statusCode()).isEqualTo(400);
+        assertThat(JSON.readTree(answer.body()).path("errors"))
+                .isEqualTo(JSON.readTree("[{\"field\": \"file\", \"code\": \"type-mismatch\"}]"));
+        assertNothingIsKept();
     }
 
     @Test
@@ -148,7 +187,22 @@ class UploadThroughTheServerIT extends IntegrationTestBase {
         assertThat(answer.statusCode()).isEqualTo(413);
         assertThat(answer.headers().firstValue("Content-Type")).contains("application/problem+json");
         assertThat(JSON.readTree(answer.body()).path("code").asText()).isEqualTo("material.file-too-large");
+        assertNothingIsKept();
+    }
+
+    private void assertNothingIsKept() throws IOException {
         assertThat(materialsOfAnna()).isZero();
+        assertThat(storedFiles()).isEqualTo(filesBefore);
+    }
+
+    private List<Path> storedFiles() throws IOException {
+        Path stored = Path.of(storage.disk().folder());
+        if (!Files.exists(stored)) {
+            return List.of();
+        }
+        try (Stream<Path> files = Files.walk(stored)) {
+            return files.filter(Files::isRegularFile).sorted().toList();
+        }
     }
 
     // The line is written after the answer has gone, so the test may come first; the wait has an end.

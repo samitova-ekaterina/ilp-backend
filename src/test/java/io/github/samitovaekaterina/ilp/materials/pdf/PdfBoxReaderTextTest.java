@@ -13,23 +13,27 @@ import static io.github.samitovaekaterina.ilp.materials.pdf.TestPdfs.textInAFont
 import static io.github.samitovaekaterina.ilp.materials.pdf.TestPdfs.together;
 import static io.github.samitovaekaterina.ilp.materials.pdf.TestPdfs.write;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.within;
 
 import io.github.samitovaekaterina.ilp.materials.pdf.TestPdfs.Drawing;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
+import java.util.List;
 import java.util.stream.Stream;
 import org.apache.pdfbox.cos.COSDictionary;
 import org.apache.pdfbox.cos.COSName;
 import org.apache.pdfbox.pdmodel.PDResources;
 import org.apache.pdfbox.pdmodel.common.PDRectangle;
 import org.apache.pdfbox.pdmodel.font.PDFont;
+import org.apache.pdfbox.pdmodel.font.PDType1Font;
 import org.apache.pdfbox.pdmodel.font.Standard14Fonts.FontName;
 import org.apache.pdfbox.pdmodel.graphics.form.PDFormXObject;
 import org.apache.pdfbox.pdmodel.graphics.state.RenderingMode;
 import org.apache.pdfbox.util.Matrix;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
@@ -195,6 +199,18 @@ class PdfBoxReaderTextTest extends PdfReadingTestBase {
         "Lato-Black, true, false",
         "Avenir-Heavy, true, false",
         "FranklinGothic-Demi, true, false",
+        "FranklinGothic-DEMI, true, false",
+        "NotoSansCJKjp-DemiLight, false, false",
+        "segoeui-demilight, false, false",
+        "Lato-BLACK, true, false",
+        "lato-black, true, false",
+        "LatoBlackItalic, true, true",
+        "Lato-Blackitalic, true, true",
+        "Montserrat-extrablack, true, false",
+        "AvenirITCHeavy, true, false",
+        "Avenir Heavy, true, false",
+        "BlackadderITC-Regular, false, false",
+        "BLACKADDER, false, false",
         "Lato-Italic, false, true",
         "DejaVuSans-Oblique, false, true",
         "Academic, false, false",
@@ -204,6 +220,136 @@ class PdfBoxReaderTextTest extends PdfReadingTestBase {
         PdfWord word = onlyWordOf(textInAFont(name, descriptor -> {}));
 
         assertThat(word.font()).isEqualTo(new PdfFont(bold, italic, 12));
+    }
+
+    @Test
+    void aTextOfSeveralWordsGivenInsteadOfSignsIsDividedIntoWords() {
+        List<PdfWord> words = onlyPageOf(actualTextOver("one two", "one two"))
+                .lines()
+                .getFirst()
+                .words();
+
+        assertThat(words).extracting(PdfWord::text).containsExactly("one", "two");
+        assertPlace(words.get(0).place(), 50, 88, 20.02f, 12);
+        assertPlace(words.get(1).place(), 73.35f, 88, 18.67f, 12);
+    }
+
+    @Test
+    void wordsGivenInsteadOfSignsWithAGapBetweenThemReachBeyondTheGap() {
+        List<PdfWord> words = onlyPageOf((document, sheet, content) -> {
+                    content.beginMarkedContent(COSName.getPDFName("Span"), actualText("one two"));
+                    write(content, font(FontName.HELVETICA), 12, Matrix.getTranslateInstance(50, 500), "one");
+                    write(content, font(FontName.HELVETICA), 12, Matrix.getTranslateInstance(150, 500), "two");
+                    content.endMarkedContent();
+                    write(content, font(FontName.HELVETICA), 12, Matrix.getTranslateInstance(250, 500), "after");
+                })
+                .lines()
+                .getFirst()
+                .words();
+
+        assertThat(words).extracting(PdfWord::text).containsExactly("one", "two", "after");
+        assertThat(words.get(0).place().left()).isCloseTo(50, within(CLOSE));
+        assertThat(words.get(0).place().width()).isLessThan(20);
+        assertThat(words.get(1).place().left()).isBetween(150f, 154f);
+        assertThat(words.get(1).place().left() + words.get(1).place().width()).isCloseTo(168.67f, within(CLOSE));
+    }
+
+    @Test
+    void anAccentWrittenWithASpaceBeforeItDoesNotDivideAWord() {
+        PdfWord word = onlyWordOf((document, sheet, content) -> {
+            PDType1Font accent = TestPdfs.fontWhereZMeans(document, " \u0301");
+            content.beginText();
+            content.newLineAtOffset(50, 500);
+            content.setFont(font(FontName.HELVETICA), 12);
+            content.showText("cafe");
+            content.setFont(accent, 12);
+            content.showText("Z");
+            content.setFont(font(FontName.HELVETICA), 12);
+            content.showText("teria");
+            content.endText();
+        });
+
+        assertThat(word.text()).isEqualTo("cafe \u0301teria");
+    }
+
+    @Test
+    @Timeout(30)
+    void aNameOfAFontAsLongAsAFileIsLookedAtOnceAndNotForEveryLetter() {
+        Path file = pdf(folder, (document, sheet, content) -> {
+            PDType1Font font = font(FontName.HELVETICA);
+            font.getCOSObject().setName(COSName.BASE_FONT, "aB".repeat(20_000));
+            write(content, font, 12, Matrix.getTranslateInstance(50, 500), "n".repeat(100_000));
+        });
+
+        assertThat(reader.inspect(file, 30).hasText()).isTrue();
+    }
+
+    @Test
+    void wordsGivenInsteadOfOneSignShareItsPlace() {
+        // Eight characters over one sign: three for each word and two between them.
+        List<PdfWord> words =
+                onlyPageOf(actualTextOver("one  two", "W")).lines().getFirst().words();
+
+        float eighth = 0.944f * 12 / 8;
+        assertThat(words).extracting(PdfWord::text).containsExactly("one", "two");
+        assertPlace(words.get(0).place(), 50, 88, 3 * eighth, 12);
+        assertPlace(words.get(1).place(), 50 + 5 * eighth, 88, 3 * eighth, 12);
+    }
+
+    @Test
+    void aTextGivenInsteadOfOneSignHasTheMeasureOfThePageToo() {
+        // The sign itself counts as well.
+        Path most = pdf(folder, actualTextOver("n ".repeat(49_999) + "n", "n"));
+        Path tooMany = pdf(folder, actualTextOver("n ".repeat(50_000), "n"));
+
+        assertThat(reader.inspect(most, 30).hasText()).isTrue();
+        assertRefused(tooMany, UnreadablePdfException.class);
+    }
+
+    @Test
+    void aWordGivenInsteadOfSignsMayEndInTheMiddleOfASign() {
+        // Five characters over two signs: the first word takes one sign and a fifth of the next.
+        List<PdfWord> words =
+                onlyPageOf(actualTextOver("abc d", "nn")).lines().getFirst().words();
+
+        float sign = 0.556f * 12;
+        assertPlace(words.get(0).place(), 50, 88, 1.2f * sign, 12);
+        assertPlace(words.get(1).place(), 50 + 1.6f * sign, 88, 0.4f * sign, 12);
+    }
+
+    @Test
+    void signsUnderAShortTextGivenInsteadOfThemAreCountedOneByOne() {
+        Path most = pdf(folder, actualTextOver("a", "n".repeat(99_999)));
+        Path tooMany = pdf(folder, actualTextOver("a", "n".repeat(100_000)));
+
+        assertThat(reader.inspect(most, 30).hasText()).isTrue();
+        assertRefused(tooMany, UnreadablePdfException.class);
+    }
+
+    @Test
+    void wordsGivenInsteadOfSignsOfALineThatGoesUpFollowTheLine() {
+        // Three characters and a space and three more over two signs: the first word ends inside the first sign.
+        List<PdfWord> words = onlyPageOf((document, sheet, content) -> {
+                    content.beginMarkedContent(COSName.getPDFName("Span"), actualText("one two"));
+                    write(content, font(FontName.HELVETICA), 12, new Matrix(0, 1, -1, 0, 100, 50), "nn");
+                    content.endMarkedContent();
+                })
+                .lines()
+                .getFirst()
+                .words();
+
+        float seventh = 2 * 0.556f * 12 / 7;
+        assertThat(words).extracting(PdfWord::text).containsExactly("one", "two");
+        assertPlace(words.get(0).place(), 88, 550 - 3 * seventh, 12, 3 * seventh);
+        assertPlace(words.get(1).place(), 88, 550 - 7 * seventh, 12, 3 * seventh);
+    }
+
+    private static Drawing actualTextOver(String text, String signs) {
+        return (document, sheet, content) -> {
+            content.beginMarkedContent(COSName.getPDFName("Span"), actualText(text));
+            write(content, font(FontName.HELVETICA), 12, Matrix.getTranslateInstance(50, 500), signs);
+            content.endMarkedContent();
+        };
     }
 
     @Test

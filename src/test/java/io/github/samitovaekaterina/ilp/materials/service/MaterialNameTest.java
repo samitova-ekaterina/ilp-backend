@@ -28,6 +28,15 @@ class MaterialNameTest {
         assertThat(MaterialName.of(fileName)).isEqualTo(name);
     }
 
+    // A no-break space, a wide one, a narrow no-break one and the one of Chinese texts.
+    @ParameterizedTest
+    @ValueSource(strings = {"\u00A0", "\u2003", "\u202F", "\u3000", " \u00A0 "})
+    void aSpaceOfAnyKindAroundTheNameDoesNotKeepTheExtension(String space) {
+        assertThat(MaterialName.of(space + "Unit 5.pdf" + space)).isEqualTo("Unit 5");
+        assertThat(MaterialName.of("a".repeat(101) + ".pdf" + space)).isEqualTo("a".repeat(100));
+        assertThat(MaterialName.of(".pdf" + space)).isEmpty();
+    }
+
     @Test
     void controlCharactersAreLeftOut() {
         assertThat(MaterialName.of("Un\u0000it\n \u00075\u009F.pdf")).isEqualTo("Unit 5");

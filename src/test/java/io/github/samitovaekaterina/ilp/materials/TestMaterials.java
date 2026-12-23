@@ -33,7 +33,12 @@ import java.util.Optional;
 import java.util.Random;
 import java.util.function.Consumer;
 import org.springframework.core.io.Resource;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.test.util.ReflectionTestUtils;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.TransactionStatus;
+import org.springframework.transaction.support.SimpleTransactionStatus;
 import org.springframework.util.unit.DataSize;
 
 /** The upload of materials on stand-ins held in memory, with the real check of a file: for fast tests of the rules. */
@@ -71,6 +76,12 @@ public final class TestMaterials {
     /** Set by a test: the database refuses the row. */
     public RuntimeException theRowIsRefusedWith;
 
+    /** Set by a test: how the end of the transaction fails; only a broken rule of the data takes the row back. */
+    public RuntimeException theEndFailsWith;
+
+    /** Set by a test: what happens right before the end of the transaction. */
+    public Runnable atTheEnd = () -> {};
+
     /** Set by a test: the storage does not take the file. */
     public boolean theStorageTakesNothing;
 
@@ -95,9 +106,10 @@ public final class TestMaterials {
         return new MaterialUpload(
                 new CefrLevelService(levels),
                 new LanguageService(languages),
-                new UploadedFileCheck(new PdfBoxReader(), LARGEST_FILE, MOST_PAGES),
+                new UploadedFileCheck(new PdfBoxReader(settings.workingFolder()), LARGEST_FILE, MOST_PAGES),
                 new Files(),
                 new Materials(new Rows(), groups.learningLinks(), new RandomCodes(new Random(1)), events::add, clock),
+                new Transactions(),
                 settings);
     }
 
@@ -122,6 +134,30 @@ public final class TestMaterials {
         public boolean existsByPublicCode(String publicCode) {
             return savedMaterials.stream()
                     .anyMatch(material -> material.getPublicCode().equals(publicCode));
+        }
+    }
+
+    private final class Transactions implements PlatformTransactionManager {
+
+        @Override
+        public TransactionStatus getTransaction(TransactionDefinition definition) {
+            return new SimpleTransactionStatus();
+        }
+
+        @Override
+        public void commit(TransactionStatus status) {
+            atTheEnd.run();
+            if (theEndFailsWith instanceof DataIntegrityViolationException) {
+                savedMaterials.clear();
+            }
+            if (theEndFailsWith != null) {
+                throw theEndFailsWith;
+            }
+        }
+
+        @Override
+        public void rollback(TransactionStatus status) {
+            // Nothing is written before the end of an operation.
         }
     }
 

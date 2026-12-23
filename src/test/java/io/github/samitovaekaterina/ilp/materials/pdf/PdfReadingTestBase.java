@@ -9,6 +9,7 @@ import io.github.samitovaekaterina.ilp.materials.pdf.TestPdfs.Drawing;
 import java.nio.file.Path;
 import java.util.List;
 import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.io.TempDir;
 
 /** What the tests of the reader share: files built in a temporary folder and the comparing of places. */
@@ -16,14 +17,24 @@ abstract class PdfReadingTestBase {
 
     protected static final float CLOSE = 0.05f;
 
-    protected final PdfReader reader = new PdfBoxReader();
-
     @TempDir
     protected Path folder;
+
+    protected PdfReader reader;
 
     @BeforeAll
     static void quietTheLibrary() {
         PdfLibraryLog.setTheLevelsOfTheApplication();
+    }
+
+    // The working data of the library lies apart from the files of a test, in a folder that is not there yet.
+    @BeforeEach
+    void prepareTheReader() {
+        reader = new PdfBoxReader(workingFolder().toString());
+    }
+
+    protected Path workingFolder() {
+        return folder.resolve("work");
     }
 
     protected PdfDocument read(Path file) {

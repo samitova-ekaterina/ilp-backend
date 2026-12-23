@@ -17,6 +17,9 @@ import org.junit.jupiter.params.provider.NullSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.boot.test.context.ConfigDataApplicationContextInitializer;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
+import org.springframework.context.ConfigurableApplicationContext;
+import org.springframework.core.env.MutablePropertySources;
+import org.springframework.core.env.StandardEnvironment;
 import org.springframework.util.unit.DataSize;
 
 // Reads the settings from application.yaml, so the names of the environment variables are checked too.
@@ -25,7 +28,15 @@ class UploadSettingsTest {
     private final ApplicationContextRunner application = new ApplicationContextRunner()
             .withInitializer(new ConfigDataApplicationContextInitializer())
             .withPropertyValues("java.io.tmpdir=/temporary")
+            .withInitializer(UploadSettingsTest::forgetTheVariablesOfTheComputer)
             .withUserConfiguration(PdfBoxReader.class, UploadConfig.class, UploadRequestConfig.class);
+
+    // A developer may have the variables of the application set: the tests name every value themselves.
+    private static void forgetTheVariablesOfTheComputer(ConfigurableApplicationContext context) {
+        MutablePropertySources sources = context.getEnvironment().getPropertySources();
+        sources.remove(StandardEnvironment.SYSTEM_ENVIRONMENT_PROPERTY_SOURCE_NAME);
+        sources.remove(StandardEnvironment.SYSTEM_PROPERTIES_PROPERTY_SOURCE_NAME);
+    }
 
     @Test
     void withoutAnyVariableAFileMayHaveFiftyMegabytesAndThirtyPages() {
@@ -71,10 +82,10 @@ class UploadSettingsTest {
         "ILP_UPLOAD_MAX_FILE_SIZE=, The setting ilp.materials.upload.max-file-size is empty",
         "ILP_UPLOAD_MAX_PAGES=, The setting ilp.materials.upload.max-pages is empty",
         "ILP_UPLOAD_MAX_FILE_SIZE=0B,"
-                + " 'The setting ilp.materials.upload.max-file-size must be from 1 to 2147483647, and it is 0'",
+                + " 'The setting ilp.materials.upload.max-file-size must be from 1 to 2147483647'",
         "ILP_UPLOAD_MAX_FILE_SIZE=2147483648B, 'The setting ilp.materials.upload.max-file-size must be from 1 to"
-                + " 2147483647, and it is 2147483648'",
-        "ILP_UPLOAD_MAX_PAGES=0, 'The setting ilp.materials.upload.max-pages must be from 1 to 2147483647, and it is 0'"
+                + " 2147483647'",
+        "ILP_UPLOAD_MAX_PAGES=0, 'The setting ilp.materials.upload.max-pages must be from 1 to 2147483647'"
     })
     void theApplicationDoesNotStartWithALimitThatCannotBeKept(String variable, String reason) {
         application

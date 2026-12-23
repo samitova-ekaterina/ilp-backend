@@ -28,6 +28,7 @@ import java.util.Collections;
 import java.util.List;
 import java.util.function.BooleanSupplier;
 import org.apache.pdfbox.pdmodel.encryption.AccessPermission;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -37,10 +38,15 @@ class UploadedFileCheckTest {
 
     private static final int PLENTY = 1_000_000;
 
-    private final PdfReader reader = new PdfBoxReader();
-
     @TempDir
     private Path folder;
+
+    private PdfReader reader;
+
+    @BeforeEach
+    void prepareTheReader() {
+        reader = new PdfBoxReader(folder.resolve("work").toString());
+    }
 
     @Test
     void aSuitableFileIsToldByItsSizeAndItsPages() throws IOException {
@@ -163,6 +169,30 @@ class UploadedFileCheckTest {
         Path missing = folder.resolve("missing.pdf");
 
         assertThatThrownBy(() -> check(PLENTY).check(missing)).isInstanceOf(UncheckedIOException.class);
+    }
+
+    @Test
+    void aFileThatIsGoneAfterItsSizeIsToldIsAFailureOfTheServerToo() {
+        Path file = pdf(folder, text("Lesson"));
+        PdfReader late = new PdfReader() {
+            @Override
+            public PdfInspection inspect(Path lesson, int mostPages) {
+                try {
+                    Files.delete(lesson);
+                } catch (IOException e) {
+                    throw new UncheckedIOException(e);
+                }
+                return reader.inspect(lesson, mostPages);
+            }
+
+            @Override
+            public PdfDocument read(Path lesson, BooleanSupplier timeIsLeft) {
+                throw new AssertionError("The check does not read the whole file");
+            }
+        };
+
+        assertThatThrownBy(() -> new UploadedFileCheck(late, PLENTY, MAX_PAGES).check(file))
+                .isInstanceOf(UncheckedIOException.class);
     }
 
     private UploadedFileCheck check(int maxSizeBytes) {

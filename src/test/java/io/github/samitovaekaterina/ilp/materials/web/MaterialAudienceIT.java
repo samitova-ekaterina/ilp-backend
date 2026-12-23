@@ -31,6 +31,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -198,6 +199,33 @@ class MaterialAudienceIT extends IntegrationTestBase {
                 .containsEntry("course_id", null);
         assertThat(coursesOf("boris")).isZero();
         assertThat(linksOf("boris")).isZero();
+        assertThat(asOwner().queryForMap("SELECT teaches, learns FROM core.app_user WHERE id = ?", users.idOf("boris")))
+                .containsEntry("teaches", true)
+                .containsEntry("learns", false);
+    }
+
+    @Test
+    void twoLearnersOfOneLanguageHaveACourseEach() throws Exception {
+        Cookie anna = users.learner("anna");
+        Cookie vera = users.learner("vera");
+
+        upload(anna, "self").andExpect(status().isCreated());
+        upload(vera, "self").andExpect(status().isCreated());
+        upload(anna, "self").andExpect(status().isCreated());
+
+        assertThat(materialsInTheOwnCourseOf("anna")).isEqualTo(2);
+        assertThat(materialsInTheOwnCourseOf("vera")).isEqualTo(1);
+        assertThat(coursesOf("anna")).isEqualTo(1);
+        assertThat(coursesOf("vera")).isEqualTo(1);
+    }
+
+    private Integer materialsInTheOwnCourseOf(String user) {
+        return asOwner()
+                .queryForObject(
+                        "SELECT count(*) FROM core.material m JOIN core.course c ON c.id = m.course_id"
+                                + " WHERE m.owner_user_id = c.owner_user_id AND c.owner_user_id = ?",
+                        Integer.class,
+                        users.idOf(user));
     }
 
     @Test
@@ -245,6 +273,8 @@ class MaterialAudienceIT extends IntegrationTestBase {
     }
 
     private void assertForbiddenAndNothingIsKept(String user, Cookie session, String audience) throws Exception {
+        List<Path> filesBefore = storedFiles();
+
         upload(session, audience)
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.code").value("auth.forbidden"));
@@ -257,6 +287,17 @@ class MaterialAudienceIT extends IntegrationTestBase {
                 .isZero();
         assertThat(coursesOf(user)).isZero();
         assertThat(linksOf(user)).isZero();
+        assertThat(storedFiles()).isEqualTo(filesBefore);
+    }
+
+    private List<Path> storedFiles() throws IOException {
+        Path stored = Path.of(storage.disk().folder());
+        if (!Files.exists(stored)) {
+            return List.of();
+        }
+        try (Stream<Path> files = Files.walk(stored)) {
+            return files.filter(Files::isRegularFile).sorted().toList();
+        }
     }
 
     private Integer coursesOf(String user) {

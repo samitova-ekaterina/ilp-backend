@@ -48,8 +48,9 @@ public final class DisplayName {
         return new Violation(field, NOT_BLANK);
     }
 
+    /** Takes away the spaces of any kind at both edges of a text. */
     // A loop, not a pattern: a pattern for the spaces before the end of a text is slow on a long row of spaces.
-    private static String withoutSpacesAtTheEdges(String name) {
+    public static String withoutSpacesAtTheEdges(String name) {
         int start = 0;
         int end = name.length();
         while (start < end && isSpace(name.codePointAt(start))) {

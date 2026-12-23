@@ -3,8 +3,12 @@ package io.github.samitovaekaterina.ilp.common.web;
 import io.github.samitovaekaterina.ilp.common.error.ErrorCode;
 import io.github.samitovaekaterina.ilp.common.error.InvalidInputException;
 import io.github.samitovaekaterina.ilp.common.error.RefusalException;
+import java.io.FileNotFoundException;
+import java.io.IOException;
+import java.nio.file.FileSystemException;
 import java.time.Duration;
 import java.util.List;
+import org.apache.coyote.BadRequestException;
 import org.slf4j.MDC;
 import org.springframework.context.MessageSourceResolvable;
 import org.springframework.core.MethodParameter;
@@ -60,10 +64,30 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
     // A form with a file that was cut off on its way or cannot be read; a file over the limit has its own answer.
     @ExceptionHandler(MultipartException.class)
     public ResponseEntity<Object> handleUnreadableForm(MultipartException ex, WebRequest request) {
-        // Only the kind of the cause: a full disk of the server ends here too, and its message may name a file.
-        logger.warn("A form with a file could not be read: "
-                + NestedExceptionUtils.getMostSpecificCause(ex).getClass().getName());
+        // Only the kind of the cause: its message may name a file.
+        String kind = NestedExceptionUtils.getMostSpecificCause(ex).getClass().getName();
+        if (isAFailureOfTheDisk(ex)) {
+            return respond(
+                    new IllegalStateException("A form with a file could not be kept on the disk: " + kind),
+                    ErrorCode.INTERNAL_ERROR,
+                    request);
+        }
+        logger.warn("A form with a file could not be read: " + kind);
         return respond(ex, ErrorCode.BAD_REQUEST, request);
+    }
+
+    // The server names a broken form and a lost connection by kinds of their own; a full disk has the general one.
+    private static boolean isAFailureOfTheDisk(MultipartException ex) {
+        boolean ofTheDisk = false;
+        for (Throwable cause = ex.getCause(); cause != null; cause = cause.getCause()) {
+            if (cause instanceof BadRequestException) {
+                return false;
+            }
+            ofTheDisk = cause.getClass() == IOException.class
+                    || cause instanceof FileSystemException
+                    || cause instanceof FileNotFoundException;
+        }
+        return ofTheDisk;
     }
 
     /**

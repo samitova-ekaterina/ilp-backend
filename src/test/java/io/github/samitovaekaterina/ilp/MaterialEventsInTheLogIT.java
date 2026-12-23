@@ -33,12 +33,15 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.mock.web.MockMultipartFile;
+import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.MockMultipartHttpServletRequestBuilder;
 
 // A file over the limit is refused by a started server only: UploadThroughTheServerIT looks at that line.
 @ExtendWith(OutputCaptureExtension.class)
+// The limit is named here: a developer may have another one in the variables of the computer.
+@TestPropertySource(properties = "ilp.materials.upload.max-pages=30")
 class MaterialEventsInTheLogIT extends IntegrationTestBase {
 
     private static final String MATERIALS = "/api/v1/materials";

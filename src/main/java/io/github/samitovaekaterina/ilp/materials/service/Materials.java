@@ -13,7 +13,7 @@ import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-/** Writes materials to the database, each operation in a transaction of its own. */
+/** Writes materials to the database, each operation in one transaction. */
 @Service
 public class Materials {
 

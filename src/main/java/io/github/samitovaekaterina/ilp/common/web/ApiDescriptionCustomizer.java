@@ -51,6 +51,10 @@ public class ApiDescriptionCustomizer implements GlobalOpenApiCustomizer, Operat
         if (refuses != null) {
             describeOwnRefusals(operation, List.of(refuses.value()));
         }
+        // The library marks a body of JSON as required, but not a form with a file.
+        if (operation.getRequestBody() != null && operation.getRequestBody().getRequired() == null) {
+            operation.getRequestBody().setRequired(true);
+        }
         return operation;
     }
 

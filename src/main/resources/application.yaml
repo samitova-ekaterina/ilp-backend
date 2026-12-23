@@ -89,7 +89,8 @@ ilp:
       # One place for both limits: the server, the check of a file and the answer to the screen take them from here.
       max-file-size: ${ILP_UPLOAD_MAX_FILE_SIZE:50MB}
       max-pages: ${ILP_UPLOAD_MAX_PAGES:30}
-      # A folder of the application alone: a file lies here only while it is checked and sent to the storage.
+      # A folder of the application alone: a file lies here only while it is checked and sent to the storage,
+      # and beside it the data the library of PDF files works with.
       working-folder: ${java.io.tmpdir}/ilp-uploads
   storage:
     # Where uploaded files lie: disk is a folder on the computer that runs the application, s3 is an outside storage.

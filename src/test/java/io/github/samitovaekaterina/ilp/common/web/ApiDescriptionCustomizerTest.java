@@ -336,6 +336,18 @@ class ApiDescriptionCustomizerTest {
                 .isEqualTo("#/components/schemas/Problem");
     }
 
+    @Test
+    void theBodyOfARequestIsRequiredUnlessTheAddressSaysOtherwise() throws NoSuchMethodException {
+        Operation form = new Operation().requestBody(new RequestBody());
+        Operation mayBeEmpty = new Operation().requestBody(new RequestBody().required(false));
+
+        customizer.customize(form, address("notMarked"));
+        customizer.customize(mayBeEmpty, address("notMarked"));
+
+        assertThat(form.getRequestBody().getRequired()).isTrue();
+        assertThat(mayBeEmpty.getRequestBody().getRequired()).isFalse();
+    }
+
     private static HandlerMethod address(String name) throws NoSuchMethodException {
         return new HandlerMethod(new Addresses(), name);
     }

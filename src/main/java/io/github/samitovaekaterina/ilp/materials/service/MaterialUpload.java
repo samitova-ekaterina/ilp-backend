@@ -22,11 +22,14 @@ import java.io.UncheckedIOException;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Function;
 import java.util.function.Supplier;
 import org.springframework.core.io.FileSystemResource;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 /** Turns an uploaded file into a material: checks the form and the file, then saves the file and the row. */
 @Service
@@ -36,6 +39,7 @@ public class MaterialUpload {
 
     static final String COURSE_CREATE = "course-create";
     static final String ORPHAN_FILE = "orphan-file";
+    static final String POSSIBLE_ORPHAN_FILE = "possible-orphan-file";
 
     static final String FILE = "file";
     static final String LEVEL = "level";
@@ -62,6 +66,8 @@ public class MaterialUpload {
 
     private final Materials materials;
 
+    private final TransactionTemplate transactions;
+
     private final Path workingFolder;
 
     public MaterialUpload(
@@ -70,20 +76,22 @@ public class MaterialUpload {
             UploadedFileCheck fileCheck,
             FileStorage storage,
             Materials materials,
+            PlatformTransactionManager transactionManager,
             UploadSettings settings) {
         this.cefrLevelService = cefrLevelService;
         this.languageService = languageService;
         this.fileCheck = fileCheck;
         this.storage = storage;
         this.materials = materials;
+        this.transactions = new TransactionTemplate(transactionManager);
         this.workingFolder = Path.of(settings.workingFolder());
     }
 
     /**
      * Saves an uploaded file as a material that waits for parsing. Refuses with every fault of the form in one answer.
-     * Then refuses an audience the roles of the user do not allow, and a file that cannot become a material. A refused
-     * upload leaves neither a row nor a file. A stored file whose row cannot be saved is deleted. Writes the upload, a
-     * new own course and a file that could not be deleted to the event log.
+     * Refuses after them an audience the roles do not allow, and then a file that cannot become a material. Leaves
+     * neither a row nor a file after a refusal. Deletes a stored file whose row is surely not saved. Writes the upload,
+     * a new own course and a file left without a row to the event log.
      */
     public OwnMaterial upload(SignedInUser user, NewMaterial form) {
         List<Violation> faults = new ArrayList<>();
@@ -116,7 +124,7 @@ public class MaterialUpload {
             String key = storage.put(FileKind.MATERIAL, new FileSystemResource(copy.path()));
             // Every file that passed the check has text on one of its pages at least.
             MaterialFile file = new MaterialFile(key, checked.sizeBytes(), checked.pageCount(), true);
-            SavedMaterial saved = savedOrTheFileDeleted(user.id(), name, file, language, level, audience);
+            SavedMaterial saved = savedWithItsFile(user.id(), name, file, language, level, audience);
             // After the operation: what was not saved does not get into the log.
             EVENTS.event(MATERIAL_UPLOAD, user.id());
             if (saved.courseCreated()) {
@@ -126,18 +134,34 @@ public class MaterialUpload {
         }
     }
 
-    private SavedMaterial savedOrTheFileDeleted(
+    private SavedMaterial savedWithItsFile(
             Long userId,
             String name,
             MaterialFile file,
             StudyLanguage language,
             CefrLevelInfo level,
             Audience audience) {
+        AtomicBoolean isWritten = new AtomicBoolean();
         try {
-            return savedAlsoBesideAnotherFirstUpload(
-                    () -> materials.save(userId, name, file, language, level, audience));
-        } catch (RuntimeException e) {
+            return savedAlsoBesideAnotherFirstUpload(() -> {
+                isWritten.set(false);
+                return transactions.execute(transaction -> {
+                    SavedMaterial saved = materials.save(userId, name, file, language, level, audience);
+                    isWritten.set(true);
+                    return saved;
+                });
+            });
+        } catch (DataIntegrityViolationException e) {
+            // The database has answered that it keeps nothing of the operation, also when it answers at its end.
             deleteStored(file.location());
+            throw e;
+        } catch (RuntimeException e) {
+            if (isWritten.get()) {
+                // The end of the operation was not confirmed: the row may be there, and it needs its file.
+                EVENTS.failure(POSSIBLE_ORPHAN_FILE, "file.path", file.location(), e);
+            } else {
+                deleteStored(file.location());
+            }
             throw e;
         }
     }

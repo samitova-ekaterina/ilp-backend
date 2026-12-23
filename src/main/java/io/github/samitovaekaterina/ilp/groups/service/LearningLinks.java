@@ -38,7 +38,7 @@ import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
-/** The one place that changes learning links and memberships; each method is one operation under the locks of rows. */
+/** The one place that changes learning links and memberships; each operation takes locks, or a unique index guards it. */
 @Service
 public class LearningLinks {
 

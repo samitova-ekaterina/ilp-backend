@@ -8,9 +8,12 @@ import io.github.samitovaekaterina.ilp.materials.service.NewMaterial;
 import io.github.samitovaekaterina.ilp.materials.service.OwnMaterial;
 import io.github.samitovaekaterina.ilp.materials.service.UploadedFile;
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.headers.Header;
+import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import java.net.URI;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -39,7 +42,15 @@ public class MaterialController {
     // The annotation tells the API description the code of the answer; the answer itself is built below.
     @PostMapping(consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     @ResponseStatus(HttpStatus.CREATED)
-    @ApiResponse(responseCode = "201", description = "The material is saved and waits for parsing.")
+    @ApiResponse(
+            responseCode = "201",
+            description = "The material is saved and waits for parsing.",
+            headers =
+                    @Header(
+                            name = HttpHeaders.LOCATION,
+                            description = "The address of the new material.",
+                            required = true,
+                            schema = @Schema(type = "string", format = "uri-reference")))
     @Refuses({
         ErrorCode.BAD_REQUEST,
         ErrorCode.PASSWORD_PROTECTED,
@@ -47,14 +58,15 @@ public class MaterialController {
         ErrorCode.TOO_MANY_PAGES,
         ErrorCode.NO_TEXT_LAYER,
         ErrorCode.FILE_TOO_LARGE,
+        ErrorCode.UNSUPPORTED_MEDIA_TYPE,
         ErrorCode.UNREADABLE_FILE
     })
     @Operation(
             summary = "Upload a material",
-            description = "Saves a PDF as a material of the signed-in user. Its name is the name of the file, cut to "
-                    + "100 characters. The answer comes before the material is parsed. Only teachers may upload for "
-                    + "students, only learners for themselves. The first own material in a language opens an own "
-                    + "course.")
+            description = "Saves a PDF as a material of the signed-in user. Its name is the name of the file without "
+                    + "the path and the extension, cut to 100 characters. The answer comes before the material is "
+                    + "parsed. Only teachers may upload for students, only learners for themselves. The first own "
+                    + "material in a language opens an own course.")
     public ResponseEntity<MaterialResponse> upload(
             @ModelAttribute MaterialUploadRequest form, Authentication authentication) {
         OwnMaterial material = materialUpload.upload(

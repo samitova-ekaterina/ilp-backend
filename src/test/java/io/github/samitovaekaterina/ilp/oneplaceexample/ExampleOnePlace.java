@@ -26,6 +26,15 @@ public class ExampleOnePlace {
         return ExampleRow.ofEveryPlainValue(1, 2L, "new", moment, TimeUnit.DAYS);
     }
 
+    // The name is the one of a change, but the text and the text make a new row.
+    public ExampleRow createByTheNameOfAChangeWithoutALock(String first, String second) {
+        return ExampleRow.changeName(first, second);
+    }
+
+    public void changeAfterTheSearchOfTheSameNameAsTheLocking(String wanted, String name) {
+        locked(wanted).changeName(name);
+    }
+
     public void changeByAMethodOfTheParentWithoutTheLock(long id) {
         rows.findById(id).touch();
     }
@@ -49,5 +58,10 @@ public class ExampleOnePlace {
     // The lock is reached through a method of the same class, as in the real one place.
     private ExampleRow locked(long id) {
         return rows.lockById(id);
+    }
+
+    // Only the name is the same: this one locks nothing.
+    private ExampleRow locked(String wanted) {
+        return rows.findById(wanted.length());
     }
 }
