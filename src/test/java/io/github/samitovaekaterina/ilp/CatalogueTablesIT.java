@@ -4,11 +4,18 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.networknt.schema.Schema;
+import com.networknt.schema.SchemaLocation;
+import com.networknt.schema.SchemaRegistry;
+import com.networknt.schema.SpecificationVersion;
+import io.github.samitovaekaterina.ilp.reference.service.BodySection;
+import io.github.samitovaekaterina.ilp.reference.service.BodyValidator;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.sql.Connection;
 import java.sql.SQLException;
 import java.util.List;
+import java.util.Map;
 import java.util.function.Consumer;
 import javax.sql.DataSource;
 import liquibase.exception.LiquibaseException;
@@ -22,6 +29,9 @@ import org.springframework.dao.DataAccessException;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.SingleConnectionDataSource;
+import tools.jackson.core.type.TypeReference;
+import tools.jackson.databind.DeserializationFeature;
+import tools.jackson.databind.json.JsonMapper;
 
 @Tag("integration")
 class CatalogueTablesIT {
@@ -79,6 +89,11 @@ class CatalogueTablesIT {
     private static final String MIGRATION = "db/changelog/migrations/0059_catalogue_and_recognition_words.sql";
 
     private static final String ENGLISH = "(SELECT id FROM core.language WHERE code = 'en')";
+
+    // As the JSON columns are read: a fraction is not rounded, so a value just past a limit does not pass.
+    private static final JsonMapper EXACT_JSON = JsonMapper.builder()
+            .enable(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS)
+            .build();
 
     private static JdbcTemplate owner;
 
@@ -256,6 +271,66 @@ class CatalogueTablesIT {
         }
     }
 
+    // The library passes a rule with a wrong value by in silence, so such a rule would check nothing.
+    @Test
+    void everySchemaOfTheCatalogueKeepsTheStandardOfSchemas() {
+        Schema standard = SchemaRegistry.withDefaultDialect(SpecificationVersion.DRAFT_2020_12)
+                .getSchema(SchemaLocation.of("https://json-schema.org/draft/2020-12/schema"));
+
+        List<Map<String, Object>> types = owner.queryForList("SELECT code, body_schema::text FROM core.exercise_type");
+
+        assertThat(types)
+                .hasSize(34)
+                .allSatisfy(type -> assertThat(standard.validate(EXACT_JSON.readTree((String) type.get("body_schema"))))
+                        .as("%s", type.get("code"))
+                        .isEmpty());
+    }
+
+    @Test
+    void everyJsonValueOfTheTestDataFitsTheSchemaOfItsType() {
+        BodyValidator validator = new BodyValidator();
+
+        // An answer was given in the type the task was shown in; a task without a type has no schema and is left out.
+        List<Map<String, Object>> values = owner.queryForList("""
+                SELECT 'SHARED_BODY' AS section, e.id, t.code, t.body_schema::text AS schema, e.shared_body::text AS value
+                  FROM core.exercise e
+                  JOIN core.exercise_type t ON t.id = e.exercise_type_id
+                 WHERE e.shared_body IS NOT NULL
+                UNION ALL
+                SELECT 'BODY', k.id, t.code, t.body_schema::text, k.body::text
+                  FROM core.task k
+                  JOIN core.exercise e ON e.id = k.exercise_id
+                  JOIN core.exercise_type t ON t.id = e.exercise_type_id
+                UNION ALL
+                SELECT 'ANSWER_CONTENT', a.id, t.code, t.body_schema::text, a.content::text
+                  FROM core.answer a
+                  JOIN core.task k ON k.id = a.task_id
+                  JOIN core.exercise e ON e.id = k.exercise_id
+                  JOIN core.exercise_type t ON t.id = coalesce(a.shown_as_exercise_type_id, e.exercise_type_id)
+                """);
+
+        // The numbers are read apart from the joins above: a join that loses rows would check fewer values in silence.
+        assertChecked(values, "SHARED_BODY", "core.exercise WHERE shared_body IS NOT NULL");
+        assertChecked(values, "BODY", """
+                core.task WHERE exercise_id NOT IN (SELECT id FROM core.exercise WHERE exercise_type_id IS NULL)""");
+        assertChecked(values, "ANSWER_CONTENT", "core.answer");
+        // The schemas of the type shown and of the type in the document are equal here, so the type itself is compared.
+        List<Long> adapted = idsOf("core.answer WHERE shown_as_exercise_type_id IS NOT NULL");
+        assertThat(values)
+                .filteredOn(row -> row.get("section").equals("ANSWER_CONTENT"))
+                .filteredOn(row -> adapted.contains((Long) row.get("id")))
+                .extracting(row -> row.get("code"))
+                .containsExactly("gap_bank_typed");
+        for (Map<String, Object> row : values) {
+            Map<String, Object> schema = asMap(row.get("schema"));
+            Map<String, Object> value = asMap(row.get("value"));
+            BodySection section = BodySection.valueOf((String) row.get("section"));
+            assertThatCode(() -> validator.check(schema, section, value))
+                    .as("%s %s", section, row.get("id"))
+                    .doesNotThrowAnyException();
+        }
+    }
+
     @Test
     void theTwoNewReasonsOfFlagsMakeEleven() {
         assertThat(owner.queryForObject("SELECT count(*) FROM core.flag_reason", Integer.class))
@@ -411,6 +486,22 @@ class CatalogueTablesIT {
                     .as(change)
                     .isFalse();
         }
+    }
+
+    private static void assertChecked(List<Map<String, Object>> values, String section, String rows) {
+        assertThat(values)
+                .filteredOn(row -> row.get("section").equals(section))
+                .extracting(row -> (Long) row.get("id"))
+                .isNotEmpty()
+                .containsExactlyInAnyOrderElementsOf(idsOf(rows));
+    }
+
+    private static List<Long> idsOf(String rows) {
+        return owner.queryForList("SELECT id FROM " + rows, Long.class);
+    }
+
+    private static Map<String, Object> asMap(Object json) {
+        return EXACT_JSON.readValue((String) json, new TypeReference<>() {});
     }
 
     private static String word(String purpose, String phrase, String scale) {

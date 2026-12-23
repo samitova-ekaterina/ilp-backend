@@ -6,7 +6,7 @@ import jakarta.persistence.Id;
 import jakarta.persistence.MappedSuperclass;
 import org.hibernate.proxy.HibernateProxy;
 
-/** The parent of every table class: two objects are equal when they stand for the same row. */
+/** The parent of table classes with one numeric id: two objects are equal when they stand for the same row. */
 @MappedSuperclass
 public abstract class BaseEntity {
 
