@@ -1,0 +1,183 @@
+package io.github.samitovaekaterina.ilp;
+
+import static io.github.samitovaekaterina.ilp.materials.pdf.TestPdfs.changedPdf;
+import static io.github.samitovaekaterina.ilp.materials.pdf.TestPdfs.nothing;
+import static io.github.samitovaekaterina.ilp.materials.pdf.TestPdfs.pagesWithText;
+import static io.github.samitovaekaterina.ilp.materials.pdf.TestPdfs.pdf;
+import static io.github.samitovaekaterina.ilp.materials.pdf.TestPdfs.protection;
+import static io.github.samitovaekaterina.ilp.materials.pdf.TestPdfs.text;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import io.github.samitovaekaterina.ilp.storage.StorageSettings;
+import jakarta.servlet.http.Cookie;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
+import java.util.Map;
+import org.apache.pdfbox.pdmodel.encryption.AccessPermission;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
+import org.springframework.mock.web.MockMultipartFile;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.ResultActions;
+import org.springframework.test.web.servlet.request.MockMultipartHttpServletRequestBuilder;
+
+// A file over the limit is refused by a started server only: UploadThroughTheServerIT looks at that line.
+@ExtendWith(OutputCaptureExtension.class)
+class MaterialEventsInTheLogIT extends IntegrationTestBase {
+
+    private static final String MATERIALS = "/api/v1/materials";
+
+    private static final String FILE_NAME = "Lanterns over the harbour";
+
+    private static final String WORD_OF_THE_FILE = "Moonquartz";
+
+    @Autowired
+    private MockMvc mockMvc;
+
+    @Autowired
+    private StorageSettings storage;
+
+    @TempDir
+    private Path folder;
+
+    private TestUsers users;
+
+    @BeforeEach
+    void theUsersOfTheTestHaveTheirDomain() {
+        users = new TestUsers(mockMvc, "material-events-in-the-log.test");
+    }
+
+    @AfterEach
+    void removeTheUsersWithTheirMaterialsAndFiles() throws IOException {
+        List<String> files = keysOfTheFiles();
+        users.removeAll();
+        for (String file : files) {
+            Files.delete(Path.of(storage.disk().folder()).resolve(file));
+        }
+    }
+
+    @Test
+    void anUploadAndEveryRefusalOfOneAreEventsWithTheNumberOfTheUser(CapturedOutput output) throws Exception {
+        makeEveryStep();
+
+        String anna = ", user " + users.idOf("anna");
+        assertThat(output)
+                .containsOnlyOnce("material-upload: user " + users.idOf("anna"))
+                .containsOnlyOnce("course-create: user " + users.idOf("anna"))
+                .containsOnlyOnce("material-upload refused: common.bad-request" + anna)
+                .containsOnlyOnce("material-upload refused: common.unsupported-media-type" + anna)
+                .containsOnlyOnce("material-upload refused: auth.forbidden" + anna)
+                .containsOnlyOnce("material-upload refused: material.unreadable-file" + anna)
+                .containsOnlyOnce("material-upload refused: material.password-protected" + anna)
+                .containsOnlyOnce("material-upload refused: material.extraction-not-allowed" + anna)
+                .containsOnlyOnce("material-upload refused: material.too-many-pages" + anna)
+                .containsOnlyOnce("material-upload refused: material.no-text-layer" + anna);
+    }
+
+    @Test
+    void neitherTheNameOfAFileNorItsTextNorItsPlaceNorAShortValueGetsIntoTheLog(CapturedOutput output)
+            throws Exception {
+        makeEveryStep();
+
+        List<String> values = asOwner()
+                .queryForList(
+                        "SELECT public_code FROM core.material WHERE owner_user_id = ?",
+                        String.class,
+                        users.idOf("anna"));
+        assertThat(values).hasSize(1);
+        assertThat(keysOfTheFiles()).hasSize(1);
+        assertThat(output)
+                .doesNotContain("material-events-in-the-log.test")
+                .doesNotContain(FILE_NAME)
+                .doesNotContain(WORD_OF_THE_FILE)
+                .doesNotContain(values.getFirst())
+                .doesNotContain(keysOfTheFiles().getFirst());
+    }
+
+    @Test
+    void aVisitorWhoIsNotSignedInUploadsNothing(CapturedOutput output) throws Exception {
+        mockMvc.perform(form(lesson(), "self").with(AntiForgery.token()))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("auth.unauthenticated"));
+
+        assertThat(output).doesNotContain("material-upload");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"/api/v1/upload-limits", "/api/v1/study-languages", "/api/v1/cefr-levels"})
+    void aVisitorWhoIsNotSignedInReadsNoListOfTheUpload(String address) throws Exception {
+        mockMvc.perform(get(address))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("auth.unauthenticated"));
+    }
+
+    // Through the API, as the screen sends the requests: the log is checked as the running server writes it.
+    private void makeEveryStep() throws Exception {
+        Cookie anna = users.learner("anna");
+        AccessPermission noExtraction = new AccessPermission();
+        noExtraction.setCanExtractContent(false);
+
+        upload(anna, lesson(), "self").andExpect(status().isCreated());
+        upload(anna, lesson(), "friends").andExpect(status().isBadRequest());
+        upload(anna, lesson(), "students").andExpect(status().isForbidden());
+        users.send(post(MATERIALS), anna, Map.of("level", "B1")).andExpect(status().isUnsupportedMediaType());
+        upload(anna, WORD_OF_THE_FILE.getBytes(StandardCharsets.UTF_8), "self")
+                .andExpect(status().isUnsupportedMediaType());
+        upload(
+                        anna,
+                        content(changedPdf(
+                                folder, protection("secret", new AccessPermission()), text(WORD_OF_THE_FILE))),
+                        "self")
+                .andExpect(status().isBadRequest());
+        upload(anna, content(changedPdf(folder, protection("", noExtraction), text(WORD_OF_THE_FILE))), "self")
+                .andExpect(status().isBadRequest());
+        upload(anna, content(pdf(folder, pagesWithText(31))), "self").andExpect(status().isBadRequest());
+        upload(anna, content(pdf(folder, nothing())), "self").andExpect(status().isBadRequest());
+    }
+
+    private ResultActions upload(Cookie session, byte[] content, String audience) throws Exception {
+        return mockMvc.perform(form(content, audience).cookie(session).with(AntiForgery.token()));
+    }
+
+    private static MockMultipartHttpServletRequestBuilder form(byte[] content, String audience) {
+        MockMultipartHttpServletRequestBuilder form =
+                multipart(MATERIALS).file(new MockMultipartFile("file", FILE_NAME + ".pdf", null, content));
+        form.param("level", "B1")
+                .param("studyLanguage", "en")
+                .param("audience", audience)
+                .param("rightsConfirmed", "true");
+        return form;
+    }
+
+    private byte[] lesson() throws IOException {
+        return content(pdf(folder, text(WORD_OF_THE_FILE)));
+    }
+
+    private static byte[] content(Path file) throws IOException {
+        return Files.readAllBytes(file);
+    }
+
+    private List<String> keysOfTheFiles() {
+        return asOwner()
+                .queryForList(
+                        "SELECT m.file_location FROM core.material m JOIN core.app_user u ON u.id = m.owner_user_id"
+                                + " WHERE u.email LIKE '%@material-events-in-the-log.test'",
+                        String.class);
+    }
+}

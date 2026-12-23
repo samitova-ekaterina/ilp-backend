@@ -24,6 +24,7 @@ import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.context.request.RequestAttributes;
 import org.springframework.web.context.request.WebRequest;
 import org.springframework.web.method.annotation.HandlerMethodValidationException;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
@@ -33,6 +34,9 @@ import org.springframework.web.servlet.mvc.method.annotation.ResponseEntityExcep
 /** Gives every error and every refusal the same body of the answer. */
 @RestControllerAdvice
 public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
+
+    /** The attribute of a request that keeps the reason its answer names, for the log after the answer. */
+    public static final String REASON_ATTRIBUTE = "ilp.reason-of-the-answer";
 
     // Every standard Spring MVC error passes through here and gets the same body.
     @Override
@@ -95,6 +99,7 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
         if (statusCode.is5xxServerError()) {
             logger.error("Server error", ex);
         }
+        request.setAttribute(REASON_ATTRIBUTE, errorCode, RequestAttributes.SCOPE_REQUEST);
         ProblemDetail problem = ProblemDetail.forStatusAndDetail(statusCode, errorCode.getDetail());
         problem.setProperty("code", errorCode.getCode());
         String requestId = MDC.get(RequestIdFilter.MDC_KEY);

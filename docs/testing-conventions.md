@@ -24,7 +24,7 @@ An integration test registers and signs in its users through the API with `TestU
 
 A test that checks that a request waits for a row locked by another uses `TestLocks`. The first request stops in the middle of its operation and holds the rows it has locked. That another request waits is told by the database: `waitUntilWaiting` counts the locks asked for and not got in `pg_locks`. Such a test never waits a fixed time; `TestLocks.AT_MOST` only ends a test that has gone wrong.
 
-The event log is checked through the API, as the running server writes it. `EventsInTheLogIT`, `AccountChangesInTheLogIT` and `GroupEventsInTheLogIT` make the steps as the screen does and read the captured output. Together they check that no address, password, name, value from a letter or code reaches the log.
+The event log is checked through the API, as the running server writes it. `EventsInTheLogIT`, `AccountChangesInTheLogIT`, `GroupEventsInTheLogIT` and `MaterialEventsInTheLogIT` make the steps as the screen does and read the captured output. Together they check that no address, password, name, value from a letter or code reaches the log, nor the name or the text of an uploaded file.
 
 ## Front end
 

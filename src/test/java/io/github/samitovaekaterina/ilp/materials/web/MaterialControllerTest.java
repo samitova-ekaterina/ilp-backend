@@ -6,16 +6,19 @@ import static io.github.samitovaekaterina.ilp.materials.pdf.TestPdfs.text;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowableOfType;
 
+import io.github.samitovaekaterina.ilp.common.error.ErrorCode;
 import io.github.samitovaekaterina.ilp.common.error.InvalidInputException;
 import io.github.samitovaekaterina.ilp.common.error.InvalidInputException.Violation;
 import io.github.samitovaekaterina.ilp.common.security.Role;
 import io.github.samitovaekaterina.ilp.common.security.SignedInUser;
+import io.github.samitovaekaterina.ilp.common.web.Refuses;
 import io.github.samitovaekaterina.ilp.materials.TestMaterials;
 import io.github.samitovaekaterina.ilp.materials.service.UploadSettings;
 import java.io.IOException;
 import java.net.URI;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Arrays;
 import java.util.Set;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -81,6 +84,19 @@ class MaterialControllerTest {
                 catchThrowableOfType(InvalidInputException.class, () -> controller.upload(form, ANNA));
 
         assertThat(refusal.getViolations()).containsExactly(new Violation("file", "missing"));
+    }
+
+    @Test
+    void everyReasonNamedAfterAMaterialIsAmongTheRefusalsOfTheUpload() throws NoSuchMethodException {
+        Refuses named = MaterialController.class
+                .getMethod("upload", MaterialUploadRequest.class, Authentication.class)
+                .getAnnotation(Refuses.class);
+
+        assertThat(named.value())
+                .contains(ErrorCode.BAD_REQUEST)
+                .containsAll(Arrays.stream(ErrorCode.values())
+                        .filter(reason -> reason.getCode().startsWith("material."))
+                        .toList());
     }
 
     @Test

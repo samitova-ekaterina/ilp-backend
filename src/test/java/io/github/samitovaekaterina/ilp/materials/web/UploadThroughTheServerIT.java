@@ -3,6 +3,7 @@ package io.github.samitovaekaterina.ilp.materials.web;
 import static io.github.samitovaekaterina.ilp.materials.pdf.TestPdfs.pdf;
 import static io.github.samitovaekaterina.ilp.materials.pdf.TestPdfs.text;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.awaitility.Awaitility.await;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -18,13 +19,17 @@ import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.Arrays;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.test.web.servlet.MockMvc;
 
@@ -32,6 +37,7 @@ import org.springframework.test.web.servlet.MockMvc;
 @SpringBootTest(
         webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
         properties = "ilp.materials.upload.max-file-size=100KB")
+@ExtendWith(OutputCaptureExtension.class)
 class UploadThroughTheServerIT extends IntegrationTestBase {
 
     private static final int LARGEST = 100 * 1024;
@@ -73,17 +79,19 @@ class UploadThroughTheServerIT extends IntegrationTestBase {
     }
 
     @Test
-    void aFileLargerByOneByteIsRefusedAndNothingIsKept() throws Exception {
+    void aFileLargerByOneByteIsRefusedAndNothingIsKept(CapturedOutput output) throws Exception {
         HttpResponse<String> answer = send(form("Unit 5.pdf", lessonOf(LARGEST + 1)));
 
         assertRefusedAsTooLarge(answer);
+        assertWrittenToTheLog("material.file-too-large", output);
     }
 
     @Test
-    void aRequestOverTheLimitOfTheWholeFormIsRefusedTheSameWay() throws Exception {
+    void aRequestOverTheLimitOfTheWholeFormIsRefusedTheSameWay(CapturedOutput output) throws Exception {
         HttpResponse<String> answer = send(form("Unit 5.pdf", new byte[LARGEST + 1024 * 1024 + 1]));
 
         assertRefusedAsTooLarge(answer);
+        assertWrittenToTheLog("material.file-too-large", output);
     }
 
     @Test
@@ -96,7 +104,7 @@ class UploadThroughTheServerIT extends IntegrationTestBase {
     }
 
     @Test
-    void aFormThatIsCutOffIsAnsweredAsAMistakeOfTheRequest() throws Exception {
+    void aFormThatIsCutOffIsAnsweredAsAMistakeOfTheRequest(CapturedOutput output) throws Exception {
         byte[] whole = form("Unit 5.pdf", lessonOf(2000));
 
         HttpResponse<String> answer = send(Arrays.copyOf(whole, whole.length / 2));
@@ -104,6 +112,7 @@ class UploadThroughTheServerIT extends IntegrationTestBase {
         assertThat(answer.statusCode()).isEqualTo(400);
         assertThat(JSON.readTree(answer.body()).path("code").asText()).isEqualTo("common.bad-request");
         assertThat(materialsOfAnna()).isZero();
+        assertWrittenToTheLog("common.bad-request", output);
     }
 
     @Test
@@ -119,6 +128,13 @@ class UploadThroughTheServerIT extends IntegrationTestBase {
         assertThat(answer.headers().firstValue("Content-Type")).contains("application/problem+json");
         assertThat(JSON.readTree(answer.body()).path("code").asText()).isEqualTo("material.file-too-large");
         assertThat(materialsOfAnna()).isZero();
+    }
+
+    // The line is written after the answer has gone, so the test may come first; the wait has an end.
+    private void assertWrittenToTheLog(String reason, CapturedOutput output) {
+        String line = "material-upload refused: " + reason + ", user " + users.idOf("anna");
+        await().atMost(Duration.ofSeconds(10))
+                .untilAsserted(() -> assertThat(output).contains(line).doesNotContain("Unit 5"));
     }
 
     private Integer materialsOfAnna() {

@@ -145,7 +145,7 @@ class MaterialUploadTest {
                     .containsOnly(DecisionMode.SYSTEM);
             assertThat(materials.savedMaterials.getFirst().getCourseId()).isEqualTo(course.getId());
             assertThat(answer.audience()).isEqualTo("self");
-            assertThat(log.lines()).containsExactly("INFO course-create: user 5");
+            assertThat(log.lines()).containsExactly("INFO material-upload: user 5", "INFO course-create: user 5");
         }
     }
 
@@ -156,7 +156,7 @@ class MaterialUploadTest {
         try (CapturedLog log = CapturedLog.of(MaterialUpload.class)) {
             upload.upload(ANNA, formFor("self"));
 
-            assertThat(log.lines()).isEmpty();
+            assertThat(log.lines()).containsExactly("INFO material-upload: user 5");
         }
         assertThat(materials.groups.savedCourses).hasSize(1);
         assertThat(materials.groups.savedLinks).hasSize(1);
@@ -211,7 +211,7 @@ class MaterialUploadTest {
             upload.upload(ANNA, formFor("self"));
 
             // The other request writes the event: this one has created no course that stays.
-            assertThat(log.lines()).isEmpty();
+            assertThat(log.lines()).containsExactly("INFO material-upload: user 5");
         }
         assertThat(materials.savedMaterials).hasSize(1);
         assertThat(materials.savedMaterials.getFirst().getCourseId()).isEqualTo(1000L);

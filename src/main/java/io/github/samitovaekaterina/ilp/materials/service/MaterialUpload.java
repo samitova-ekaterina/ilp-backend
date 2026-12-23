@@ -32,6 +32,8 @@ import org.springframework.stereotype.Service;
 @Service
 public class MaterialUpload {
 
+    public static final String MATERIAL_UPLOAD = "material-upload";
+
     static final String COURSE_CREATE = "course-create";
     static final String ORPHAN_FILE = "orphan-file";
 
@@ -78,10 +80,10 @@ public class MaterialUpload {
     }
 
     /**
-     * Saves an uploaded file as a material of the user that waits for parsing. Refuses with every fault of the form in
-     * one answer. Then refuses an audience the roles of the user do not allow, and a file that cannot become a material.
-     * A refused upload leaves neither a row nor a file. A stored file whose row cannot be saved is deleted. A file that
-     * stays and an own course just created are written to the event log.
+     * Saves an uploaded file as a material that waits for parsing. Refuses with every fault of the form in one answer.
+     * Then refuses an audience the roles of the user do not allow, and a file that cannot become a material. A refused
+     * upload leaves neither a row nor a file. A stored file whose row cannot be saved is deleted. Writes the upload, a
+     * new own course and a file that could not be deleted to the event log.
      */
     public OwnMaterial upload(SignedInUser user, NewMaterial form) {
         List<Violation> faults = new ArrayList<>();
@@ -115,7 +117,8 @@ public class MaterialUpload {
             // Every file that passed the check has text on one of its pages at least.
             MaterialFile file = new MaterialFile(key, checked.sizeBytes(), checked.pageCount(), true);
             SavedMaterial saved = savedOrTheFileDeleted(user.id(), name, file, language, level, audience);
-            // After the operation: a course that was not saved does not get into the log.
+            // After the operation: what was not saved does not get into the log.
+            EVENTS.event(MATERIAL_UPLOAD, user.id());
             if (saved.courseCreated()) {
                 EVENTS.event(COURSE_CREATE, user.id());
             }
