@@ -35,15 +35,19 @@ write_to_teams() {
   assert_equal "$(curl_calls 'POST https://teams.example.test/')" 1
 }
 
-# card_says: the colour, the heading, the facts and the button of the card that Teams got, one per line.
-card_says() {
-  jq -r '.attachments[0].content.body[0] | .color, .text' "$FAKE_DOCKER/teams"
-  facts
-  jq -c '.attachments[0].content.actions' "$FAKE_DOCKER/teams"
+# the_card_is <outcome> <branch> <deployment>: the whole message that Teams got, every field of it; without a deployment the card does not name it.
+the_card_is() {
+  local colour=Warning wanted
+  case "$1" in success) colour=Good ;; failure | timed_out | startup_failure) colour=Attention ;; esac
+  wanted=$(command jq -S -n --arg words "${1//_/ }" --arg colour "$colour" --arg branch "$2" --arg deployment "$3" --arg url "$RUN_URL" '
+    {type: "message", attachments: [{contentType: "application/vnd.microsoft.card.adaptive", contentUrl: null, content: {
+      "$schema": "https://adaptivecards.io/schemas/adaptive-card.json", type: "AdaptiveCard", version: "1.4",
+      body: [{type: "TextBlock", size: "Medium", weight: "Bolder", wrap: true, text: ("Pipeline: " + $words), color: $colour},
+        {type: "FactSet", facts: ([["Repository", "samitova-ekaterina/ilp-backend"], ["Branch", $branch], ["Commit", "5e0c1b7"], ["Outcome", $words], ["Deployment", $deployment]]
+          | map(select(.[1] != "") | {title: .[0], value: .[1]}))}],
+      actions: [{type: "Action.OpenUrl", title: "Open the run", url: $url}]}}]}')
+  assert_equal "$(jq -S . "$FAKE_DOCKER/teams")" "$wanted"
 }
-
-# deployment: what the card of the last run says of the deployment, empty when it does not name it.
-deployment() { facts | sed -n 's/^Deployment: //p'; }
 
 # facts: the facts of the card that Teams got, one per line.
 facts() { jq -r '.attachments[0].content.body[1].facts[] | "\(.title): \(.value)"' "$FAKE_DOCKER/teams"; }
@@ -57,23 +61,15 @@ facts() { jq -r '.attachments[0].content.body[1].facts[] | "\(.title): \(.value)
 }
 
 @test "a message comes about a red run of any branch and about every run of develop and main, and names the deployment only for these runs" {
-  local event branch conclusion messages questions named colour
+  local event branch conclusion messages questions
   while read -r event branch conclusion messages questions; do
     rm -f "$FAKE_DOCKER/teams"
     : > "$FAKE_DOCKER/curl-calls"
     run env EVENT="$event" BRANCH="$branch" CONCLUSION="$conclusion" bash "$WRITE_TO_TEAMS"
     assert_success
-    named=0
-    if [[ -f "$FAKE_DOCKER/teams" ]]; then named=$(facts | grep -c '^Deployment: ' || true); fi
-    # The number of the messages, of the questions to GitHub and of the lines about the deployment.
-    assert_equal "$event $branch $conclusion $(curl_calls 'POST ') $(curl_calls 'GET ') $named" "$event $branch $conclusion $messages $questions $questions"
-    if [[ "$messages" -eq 1 ]]; then
-      case "$conclusion" in success) colour=Good ;; failure | timed_out | startup_failure) colour=Attention ;; *) colour=Warning ;; esac
-      assert_equal "$(card_says)" "$(printf '%s\n' "$colour" "Pipeline: ${conclusion/_/ }" 'Repository: samitova-ekaterina/ilp-backend' "Branch: $branch" \
-        'Commit: 5e0c1b7' "Outcome: ${conclusion/_/ }"
-        if [[ "$questions" -eq 1 ]]; then echo 'Deployment: success'; fi
-        echo "[{\"type\":\"Action.OpenUrl\",\"title\":\"Open the run\",\"url\":\"$RUN_URL\"}]")"
-    fi
+    # The number of the messages and of the questions to GitHub.
+    assert_equal "$event $branch $conclusion $(curl_calls 'POST ') $(curl_calls 'GET ')" "$event $branch $conclusion $messages $questions"
+    if [[ "$messages" -eq 1 ]]; then the_card_is "$conclusion" "$branch" "$(if [[ "$questions" -eq 1 ]]; then echo success; fi)"; fi
   done << 'EOT'
 pull_request feature/a failure 1 0
 pull_request feature/a timed_out 1 0
@@ -112,7 +108,7 @@ EOT
   while IFS='|' read -r conclusion colour words; do
     write_to_teams CONCLUSION="$conclusion"
     assert_equal "$(jq -r '.attachments[0].content.body[0] | "\(.color) \(.text)"' "$FAKE_DOCKER/teams")" "$colour Pipeline: $words"
-    assert_equal "$(facts | sed -n 4p)" "Outcome: $words"
+    the_card_is "${conclusion:-unknown}" develop success
   done << 'EOT'
 success|Good|success
 failure|Attention|failure
@@ -134,7 +130,7 @@ EOT
   while IFS='|' read -r jobs said; do
     jobs_are "$jobs"
     write_to_teams
-    assert_equal "$jobs: $(deployment)" "$jobs: $said"
+    the_card_is success develop "$said"
   done << 'EOT'
 {"name":"Deploy to Render","conclusion":"failure"}|failure
 {"name":"Deploy to Render","conclusion":"timed_out"}|timed out
@@ -152,20 +148,28 @@ EOT
   # A run that could not start has no jobs, so it deployed nothing.
   jobs_are ''
   write_to_teams CONCLUSION=startup_failure
-  assert_equal "$(deployment)" "no deployment"
+  the_card_is startup_failure develop "no deployment"
   jobs_are '{"name":"Deploy to Render","conclusion":"failure"}'
   write_to_teams BRANCH=main
-  assert_equal "$(deployment)" failure
+  the_card_is success main failure
+  # A deployment that was skipped does not change the outcome of a red run.
+  jobs_are '{"name":"Deploy to Render","conclusion":"skipped","steps":[]}'
+  write_to_teams CONCLUSION=failure
+  the_card_is failure develop "no deployment"
 }
 
 @test "the outcome of the deployment is unknown when GitHub does not tell it or tells it of something else" {
   local jobs list conclusion
   while read -r jobs; do
     jobs_are "$jobs"
-    write_to_teams
-    assert_equal "$jobs: $(deployment)" "$jobs: unknown"
+    for conclusion in success failure; do
+      write_to_teams CONCLUSION="$conclusion"
+      the_card_is "$conclusion" develop unknown
+    done
   done << 'EOT'
 {"name":"Deploy to Render","conclusion":null}
+{"name":"Deploy to Render","conclusion":"neutral"}
+{"name":"Deploy to Render","conclusion":"action_required"}
 {"name":"Deploy to Render","conclusion":{"a":1}}
 {"name":"Deploy to Render","conclusion":"success\n"}
 {"name":"Deploy to Render","conclusion":null,"status":"in_progress"}
@@ -185,7 +189,7 @@ EOT
       '{"total_count":3,"jobs":[]}' '{"jobs":[]}'; do
       echo "$jobs" > "$FAKE_DOCKER/github/runs_77_attempts_2_jobs"
       write_to_teams CONCLUSION="$conclusion"
-      assert_equal "$conclusion $jobs: $(deployment)" "$conclusion $jobs: unknown"
+      the_card_is "$conclusion" develop unknown
       # The log of the job says why the outcome is not known.
       assert_line --regexp '^The list of the jobs is refused: it (is not one list of jobs|does not hold as many jobs as it says|cannot be read)\.$'
     done
@@ -197,7 +201,7 @@ EOT
   while read -r other; do
     jobs_are "{\"name\":\"Deploy to Render\",\"conclusion\":\"success\"},$other"
     write_to_teams
-    assert_equal "$other: $(deployment)" "$other: unknown"
+    the_card_is success develop unknown
     assert_line --partial "The list of the jobs is refused: the job in place 2 has a wrong "
   done << 'EOT'
 {"name":"Build","conclusion":"success","run_id":99}
@@ -225,6 +229,12 @@ EOT
 {"conclusion":"success"}
 {"name":"","conclusion":"success"}
 {"name":"Build","conclusion":7}
+{"name":"Build","conclusion":""}
+{"name":"Build","conclusion":"success\n"}
+{"name":"Build","conclusion":"Success"}
+{"name":"Build","conclusion":"passed"}
+{"name":"Build","conclusion":null,"status":""}
+{"name":"Build","conclusion":null,"status":"running"}
 "Build"
 EOT
   # The deployment itself of another run, attempt or commit.
@@ -232,33 +242,35 @@ EOT
     for conclusion in success skipped; do
       jobs_are "{\"name\":\"Deploy to Render\",\"conclusion\":\"$conclusion\",$other}"
       write_to_teams
-      assert_equal "$other: $(deployment)" "$other: unknown"
+      the_card_is success develop unknown
     done
   done
   # One number of two jobs.
   jobs_are '{"name":"Build","conclusion":"success","id":5},{"name":"Deploy to Render","conclusion":"success","id":5}'
   write_to_teams
-  assert_equal "$(deployment)" unknown
+  the_card_is success develop unknown
 }
 
 @test "a redirect, an error and a transfer that breaks off after a right list do not tell the deployment, and the message goes all the same" {
-  local jobs="$FAKE_DOCKER/github/runs_77_attempts_2_jobs" ends
-  echo 302 > "$jobs.http"
-  write_to_teams
-  assert_equal "$(deployment)" unknown
-  rm "$jobs.http"
-  for ends in 18 28; do
-    echo "$ends" > "$jobs.exit"
-    write_to_teams
-    assert_equal "$ends: $(deployment)" "$ends: unknown"
+  local jobs="$FAKE_DOCKER/github/runs_77_attempts_2_jobs" ends conclusion
+  for conclusion in success failure timed_out startup_failure cancelled; do
+    echo 302 > "$jobs.http"
+    write_to_teams CONCLUSION="$conclusion"
+    the_card_is "$conclusion" develop unknown
+    rm "$jobs.http"
+    for ends in 18 28; do
+      echo "$ends" > "$jobs.exit"
+      write_to_teams CONCLUSION="$conclusion"
+      the_card_is "$conclusion" develop unknown
+    done
+    rm "$jobs.exit"
+    echo 1 > "$jobs.fails"
+    write_to_teams CONCLUSION="$conclusion"
+    the_card_is "$conclusion" develop unknown
+    # The same list is believed when nothing is wrong.
+    write_to_teams CONCLUSION="$conclusion"
+    the_card_is "$conclusion" develop success
   done
-  rm "$jobs.exit"
-  echo 1 > "$jobs.fails"
-  write_to_teams
-  assert_equal "$(deployment)" unknown
-  # The same list is believed when nothing is wrong.
-  write_to_teams
-  assert_equal "$(deployment)" success
 }
 
 @test "the message goes also when the right list fails to be read again; without the card itself the step is red and sends nothing" {
@@ -267,7 +279,7 @@ EOT
   printf '%s\n' '#!/usr/bin/env bash' 'if [[ "$*" = *"$JQ_FAILS_FOR"* ]]; then exit 2; fi' "exec $(command -v jq) \"\$@\"" > "$FAKE_DOCKER/bin/jq"
   chmod +x "$FAKE_DOCKER/bin/jq"
   write_to_teams JQ_FAILS_FOR='"Deploy to Render"'
-  assert_equal "$(JQ_FAILS_FOR=nothing deployment)" unknown
+  JQ_FAILS_FOR=nothing the_card_is success develop unknown
   : > "$FAKE_DOCKER/curl-calls"
   JQ_FAILS_FOR=AdaptiveCard run bash "$WRITE_TO_TEAMS"
   assert_failure
@@ -277,6 +289,7 @@ EOT
 # shellcheck disable=SC2016 # the name keeps its $ sign and its backquotes
 @test "the name of a branch stays one text of the card, whatever it holds" {
   write_to_teams BRANCH='feature/"},{"a":"$(id)`id`\n' EVENT=pull_request CONCLUSION=failure
+  the_card_is failure 'feature/"},{"a":"$(id)`id`\n' ''
   assert_equal "$(facts | sed -n 2p)" 'Branch: feature/"},{"a":"$(id)`id`\n'
   assert_equal "$(facts | wc -l)" 4
 }
@@ -350,7 +363,15 @@ EOT
 408,500,400|3|maybe|408, 500, 400
 000 28|3|maybe|none (curl 28), none (curl 28), none (curl 28)
 000 52|1|maybe|none (curl 52)
-none 2|1|maybe|none (curl 2)
+none 2|1|no|none (curl 2)
+none 4|1|no|none (curl 4)
+none 127|1|no|none (curl 127)
+000 28,none 126|2|maybe|none (curl 28), none (curl 126)
+000 2|1|no|none (curl 2)
+000 6,none 2|2|no|none (curl 6), none (curl 2)
+000 28,none 2|2|maybe|none (curl 28), none (curl 2)
+000 28,000 4|2|maybe|none (curl 28), none (curl 4)
+503,none 4|2|maybe|503, none (curl 4)
 000 55|1|maybe|none (curl 55)
 000 56|1|maybe|none (curl 56)
 000 1|1|no|none (curl 1)
@@ -394,6 +415,54 @@ EOT
 000 28,000 28,503 0 1,503,000 28|4|106
 000 28,000 28,503 0 14,503,000 28|4|119
 EOT
+}
+
+@test "a pause that ends late does not move the last try beyond its time, and one that ends in time does" {
+  local pause late tries answers
+  # The pause that ends late, by how many seconds, and the number of the tries. The fifth try would begin 120 seconds after the first one.
+  while read -r pause late tries; do
+    printf '%s\n' '000 28' '000 28' 503 503 "$([[ "$late" -eq 0 ]] && echo '000 28' || echo 202)" > "$FAKE_DOCKER/teams.answers"
+    : > "$FAKE_DOCKER/curl-calls"
+    : > "$FAKE_DOCKER/sleeps"
+    use_fake_curl
+    # shellcheck disable=SC2016 # the line of the hook keeps its $ signs
+    printf 'if [[ "$(grep -c "" "$FAKE_DOCKER/sleeps")" -eq %s ]]; then echo $(($(cat "$FAKE_DOCKER/clock") + %s)) > "$FAKE_DOCKER/clock"; fi\n' "$pause" "$late" >> "$FAKE_DOCKER/sleep-hook"
+    run bash "$WRITE_TO_TEAMS"
+    assert_failure
+    answers='none (curl 28), none (curl 28), 503, 503'
+    if [[ "$tries" -eq 5 ]]; then answers="$answers, none (curl 28)"; fi
+    assert_output "Teams did not confirm that it took the message, but the message may have come. Its answers: $answers"
+    assert_equal "$pause $late: $(curl_calls 'POST ')" "$pause $late: $tries"
+  done << 'EOT'
+4 0 5
+4 1 4
+4 5 4
+1 1 4
+2 5 4
+EOT
+}
+
+@test "the fake curl fails the test when an option has a wrong value, a header is cut in two or the page of the jobs has no size" {
+  local curl="$FAKE_DOCKER/bin/curl" jobs="https://api.github.com/repos/$GITHUB_REPOSITORY/actions/runs/77/attempts/2/jobs"
+  local right=(--silent --retry 3 --retry-delay 5 --max-time 20 --header 'Content-Type: application/json' --output "$BATS_TEST_TMPDIR/list")
+  run "$curl" "${right[@]}" "$jobs?per_page=100"
+  assert_success
+  refused_by_curl() {
+    run "$curl" "$@"
+    assert_failure 2
+    assert_output --partial "fake curl: "
+    assert [ -s "$FAKE_DOCKER/unexpected" ]
+    : > "$FAKE_DOCKER/unexpected"
+  }
+  refused_by_curl "${right[@]}" "$jobs"
+  refused_by_curl "${right[@]}" "$jobs?per_page=10"
+  refused_by_curl "${right[@]/#5/5s}" "$jobs?per_page=100"
+  refused_by_curl --retry-delay --max-time 20 "$jobs?per_page=100"
+  # shellcheck disable=SC2068 # without the quotes the header becomes two values, which is the mistake
+  refused_by_curl ${right[@]} "$jobs?per_page=100"
+  refused_by_curl "${right[@]}" --header 'Content-Type:' "$jobs?per_page=100"
+  refused_by_curl "${right[@]}" "$jobs?per_page=100" "$jobs?per_page=100"
+  refused_by_curl "${right[@]}" --unknown "$jobs?per_page=100"
 }
 
 @test "the questions to GitHub and to Teams have a limit and stay on HTTPS, and the key of GitHub goes to GitHub only" {

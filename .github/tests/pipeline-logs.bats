@@ -230,16 +230,31 @@ name ""
 name {}
 status "in_progress" conclusion
 status null
+status ""
+status "ended"
 conclusion 7
+conclusion ""
+conclusion "success\n"
+conclusion "Success"
+conclusion "success\u0020"
+conclusion "passed"
 EOT
   # A job that a rerun did not repeat keeps the number of its first attempt.
   run_has "${right/'"run_attempt":2'/'"run_attempt":1'}"
   run bash "$TAKE_LOGS"
   assert_success
   # A job that GitHub does not show as ended yet has no outcome; its log is taken as that of an unknown one.
-  run_has "$(jq -c '.status = "in_progress" | .conclusion = null' <<< "$right")"
-  run bash "$TAKE_LOGS"
-  assert_success
+  for value in queued requested waiting pending in_progress; do
+    run_has "$(jq -c --arg status "$value" '.status = $status | .conclusion = null' <<< "$right")"
+    run bash "$TAKE_LOGS"
+    assert_success
+  done
+  # Every outcome that GitHub names for a job is taken.
+  for value in failure cancelled timed_out neutral action_required; do
+    run_has "$(jq -c --arg outcome "$value" '.conclusion = $outcome' <<< "$right")"
+    run bash "$TAKE_LOGS"
+    assert_success
+  done
 }
 
 @test "two jobs with one number are refused, because one log would get two names; two jobs with one name are taken" {

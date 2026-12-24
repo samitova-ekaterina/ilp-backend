@@ -87,11 +87,11 @@ for ((try = 1; ; try++)); do
       ;;
     408 | 429 | 500 | 502 | 503 | 504) reached=true ;;
     000 | '')
-      # The message has not left: no address found, no connection, no agreement on HTTPS (tried again), or an address that curl does not take, a
-      # certificate that is not trusted (of no use to try again). After a timeout it is not known, and after anything else it may have come.
+      # The message has not left: no address found, no connection, no agreement on HTTPS (tried again), or a curl that does not start or does not
+      # take the address, a certificate that is not trusted (of no use to try again). After a timeout it is not known, and after anything else it may have come.
       case "$failure" in
         5 | 6 | 7 | 35) ;;
-        1 | 3 | 60 | 77) break ;;
+        1 | 2 | 3 | 4 | 60 | 77 | 126 | 127) break ;;
         28) reached=true ;;
         *) reached=true; break ;;
       esac
@@ -100,6 +100,8 @@ for ((try = 1; ; try++)); do
   esac
   if ((try >= 5 || $(date +%s) + pause > deadline)); then break; fi
   sleep "$pause"
+  # On a busy machine the pause can end late.
+  if (($(date +%s) > deadline)); then break; fi
 done
 if [[ "$reached" = true ]]; then
   echo "Teams did not confirm that it took the message, but the message may have come. Its answers: $answers"

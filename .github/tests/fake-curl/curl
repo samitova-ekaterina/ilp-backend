@@ -10,30 +10,49 @@ method=GET
 if [[ " $* " == *" --data "* || " $* " == *" --data-binary "* ]]; then method=POST; fi
 echo "$method $url" >> "$dir/curl-calls"
 echo "$*" >> "$dir/curl-arguments"
+asked=" $* "
 # The limit of --max-time and the format of --write-out, read from the arguments as the real curl reads them.
 max_time=""
 write_out=""
 output=""
 body=""
-previous=""
-for argument in "$@"; do
-  # An option that this command does not know could change the request in a way that no test would see.
-  case "$argument" in
-    --proto | --proto-redir | --silent | --show-error | --fail | --location | --globoff | --max-time | --retry | --retry-delay | --retry-max-time) ;;
-    --retry-connrefused | --write-out | --output | --header | --user | --data | --data-binary) ;;
-    -*)
-      echo "fake curl: unexpected option: $argument" | tee -a "$dir/unexpected" >&2
-      exit 99
+# wrong <what>: the real curl would stop or ask for something else, so the test fails, also when the script goes on without an answer.
+wrong() {
+  echo "fake curl: $1" | tee -a "$dir/unexpected" >&2
+  exit 2
+}
+# Every option is taken with its own value, as the real curl takes them: a value cut in two or left out stands out.
+addresses=0
+while [[ $# -gt 0 ]]; do
+  option="$1"
+  shift
+  case "$option" in
+    --silent | --show-error | --fail | --location | --globoff | --retry-connrefused) continue ;;
+    --proto | --proto-redir | --max-time | --retry | --retry-delay | --retry-max-time | --write-out | --output | --header | --user | --data | --data-binary)
+      if [[ $# -eq 0 ]]; then wrong "no value: $option"; fi
+      value="$1"
+      shift
+      ;;
+    -*) wrong "unexpected option: $option" ;;
+    *)
+      addresses=$((addresses + 1))
+      continue
       ;;
   esac
-  case "$previous" in
-    --max-time) max_time="$argument" ;;
-    --write-out) write_out="$argument" ;;
-    --output) output="$argument" ;;
-    --data-binary) body="$argument" ;;
+  case "$option" in
+    --proto | --proto-redir) if [[ "$value" != "=https" ]]; then wrong "unexpected $option: $value"; fi ;;
+    --max-time | --retry | --retry-delay | --retry-max-time) if [[ ! "$value" =~ ^[0-9]+$ ]]; then wrong "not a number: $option $value"; fi ;;
+    --header) if [[ ! "$value" =~ ^[A-Za-z-]+:\ [^[:space:]] ]]; then wrong "a header without a value: $value"; fi ;;
+    --user) if [[ ! "$value" =~ ^[^:]+:. ]]; then wrong "a user without a key"; fi ;;
   esac
-  previous="$argument"
+  case "$option" in
+    --max-time) max_time="$value" ;;
+    --write-out) write_out="$value" ;;
+    --output) output="$value" ;;
+    --data-binary) body="$value" ;;
+  esac
 done
+if [[ "$addresses" -ne 1 || "$url" != http* ]]; then wrong "not one address at the end: $url"; fi
 
 # sent_body: what the request carries. Like the real curl: only a text that begins with @ names a file, any other text is sent as it stands.
 sent_body() { if [[ "$body" = @* ]]; then cat "${body#@}"; else printf '%s' "$body"; fi; }
@@ -119,8 +138,12 @@ case "$method $url" in
   # seconds an answer takes: past the limit of --max-time curl stops with code 28 and leaves the beginning of the text in the file.
   "GET https://api.github.com/repos/samitova-ekaterina/ilp-backend/actions/"*)
     name=${url#*/actions/}
-    # The number of the jobs on one page belongs to the address: with another one GitHub gives another list.
-    if [[ "$name" = */jobs\?per_page=100 ]]; then name=${name%\?*}; fi
+    # The number of the jobs on one page belongs to the address: without it or with another one GitHub gives another list.
+    case "$name" in
+      runs/*/attempts/*/jobs\?per_page=100) name=${name%\?*} ;;
+      jobs/*/logs) ;;
+      *) wrong "unexpected address: $url" ;;
+    esac
     file="$dir/github/${name//\//_}"
     takes=$(cat "$file.takes" 2> /dev/null || echo 0)
     if [[ "$takes" -gt "$max_time" ]]; then
@@ -134,7 +157,7 @@ case "$method $url" in
       echo $((fails - 1)) > "$file.fails"
       # A failed transfer can leave the beginning of the text in the file.
       echo "cut" > "$output"
-      if [[ " $* " != *" --fail "* ]]; then exit 0; fi
+      if [[ "$asked" != *" --fail "* ]]; then exit 0; fi
       echo "curl: (22) The requested URL returned error: 404" >&2
       exit 22
     fi
@@ -143,7 +166,7 @@ case "$method $url" in
       exit 99
     fi
     # Like the real GitHub: a log lies at another address, and without --location the answer is empty.
-    if [[ "$name" = jobs/* && " $* " != *" --location "* ]]; then file=/dev/null; fi
+    if [[ "$name" = jobs/* && "$asked" != *" --location "* ]]; then file=/dev/null; fi
     cat "$file" > "$output"
     code_out "$(cat "$file.http" 2> /dev/null || echo 200)"
     # The file <name>.exit: the transfer breaks off after this text and the code, and curl ends with this number.
@@ -159,7 +182,7 @@ case "$method $url" in
       echo "entry too far behind" > "$output"
       code_out "$code"
       # Like the real curl: only a code from 400 on is a failure, and only with --fail.
-      if [[ "$code" -lt 400 || " $* " != *" --fail "* ]]; then exit 0; fi
+      if [[ "$code" -lt 400 || "$asked" != *" --fail "* ]]; then exit 0; fi
       echo "curl: (22) The requested URL returned error: $code" >&2
       exit 22
     fi
@@ -182,7 +205,7 @@ case "$method $url" in
     if [[ "$code" != 000 ]]; then
       # The text of the answer goes where --output says, and without it into the output of curl, before the code.
       printf 'the text of the answer' > "${output:-/dev/stdout}"
-    elif [[ " $* " = *" --show-error "* ]]; then
+    elif [[ "$asked" = *" --show-error "* ]]; then
       echo "curl: (${ends:-28}) no answer from $url" >&2
     fi
     code_out "$code"

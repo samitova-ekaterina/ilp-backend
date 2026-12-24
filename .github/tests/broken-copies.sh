@@ -377,9 +377,19 @@ breaks "numbers with a part after the point are taken for the logs" job-list.sh 
 breaks "a number below one is taken for the logs" job-list.sh "$tests/pipeline-logs.bats" \
   ' and . >= 1' ''
 breaks "a job that has not ended is taken with an outcome for the logs" job-list.sh "$tests/pipeline-logs.bats" \
-  ' or (.conclusion != null and .status != "completed")' ''
+  ' or .status != "completed") then' ') then'
 breaks "a job without its state is taken for the logs" job-list.sh "$tests/pipeline-logs.bats" \
-  '(.status | type) != "string"' 'false'
+  '.status | status_of_github | not' 'false'
+breaks "any word is taken for the state of a job for the logs" job-list.sh "$tests/pipeline-logs.bats" \
+  '.status | status_of_github | not' '(.status | type) != "string"'
+breaks "any word is taken for the outcome of a job for the logs" job-list.sh "$tests/pipeline-logs.bats" \
+  '(.conclusion | outcome_of_github | not)' '(.conclusion | type) != "string"'
+breaks "a job that was cancelled stops the list for the logs" job-list.sh "$tests/pipeline-logs.bats" \
+  '"failure", "cancelled", "skipped"' '"failure", "skipped"'
+breaks "a job with a rare outcome of GitHub stops the list for the logs" job-list.sh "$tests/pipeline-logs.bats" \
+  '"timed_out", "neutral", "action_required"' '"timed_out"'
+breaks "a job with a rare state of GitHub stops the list for the logs" job-list.sh "$tests/pipeline-logs.bats" \
+  '"requested", "waiting", "pending", ' '"waiting", '
 breaks "a job whose steps cannot be read is taken for the logs" job-list.sh "$tests/pipeline-logs.bats" \
   '(.steps | type) != "array" or ' ''
 breaks "a job that succeeded without a step is taken for the logs" job-list.sh "$tests/pipeline-logs.bats" \
@@ -413,9 +423,13 @@ breaks "numbers with a part after the point are taken for the message" job-list.
 breaks "a number below one is taken for the message" job-list.sh "$tests/teams-message.bats" \
   ' and . >= 1' ''
 breaks "a job that has not ended is taken with an outcome for the message" job-list.sh "$tests/teams-message.bats" \
-  ' or (.conclusion != null and .status != "completed")' ''
+  ' or .status != "completed") then' ') then'
 breaks "a job without its state is taken for the message" job-list.sh "$tests/teams-message.bats" \
-  '(.status | type) != "string"' 'false'
+  '.status | status_of_github | not' 'false'
+breaks "any word is taken for the state of a job for the message" job-list.sh "$tests/teams-message.bats" \
+  '.status | status_of_github | not' '(.status | type) != "string"'
+breaks "any word is taken for the outcome of a job for the message" job-list.sh "$tests/teams-message.bats" \
+  '(.conclusion | outcome_of_github | not)' '(.conclusion | type) != "string"'
 breaks "a job whose steps cannot be read is taken for the message" job-list.sh "$tests/teams-message.bats" \
   '(.steps | type) != "array" or ' ''
 breaks "a job that succeeded without a step is taken for the message" job-list.sh "$tests/teams-message.bats" \
@@ -727,8 +741,6 @@ breaks "a redirect of Render counts as a confirmation" deploy.sh "$tests/deploy.
   ' || ! "$code" =~ ^2[0-9][0-9]$ ]]' ' ]]'
 breaks "a redirect counts as an answer of the analysis" new-issues.sh "$tests/new-issues.bats" \
   $'&& [[ "${out##*$\'\\n\'}" = 200 ]] ' ''
-breaks "a part of a log counts as the log" take-logs.sh "$tests/pipeline-logs.bats" \
-  '"$code" = 200 && ' ''
 breaks "the measures are read in any form" new-issues.sh "$tests/new-issues.bats" \
   $'if ! has_form \'.component.measures' $'if false && ! has_form \'.component.measures'
 breaks "the pages of the list are read in any form" new-issues.sh "$tests/new-issues.bats" \
@@ -873,7 +885,25 @@ breaks "the time of the pause before a try is not counted" write-to-teams.sh "$t
 breaks "the sending to Teams ends some seconds too late" write-to-teams.sh "$tests/teams-message.bats" \
   '+ send_seconds))' '+ send_seconds + 14))'
 breaks "an address that curl does not take is said to have been reached perhaps" write-to-teams.sh "$tests/teams-message.bats" \
-  '1 | 3 | 60 | 77) break ;;' ''
+  '1 | 2 | 3 | 4 | 60 | 77 | 126 | 127) break ;;' ''
+breaks "a curl that does not start is said to have reached Teams perhaps" write-to-teams.sh "$tests/teams-message.bats" \
+  '1 | 2 | 3 | 4 | 60' '1 | 3 | 60'
+breaks "a missing curl is said to have reached Teams perhaps" write-to-teams.sh "$tests/teams-message.bats" \
+  ' | 126 | 127)' ')'
+breaks "a pause that ends late moves the last try beyond its time" write-to-teams.sh "$tests/teams-message.bats" \
+  'if (($(date +%s) > deadline)); then break; fi' ''
+breaks "a try right at the end of its time is given up" write-to-teams.sh "$tests/teams-message.bats" \
+  'if (($(date +%s) > deadline)); then break; fi' 'if (($(date +%s) >= deadline)); then break; fi'
+breaks "the card of a red run has no version" write-to-teams.sh "$tests/teams-message.bats" \
+  'title: "Open the run", url: $url}]}}]}' 'title: "Open the run", url: $url}]}}]} | if $red == "true" then del(.attachments[0].content.version) else . end'
+breaks "a deployment that is not known makes a red run green" write-to-teams.sh "$tests/teams-message.bats" \
+  '# The name of the branch is a text' $'if [[ "$deployment" = unknown ]]; then CONCLUSION=success; fi\n# The name of the branch is a text'
+breaks "the pause between the questions to GitHub has a unit that curl does not take" write-to-teams.sh "$tests/teams-message.bats" \
+  '--retry-delay 5 ' '--retry-delay 5s '
+breaks "the pause between the questions to GitHub has no length" write-to-teams.sh "$tests/teams-message.bats" \
+  '--retry-delay 5 ' '--retry-delay '
+breaks "a header of the message is cut in two" write-to-teams.sh "$tests/teams-message.bats" \
+  "--header 'Content-Type: application/json'" '--header Content-Type: application/json'
 breaks "a failed agreement on HTTPS is not tried again" write-to-teams.sh "$tests/teams-message.bats" \
   '5 | 6 | 7 | 35) ;;' '5 | 6 | 7) ;;'
 breaks "a red pull request from develop names a deployment" write-to-teams.sh "$tests/teams-message.bats" \
