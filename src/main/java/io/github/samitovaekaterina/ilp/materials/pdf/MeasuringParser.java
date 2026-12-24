@@ -22,7 +22,6 @@ import org.apache.pdfbox.filter.DecodeOptions;
 import org.apache.pdfbox.filter.FilterFactory;
 import org.apache.pdfbox.io.IOUtils;
 import org.apache.pdfbox.io.RandomAccessRead;
-import org.apache.pdfbox.io.RandomAccessReadView;
 import org.apache.pdfbox.io.RandomAccessStreamCache;
 import org.apache.pdfbox.io.RandomAccessStreamCache.StreamCacheCreateFunction;
 import org.apache.pdfbox.pdfparser.PDFParser;
@@ -241,9 +240,7 @@ class MeasuringParser extends PDFParser {
 
         @Override
         public COSStream createCOSStream(COSDictionary dictionary, long start, long length) throws IOException {
-            COSStream part = new MeasuredPart(cache, parser.createRandomAccessReadView(start, length), opened);
-            dictionary.forEach(part::setItem);
-            return part;
+            return new MeasuredPart(dictionary, cache, parser, start, length, opened);
         }
     }
 
@@ -254,9 +251,18 @@ class MeasuringParser extends PDFParser {
 
         private Measured measured;
 
-        MeasuredPart(RandomAccessStreamCache cache, RandomAccessReadView packed, Opened opened) throws IOException {
-            super(cache, packed);
+        MeasuredPart(
+                COSDictionary told,
+                RandomAccessStreamCache cache,
+                ICOSParser parser,
+                long start,
+                long length,
+                Opened opened)
+                throws IOException {
+            // The part closes the view of its bytes together with itself.
+            super(cache, parser.createRandomAccessReadView(start, length));
             this.opened = opened;
+            told.forEach(this::setItem);
         }
 
         @Override
