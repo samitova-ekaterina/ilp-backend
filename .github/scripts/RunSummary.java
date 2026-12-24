@@ -93,10 +93,10 @@ public class RunSummary {
         if (!SUCCESS.equals(System.getenv("READ"))) {
             return outcome("READ");
         }
-        String reason = System.getenv("REASON");
-        if (reason == null || reason.isBlank()) {
-            return NO_REPORT;
+        if (lost("READ", "MARKDOWN_ONLY") || lost("READ", "REASON")) {
+            return NO_RESULT;
         }
+        String reason = System.getenv("REASON");
         return "true".equals(System.getenv("MARKDOWN_ONLY"))
                 ? reason + "; the checks of the code are skipped"
                 : "the checks of the code run: " + reason;
@@ -119,6 +119,9 @@ public class RunSummary {
 
     /** Only a pull request has new issues: they are counted after its analysis, also when the verdict is negative. */
     private static String newIssues() {
+        if (lost("NEW_ISSUES", "ISSUES")) {
+            return NO_RESULT;
+        }
         String issues = System.getenv("ISSUES");
         // After a failed analysis the service may still hold the one before it.
         String whose = SUCCESS.equals(System.getenv("ANALYSIS")) ? "" : " in the last analysis that the service has";
@@ -139,11 +142,12 @@ public class RunSummary {
     }
 
     private static String imageBuild() {
+        if (lost("BUILD", "BUILD_SECONDS")) {
+            return NO_RESULT;
+        }
         String result = outcome("BUILD");
         String seconds = System.getenv("BUILD_SECONDS");
-        return SUCCESS.equals(System.getenv("BUILD")) && seconds != null && !seconds.isBlank()
-                ? result + " in " + seconds + " s"
-                : result;
+        return SUCCESS.equals(System.getenv("BUILD")) ? result + " in " + seconds + " s" : result;
     }
 
     private static String localStart() {
@@ -174,6 +178,12 @@ public class RunSummary {
         return "failure".equals(System.getenv("CHECK")) ? "not confirmed: the log says why" : passedOnlyWithResult();
     }
 
+    /** A step that has passed writes its results; GitHub gives a result that was not written as an empty value. */
+    private static boolean lost(String step, String output) {
+        String value = System.getenv(output);
+        return SUCCESS.equals(System.getenv(step)) && (value == null || value.isBlank());
+    }
+
     /** A check that has passed writes all its results. */
     private static String passedOnlyWithResult() {
         return SUCCESS.equals(System.getenv("CHECK")) ? NO_RESULT : outcome("CHECK");
@@ -184,7 +194,10 @@ public class RunSummary {
         if (!SUCCESS.equals(System.getenv("PUBLISH"))) {
             return notPublished();
         }
-        String address = "`" + number("ADDRESS") + "`";
+        if (lost("PUBLISH", "ADDRESS")) {
+            return NO_RESULT;
+        }
+        String address = "`" + System.getenv("ADDRESS") + "`";
         if ("tag".equals(System.getenv("GITHUB_REF_TYPE"))) {
             return "the version `" + System.getenv("GITHUB_REF_NAME") + "` is added to " + address;
         }
@@ -198,17 +211,20 @@ public class RunSummary {
         if (!SUCCESS.equals(System.getenv("CHOOSE"))) {
             return "failure".equals(System.getenv("CHOOSE")) ? "not chosen: the log says why" : outcome("CHOOSE");
         }
+        if (lost("CHOOSE", "COMMIT") || lost("CHOOSE", "ADDRESS")) {
+            return NO_RESULT;
+        }
         String commit = System.getenv("COMMIT");
         String address = System.getenv("ADDRESS");
-        if (commit == null || commit.isBlank() || address == null || address.isBlank()) {
-            return NO_REPORT;
-        }
         String which = commit.equals(System.getenv("GITHUB_SHA")) ? "this commit" : "a newer commit of develop";
         return "`" + address + "`, the image of " + which + " `" + commit + "`";
     }
 
     /** A service that already runs the chosen commit is not deployed again; a request without an answer is not confirmed. */
     private static String deployment() {
+        if (lost("DEPLOY", "REQUEST")) {
+            return NO_RESULT;
+        }
         String id = System.getenv("DEPLOY_ID");
         return switch (String.valueOf(System.getenv("REQUEST"))) {
             case "already" -> "not asked: the service already runs this commit";
@@ -220,8 +236,11 @@ public class RunSummary {
 
     /** The pipeline waits for the new version for up to 20 minutes: /actuator/info names the commit and readiness is UP. */
     private static String newVersion() {
+        if (lost("DEPLOY", "WAITED")) {
+            return NO_RESULT;
+        }
         String waited = System.getenv("WAITED");
-        if (SUCCESS.equals(System.getenv("DEPLOY")) && waited != null && !waited.isBlank()) {
+        if (SUCCESS.equals(System.getenv("DEPLOY"))) {
             return "after " + waited + " s";
         }
         String request = String.valueOf(System.getenv("REQUEST"));
@@ -233,8 +252,11 @@ public class RunSummary {
 
     /** The overall health is reported and not judged: from step 4 on it holds the check of the file storage. */
     private static String health() {
+        if (lost("DEPLOY", "HEALTH")) {
+            return NO_RESULT;
+        }
         String health = System.getenv("HEALTH");
-        if (!SUCCESS.equals(System.getenv("DEPLOY")) || health == null || health.isBlank()) {
+        if (!SUCCESS.equals(System.getenv("DEPLOY"))) {
             return "not checked";
         }
         return "unknown".equals(health) ? "not read" : "`" + health + "`";
@@ -242,6 +264,9 @@ public class RunSummary {
 
     /** The tag develop is set only after the new version answers, so it always names an image that has started on Render. */
     private static String developTag() {
+        if (lost("TAG", "DEVELOP")) {
+            return NO_RESULT;
+        }
         String state = String.valueOf(System.getenv("TAG"));
         if (SUCCESS.equals(state)) {
             return "moved".equals(System.getenv("DEVELOP"))

@@ -77,7 +77,7 @@ The test users all have the password `TestPassword1`; the database holds only it
 
 The file [`docker-compose.yml`](docker-compose.yml) starts the database and the server with one command. Only Docker with Docker Compose is needed, for example Docker Desktop; neither Java nor PostgreSQL has to be installed. The commands are run in the root of the repository.
 
-1. Only before the first start, copy the sample of the settings and write passwords of your own, of letters and digits, into the new file `.env`. Git ignores this file. The commands leave a file `.env` that is there already as it is: without its passwords the server cannot enter the old database.
+1. Only before the first start, copy the sample of the settings and write passwords of your own, of letters and digits, into the new file `.env`. Git ignores this file. The commands leave a file `.env` that is there already as it is: without its passwords the server cannot enter the old database. After an update of the repository compare it with `.env.example` and add the lines that it does not have.
 
    ```
    # Git Bash, Linux, macOS

@@ -513,10 +513,35 @@ breaks "a lost result does not fail the step" RunSummary.java "$tests/run-summar
   'System.exit(1)' 'System.exit(0)'
 breaks "the port of the computer changes the port of the server" docker-compose.yml "$tests/compose-file.bats" \
   '      SPRING_PROFILES_ACTIVE: local,json-logs' $'      SPRING_PROFILES_ACTIVE: local,json-logs\n      PORT: ${ILP_SERVER_PORT:-8080}'
+# These two change both services at once, so the whole file is the text to replace.
 breaks "the database and the server change their volumes" docker-compose.yml "$tests/compose-file.bats" \
-  $'      - database:/var/lib/postgresql/data\n' $'      - files:/home/ilp/files\n'
-breaks "the administrator of the database gets the password of the owner" docker-compose.yml "$tests/compose-file.bats" \
-  'POSTGRES_PASSWORD: ${ILP_DB_ADMIN_PASSWORD:?' 'POSTGRES_PASSWORD: ${LIQUIBASE_COMMAND_PASSWORD:?'
+  "$(cat "$compose")" "$(sed -e 's|- database:/var/lib/postgresql/data|- files:/home/ilp/files|' -e t -e 's|- files:/home/ilp/files|- database:/var/lib/postgresql/data|' "$compose")"
+breaks "the owner and the application change their passwords in both services" docker-compose.yml "$tests/compose-file.bats" \
+  "$(cat "$compose")" "$(sed -e 's/ILP_APP_PASSWORD: ${ILP_APP_PASSWORD:/ILP_APP_PASSWORD: ${LIQUIBASE_COMMAND_PASSWORD:/' -e t -e 's/LIQUIBASE_COMMAND_PASSWORD: ${LIQUIBASE_COMMAND_PASSWORD:/LIQUIBASE_COMMAND_PASSWORD: ${ILP_APP_PASSWORD:/' "$compose")"
+breaks "the summary misses the lost answer whether only .md files changed" RunSummary.java "$tests/run-summary.bats" \
+  'lost("READ", "MARKDOWN_ONLY")' 'false'
+breaks "the summary misses the lost reason of the changed files" RunSummary.java "$tests/run-summary.bats" \
+  'lost("READ", "REASON")' 'false'
+breaks "the summary calls a lost number of the new issues none" RunSummary.java "$tests/run-summary.bats" \
+  'lost("NEW_ISSUES", "ISSUES")' 'false'
+breaks "the summary misses the lost time of the build" RunSummary.java "$tests/run-summary.bats" \
+  'lost("BUILD", "BUILD_SECONDS")' 'false'
+breaks "the summary misses the lost address of the published image" RunSummary.java "$tests/run-summary.bats" \
+  'lost("PUBLISH", "ADDRESS")' 'false'
+breaks "the summary misses the lost commit of the chosen image" RunSummary.java "$tests/run-summary.bats" \
+  'lost("CHOOSE", "COMMIT")' 'false'
+breaks "the summary misses the lost address of the chosen image" RunSummary.java "$tests/run-summary.bats" \
+  'lost("CHOOSE", "ADDRESS")' 'false'
+breaks "the summary calls a deployment with a lost request passed" RunSummary.java "$tests/run-summary.bats" \
+  'lost("DEPLOY", "REQUEST")' 'false'
+breaks "the summary misses the lost time of the new version" RunSummary.java "$tests/run-summary.bats" \
+  'lost("DEPLOY", "WAITED")' 'false'
+breaks "the summary misses the lost health of the server" RunSummary.java "$tests/run-summary.bats" \
+  'lost("DEPLOY", "HEALTH")' 'false'
+breaks "the summary calls a lost result of the tag develop kept" RunSummary.java "$tests/run-summary.bats" \
+  'lost("TAG", "DEVELOP")' 'false'
+breaks "Compose does not get the name of the set" local-environment.sh "$tests/local-environment.bats" \
+  $'\nexport COMPOSE_PROJECT_NAME\n' $'\n'
 # The end of the list.
 
 wait

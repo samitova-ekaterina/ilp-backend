@@ -1,8 +1,9 @@
 #!/usr/bin/env bats
-# The rows of the summary about the new issues, the critical vulnerabilities and the broken copies.
+# The rows of the summary about the new issues, the critical vulnerabilities, the local environment and the broken copies, and the lost results of every job.
 
 setup() {
   load helpers
+  unset READ MARKDOWN_ONLY REASON BUILD_SECONDS START PUBLISH ADDRESS AGAIN ATTEMPT VERSION_NAME LOOKUP TAKE CHOOSE COMMIT DEPLOY REQUEST DEPLOY_ID HEALTH TAG DEVELOP
   unset BUILD CHECK WAITED LANGUAGES REMOVED ANALYSIS NEW_ISSUES ISSUES CRITICAL VULNERABILITIES LIBRARIES LICENCES COPIES CAUGHT UNCHECKED PART
   cd "$BATS_TEST_TMPDIR" || return 1
 }
@@ -52,6 +53,60 @@ local_rows() { java "$RUN_SUMMARY" local-environment 2> /dev/null | tail -n +3 |
   assert_failure
   BUILD=success CHECK=success WAITED=27 LANGUAGES=2 REMOVED=true run java "$RUN_SUMMARY" local-environment
   assert_success
+}
+
+# lost <part> <row> <outputs of the step...>: with all of them the row is not called missing; without any one of them it is, and the step fails.
+lost() {
+  local part="$1" row="$2" without
+  shift 2
+  run env "$@" java "$RUN_SUMMARY" "$part"
+  assert_success
+  refute_output --partial "the result is missing"
+  for without in "$@"; do
+    # The outcome of the step itself stays.
+    if [[ "$without" = *=success ]]; then continue; fi
+    run env "$@" "${without%%=*}=" java "$RUN_SUMMARY" "$part"
+    assert_failure 1
+    assert_line "| $row | the result is missing |"
+  done
+}
+
+@test "a result that got lost on its way to the summary is not called passed and fails the step, in every job" {
+  lost changes "Changed files" READ=success MARKDOWN_ONLY=false REASON="no file changed"
+  lost tests "New issues in the pull request: SonarQube Cloud" NEW_ISSUES=success ISSUES=0
+  lost image "Image build" BUILD=success BUILD_SECONDS=20
+  lost publish "Image in the registry" PUBLISH=success ADDRESS=image@sha256:1
+  lost deploy "Image to deploy" CHOOSE=success COMMIT=1 ADDRESS=image@sha256:1
+  lost deploy "Tag develop" TAG=success DEVELOP=kept
+}
+
+@test "a deployment whose results got lost is not called passed: each row names its own" {
+  local all=(DEPLOY=success REQUEST=requested WAITED=60 HEALTH=UP)
+  run env "${all[@]}" java "$RUN_SUMMARY" deploy
+  assert_success
+  assert_line "| Deployment on Render | requested |"
+  assert_line "| New version answers | after 60 s |"
+  assert_line '| Overall health of the server | `UP` |'
+  run env "${all[@]}" REQUEST= java "$RUN_SUMMARY" deploy
+  assert_failure 1
+  assert_line "| Deployment on Render | the result is missing |"
+  run env "${all[@]}" WAITED= java "$RUN_SUMMARY" deploy
+  assert_failure 1
+  assert_line "| New version answers | the result is missing |"
+  run env "${all[@]}" HEALTH= java "$RUN_SUMMARY" deploy
+  assert_failure 1
+  assert_line "| Overall health of the server | the result is missing |"
+}
+
+@test "a job that stopped or did not run has no missing results" {
+  local part state
+  for state in failure cancelled skipped; do
+    for part in changes tests image publish deploy; do
+      run env READ=$state NEW_ISSUES=$state BUILD=$state PUBLISH=$state CHOOSE=$state DEPLOY=$state TAG=$state java "$RUN_SUMMARY" "$part"
+      assert_success
+      refute_output --partial "the result is missing"
+    done
+  done
 }
 
 @test "the broken copies: of one part, without parts, not checked, no report" {

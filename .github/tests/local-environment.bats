@@ -86,6 +86,14 @@ all_calls() { cat "$FAKE_DOCKER/calls"; }
   assert_not_equal "$(name_at up)" "$first"
 }
 
+@test "Compose gets the name of the set also when the computer has none" {
+  unset COMPOSE_PROJECT_NAME
+  run bash "$LOCAL_ENVIRONMENT"
+  assert_success
+  assert_regex "$(name_at up)" '^ilp-check-[0-9a-f]{12}$'
+  assert_equal "$(name_at down)" "$(name_at up)"
+}
+
 @test "another port is asked when it is set" {
   export ILP_SERVER_PORT=18080 SERVICE=http://127.0.0.1:18080
   run bash "$LOCAL_ENVIRONMENT"
