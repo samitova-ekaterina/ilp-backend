@@ -18,13 +18,14 @@ final class LinkAddress {
 
     private LinkAddress() {}
 
-    /** Returns the whole address. An address with a scheme of its own is whole already and stays as it is. */
+    /** Returns the whole address. An address with a scheme of its own is whole already and only loses its empty ends. */
     static String joined(String beginning, String address) {
-        Matcher base = PARTS.matcher(withoutForbiddenCharacters(beginning.strip()));
-        Matcher own = PARTS.matcher(withoutForbiddenCharacters(address.strip()));
+        String named = VisibleText.withoutInvisibleEnds(address);
+        Matcher base = PARTS.matcher(withoutForbiddenCharacters(VisibleText.withoutInvisibleEnds(beginning)));
+        Matcher own = PARTS.matcher(withoutForbiddenCharacters(named));
         // Both match any text: every part of the pattern may be empty.
-        if (!base.matches() || !own.matches() || base.group(1) == null || own.group(1) != null || address.isBlank()) {
-            return address;
+        if (!base.matches() || !own.matches() || base.group(1) == null || own.group(1) != null || named.isEmpty()) {
+            return named;
         }
         String host = own.group(2);
         String path = own.group(3);
@@ -56,8 +57,12 @@ final class LinkAddress {
             boolean isAStep = parts[number].equals(".") || parts[number].equals("..");
             if (!isAStep) {
                 kept.addLast(parts[number]);
-            } else if (parts[number].equals("..") && kept.size() > 1) {
+            } else if (parts[number].equals("..") && !kept.isEmpty()) {
                 kept.removeLast();
+                // Above the first folder the path goes on from its root, also when it did not begin there.
+                if (kept.isEmpty()) {
+                    kept.addLast("");
+                }
             }
             // The place after the last step is a folder, and its address ends with a slash.
             if (isAStep && number == parts.length - 1) {

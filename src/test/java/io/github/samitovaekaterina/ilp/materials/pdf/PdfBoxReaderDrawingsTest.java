@@ -398,6 +398,71 @@ class PdfBoxReaderDrawingsTest extends PdfReadingTestBase {
     }
 
     @ParameterizedTest
+    @CsvSource({"130 201 20 20, 0", "190 260 20 20, 1", "10 10 5 5, 0", "180 201 20 20, 1", "0 0 600 800, 1"})
+    void aTurnedPictureIsSeenByItsOwnShapeToo(String seen, int told) {
+        PdfPage page = onlyPageOf((document, sheet, content) -> {
+            orders(seen + " re W n 0.70710678 0.70710678 -0.70710678 0.70710678 200 200 cm")
+                    .on(document, sheet, content);
+            image(0, 0, 100, 100).on(document, sheet, content);
+        });
+
+        assertThat(page.images()).hasSize(told);
+    }
+
+    // Two leaning figures, and of the larger one a low strip is left.
+    @ParameterizedTest
+    @ValueSource(ints = {10, 30})
+    void aLeaningRectangleIsSeenAlsoInALowStrip(int height) {
+        PdfPage page = onlyPageOf(orders(
+                "20 100 46.67 " + height + " re W n 0.6 0.1 0.2 0.8 20 20 cm 7 186 49 -133 re 0 15 70 190 re f"));
+
+        assertThat(page.filledRectangles()).hasSizeGreaterThanOrEqualTo(1);
+        assertThat(page.filledRectangles())
+                .anySatisfy(filled -> assertThat(filled.place().width()).isGreaterThan(70));
+    }
+
+    // The curve cuts off all but an arch of seventy-five points in height.
+    @ParameterizedTest
+    @CsvSource({"40 70 20 20, 1", "40 76 20 20, 0"})
+    void aCurveCutsOffWhatIsBehindIt(String rectangle, int told) {
+        PdfPage page = onlyPageOf(orders("0 0 m 0 100 100 100 100 0 c h W n " + rectangle + " re f"));
+
+        assertThat(page.filledRectangles()).hasSize(told);
+    }
+
+    // Three squares in each other: the paint of the smallest shows nothing of the others.
+    @ParameterizedTest
+    @CsvSource({
+        "30 30 20 20, 10 10 100 100 re 20 20 80 80 re 30 30 20 20 re f*, 20",
+        "30 30 21 21, 10 10 100 100 re 20 20 80 80 re 30 30 20 20 re f*, 20",
+        "30 30 20 20, 30 30 20 20 re 20 20 80 80 re 10 10 100 100 re f*, 20",
+        "30 30 20 20, 10 10 100 100 re 100 20 -80 80 re 30 30 20 20 re f, 20",
+        "30 30 20 20, 10 10 100 100 re 20 20 80 80 re 30 30 20 20 re f, 100 80 20",
+        "60 60 20 20, 10 10 100 100 re 20 20 80 80 re 30 30 20 20 re f*, ''",
+        "0 0 600 800, 10 10 100 100 re 20 20 80 80 re 30 30 20 20 re f*, 100 20"
+    })
+    void thePaintBelongsToTheFiguresAboveTheLastGap(String seen, String drawing, String widths) {
+        PdfPage page = onlyPageOf(orders("q " + seen + " re W n 1 1 0 rg " + drawing + " Q"));
+
+        assertThat(page.filledRectangles().stream()
+                        .map(filled -> String.valueOf(Math.round(filled.place().width())))
+                        .collect(Collectors.joining(" ")))
+                .isEqualTo(widths);
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {54, 55, 56, 57, 58, 60, 64})
+    void aSmallPlaceOfPaintIsFoundWhereverItLies(int left) {
+        PdfPage page =
+                onlyPageOf(orders("10 10 160 160 re 10 10 m 170 10 l 170 170 l 10 170 l 10 35 l X 35 l X 36 l Y 36 l"
+                        .concat(" Y 34 l X 34 l X 35 l 10 35 l h f*")
+                        .replace("X", String.valueOf(left))
+                        .replace("Y", String.valueOf(left + 2))));
+
+        assertThat(page.filledRectangles()).hasSize(1);
+    }
+
+    @ParameterizedTest
     @ValueSource(floats = {1, 2, 100, 1000})
     void theUnitOfThePageDoesNotChangeWhatIsSeen(float unit) {
         String orders = "100 200 80 10 re f 100 250 80 1 re f 100 300 m 180 300 l 180 301 l 100 301 l h f"
@@ -420,24 +485,6 @@ class PdfBoxReaderDrawingsTest extends PdfReadingTestBase {
         assertThat(page.images()).hasSize(2);
         assertPlace(page.filledRectangles().get(1).place(), 100, 349, 80, 1);
         assertPlace(page.images().get(1), 100, 149, 80, 1);
-    }
-
-    @Test
-    void anEmptyPartIsStillFoundWhenTheMeasureIsUsedUpExactly() {
-        // Every square that is seen costs one look: 2,495 figures and their 9,980 points, in all 24,950,000.
-        StringBuilder squares = new StringBuilder();
-        for (int number = 0; number < 2_000; number++) {
-            squares.append("%d %d 5 5 re ".formatted(number % 50 * 7, number / 50 * 7));
-        }
-        String outside = "900 900 5 5 re ";
-        squares.append(outside.repeat(495));
-        // A figure and its hole: twice 5,000 figures and their 20,000 points.
-        String last = outside.repeat(4_998) + "10 410 100 100 re 20 420 80 80 re f*";
-
-        PdfPage page = onlyPageOf(orders(squares + "f " + last));
-
-        assertThat(page.filledRectangles()).hasSize(2_001);
-        assertPlace(page.filledRectangles().getLast().place(), 10, 90, 100, 100);
     }
 
     @Test

@@ -26,6 +26,7 @@ import org.apache.pdfbox.pdmodel.font.PDFontDescriptor;
 import org.apache.pdfbox.pdmodel.font.PDType1Font;
 import org.apache.pdfbox.pdmodel.font.PDType3Font;
 import org.apache.pdfbox.pdmodel.font.Standard14Fonts.FontName;
+import org.apache.pdfbox.pdmodel.graphics.form.PDFormXObject;
 import org.apache.pdfbox.pdmodel.graphics.image.LosslessFactory;
 import org.apache.pdfbox.pdmodel.graphics.image.PDImageXObject;
 import org.apache.pdfbox.pdmodel.interactive.action.PDActionURI;
@@ -169,6 +170,18 @@ public final class TestPdfs {
                 drawing.on(document, page, content);
             }
         };
+    }
+
+    /** Makes a part that is drawn apart from the page, with the font F for its letters. */
+    static PDFormXObject form(PDDocument document, String orders) throws IOException {
+        PDFormXObject form = new PDFormXObject(document);
+        form.setBBox(new PDRectangle(600, 800));
+        form.setResources(new PDResources());
+        form.getResources().put(COSName.getPDFName("F"), new PDType1Font(FontName.HELVETICA));
+        try (OutputStream content = form.getStream().createOutputStream()) {
+            content.write(orders.getBytes(StandardCharsets.ISO_8859_1));
+        }
+        return form;
     }
 
     /** Writes the orders of a page as they stand in a file. */

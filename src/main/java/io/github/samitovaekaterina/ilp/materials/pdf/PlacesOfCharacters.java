@@ -1,0 +1,94 @@
+package io.github.samitovaekaterina.ilp.materials.pdf;
+
+import java.text.Normalizer;
+import java.util.Arrays;
+import java.util.List;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+/** Says for which painted signs the characters of a text stand, counting in signs and their parts. */
+final class PlacesOfCharacters {
+
+    // As a user counts them: a letter with its accent is one, however many places it takes in the text.
+    private static final Pattern ONE_CHARACTER = Pattern.compile("\\X");
+
+    // How many characters stand before each place of the text.
+    private final int[] before;
+
+    // Where the character of a number begins, and where the one before that number ends.
+    private final double[] starts;
+
+    private final double[] ends;
+
+    private PlacesOfCharacters(int[] before, double[] starts, double[] ends) {
+        this.before = before;
+        this.starts = starts;
+        this.ends = ends;
+    }
+
+    /** Spreads the characters over the signs evenly, as nobody says which sign stands for which of them. */
+    static PlacesOfCharacters evenly(String text, int signs) {
+        int[] before = charactersBefore(text, false);
+        int all = before[text.length()];
+        double[] places = new double[all + 1];
+        for (int number = 0; number <= all; number++) {
+            // Multiplied first: the end of the last character is then exactly the end of the last sign.
+            places[number] = all == 0 ? 0 : (double) number * signs / all;
+        }
+        double[] ends = places;
+        if (all == 0) {
+            // A sign without a text of its own is a part of its word.
+            ends = new double[] {signs};
+        }
+        return new PlacesOfCharacters(before, places, ends);
+    }
+
+    /**
+     * Finds the signs by their own texts when the text has the same letters. The spaces and the way a letter is
+     * written may differ. With other letters spreads the characters evenly.
+     */
+    static PlacesOfCharacters of(String text, List<String> signs) {
+        List<String> letters = signs.stream().map(PlacesOfCharacters::letters).toList();
+        String all = String.join("", letters);
+        if (all.isEmpty() || !all.equals(letters(text))) {
+            return evenly(text, signs.size());
+        }
+        double[] starts = new double[all.length() + 1];
+        double[] ends = new double[all.length() + 1];
+        int number = 0;
+        for (int sign = 0; sign < letters.size(); sign++) {
+            int length = letters.get(sign).length();
+            for (int letter = 0; letter < length; letter++) {
+                starts[number] = sign + (double) letter / length;
+                ends[number + 1] = sign + (letter + 1.0) / length;
+                number++;
+            }
+        }
+        starts[number] = signs.size();
+        return new PlacesOfCharacters(charactersBefore(text, true), starts, ends);
+    }
+
+    double start(int place) {
+        return starts[before[place]];
+    }
+
+    double end(int place) {
+        return ends[before[place]];
+    }
+
+    private static int[] charactersBefore(String text, boolean byLetters) {
+        int[] before = new int[text.length() + 1];
+        Matcher character = ONE_CHARACTER.matcher(text);
+        int count = 0;
+        while (character.find()) {
+            count += byLetters ? letters(character.group()).length() : 1;
+            Arrays.fill(before, character.start() + 1, character.end() + 1, count);
+        }
+        return before;
+    }
+
+    // One sign for "fi" and two signs, or a letter with its accent and the two apart, are the same letters.
+    private static String letters(String text) {
+        return VisibleText.withoutInvisible(Normalizer.normalize(text, Normalizer.Form.NFKD));
+    }
+}

@@ -69,14 +69,31 @@ class LinkAddressTest {
         // A space or a line break around an address is no part of it.
         "' https://example.org/book/ ', ' unit ', https://example.org/book/unit",
         "https://example.org/book/, '\n?a=b', https://example.org/book/?a=b",
-        "https://example.org/book/, ' https://other.org/a', ' https://other.org/a'",
+        "https://example.org/book/, ' https://other.org/a', https://other.org/a",
+        "https://example.org/book/, '\u00A0\u2007unit\u202F\u200B', https://example.org/book/unit",
+        "'\uFEFFhttps://example.org/book/\u00A0', unit, https://example.org/book/unit",
         // These are whole already, or there is nothing to join them to.
         "https://example.org/book/, http:g, http:g",
         "https://example.org/book/, https://example.org/a/../b//c d, https://example.org/a/../b//c d",
         "https://example.org/book/, mailto:anna@example.org, mailto:anna@example.org",
         "/book/, unit, unit",
         "'', unit 1, unit 1",
-        "https://example.org/book/, ' ', ' '"
+        // An address of invisible characters alone names nothing.
+        "https://example.org/book/, ' ', ''",
+        "https://example.org/book/, '\u00A0', ''",
+        "https://example.org/book/, '\u202F', ''",
+        "https://example.org/book/, '\u200B', ''",
+        "https://example.org/book/, '\uFEFF', ''",
+        "https://example.org/book/, '\u2007\n', ''",
+        "'', '\u00A0', ''",
+        // A path without a slash at its beginning: above its first folder is the root.
+        "file:book/, ../unit, file:/unit",
+        "file:book/, chapter/../../unit, file:/unit",
+        "file:book/, ../../unit, file:/unit",
+        "file:book/, .., file:/",
+        "file:/book/, ../unit, file:/unit",
+        "'file:', ../unit, file:unit",
+        "'file:', ./unit, file:unit"
     })
     void theBeginningIsAddedOnlyToAnAddressThatIsNotWhole(String beginning, String address, String whole) {
         assertThat(LinkAddress.joined(beginning, address)).isEqualTo(whole);

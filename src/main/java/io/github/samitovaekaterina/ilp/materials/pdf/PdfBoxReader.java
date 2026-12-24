@@ -14,7 +14,6 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.text.Normalizer;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.Collections;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
@@ -34,6 +33,7 @@ import org.apache.pdfbox.cos.COSArray;
 import org.apache.pdfbox.cos.COSBase;
 import org.apache.pdfbox.cos.COSDictionary;
 import org.apache.pdfbox.cos.COSName;
+import org.apache.pdfbox.cos.COSNumber;
 import org.apache.pdfbox.cos.COSStream;
 import org.apache.pdfbox.filter.FilterFactory;
 import org.apache.pdfbox.io.MemoryUsageSetting;
@@ -46,6 +46,8 @@ import org.apache.pdfbox.pdmodel.common.PDRectangle;
 import org.apache.pdfbox.pdmodel.encryption.InvalidPasswordException;
 import org.apache.pdfbox.pdmodel.font.PDFont;
 import org.apache.pdfbox.pdmodel.font.PDFontDescriptor;
+import org.apache.pdfbox.pdmodel.font.PDType1Font;
+import org.apache.pdfbox.pdmodel.font.Standard14Fonts;
 import org.apache.pdfbox.pdmodel.graphics.color.PDColor;
 import org.apache.pdfbox.pdmodel.graphics.form.PDFormXObject;
 import org.apache.pdfbox.pdmodel.graphics.form.PDTransparencyGroup;
@@ -68,10 +70,6 @@ public class PdfBoxReader implements PdfReader {
     // Spaces of any kind and control characters, such as a tab; a character without a width does not end a word.
     // A space before an accent belongs to the accent: some files name an accent of its own this way.
     private static final Pattern BETWEEN_WORDS = Pattern.compile("[\\p{IsWhite_Space}\\p{Cc}]+(?!\\p{M})");
-
-    private static final Pattern ONE_CHARACTER = Pattern.compile("\\X");
-
-    private static final Pattern INVISIBLE = Pattern.compile("[\\p{IsWhite_Space}\\p{Cf}\\p{Cc}]*");
 
     // One sign for two or three letters, such as "fi"; other signs keep the form the file gives them.
     private static final Pattern LIGATURE = Pattern.compile("[\\uFB00-\\uFB06]");
@@ -106,6 +104,11 @@ public class PdfBoxReader implements PdfReader {
     private static final List<String> ENDS_OF_AN_ITALIC_WORD =
             List.of("italics", "italic", "oblique", "boldit", "boldital", "boldobl");
 
+    // Short names of the look that tell it only as whole words: "Digital" is not such a word.
+    private static final Set<String> ITALIC_WORDS = Set.of("it", "ital", "obl");
+
+    private static final Set<String> BOLD_WORDS = Set.of("bold", "semibold", "demibold", "extrabold", "ultrabold");
+
     // Weights that are whole words of the name: "Academic" and "Blackadder" are not such names.
     private static final Pattern HEAVY_WORD = Pattern.compile("(?:extra|ultra|semi)?(?:black|heavy|demi)");
 
@@ -116,7 +119,19 @@ public class PdfBoxReader implements PdfReader {
     private static final Pattern BETWEEN_WORDS_OF_A_NAME =
             Pattern.compile("[^\\p{L}]+|(?<=\\p{Ll})(?=\\p{Lu})|(?<=\\p{Lu})(?=\\p{Lu}\\p{Ll})");
 
+    // The numbers of the order for a rectangle: a corner, the width and the height.
+    private static final int SIDES = 4;
+
+    // In sizes of a letter, as most fonts have it: by half of it the next letter begins another word.
+    private static final float WIDTH_OF_A_SPACE = 0.25f;
+
+    // The library compares the fonts of neighbouring letters, so a drawn one needs one too.
+    private static final PDFont FONT_OF_A_DRAWN_LETTER = new PDType1Font(Standard14Fonts.FontName.HELVETICA);
+
     private static final double HALF_A_LINE = 0.5;
+
+    // An index is raised by less than this, and the next line stands farther.
+    private static final double MOST_RISE_OF_AN_INDEX = 0.75;
 
     // In sizes of a letter: narrower than any letter, so an index after a letter stands farther.
     private static final double START_OF_A_WORD = 0.125;
@@ -273,14 +288,21 @@ public class PdfBoxReader implements PdfReader {
 
     private static List<PdfLine> linesOf(PDDocument document, PDPage page, int number, BooleanSupplier timeIsLeft)
             throws IOException {
-        PageText text = new PageText(new PageFrame(page), new PageWork(timeIsLeft));
+        PageText text = textOf(document, page, number, new PageText(page, new PageWork(timeIsLeft), true));
+        // Of a given text without its end nobody knows how far it goes: the signs of the page tell themselves.
+        return text.replaced == null
+                ? text.lines
+                : textOf(document, page, number, new PageText(page, new PageWork(timeIsLeft), false)).lines;
+    }
+
+    private static PageText textOf(PDDocument document, PDPage page, int number, PageText text) throws IOException {
         for (COSStream part : contentsOf(page)) {
             text.work.unpack(part);
         }
         text.setStartPage(number);
         text.setEndPage(number);
         text.writeText(document, Writer.nullWriter());
-        return text.lines;
+        return text;
     }
 
     // An entry that is no part of the contents, such as one the file names and does not have, is passed over.
@@ -313,7 +335,7 @@ public class PdfBoxReader implements PdfReader {
                 String named = withoutZeroCharacters(action.getURI());
                 work.address(base.length() + named.length());
                 String address = LinkAddress.joined(base, named);
-                if (isVisible(address)) {
+                if (!address.isEmpty()) {
                     links.add(new PdfLink(
                             address,
                             frame.between(
@@ -327,13 +349,18 @@ public class PdfBoxReader implements PdfReader {
         return links;
     }
 
+    // A picture is drawn into a square of one unit, which the page stretches and turns.
+    private static List<Point2D> cornersOfAPicture(Matrix place) {
+        return List.of(
+                place.transformPoint(0, 0),
+                place.transformPoint(1, 0),
+                place.transformPoint(1, 1),
+                place.transformPoint(0, 1));
+    }
+
     // The database accepts this character neither in a text nor in JSON.
     private static String withoutZeroCharacters(String text) {
         return text.replace("\u0000", "");
-    }
-
-    private static boolean isVisible(String text) {
-        return !INVISIBLE.matcher(text).matches();
     }
 
     /** Says that the server has no place for the working data of the library. */
@@ -342,6 +369,12 @@ public class PdfBoxReader implements PdfReader {
         WorkingDataException(IOException cause) {
             super("The working data of a PDF has no place on the disk", cause);
         }
+    }
+
+    /** Draws a part of a page that has orders of its own. */
+    @FunctionalInterface
+    private interface Drawing {
+        void draw() throws IOException;
     }
 
     /** Works with an open document and its pages. */
@@ -381,6 +414,11 @@ public class PdfBoxReader implements PdfReader {
 
         float points(double units) {
             return (float) (unit * units);
+        }
+
+        // The size of a letter as programs name it, with one digit after the point.
+        float roundedPoints(double units) {
+            return Math.round(points(units) * 10) / 10f;
         }
 
         PdfRect between(double x1, double y1, double x2, double y2) {
@@ -569,10 +607,15 @@ public class PdfBoxReader implements PdfReader {
 
         private final List<Piece> pieces = new ArrayList<>();
 
-        // The signs painted under the text the file gives instead of them; null when there is no such text now.
-        private List<TextPosition> replaced;
+        // The text the file gives instead of the signs painted now, or null when there is none.
+        private Replaced replaced;
 
-        private final Map<TextPosition, List<TextPosition>> replacedWith = new IdentityHashMap<>();
+        // How many marked parts are open, and how many of them were open where the drawn part of the page began.
+        private int depth;
+
+        private int depthAround;
+
+        private final Map<TextPosition, Replaced> replacedWith = new IdentityHashMap<>();
 
         // Looked at once for a font: a name may be as long as the whole file. By what the file says of the font: the
         // library makes the font itself anew each time a part with it is drawn.
@@ -580,9 +623,13 @@ public class PdfBoxReader implements PdfReader {
 
         private final PageWork work;
 
-        PageText(PageFrame frame, PageWork work) {
-            this.frame = frame;
+        // Whether the texts the file gives instead of its signs are taken.
+        private final boolean takesGivenTexts;
+
+        PageText(PDPage page, PageWork work, boolean takesGivenTexts) {
+            this.frame = new PageFrame(page);
             this.work = work;
+            this.takesGivenTexts = takesGivenTexts;
             setSortByPosition(true);
             // Lines go down the whole page, also when the file names an order of its own for its columns.
             setShouldSeparateByBeads(false);
@@ -591,6 +638,9 @@ public class PdfBoxReader implements PdfReader {
         @Override
         protected void processOperator(Operator order, List<COSBase> operands) throws IOException {
             work.order();
+            if (replaced != null && replaced.signs.isEmpty()) {
+                draw(order.getName(), operands);
+            }
             super.processOperator(order, operands);
         }
 
@@ -598,7 +648,7 @@ public class PdfBoxReader implements PdfReader {
         public void showForm(PDFormXObject form) throws IOException {
             if (PageWork.isPackedAsOrders(form.getCOSObject())) {
                 work.unpack(form.getCOSObject());
-                super.showForm(form);
+                inside(() -> super.showForm(form));
             }
         }
 
@@ -606,84 +656,192 @@ public class PdfBoxReader implements PdfReader {
         public void showTransparencyGroup(PDTransparencyGroup group) throws IOException {
             if (PageWork.isPackedAsOrders(group.getCOSObject())) {
                 work.unpack(group.getCOSObject());
-                super.showTransparencyGroup(group);
+                inside(() -> super.showTransparencyGroup(group));
             }
         }
 
         // Counted before the library joins the texts of a line.
         @Override
         public void beginMarkedContentSequence(COSName kind, COSDictionary properties) {
-            String text = properties == null ? null : properties.getString(COSName.ACTUAL_TEXT);
-            if (text != null) {
-                work.textInsteadOfSigns(text);
+            depth++;
+            // The text stands for the parts inside as well, and the library would forget it at the first of them.
+            if (replaced == null) {
+                String text = properties == null || !takesGivenTexts ? null : properties.getString(COSName.ACTUAL_TEXT);
+                if (text != null) {
+                    work.textInsteadOfSigns(text);
+                    replaced = new Replaced(depth);
+                }
+                super.beginMarkedContentSequence(kind, takesGivenTexts ? properties : new COSDictionary());
             }
-            // The library forgets such a text at the beginning of the next part and at the end of its own.
-            replaced = text == null ? null : new ArrayList<>();
-            super.beginMarkedContentSequence(kind, properties);
         }
 
         @Override
         public void endMarkedContentSequence() {
-            replaced = null;
-            super.endMarkedContentSequence();
+            // An end without a beginning in the same part of the page ends nothing.
+            if (depth == depthAround) {
+                return;
+            }
+            if (replaced == null || replaced.depth == depth) {
+                endReplaced();
+                super.endMarkedContentSequence();
+            }
+            depth--;
+        }
+
+        private void endReplaced() {
+            if (replaced != null) {
+                if (replaced.signs.isEmpty()) {
+                    replaced.drawing.place().ifPresent(this::addDrawnWord);
+                }
+                replaced = null;
+            }
+        }
+
+        // A drawn part ends what it began: a mistake in it does not reach the rest of the page.
+        private void inside(Drawing part) throws IOException {
+            int before = depthAround;
+            depthAround = depth;
+            part.draw();
+            while (depth > depthAround) {
+                endMarkedContentSequence();
+            }
+            depthAround = before;
+        }
+
+        private void draw(String order, List<COSBase> operands) {
+            MarkedDrawing drawing = replaced.drawing;
+            switch (order) {
+                case "m", "l", "c", "v", "y" -> drawing.addToThePath(pointsOf(numbersOf(operands)));
+                case "re" -> drawing.addToThePath(pointsOf(cornersOf(numbersOf(operands))));
+                case "f", "F", "f*", "S", "s", "B", "B*", "b", "b*" -> drawing.paintThePath();
+                case "n" -> drawing.endThePath();
+                case "BI" -> drawing.addAPicture(cornersOfAPicture(place()));
+                case "Do" -> {
+                    if (!operands.isEmpty()
+                            && operands.getFirst() instanceof COSName name
+                            && getResources().isImageXObject(name)) {
+                        drawing.addAPicture(cornersOfAPicture(place()));
+                    }
+                }
+                default -> {
+                    // Neither draws nor paints.
+                }
+            }
+        }
+
+        private Matrix place() {
+            return getGraphicsState().getCurrentTransformationMatrix();
+        }
+
+        private static List<Double> numbersOf(List<COSBase> operands) {
+            return operands.stream()
+                    .filter(COSNumber.class::isInstance)
+                    .map(number -> (double) ((COSNumber) number).floatValue())
+                    .toList();
+        }
+
+        private static List<Double> cornersOf(List<Double> rectangle) {
+            if (rectangle.size() < SIDES) {
+                return List.of();
+            }
+            double x = rectangle.get(0);
+            double y = rectangle.get(1);
+            double right = x + rectangle.get(2);
+            double top = y + rectangle.get(3);
+            return List.of(x, y, right, y, right, top, x, top);
+        }
+
+        private List<Point2D> pointsOf(List<Double> numbers) {
+            List<Point2D> points = new ArrayList<>();
+            for (int number = 1; number < numbers.size(); number += 2) {
+                points.add(place().transformPoint(
+                                numbers.get(number - 1).floatValue(),
+                                numbers.get(number).floatValue()));
+            }
+            return points;
+        }
+
+        // A letter may be drawn as a picture or by lines: the file tells which one it is, and it has no font.
+        private void addDrawnWord(Rectangle2D place) {
+            PDRectangle page = getCurrentPage().getCropBox();
+            float height = (float) place.getHeight();
+            float left = (float) place.getX() - page.getLowerLeftX();
+            float low = (float) place.getY() - page.getLowerLeftY();
+            float width = (float) place.getWidth();
+            TextPosition letter = new TextPosition(
+                    getCurrentPage().getRotation(),
+                    page.getWidth(),
+                    page.getHeight(),
+                    new Matrix(height, 0, 0, height, left, low),
+                    left + width,
+                    low,
+                    height,
+                    width,
+                    height * WIDTH_OF_A_SPACE,
+                    "",
+                    new int[] {0},
+                    FONT_OF_A_DRAWN_LETTER,
+                    height,
+                    Math.round(height));
+            add(letter, new PdfFont(false, false, frame.roundedPoints(height)));
         }
 
         @Override
         protected void processTextPosition(TextPosition letter) {
             work.letter(letter.getUnicode());
-            fonts.put(letter, fontOf(letter));
+            add(letter, fontOf(letter));
+        }
+
+        private void add(TextPosition letter, PdfFont font) {
+            fonts.put(letter, font);
             if (replaced != null) {
-                replaced.add(letter);
+                replaced.signs.add(letter);
+                replaced.texts.add(letter.getUnicode());
                 replacedWith.put(letter, replaced);
             }
             super.processTextPosition(letter);
         }
 
-        // A text the file gives instead of its signs comes whole with the first of them, and the others bring none.
         @Override
         protected void writeString(String text, List<TextPosition> letters) {
             boolean startsAWord = true;
             for (TextPosition letter : letters) {
-                List<TextPosition> signs = replacedWith.getOrDefault(letter, List.of(letter));
-                if (letter.getUnicode().isEmpty() && replacedWith.containsKey(letter)) {
-                    continue;
+                Replaced group = replacedWith.get(letter);
+                // The given text comes with the first sign, and the others bring none.
+                if (group == null || !letter.getUnicode().isEmpty()) {
+                    pieces.add(pieceOf(letter, group, startsAWord));
+                    startsAWord = false;
                 }
-                pieces.add(new Piece(withoutZeroCharacters(letter.getUnicode()), startsAWord, signs));
-                startsAWord = false;
             }
+        }
+
+        private static Piece pieceOf(TextPosition letter, Replaced group, boolean startsAWord) {
+            String text = withoutZeroCharacters(letter.getUnicode());
+            return group == null
+                    ? new Piece(text, startsAWord, List.of(letter), PlacesOfCharacters.evenly(text, 1))
+                    : new Piece(text, startsAWord, group.signs, PlacesOfCharacters.of(text, group.texts));
         }
 
         private void addWordsOf(Piece piece, List<Sign> word) {
-            int[] characters = charactersBefore(piece.text());
             Matcher space = BETWEEN_WORDS.matcher(piece.text());
             int start = 0;
             while (space.find()) {
-                addPart(word, piece, characters, start, space.start());
+                addPart(word, piece, start, space.start());
                 endWord(word);
                 start = space.end();
             }
-            addPart(word, piece, characters, start, piece.text().length());
+            addPart(word, piece, start, piece.text().length());
         }
 
-        // As a user counts them: a letter with its accent is one, however many places it takes in the text.
-        private static int[] charactersBefore(String text) {
-            int[] before = new int[text.length() + 1];
-            Matcher character = ONE_CHARACTER.matcher(text);
-            int count = 0;
-            while (character.find()) {
-                Arrays.fill(before, character.start() + 1, character.end() + 1, ++count);
+        private void addPart(List<Sign> word, Piece piece, int start, int end) {
+            // A space at the end of the text ends a word and begins none.
+            if (start == end && !piece.text().isEmpty()) {
+                return;
             }
-            return before;
-        }
-
-        // The characters are spread over the signs evenly: which sign stands for which of them the file does not say.
-        private void addPart(List<Sign> word, Piece piece, int[] characters, int start, int end) {
             List<TextPosition> signs = piece.signs();
             String left = piece.text().substring(start, end);
-            int all = characters[characters.length - 1];
-            // Multiplied first: the end of the last character is then exactly the end of the last sign.
-            double from = all > 0 ? (double) characters[start] * signs.size() / all : 0;
-            double to = all > 0 ? (double) characters[end] * signs.size() / all : signs.size();
+            double from = piece.places().start(start);
+            double to = piece.places().end(end);
             for (int number = (int) from; number < to; number++) {
                 TextPosition letter = signs.get(number);
                 // A text may stand instead of signs of two lines: a word is told where it begins.
@@ -696,13 +854,14 @@ public class PdfBoxReader implements PdfReader {
             }
         }
 
-        // The next line goes back to its beginning, and an index raised over the line goes on.
+        // The next line goes back to its beginning or stands farther away; an index raised over the line goes on.
         private static boolean isOnTheLineOf(TextPosition first, TextPosition letter) {
             Matrix start = first.getTextMatrix();
             double x = letter.getTextMatrix().getTranslateX() - start.getTranslateX();
             double y = letter.getTextMatrix().getTranslateY() - start.getTranslateY();
             Baseline line = new Baseline(start);
-            return line.above(x, y) < HALF_A_LINE || line.along(x, y) > START_OF_A_WORD;
+            double most = line.along(x, y) > START_OF_A_WORD ? MOST_RISE_OF_AN_INDEX : HALF_A_LINE;
+            return line.above(x, y) < most;
         }
 
         @Override
@@ -720,7 +879,7 @@ public class PdfBoxReader implements PdfReader {
             word.forEach(sign -> text.append(sign.text()));
             String clean = LIGATURE.matcher(text)
                     .replaceAll(ligature -> Normalizer.normalize(ligature.group(), Normalizer.Form.NFKC));
-            if (isVisible(clean)) {
+            if (VisibleText.isVisible(clean)) {
                 PdfRect place =
                         word.stream().map(Sign::place).reduce(PdfRect::with).orElseThrow();
                 words.add(new PdfWord(clean, place, fontOfMost(word)));
@@ -781,12 +940,30 @@ public class PdfBoxReader implements PdfReader {
             boolean italic = named.italic()
                     || told != null && (told.isItalic() || told.getItalicAngle() != 0)
                     || baseline.lean() > LEAN_OF_ITALIC;
-            return new PdfFont(bold, italic, Math.round(frame.points(baseline.size()) * 10) / 10f);
+            return new PdfFont(bold, italic, frame.roundedPoints(baseline.size()));
         }
     }
 
     /** A text and the signs painted for it, several when the file gives a text instead of them. */
-    private record Piece(String text, boolean startsAWord, List<TextPosition> signs) {}
+    private record Piece(String text, boolean startsAWord, List<TextPosition> signs, PlacesOfCharacters places) {}
+
+    /** A part of the page with a text given instead of its signs. */
+    private static final class Replaced {
+
+        private final List<TextPosition> signs = new ArrayList<>();
+
+        // What the signs are by themselves: the library puts the given text in the place of it.
+        private final List<String> texts = new ArrayList<>();
+
+        private final MarkedDrawing drawing = new MarkedDrawing();
+
+        // How many marked parts were open around it and with it.
+        private final int depth;
+
+        Replaced(int depth) {
+            this.depth = depth;
+        }
+    }
 
     /** What the name of a font tells about its look. */
     private record NamedStyle(boolean bold, boolean italic) {
@@ -803,11 +980,15 @@ public class PdfBoxReader implements PdfReader {
                     .toList();
             boolean heavy = !LIGHT_NAME.matcher(name).find()
                     && words.stream().anyMatch(word -> HEAVY_WORD.matcher(word).matches());
-            // At the end of a word: "arialbold" and "semibold" are such words, "Humboldt" is not.
+            // At the end of a word: "arialbold" is such a word, "Humboldt" is not, and "Kobold-Regular" says so itself.
+            boolean isRegular = words.contains("regular");
+            boolean bold =
+                    words.stream().anyMatch(word -> BOLD_WORDS.contains(word) || !isRegular && word.endsWith("bold"));
             return new NamedStyle(
-                    heavy || words.stream().anyMatch(word -> word.endsWith("bold")),
+                    heavy || bold,
                     words.stream()
-                            .anyMatch(word -> ENDS_OF_AN_ITALIC_WORD.stream().anyMatch(word::endsWith)));
+                            .anyMatch(word -> ITALIC_WORDS.contains(word)
+                                    || ENDS_OF_AN_ITALIC_WORD.stream().anyMatch(word::endsWith)));
         }
 
         // The word, then what is left of it without the last ending, and so on: "bolditalicmt", "bolditalic", "bold".
@@ -919,12 +1100,8 @@ public class PdfBoxReader implements PdfReader {
         @Override
         public void drawImage(PDImage image) {
             Matrix place = getGraphicsState().getCurrentTransformationMatrix();
-            List<Point2D> corners = List.of(
-                    place.transformPoint(0, 0),
-                    place.transformPoint(1, 0),
-                    place.transformPoint(1, 1),
-                    place.transformPoint(0, 1));
-            if (isOpaque() && PaintedPath.meet(boundsOf(corners), seen(), near)) {
+            List<Point2D> corners = cornersOfAPicture(place);
+            if (isOpaque() && PaintedPath.isSeen(corners, seen(), near)) {
                 images.add(placeOf(corners));
             }
         }
@@ -1015,13 +1192,6 @@ public class PdfBoxReader implements PdfReader {
         // By the frame of what is left of the page: a place is told whole when any part of it may be seen.
         private Rectangle2D seen() {
             return getGraphicsState().getCurrentClippingPath().getBounds2D();
-        }
-
-        private static Rectangle2D boundsOf(List<Point2D> corners) {
-            Rectangle2D bounds = new Rectangle2D.Double(
-                    corners.getFirst().getX(), corners.getFirst().getY(), 0, 0);
-            corners.forEach(bounds::add);
-            return bounds;
         }
 
         private PdfRect placeOf(List<Point2D> corners) {

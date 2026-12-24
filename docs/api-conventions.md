@@ -31,6 +31,7 @@ These rules apply to every request the server accepts. They are checked in code 
 | 401 | The user is not signed in or the session has ended |
 | 403 | The role of the user has no right to do this, or a changing request came without the anti-forgery token |
 | 404 | There is no such address or item. Only a signed-in user gets this answer, see "Sign-in and access" |
+| 406 | The client does not take JSON. An address that changes something gives this answer before the change |
 | 409 | The request contradicts the current state |
 | 413 | The sent file, or the form it is sent in, is larger than allowed |
 | 415 | The type of the sent data is not supported, or the sent file is not a whole PDF |

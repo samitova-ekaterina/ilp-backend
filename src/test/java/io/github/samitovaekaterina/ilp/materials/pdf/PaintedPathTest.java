@@ -128,15 +128,15 @@ class PaintedPathTest {
     }
 
     @Test
-    void aRectangleIsToldWithoutALookWhenTheMeasureIsUsedUpInTheMiddleOfIt() {
-        // Nothing is left of the first one; to see it, 160,000 places would be compared with 1,608 points each.
+    void manyFiguresAreComparedWithEachOther() {
+        // A table of five thousand cells in one path, and under it the same place drawn twice.
         rectangle(0, 0, 4000, 4000);
         rectangle(0, 0, 4000, 4000);
-        for (int number = 0; number < 400; number++) {
-            rectangle(number * 10, number * 10, 5, 5);
+        for (int number = 0; number < 5000; number++) {
+            rectangle(number % 100 * 10, number / 100 * 10, 5, 5);
         }
 
-        assertThat(filled(seen(-1000, -1000, 9000, 9000))).hasSize(402);
+        assertThat(filled(seen(-1000, -1000, 9000, 9000))).hasSize(5000);
     }
 
     // Nothing is left of the first two; to see it, each figure would be compared with all the others.
@@ -250,6 +250,37 @@ class PaintedPathTest {
         }
 
         assertThat(filled(EVERYTHING)).hasSize(1);
+    }
+
+    // The corners of a picture of ten by ten; the seen part begins so far from its corner.
+    @ParameterizedTest
+    @CsvSource({"9.5, 0, false", "9, 0, true", "0, 9.5, false", "0, 9, true", "9.5, 9.5, false", "20, 0, false"})
+    void aPictureIsSeenWhenMoreThanARoundingOfItIs(double x, double y, boolean isSeen) {
+        List<Point2D> corners = List.of(
+                new Point2D.Double(0, 0),
+                new Point2D.Double(10, 0),
+                new Point2D.Double(10, 10),
+                new Point2D.Double(0, 10));
+
+        assertThat(PaintedPath.isSeen(corners, new Rectangle2D.Double(x, y, 100, 100), 0.5))
+                .isEqualTo(isSeen);
+    }
+
+    // Nothing is left of the first two. A curve counts as thirty-two lines and its end.
+    @ParameterizedTest
+    @CsvSource({"11, 0", "12, 2"})
+    void aPathOfTooManyLinesIsToldWithoutALook(int lines, int filled) {
+        rectangle(0, 0, 100, 100);
+        rectangle(0, 0, 100, 100);
+        path.moveTo(500, 500);
+        for (int curve = 0; curve < 6_060; curve++) {
+            path.curveTo(500, 501, 501, 501, 501, 500);
+        }
+        for (int line = 0; line < lines; line++) {
+            path.lineTo(500 + line % 2, 500);
+        }
+
+        assertThat(filled(EVERYTHING)).hasSize(filled);
     }
 
     @Test

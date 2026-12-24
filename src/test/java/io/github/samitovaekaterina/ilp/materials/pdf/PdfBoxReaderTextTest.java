@@ -232,6 +232,15 @@ class PdfBoxReaderTextTest extends PdfReadingTestBase {
         "Italica-Italic, false, true",
         "Obliques-Regular, false, false",
         "Obliques-Oblique, false, true",
+        "SourceSans-BoldIt, true, true",
+        "SourceSans-BoldItMT, true, true",
+        "opensans-BoldItal, true, true",
+        "helvetica-BoldObl, true, true",
+        "MinionPro-It, false, true",
+        "Exit-Regular, false, false",
+        "Kobold-Regular, false, false",
+        "Kobold-Bold, true, false",
+        "ABCDEE+Kobold-Regular, false, false",
         "BOLDAB+Lato-Regular, false, false"
     })
     void theWordsOfTheNameOfAFontAreTold(String name, boolean bold, boolean italic) {
@@ -252,10 +261,12 @@ class PdfBoxReaderTextTest extends PdfReadingTestBase {
         assertPlace(words.get(1).place(), 73.35f, 88, 18.67f, 12);
     }
 
-    @Test
-    void wordsGivenInsteadOfSignsWithAGapBetweenThemReachBeyondTheGap() {
+    // The signs have the same letters, so each word lies where its own letters are painted.
+    @ParameterizedTest
+    @ValueSource(strings = {"one two", "one  two", "one     two", " one two "})
+    void wordsGivenInsteadOfTheSameWordsHaveTheirOwnPlaces(String given) {
         List<PdfWord> words = onlyPageOf((document, sheet, content) -> {
-                    content.beginMarkedContent(COSName.getPDFName("Span"), actualText("one two"));
+                    content.beginMarkedContent(COSName.getPDFName("Span"), actualText(given));
                     write(content, font(FontName.HELVETICA), 12, Matrix.getTranslateInstance(50, 500), "one");
                     write(content, font(FontName.HELVETICA), 12, Matrix.getTranslateInstance(150, 500), "two");
                     content.endMarkedContent();
@@ -266,10 +277,201 @@ class PdfBoxReaderTextTest extends PdfReadingTestBase {
                 .words();
 
         assertThat(words).extracting(PdfWord::text).containsExactly("one", "two", "after");
-        assertThat(words.get(0).place().left()).isCloseTo(50, within(CLOSE));
-        assertThat(words.get(0).place().width()).isLessThan(20);
-        assertThat(words.get(1).place().left()).isBetween(150f, 154f);
-        assertThat(words.get(1).place().left() + words.get(1).place().width()).isCloseTo(168.67f, within(CLOSE));
+        assertPlace(words.get(0).place(), 50, 88, 20.016f, 12);
+        assertPlace(words.get(1).place(), 150, 88, 18.672f, 12);
+    }
+
+    // The sign for "fi" given instead of two letters does not move the word after it.
+    @ParameterizedTest
+    @CsvSource({"fi B, \uFB01 B", "fi B, fi B", "ffi B, \uFB03 B", "B fi, B \uFB01"})
+    void aSignForSeveralLettersMovesNoWord(String painted, String given) {
+        List<PdfWord> own = wordsOf(text(painted, FontName.HELVETICA, 12, 50, 500));
+        List<PdfWord> words = wordsOf(actualTextOver(given, painted));
+
+        assertThat(words).isEqualTo(own).hasSize(2);
+    }
+
+    // The words of another text are spread over the signs, for nobody says where each of them is.
+    @Test
+    void anotherTextIsSpreadOverTheSignsEvenly() {
+        List<PdfWord> words = wordsOf(actualTextOver("one two", "nnnnnnn"));
+
+        assertPlace(words.get(0).place(), 50, 88, 20.016f, 12);
+        assertPlace(words.get(1).place(), 76.688f, 88, 20.016f, 12);
+    }
+
+    // The mark of a language inside the replaced word, around the whole of it, one sign, its end or nothing.
+    @ParameterizedTest
+    @ValueSource(
+            strings = {
+                "[(wh-le) Tj]",
+                "(wh) Tj [(-) Tj] (le) Tj",
+                "(wh-) Tj [(le) Tj]",
+                "[(wh) Tj] (-le) Tj",
+                "[] (wh-le) Tj",
+                "(wh-le) Tj [[]]",
+                "[[(wh-le) Tj]]",
+                "[(wh) Tj] [(-le) Tj]"
+            })
+    void aMarkInsideAReplacedWordLeavesTheWord(String signs) {
+        String marked = signs.replace("[", "/Span << /Lang (en) >> BDC ").replace("]", " EMC");
+        List<PdfWord> words = wordsOf(together(
+                text("before", FontName.HELVETICA, 12, 10, 500),
+                inHelvetica("BT /F 12 Tf 60 500 Td /Span << /ActualText (whole) >> BDC " + marked + " EMC ET"),
+                text("after", FontName.HELVETICA, 12, 150, 500)));
+
+        assertThat(words).extracting(PdfWord::text).containsExactly("before", "whole", "after");
+    }
+
+    @Test
+    void aMarkAroundAReplacedWordAndATextInsideAnotherOneChangeNothing() {
+        assertThat(wordsOf(inHelvetica("BT /F 12 Tf 60 500 Td /P << /Lang (en) >> BDC (see ) Tj"
+                        + " /Span << /ActualText (whole) >> BDC /Span << /ActualText (no) >> BDC (wh-le) Tj EMC EMC"
+                        + " ( end) Tj EMC ET")))
+                .extracting(PdfWord::text)
+                .containsExactly("see", "whole", "end");
+    }
+
+    // The end is missing: nobody knows how far the given text goes, and the page must not be lost.
+    @Test
+    void aGivenTextWithoutItsEndIsNotTaken() {
+        assertThat(wordsOf(inHelvetica("BT /F 12 Tf 60 500 Td /Span << /ActualText (whole) >> BDC (one two) Tj"
+                        + " 0 -20 Td /P << /Lang (en) >> BDC (three) Tj EMC ET")))
+                .extracting(PdfWord::text)
+                .containsExactly("one", "two", "three");
+    }
+
+    @Test
+    void aGivenTextWithoutItsEndInADrawnPartEndsWithThePart() {
+        Drawing part = (document, sheet, content) -> content.drawForm(
+                TestPdfs.form(document, "BT /F 12 Tf 60 500 Td /Span << /ActualText (whole) >> BDC (wh-le) Tj ET"));
+
+        assertThat(wordsOf(together(part, text("after", FontName.HELVETICA, 12, 150, 500))))
+                .extracting(PdfWord::text)
+                .containsExactly("whole", "after");
+    }
+
+    // An end too many in a drawn part does not end the text the page gives.
+    @Test
+    void anEndTooManyInADrawnPartEndsNothingOfThePage() {
+        assertThat(wordsOf((document, sheet, content) -> {
+                    content.beginMarkedContent(COSName.getPDFName("Span"), actualText("whole"));
+                    content.drawForm(TestPdfs.form(document, "BT /F 12 Tf 60 500 Td (wh) Tj EMC (-le) Tj ET"));
+                    content.endMarkedContent();
+                }))
+                .extracting(PdfWord::text)
+                .containsExactly("whole");
+    }
+
+    // A letter drawn by lines or as a picture, with its text beside it.
+    @ParameterizedTest
+    @CsvSource({
+        "50 500 2 12 re f, 50, 88, 2, 12",
+        "50 500 m 50 512 l S, 50, 88, 1, 12",
+        "50 500 m 62 500 l S, 50, 99, 12, 1",
+        "50 500 2 12 re W n 50 500 1 6 re f, 50, 94, 1, 6",
+        "50 500 m 60 500 l 60 520 l h S, 50, 80, 10, 20",
+        "50 500 m 60 500 l 60 520 7 l h S, 50, 80, 10, 20",
+        "50 500 m 50 505 60 510 60 520 c 40 500 l B*, 40, 80, 20, 20",
+        "50 500 m 55 510 60 520 v b, 50, 80, 10, 20",
+        "50 500 m 55 510 60 520 y F, 50, 80, 10, 20",
+        "2 0 0 2 0 0 cm 50 200 5 10 re f, 100, 180, 10, 20",
+        "q 20 0 0 30 50 500 cm /Im Do Q, 50, 70, 20, 30",
+        "50 500 2 12 re f q 20 0 0 30 100 500 cm /Im Do Q, 50, 70, 70, 30",
+        "q 20 0 0 30 50 500 cm BI /W 1 /H 1 /BPC 8 /CS /G ID x EI Q, 50, 70, 20, 30"
+    })
+    void aLetterThatIsDrawnIsReadByTheTextTheFileGives(
+            String drawing, float left, float top, float width, float height) {
+        Drawing letter = withAPicture("/Span << /ActualText (I) >> BDC " + drawing + " EMC");
+        PdfWord word = onlyWordOf(letter);
+
+        assertThat(reader.inspect(pdf(folder, letter), 30).hasText()).isTrue();
+        assertThat(word.text()).isEqualTo("I");
+        assertPlace(word.place(), left, top, width, height);
+        assertThat(word.font()).isEqualTo(new PdfFont(false, false, height));
+    }
+
+    // Three units are the usual space at this size, however wide the drawn letter is.
+    @ParameterizedTest
+    @CsvSource({"63, 1", "64, 2", "65, 2"})
+    void aDrawnLetterStandsApartFromTheNextWordByHalfASpace(int left, int words) {
+        assertThat(wordsOf(inHelvetica("/Span << /ActualText (I) >> BDC 50 500 12 12 re f EMC BT /F 12 Tf " + left
+                        + " 500 Td (big) Tj ET")))
+                .hasSize(words);
+    }
+
+    @Test
+    void aDrawnLetterOfACutPageIsCountedFromTheCornerThatIsSeen() {
+        Path file = changedPdf(
+                folder,
+                document -> document.getPage(0).setCropBox(new PDRectangle(20, 100, 300, 450)),
+                orders("/Span << /ActualText (I) >> BDC 50 500 2 12 re f EMC"));
+
+        assertPlace(
+                read(file)
+                        .pages()
+                        .getFirst()
+                        .lines()
+                        .getFirst()
+                        .words()
+                        .getFirst()
+                        .place(),
+                30,
+                38,
+                2,
+                12);
+    }
+
+    // The library compares neighbours of the same size by their fonts.
+    @ParameterizedTest
+    @ValueSource(
+            strings = {
+                "LETTER BT /F 12 Tf 60 500 Td (am) Tj ET",
+                "BT /F 12 Tf 60 500 Td (am) Tj ET LETTER",
+                "LETTER BT /F 12 Tf 60 300 Td (am) Tj ET"
+            })
+    void aDrawnLetterStandsBesideATextOfTheSameSize(String orders) {
+        Drawing drawing = inHelvetica(orders.replace("LETTER", "/Span << /ActualText (I) >> BDC 50 500 2 12 re f EMC"));
+
+        assertThat(reader.inspect(pdf(folder, drawing), 30).hasText()).isTrue();
+        assertThat(wordsOf(drawing)).extracting(PdfWord::text).contains("I", "am");
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+            strings = {
+                "/Span << /ActualText () >> BDC 50 500 2 12 re f EMC",
+                "/Span << /ActualText ( ) >> BDC 50 500 2 12 re f EMC",
+                "/Span << /Lang (en) >> BDC 50 500 2 12 re f EMC",
+                "/Span << /ActualText (I) >> BDC 50 500 2 12 re n EMC",
+                "/Span << /ActualText (I) >> BDC EMC 50 500 2 12 re f",
+                "/Span << /ActualText (I) >> BDC 50 500 m S EMC",
+                "/Span << /ActualText (I) >> BDC 50 500 2 re f EMC",
+                "/Span << /ActualText (I) >> BDC /None Do EMC",
+                "50 500 2 12 re f"
+            })
+    void aDrawingWithoutATextOrATextWithoutADrawingIsNoWord(String drawing) {
+        assertThat(onlyPageOf(orders(drawing)).lines()).isEmpty();
+    }
+
+    private static Drawing withAPicture(String drawing) {
+        return (document, sheet, content) -> {
+            sheet.getResources().put(COSName.getPDFName("Im"), TestPdfs.picture(document));
+            orders(drawing).on(document, sheet, content);
+        };
+    }
+
+    private static Drawing inHelvetica(String drawing) {
+        return (document, sheet, content) -> {
+            sheet.getResources().put(COSName.getPDFName("F"), font(FontName.HELVETICA));
+            orders(drawing).on(document, sheet, content);
+        };
+    }
+
+    private List<PdfWord> wordsOf(Drawing drawing) {
+        return onlyPageOf(drawing).lines().stream()
+                .flatMap(line -> line.words().stream())
+                .toList();
     }
 
     @Test
@@ -503,6 +705,13 @@ class PdfBoxReaderTextTest extends PdfReadingTestBase {
         "1, 0, 51.75, 494, 50, 88, 26.688, 18",
         "1, 0, 51.5, 494.5, 50, 88, 26.688, 17.5",
         "1, 0, 80, 506, 50, 82, 50.016, 18",
+        // From three quarters of the size on it is no index: the next line may begin farther to the right.
+        "1, 0, 80, 508.75, 50, 79.25, 50.016, 20.75",
+        "1, 0, 80, 509, 50, 88, 26.688, 12",
+        "1, 0, 80, 491, 50, 88, 26.688, 12",
+        "1, 0, 60, 480, 50, 88, 26.688, 12",
+        "1, 0, 60, 400, 50, 88, 26.688, 12",
+        "1, 0, 60, 520, 50, 88, 26.688, 12",
         "1, 0, 80, 494.5, 50, 88, 50.016, 17.5",
         "1, 0, 80, 505.5, 50, 82.5, 50.016, 17.5",
         "0, 1, 56, 501.5, 38, 73.312, 12, 26.688",

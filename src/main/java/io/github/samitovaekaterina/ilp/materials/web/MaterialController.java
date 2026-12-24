@@ -39,8 +39,9 @@ public class MaterialController {
         this.materialUpload = materialUpload;
     }
 
-    // The annotation tells the API description the code of the answer; the answer itself is built below.
-    @PostMapping(consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    // The type of the answer is named here, so a client that does not take it is refused before anything is saved.
+    // The annotation below tells the API description the code of the answer; the answer itself is built at the end.
+    @PostMapping(consumes = MediaType.MULTIPART_FORM_DATA_VALUE, produces = MediaType.APPLICATION_JSON_VALUE)
     @ResponseStatus(HttpStatus.CREATED)
     @ApiResponse(
             responseCode = "201",

@@ -64,6 +64,7 @@ import jakarta.persistence.Embeddable;
 import jakarta.persistence.Entity;
 import jakarta.persistence.MappedSuperclass;
 import java.lang.annotation.Annotation;
+import java.lang.reflect.Method;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.InstantSource;
@@ -75,6 +76,7 @@ import java.util.GregorianCalendar;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.regex.Pattern;
@@ -83,6 +85,7 @@ import org.hibernate.annotations.CreationTimestamp;
 import org.hibernate.annotations.CurrentTimestamp;
 import org.hibernate.annotations.UpdateTimestamp;
 import org.junit.jupiter.api.Test;
+import org.springframework.core.annotation.AnnotatedElementUtils;
 import org.springframework.data.annotation.CreatedDate;
 import org.springframework.data.annotation.LastModifiedDate;
 import org.springframework.data.jpa.repository.Modifying;
@@ -91,12 +94,14 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.jpa.repository.query.Procedure;
 import org.springframework.data.repository.Repository;
 import org.springframework.data.repository.RepositoryDefinition;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestMethod;
 import org.springframework.web.bind.annotation.RestController;
 
 class ArchitectureTest {
@@ -125,6 +130,9 @@ class ArchitectureTest {
             new ClassFileImporter().importPackages(TimePastTheClock.class.getPackageName());
 
     private static final String MATERIALS = ROOT + ".materials";
+
+    private static final Set<String> WITHOUT_A_BODY =
+            Set.of("void", ResponseEntity.class.getName() + "<" + Void.class.getName() + ">");
 
     private static final String MODULE_EXAMPLE_PACKAGE = ROOT + ".moduleexample";
 
@@ -411,6 +419,26 @@ class ArchitectureTest {
     @Test
     void noAddressNamesARefusalThatEveryAddressGetsAnyway() {
         addressesNameNoCommonRefusal().check(CODE);
+    }
+
+    @Test
+    void anAddressThatChangesSomethingNamesTheTypeOfItsAnswer() {
+        changesNameTheTypeOfTheirAnswer().check(CODE);
+    }
+
+    @Test
+    void theRuleOfTheTypeNamesEveryAddressThatHidesIt() {
+        assertThatThrownBy(() -> changesNameTheTypeOfTheirAnswer().check(ADDRESSES_EXAMPLE))
+                .isInstanceOf(AssertionError.class)
+                .hasMessageContaining("hidesTheTypeOfAPost")
+                .hasMessageContaining("hidesTheTypeOfAPut")
+                .hasMessageContaining("hidesTheTypeOfAPatch")
+                .hasMessageContaining("hidesTheTypeOfADelete")
+                .hasMessageContaining("hidesTheTypeOfAnyRequest")
+                .hasMessageNotContaining("namesItsType")
+                .hasMessageNotContaining("answersWithoutABody")
+                .hasMessageNotContaining("answersNothing")
+                .hasMessageNotContaining("onlyReads");
     }
 
     @Test
@@ -701,6 +729,29 @@ class ArchitectureTest {
                 .areAnnotatedWith(RequestMapping.class)
                 .should()
                 .beAnnotatedWith(Refuses.class);
+    }
+
+    // Otherwise Spring learns that the client does not take the answer only after the change is made.
+    private static ArchRule changesNameTheTypeOfTheirAnswer() {
+        return methods().that().areMetaAnnotatedWith(RequestMapping.class).should(nameTheTypeOfTheAnswer());
+    }
+
+    private static ArchCondition<JavaMethod> nameTheTypeOfTheAnswer() {
+        return new ArchCondition<>("name the type of an answer that has a body") {
+            @Override
+            public void check(JavaMethod method, ConditionEvents events) {
+                Method address = method.reflect();
+                RequestMapping mapping = Objects.requireNonNull(
+                        AnnotatedElementUtils.findMergedAnnotation(address, RequestMapping.class));
+                // Without a named method the address takes all of them.
+                boolean changes = !List.of(mapping.method()).equals(List.of(RequestMethod.GET));
+                String answer = address.getGenericReturnType().getTypeName();
+                if (changes && !WITHOUT_A_BODY.contains(answer) && mapping.produces().length == 0) {
+                    events.add(SimpleConditionEvent.violated(
+                            method, method.getFullName() + " does not name the type of its answer"));
+                }
+            }
+        };
     }
 
     private static ArchRule addressesNameNoCommonRefusal() {

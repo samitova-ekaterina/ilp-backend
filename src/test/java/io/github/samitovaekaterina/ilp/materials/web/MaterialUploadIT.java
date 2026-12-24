@@ -13,6 +13,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -275,6 +276,24 @@ class MaterialUploadIT extends IntegrationTestBase {
     }
 
     @Test
+    void aClientThatDoesNotTakeTheAnswerIsRefusedBeforeAnythingIsKept() throws Exception {
+        MockMultipartFile lesson = file("Unit 5.pdf", Files.readAllBytes(pdf(folder, text("Lesson"))));
+
+        for (String type : List.of("text/plain", "application/pdf")) {
+            upload(lesson, "B1", "en", "true", type)
+                    .andExpect(status().isNotAcceptable())
+                    .andExpect(header().doesNotExist("Location"));
+        }
+        assertNothingIsKept();
+        assertThat(told.materials).isEmpty();
+
+        upload(lesson, "B1", "en", "true", "application/json").andExpect(status().isCreated());
+        assertThat(newFiles()).hasSize(1);
+        assertThat(told.materials).hasSize(1);
+        upload(lesson, "B1", "en", "true", "application/*").andExpect(status().isCreated());
+    }
+
+    @Test
     void aBodyThatIsNotAFormWithAFileIsNotTaken() throws Exception {
         users.send(post(MATERIALS), anna, Map.of("level", "B1"))
                 .andExpect(status().isUnsupportedMediaType())
@@ -317,7 +336,14 @@ class MaterialUploadIT extends IntegrationTestBase {
 
     private ResultActions upload(MockMultipartFile file, String level, String studyLanguage, String rightsConfirmed)
             throws Exception {
+        return upload(file, level, studyLanguage, rightsConfirmed, "*/*");
+    }
+
+    private ResultActions upload(
+            MockMultipartFile file, String level, String studyLanguage, String rightsConfirmed, String accepted)
+            throws Exception {
         MockMultipartHttpServletRequestBuilder form = multipart(MATERIALS).file(file);
+        form.header("Accept", accepted);
         form.param("level", level).param("studyLanguage", studyLanguage).param("rightsConfirmed", rightsConfirmed);
         return send(form);
     }
