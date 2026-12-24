@@ -201,10 +201,11 @@ public class PdfBoxReader implements PdfReader {
     public PdfInspection inspect(Path file, int mostPages) {
         return withDocument(file, (document, pages) -> {
             boolean hasText = false;
+            Layers layers = Layers.of(document);
             // A file with more pages is refused for their number: what stands on them is not even looked at.
             boolean isSearched = pages.size() <= mostPages;
             for (int number = 1; isSearched && number <= pages.size() && !hasText; number++) {
-                hasText = !linesOf(document, pages.get(number - 1), number, () -> true)
+                hasText = !linesOf(document, layers, pages.get(number - 1), number, () -> true)
                         .isEmpty();
             }
             return new PdfInspection(pages.size(), hasText);
@@ -290,7 +291,7 @@ public class PdfBoxReader implements PdfReader {
             PDDocument document, Layers layers, PDPage page, int number, BooleanSupplier timeIsLeft)
             throws IOException {
         // First of all: the reading of the text refuses a page without an end.
-        List<PdfLine> lines = linesOf(document, page, number, timeIsLeft);
+        List<PdfLine> lines = linesOf(document, layers, page, number, timeIsLeft);
         PageFrame frame = new PageFrame(page);
         PageDrawings drawings = new PageDrawings(page, frame, layers, new PageWork(timeIsLeft));
         MeasuringParser.startPage(document, contentsOf(page));
@@ -301,17 +302,18 @@ public class PdfBoxReader implements PdfReader {
                 frame.height(),
                 lines,
                 drawings.images,
-                linksOf(document, page, frame, drawings.work),
+                linksOf(document, layers, page, frame, drawings.work),
                 drawings.filledRectangles);
     }
 
-    private static List<PdfLine> linesOf(PDDocument document, PDPage page, int number, BooleanSupplier timeIsLeft)
+    private static List<PdfLine> linesOf(
+            PDDocument document, Layers layers, PDPage page, int number, BooleanSupplier timeIsLeft)
             throws IOException {
-        PageText text = textOf(document, page, number, new PageText(page, new PageWork(timeIsLeft), true));
+        PageText text = textOf(document, page, number, new PageText(page, layers, new PageWork(timeIsLeft), true));
         // Of a given text without its end nobody knows how far it goes: the signs of the page tell themselves.
         return text.replaced == null
                 ? text.lines
-                : textOf(document, page, number, new PageText(page, new PageWork(timeIsLeft), false)).lines;
+                : textOf(document, page, number, new PageText(page, layers, new PageWork(timeIsLeft), false)).lines;
     }
 
     private static PageText textOf(PDDocument document, PDPage page, int number, PageText text) throws IOException {
@@ -347,8 +349,8 @@ public class PdfBoxReader implements PdfReader {
         return parts;
     }
 
-    private static List<PdfLink> linksOf(PDDocument document, PDPage page, PageFrame frame, PageWork work)
-            throws IOException {
+    private static List<PdfLink> linksOf(
+            PDDocument document, Layers layers, PDPage page, PageFrame frame, PageWork work) throws IOException {
         PDURIDictionary common = document.getDocumentCatalog().getURI();
         String base = common == null || common.getBase() == null ? "" : withoutZeroCharacters(common.getBase());
         List<PdfLink> links = new ArrayList<>();
@@ -357,7 +359,8 @@ public class PdfBoxReader implements PdfReader {
             if (place != null
                     && annotation instanceof PDAnnotationLink link
                     && link.getAction() instanceof PDActionURI action
-                    && action.getURI() != null) {
+                    && action.getURI() != null
+                    && layers.show(annotation.getCOSObject().getCOSDictionary(COSName.OC), work)) {
                 String named = withoutZeroCharacters(action.getURI());
                 work.address(base.length() + named.length());
                 String address = LinkAddress.joined(base, named);
@@ -565,6 +568,11 @@ public class PdfBoxReader implements PdfReader {
 
         private int depthAround;
 
+        // The number of the open marked part whose layer is not seen, or zero.
+        private int hiddenDepth;
+
+        private final Layers layers;
+
         private final Map<TextPosition, Replaced> replacedWith = new IdentityHashMap<>();
 
         // Looked at once for a font: a name may be as long as the whole file. By what the file says of the font: the
@@ -576,8 +584,9 @@ public class PdfBoxReader implements PdfReader {
         // Whether the texts the file gives instead of its signs are taken.
         private final boolean takesGivenTexts;
 
-        PageText(PDPage page, PageWork work, boolean takesGivenTexts) {
+        PageText(PDPage page, Layers layers, PageWork work, boolean takesGivenTexts) {
             this.frame = new PageFrame(page);
+            this.layers = layers;
             this.work = work;
             this.takesGivenTexts = takesGivenTexts;
             setSortByPosition(true);
@@ -588,23 +597,45 @@ public class PdfBoxReader implements PdfReader {
         @Override
         protected void processOperator(Operator order, List<COSBase> operands) throws IOException {
             work.order();
-            if (replaced != null) {
+            if (replaced != null && hiddenDepth == 0) {
                 draw(order.getName(), operands);
             }
+            int before = depth;
             super.processOperator(order, operands);
+            // The library passes over the beginning of a mark that it does not know, but not over its end.
+            if ("BDC".equals(order.getName()) && depth == before) {
+                beginMarkedContentSequence(COSName.P, new COSDictionary());
+            }
         }
 
         @Override
         public void showForm(PDFormXObject form) throws IOException {
-            if (MeasuringParser.isPackedAsOrders(form.getCOSObject())) {
+            if (isShown(form)) {
                 inside(form.getCOSObject(), () -> super.showForm(form));
             }
         }
 
         @Override
         public void showTransparencyGroup(PDTransparencyGroup group) throws IOException {
-            if (MeasuringParser.isPackedAsOrders(group.getCOSObject())) {
+            if (isShown(group)) {
                 inside(group.getCOSObject(), () -> super.showTransparencyGroup(group));
+            }
+        }
+
+        private boolean isShown(PDFormXObject form) {
+            return isShown(form.getCOSObject()) && MeasuringParser.isPackedAsOrders(form.getCOSObject());
+        }
+
+        private boolean isShown(COSDictionary part) {
+            boolean isShown = layers.show(part.getCOSDictionary(COSName.OC), work);
+            hideAPartOfTheText(!isShown);
+            return isShown;
+        }
+
+        // The text the file gives would tell what is not seen, so only the signs that are seen tell themselves.
+        private void hideAPartOfTheText(boolean isHidden) {
+            if (replaced != null && isHidden) {
+                replaced.isPartlyHidden = true;
             }
         }
 
@@ -612,14 +643,19 @@ public class PdfBoxReader implements PdfReader {
         @Override
         public void beginMarkedContentSequence(COSName kind, COSDictionary properties) {
             depth++;
+            if (hiddenDepth == 0 && COSName.OC.equals(kind) && !layers.show(properties, work)) {
+                hiddenDepth = depth;
+                hideAPartOfTheText(true);
+            }
             // The text stands for the parts inside as well, and the library would forget it at the first of them.
             if (replaced == null) {
-                String text = properties == null || !takesGivenTexts ? null : properties.getString(COSName.ACTUAL_TEXT);
+                boolean takesTheText = takesGivenTexts && hiddenDepth == 0;
+                String text = properties == null || !takesTheText ? null : properties.getString(COSName.ACTUAL_TEXT);
                 if (text != null) {
                     work.textInsteadOfSigns(text);
                     replaced = new Replaced(depth, text);
                 }
-                super.beginMarkedContentSequence(kind, takesGivenTexts ? properties : new COSDictionary());
+                super.beginMarkedContentSequence(kind, takesTheText ? properties : new COSDictionary());
             }
         }
 
@@ -630,10 +666,20 @@ public class PdfBoxReader implements PdfReader {
                 return;
             }
             if (replaced == null || replaced.depth == depth) {
-                endReplaced();
+                boolean isPartlyHidden = replaced != null && replaced.isPartlyHidden;
+                List<PaintedSign> seen = isPartlyHidden ? replaced.printed : List.of();
+                if (!isPartlyHidden) {
+                    endReplaced();
+                }
                 super.endMarkedContentSequence();
+                // Only now: until its end the library puts the given text in the place of the signs.
+                seen.forEach(sign -> tell(sign.letter(), sign.font()));
+                replaced = null;
             }
             depth--;
+            if (hiddenDepth > depth) {
+                hiddenDepth = 0;
+            }
         }
 
         private void endReplaced() {
@@ -675,7 +721,11 @@ public class PdfBoxReader implements PdfReader {
                 case "Do" -> {
                     if (!operands.isEmpty()
                             && operands.getFirst() instanceof COSName name
-                            && getResources().isImageXObject(name)) {
+                            && getResources().isImageXObject(name)
+                            && isShown(getResources()
+                                    .getCOSObject()
+                                    .getCOSDictionary(COSName.XOBJECT)
+                                    .getCOSDictionary(name))) {
                         drawing.addAPicture(cornersOfAPicture(place()));
                     }
                 }
@@ -742,12 +792,20 @@ public class PdfBoxReader implements PdfReader {
             return new PaintedSign(letter, letters, new PdfFont(false, false, frame.roundedPoints(height)), true);
         }
 
+        private void tell(TextPosition letter, PdfFont font) {
+            fonts.put(letter, font);
+            super.processTextPosition(letter);
+        }
+
         @Override
         protected void processTextPosition(TextPosition letter) {
             work.letter(letter.getUnicode());
+            // What the reader of the file does not see on the page, such as the answers of an exercise, is not told.
+            if (hiddenDepth > 0) {
+                return;
+            }
             if (replaced == null) {
-                fonts.put(letter, fontOf(letter));
-                super.processTextPosition(letter);
+                tell(letter, fontOf(letter));
             } else {
                 replaced.printed.add(new PaintedSign(letter, letter.getUnicode(), fontOf(letter), false));
             }
@@ -949,6 +1007,8 @@ public class PdfBoxReader implements PdfReader {
         private final int depth;
 
         private final String text;
+
+        private boolean isPartlyHidden;
 
         Replaced(int depth, String text) {
             this.depth = depth;
@@ -1377,7 +1437,12 @@ public class PdfBoxReader implements PdfReader {
         @Override
         protected void processOperator(Operator order, List<COSBase> operands) throws IOException {
             work.order();
+            int before = depth;
             super.processOperator(order, operands);
+            // The library passes over the beginning of a mark that it does not know, but not over its end.
+            if ("BDC".equals(order.getName()) && depth == before) {
+                beginMarkedContentSequence(COSName.P, new COSDictionary());
+            }
         }
 
         @Override

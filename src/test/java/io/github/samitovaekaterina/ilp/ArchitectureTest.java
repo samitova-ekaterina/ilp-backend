@@ -94,6 +94,7 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.jpa.repository.query.Procedure;
 import org.springframework.data.repository.Repository;
 import org.springframework.data.repository.RepositoryDefinition;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -439,6 +440,8 @@ class ArchitectureTest {
                 .hasMessageContaining("hidesTheTypeOfAPatch")
                 .hasMessageContaining("hidesTheTypeOfADelete")
                 .hasMessageContaining("hidesTheTypeOfAnyRequest")
+                .hasMessageContaining("namesAnyType")
+                .hasMessageContaining("namesATextToo")
                 .hasMessageNotContaining("namesItsType")
                 .hasMessageNotContaining("answersWithoutABody")
                 .hasMessageNotContaining("answersNothing")
@@ -743,7 +746,7 @@ class ArchitectureTest {
     }
 
     private static ArchCondition<JavaMethod> nameTheTypeOfTheAnswer() {
-        return new ArchCondition<>("name the type of an answer that has a body") {
+        return new ArchCondition<>("name JSON as the type of an answer that has a body") {
             @Override
             public void check(JavaMethod method, ConditionEvents events) {
                 Method address = method.reflect();
@@ -752,9 +755,11 @@ class ArchitectureTest {
                 // Without a named method the address takes all of them.
                 boolean changes = !List.of(mapping.method()).equals(List.of(RequestMethod.GET));
                 String answer = address.getGenericReturnType().getTypeName();
-                if (changes && !WITHOUT_A_BODY.contains(answer) && mapping.produces().length == 0) {
+                // Any type, or JSON among others, says no more to Spring than no type at all.
+                boolean namesJson = List.of(mapping.produces()).equals(List.of(MediaType.APPLICATION_JSON_VALUE));
+                if (changes && !WITHOUT_A_BODY.contains(answer) && !namesJson) {
                     events.add(SimpleConditionEvent.violated(
-                            method, method.getFullName() + " does not name the type of its answer"));
+                            method, method.getFullName() + " does not name JSON as the type of its answer"));
                 }
             }
         };

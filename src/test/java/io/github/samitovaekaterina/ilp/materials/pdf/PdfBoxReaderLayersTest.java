@@ -1,5 +1,7 @@
 package io.github.samitovaekaterina.ilp.materials.pdf;
 
+import static io.github.samitovaekaterina.ilp.materials.pdf.TestPdfs.changedPdf;
+import static io.github.samitovaekaterina.ilp.materials.pdf.TestPdfs.link;
 import static io.github.samitovaekaterina.ilp.materials.pdf.TestPdfs.orders;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -8,10 +10,15 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.stream.Collectors;
+import org.apache.pdfbox.cos.COSArray;
+import org.apache.pdfbox.cos.COSDictionary;
+import org.apache.pdfbox.cos.COSName;
+import org.apache.pdfbox.pdmodel.common.PDRectangle;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 // The files are written by hand: the first layer is seen, and the second one, with the answers, is not.
 class PdfBoxReaderLayersTest extends PdfReadingTestBase {
@@ -32,7 +39,7 @@ class PdfBoxReaderLayersTest extends PdfReadingTestBase {
             "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
             "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 600 800] /Contents 4 0 R /Resources 5 0 R >>",
             stream("", contents),
-            "<< /Properties << /On 10 0 R /Off 11 0 R /Print 12 0 R /Rule 13 0 R /Bare 14 0 R /Endless 15 0 R >> /XObject << /Im 6 0 R /ImOff 7 0 R /Fm 8 0 R"
+            "<< /Properties << /On 10 0 R /Off 11 0 R /Print 12 0 R /Rule 13 0 R /Bare 14 0 R /Endless 15 0 R >> /Font << /F << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> >> /XObject << /Im 6 0 R /ImOff 7 0 R /Fm 8 0 R"
                     + " /FmOff 9 0 R >> >>",
             stream(
                     "/Type /XObject /Subtype /Image /Width 1 /Height 1 /BitsPerComponent 8 /ColorSpace /DeviceGray",
@@ -93,6 +100,7 @@ class PdfBoxReaderLayersTest extends PdfReadingTestBase {
         "11 /Span /Off BDC 22 EMC 33, 11 22 33",
         "/OC /Off BDC 11 /OC /On BDC 22 EMC 33 EMC 44, 44",
         "/OC /Off BDC /Span << >> BDC 11 EMC 22 EMC 33, 33",
+        "/OC /Off BDC /Span /Unknown BDC 11 EMC 22 EMC 33, 33",
         "/OC /On BDC 11 /OC /Off BDC 22 EMC 33 EMC 44, 11 33 44",
         "/OC /Off BDC 11 EMC EMC EMC 22 /OC /Off BDC 33, 22",
         "/OC /Off BDC q 0 0 5 5 re W n EMC 11 Q 22, 22",
@@ -101,6 +109,110 @@ class PdfBoxReaderLayersTest extends PdfReadingTestBase {
     })
     void whatIsOnAHiddenLayerIsNotTold(String orders, String told) throws Exception {
         assertThat(widthsOf(file(USUAL, drawn(orders), ""))).isEqualTo(told);
+    }
+
+    // A word is written for each number, one under another.
+    private static String written(String orders) {
+        return " BT /F 12 Tf 30 700 Td ET "
+                + orders.replaceAll("(\\d)(\\d)", " BT /F 12 Tf 30 7$1$2 Td (n$1$2) Tj ET ");
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+        "11 /OC /On BDC 22 EMC 33, n33 n22 n11",
+        "11 /OC /Off BDC 22 EMC 33, n33 n11",
+        "11 /OC /Print BDC 22 EMC 33, n33 n11",
+        "11 /Span /Off BDC 22 EMC 33, n33 n22 n11",
+        "/OC /Off BDC 11 /OC /On BDC 22 EMC 33 EMC 44, n44",
+        "/OC /Off BDC /Span << >> BDC 11 EMC 22 EMC 33, n33",
+        "/OC /Off BDC /OC /Off BDC 11 EMC 22 EMC 33, n33",
+        "/OC /Off BDC 11 EMC EMC EMC 22 /OC /Off BDC 33, n22",
+        "/OC /Rule BDC 11 EMC 22, n22",
+        // The text the file gives instead of its signs is not seen either.
+        "/OC /Off BDC /Span << /ActualText (lost) >> BDC 11 EMC EMC 22, n22",
+        "/OC /On BDC /Span << /ActualText (told) >> BDC 11 EMC EMC 22, n22 told",
+        "/Span << /ActualText (told) >> BDC 11 /OC /Off BDC 22 0 0 200 900 re f EMC EMC 33, n33 n11",
+        "/Span << /ActualText (told) >> BDC /OC /Off BDC 11 EMC EMC 22, n22",
+        "/Span << /ActualText (told) >> BDC 11 /FmOff Do EMC 22, n22 n11",
+        "/Span << /ActualText (told) >> BDC 11 /Fm Do EMC 22, n22 told",
+        // The library does not know the property, but the mark has an end all the same.
+        "/OC /Off BDC /Span /Unknown BDC 11 EMC 22 EMC 33, n33",
+        "/OC /Off BDC 11 EMC /Span << /ActualText (told) >> BDC 22 EMC, told",
+        // A text without its end is not taken, and the hidden layer stays hidden.
+        "/OC /Off BDC 11 EMC 22 /Span << /ActualText (endless) >> BDC 33, n33 n22"
+    })
+    void theTextOfAHiddenLayerIsNotTold(String orders, String told) throws Exception {
+        assertThat(String.join(
+                        " ",
+                        textsOf(read(file(USUAL, written(orders), "", "/OCGs OFF"))
+                                .pages()
+                                .getFirst())))
+                .isEqualTo(told);
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+        "/Fm Do 33, n33 n11, 11",
+        "/FmOff Do 33, n33, 11",
+        "/OC /Off BDC /Fm Do EMC 33, n33, 11",
+        "/Fm Do 33, n33 n11, 11 /OC /Off BDC 22"
+    })
+    void theTextOfAPartDrawnApartMayBeOnAHiddenLayer(String orders, String told, String part) throws Exception {
+        assertThat(String.join(
+                        " ",
+                        textsOf(read(file(USUAL, written(orders), written(part)))
+                                .pages()
+                                .getFirst())))
+                .isEqualTo(told);
+    }
+
+    // A letter drawn as a picture is read by the text that the file gives for it.
+    @ParameterizedTest
+    @CsvSource({"/Im, I", "/ImOff, ''", "/ImOff Do /Im, ''"})
+    void aLetterDrawnByAPictureMayBeOnAHiddenLayer(String picture, String told) throws Exception {
+        String orders = "/Span << /ActualText (I) >> BDC q 9 0 0 12 50 500 cm " + picture + " Do Q EMC";
+
+        assertThat(String.join(
+                        " ", textsOf(read(file(USUAL, orders, "")).pages().getFirst())))
+                .isEqualTo(told);
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void aLinkMayBeOnAHiddenLayer(boolean isSeen) {
+        Path file = changedPdf(
+                folder,
+                document -> {
+                    COSArray hidden = new COSArray();
+                    COSDictionary settings = new COSDictionary();
+                    settings.setItem(COSName.OFF, hidden);
+                    COSDictionary layers = new COSDictionary();
+                    layers.setItem(COSName.D, settings);
+                    document.getDocumentCatalog().getCOSObject().setItem(COSName.OCPROPERTIES, layers);
+                    COSDictionary layer = new COSDictionary();
+                    layer.setItem(COSName.TYPE, COSName.OCG);
+                    document.getPage(0)
+                            .getAnnotations()
+                            .getFirst()
+                            .getCOSObject()
+                            .setItem(COSName.OC, layer);
+                    if (!isSeen) {
+                        hidden.add(layer);
+                    }
+                },
+                link("https://example.org", new PDRectangle(10, 10, 50, 20)));
+
+        assertThat(read(file).pages().getFirst().links()).hasSize(isSeen ? 1 : 0);
+    }
+
+    @Test
+    void aFileWhoseTextIsAllHiddenHasNoText() throws Exception {
+        assertThat(reader.inspect(file(USUAL, written("/OC /Off BDC 11 EMC"), ""), 30)
+                        .hasText())
+                .isFalse();
+        assertThat(reader.inspect(file(USUAL, written("/OC /On BDC 11 EMC"), ""), 30)
+                        .hasText())
+                .isTrue();
     }
 
     // ON is a layer that is seen and OFF one that is not.

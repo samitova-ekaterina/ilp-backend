@@ -43,6 +43,20 @@ public class AddressesThatChangeAndAnswer {
         return "";
     }
 
+    @PostMapping(path = "/example/any", produces = MediaType.ALL_VALUE)
+    @Refuses({})
+    public String namesAnyType() {
+        return "";
+    }
+
+    @PostMapping(
+            path = "/example/text",
+            produces = {MediaType.APPLICATION_JSON_VALUE, MediaType.TEXT_PLAIN_VALUE})
+    @Refuses({})
+    public String namesATextToo() {
+        return "";
+    }
+
     @GetMapping("/example/read")
     @Refuses({})
     public String onlyReads() {
