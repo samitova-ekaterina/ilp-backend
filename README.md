@@ -79,10 +79,15 @@ The file [`docker-compose.yml`](docker-compose.yml) starts the database and the 
 
 1. Only before the first start, copy the sample of the settings and write passwords of your own, of letters and digits, into the new file `.env`. Git ignores this file. The commands leave a file `.env` that is there already as it is: without its passwords the server cannot enter the old database. After an update of the repository compare it with `.env.example` and add the lines that it does not have.
 
+   In Git Bash, Linux and macOS:
+
    ```
-   # Git Bash, Linux, macOS
    test -e .env || cp .env.example .env
-   # PowerShell
+   ```
+
+   In PowerShell:
+
+   ```
    if (-not (Test-Path .env)) { Copy-Item .env.example .env }
    ```
 
@@ -109,6 +114,7 @@ In about half a minute [`http://localhost:8080/actuator/health`](http://localhos
 | Run the server built from the code of this folder | `./gradlew bootJar`, then `docker build --tag ilp-backend:mine .`, then `ILP_SERVER_IMAGE=ilp-backend:mine` in `.env` and `docker compose up -d` |
 
 - **Examples.** The set starts without users. With `ILP_LIQUIBASE_CONTEXTS=test` in `.env` the first start also adds the invented users, materials and lessons of the test data. This is chosen before the first start: the examples cannot be added to a database that was created without them, the server then stops with an error, and they are removed only together with all the data.
+- **Data.** The database lies in the volume `ilp_database` and the uploaded files in the volume `ilp_files`; both stay when the containers are removed or replaced.
 - **Passwords.** They are set at the first start. After a change of `LIQUIBASE_COMMAND_PASSWORD` or `ILP_APP_PASSWORD` in `.env` the server cannot enter the old database and stops, and a new `ILP_DB_ADMIN_PASSWORD` has no effect on it, so the data is erased first.
 - **An interrupted first start.** When the first start was broken off before the accounts were created, Compose says that the database is unhealthy. Erase the data and start again.
 - **Settings of the computer.** A variable with the same name that is set in the system, for example `ILP_APP_PASSWORD`, is used instead of the line in `.env`.
@@ -154,7 +160,7 @@ The service reads fifteen values from the closed settings of the platform; none 
 | `ILP_METRICS_URL` | The address that takes the metrics, with `/v1/metrics` at the end |
 | `ILP_METRICS_AUTHORIZATION` | The header with the key of the metrics: the word `Basic` and the user number with the key in Base64 |
 
-With the kind `s3` the application does not start while one of the other five values is empty, and the error names every empty one. On the computer of a developer none of the six is needed: files lie in the folder `ilp-files` among the temporary files, and `ILP_STORAGE_FOLDER` names another folder.
+With the kind `s3` the application does not start while one of the other five values is empty, and the error names every empty one. On the computer of a developer none of the six is needed. When the application is started with Java, files lie in the folder `ilp-files` among the temporary files, and `ILP_STORAGE_FOLDER` names another folder. When it is started with Docker Compose, files lie in the volume `files`, in the folder `/home/ilp/files` of the container.
 
 The free service on Render stops after 15 minutes without requests, so the first request after a pause is slow. In two runs on 23.11.2026 the first answer came after about two and about three minutes.
 

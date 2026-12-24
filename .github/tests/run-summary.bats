@@ -1,14 +1,28 @@
 #!/usr/bin/env bats
 # The rows of the summary about the new issues, the critical vulnerabilities, the local environment and the broken copies, and the lost results of every job.
 
+# Compiled once: each start from the source would compile it again, and the broken copies start it thousands of times.
+setup_file() {
+  load helpers
+  javac -d "$BATS_FILE_TMPDIR" "$RUN_SUMMARY"
+}
+
 setup() {
   load helpers
+  SUMMARY=(java -XX:TieredStopAtLevel=1 -cp "$BATS_FILE_TMPDIR" RunSummary)
+  unset TESTS INTEGRATION_TESTS COVERAGE MUTATION TRIVY FAKE_COMMANDS FAKE_REGISTRY RUN_RULES BROKEN_COPIES FOUND WIREMOCK_JAR GITHUB_REF_TYPE
   unset READ MARKDOWN_ONLY REASON BUILD_SECONDS START PUBLISH ADDRESS AGAIN ATTEMPT VERSION_NAME LOOKUP TAKE CHOOSE COMMIT DEPLOY REQUEST DEPLOY_ID HEALTH TAG DEVELOP
   unset BUILD CHECK WAITED LANGUAGES REMOVED ANALYSIS NEW_ISSUES ISSUES CRITICAL VULNERABILITIES LIBRARIES LICENCES COPIES CAUGHT UNCHECKED PART
   cd "$BATS_TEST_TMPDIR" || return 1
 }
 
-row() { java "$RUN_SUMMARY" "$1" 2> /dev/null | grep -F "| $2 |"; }
+row() { "${SUMMARY[@]}" "$1" 2> /dev/null | grep -F "| $2 |"; }
+
+@test "the pipeline starts it from the source, without a build" {
+  FORMAT=success run java "$RUN_SUMMARY" style
+  assert_success
+  assert_line "| Code format: Spotless | passed |"
+}
 
 @test "the new issues: none, their number, not read, cancelled, not run" {
   name="New issues in the pull request: SonarQube Cloud"
@@ -31,7 +45,7 @@ row() { java "$RUN_SUMMARY" "$1" 2> /dev/null | grep -F "| $2 |"; }
 }
 
 # local_rows: the results of the four rows of the local environment.
-local_rows() { java "$RUN_SUMMARY" local-environment 2> /dev/null | tail -n +3 | sed 's/.* | \(.*\) |$/\1/'; }
+local_rows() { "${SUMMARY[@]}" local-environment 2> /dev/null | tail -n +3 | sed 's/.* | \(.*\) |$/\1/'; }
 
 @test "the local environment: a right answer, a wrong one, a set that did not start, was not removed or not reached" {
   assert_equal "$(BUILD=success CHECK=success WAITED=27 LANGUAGES=2 REMOVED=true local_rows)" $'passed\nhealthy after 27 s\n2 languages\nremoved with its data'
@@ -49,9 +63,9 @@ local_rows() { java "$RUN_SUMMARY" local-environment 2> /dev/null | tail -n +3 |
   assert_equal "$(BUILD=success CHECK=success LANGUAGES=2 REMOVED=true local_rows)" "passed"$'\n'"$lost"$'\n2 languages\nremoved with its data'
   assert_equal "$(BUILD=success CHECK=success WAITED=27 REMOVED=true local_rows)" $'passed\nhealthy after 27 s\n'"$lost"$'\nremoved with its data'
   assert_equal "$(BUILD=success CHECK=success WAITED=27 LANGUAGES=2 local_rows)" $'passed\nhealthy after 27 s\n2 languages\n'"$lost"
-  BUILD=success CHECK=success WAITED=27 LANGUAGES=2 run java "$RUN_SUMMARY" local-environment
+  BUILD=success CHECK=success WAITED=27 LANGUAGES=2 run "${SUMMARY[@]}" local-environment
   assert_failure
-  BUILD=success CHECK=success WAITED=27 LANGUAGES=2 REMOVED=true run java "$RUN_SUMMARY" local-environment
+  BUILD=success CHECK=success WAITED=27 LANGUAGES=2 REMOVED=true run "${SUMMARY[@]}" local-environment
   assert_success
 }
 
@@ -59,13 +73,13 @@ local_rows() { java "$RUN_SUMMARY" local-environment 2> /dev/null | tail -n +3 |
 lost() {
   local part="$1" row="$2" without
   shift 2
-  run env "$@" java "$RUN_SUMMARY" "$part"
+  run env "$@" "${SUMMARY[@]}" "$part"
   assert_success
   refute_output --partial "the result is missing"
   for without in "$@"; do
     # The outcome of the step itself stays.
     if [[ "$without" = *=success ]]; then continue; fi
-    run env "$@" "${without%%=*}=" java "$RUN_SUMMARY" "$part"
+    run env "$@" "${without%%=*}=" "${SUMMARY[@]}" "$part"
     assert_failure 1
     assert_line "| $row | the result is missing |"
   done
@@ -75,34 +89,88 @@ lost() {
   lost changes "Changed files" READ=success MARKDOWN_ONLY=false REASON="no file changed"
   lost tests "New issues in the pull request: SonarQube Cloud" NEW_ISSUES=success ISSUES=0
   lost image "Image build" BUILD=success BUILD_SECONDS=20
-  lost publish "Image in the registry" PUBLISH=success ADDRESS=image@sha256:1
+  lost publish "Image in the registry" PUBLISH=success FOUND=false ADDRESS=image@sha256:1
+  lost publish "Image in the registry" PUBLISH=success FOUND=true AGAIN=true ADDRESS=image@sha256:1
+  export GITHUB_REF_TYPE=tag GITHUB_REF_NAME=v0.1.0
+  lost publish "Image in the registry" PUBLISH=success FOUND=true AGAIN=true ADDRESS=image@sha256:1
+  lost pipeline-steps "Broken copies of the steps caught by the tests" BROKEN_COPIES=success COPIES=69 CAUGHT=69 UNCHECKED=0 PART="1 of 3"
   lost deploy "Image to deploy" CHOOSE=success COMMIT=1 ADDRESS=image@sha256:1
   lost deploy "Tag develop" TAG=success DEVELOP=kept
 }
 
+@test "the number of the libraries and the one of the vulnerabilities are missing each on its own" {
+  run env TRIVY=success LIBRARIES=80 CRITICAL=0 "${SUMMARY[@]}" libraries
+  assert_success
+  run env TRIVY=success LIBRARIES= CRITICAL=0 "${SUMMARY[@]}" libraries
+  assert_failure 1
+  assert_line "| Libraries read by Trivy | the result is missing |"
+  assert_line "| Critical vulnerabilities | 0 |"
+  run env TRIVY=success LIBRARIES=80 CRITICAL= VULNERABILITIES="CVE-1: a:b 1" "${SUMMARY[@]}" libraries
+  assert_failure 1
+  assert_line "| Libraries read by Trivy | 80 |"
+  assert_line "| Critical vulnerabilities | the result is missing |"
+}
+
 @test "a deployment whose results got lost is not called passed: each row names its own" {
   local all=(DEPLOY=success REQUEST=requested WAITED=60 HEALTH=UP)
-  run env "${all[@]}" java "$RUN_SUMMARY" deploy
+  run env "${all[@]}" "${SUMMARY[@]}" deploy
   assert_success
   assert_line "| Deployment on Render | requested |"
   assert_line "| New version answers | after 60 s |"
   assert_line '| Overall health of the server | `UP` |'
-  run env "${all[@]}" REQUEST= java "$RUN_SUMMARY" deploy
+  run env "${all[@]}" REQUEST= "${SUMMARY[@]}" deploy
   assert_failure 1
   assert_line "| Deployment on Render | the result is missing |"
-  run env "${all[@]}" WAITED= java "$RUN_SUMMARY" deploy
+  run env "${all[@]}" WAITED= "${SUMMARY[@]}" deploy
   assert_failure 1
   assert_line "| New version answers | the result is missing |"
-  run env "${all[@]}" HEALTH= java "$RUN_SUMMARY" deploy
+  run env "${all[@]}" HEALTH= "${SUMMARY[@]}" deploy
   assert_failure 1
   assert_line "| Overall health of the server | the result is missing |"
+}
+
+# report <folder> <file> <text>: the report that the row reads.
+report() { mkdir -p "$1"; echo "$3" > "$1/$2"; }
+
+# needs_report <part> <row> <variable of the step> <folder> <file> <report without results> <report with one> <words of the row>
+needs_report() {
+  local part="$1" row="$2" step="$3" folder="$4" file="$5" empty="$6" full="$7" words="$8" state
+  report "$folder" "$file" "$full"
+  run env "$step=success" "${SUMMARY[@]}" "$part"
+  assert_success
+  assert_line "| $row | $words |"
+  report "$folder" "$file" "$empty"
+  run env "$step=success" "${SUMMARY[@]}" "$part"
+  assert_failure 1
+  assert_line "| $row | the result is missing |"
+  rm "$folder/$file"
+  run env "$step=success" "${SUMMARY[@]}" "$part"
+  assert_failure 1
+  assert_line "| $row | the result is missing |"
+  for state in failure cancelled skipped; do
+    run env "$step=$state" "${SUMMARY[@]}" "$part"
+    assert_success
+    assert_line "| $row | no report |"
+  done
+}
+
+@test "a step that has passed without a report, or with a report without results, is not called passed" {
+  local none='<testsuites/>' one='<testsuite tests="9" failures="0" errors="0" skipped="0"/>' nine="9 passed, 0 failed, 0 skipped"
+  export WIREMOCK_JAR=wiremock.jar
+  needs_report tests "Fast tests" TESTS build/test-results/test a.xml "$none" "$one" "$nine"
+  needs_report tests "Tests with a real PostgreSQL" INTEGRATION_TESTS build/test-results/integrationTest a.xml "$none" "$one" "$nine"
+  needs_report tests "Coverage of lines" COVERAGE build/reports/jacoco a.xml '<report/>' '<report><counter type="LINE" missed="1" covered="4"/></report>' "80.0 %"
+  needs_report mutation "Mutants detected by the tests" MUTATION build/reports/pitest mutations.xml '<mutations/>' '<mutations><mutation detected="true"/></mutations>' "1 of 1"
+  needs_report pipeline-steps "Tests of the steps with fake docker, git and curl commands" FAKE_COMMANDS build/pipeline-tests/fake-commands a.xml "$none" "$one" "$nine"
+  needs_report pipeline-steps "Tests with the real docker buildx and a fake registry" FAKE_REGISTRY build/pipeline-tests/fake-registry a.xml "$none" "$one" "$nine"
+  needs_report pipeline-steps "Tests of the jobs to run, of All checks, of the vulnerabilities, of the summary, of the parts and of the Compose file" RUN_RULES build/pipeline-tests/run-rules a.xml "$none" "$one" "$nine"
 }
 
 @test "a job that stopped or did not run has no missing results" {
   local part state
   for state in failure cancelled skipped; do
-    for part in changes tests image publish deploy; do
-      run env READ=$state NEW_ISSUES=$state BUILD=$state PUBLISH=$state CHOOSE=$state DEPLOY=$state TAG=$state java "$RUN_SUMMARY" "$part"
+    for part in changes tests libraries image publish deploy pipeline-steps; do
+      run env READ=$state TRIVY=$state BROKEN_COPIES=$state NEW_ISSUES=$state BUILD=$state PUBLISH=$state CHOOSE=$state DEPLOY=$state TAG=$state "${SUMMARY[@]}" "$part"
       assert_success
       refute_output --partial "the result is missing"
     done

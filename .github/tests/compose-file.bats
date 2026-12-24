@@ -55,6 +55,33 @@ value() { compose "$sample" config --format json | jq -c "$1"; }
     "[[\"database\",\"database\",\"/var/lib/postgresql/data\"],[\"server\",\"files\",\"$folder\"]]"
 }
 
+@test "each set has volumes of its own, so removing one leaves the data of the others" {
+  local name
+  for name in ilp ilp-check-121212121212; do
+    assert_equal "$(COMPOSE_PROJECT_NAME="$name" value '[.volumes.database.name, .volumes.files.name]')" "[\"${name}_database\",\"${name}_files\"]"
+    assert_equal "$(COMPOSE_PROJECT_NAME="$name" value '[.volumes[] | .external, .driver, .driver_opts]')" '[null,null,null,null,null,null]'
+  done
+}
+
+@test "each service gets these variables and no command of its own: another folder would keep the data outside the volume" {
+  assert_equal "$(value '.services.database.environment | keys')" '["ILP_APP_PASSWORD","LIQUIBASE_COMMAND_PASSWORD","POSTGRES_PASSWORD"]'
+  assert_equal "$(value '.services.server.environment | keys')" '["ILP_APP_PASSWORD","ILP_DB_URL","LIQUIBASE_COMMAND_PASSWORD","SPRING_LIQUIBASE_CONTEXTS","SPRING_PROFILES_ACTIVE"]'
+  assert_equal "$(value '[.services[] | .command, .entrypoint, .tmpfs, .working_dir, .user | select(. != null)]')" '[]'
+}
+
+@test "the port, the image and the examples have a usual value when their setting is left out or empty" {
+  local settings="$BATS_TEST_TMPDIR/settings" filter usual
+  filter='[.services.server | .ports[0].published, .image, .environment.SPRING_LIQUIBASE_CONTEXTS]'
+  usual='["8080","ghcr.io/samitova-ekaterina/ilp-backend:develop","!test"]'
+  grep PASSWORD= "$sample" > "$settings"
+  assert_equal "$(compose "$settings" config --format json | jq -c "$filter")" "$usual"
+  printf 'ILP_SERVER_PORT=\nILP_SERVER_IMAGE=\nILP_LIQUIBASE_CONTEXTS=\n' >> "$settings"
+  assert_equal "$(compose "$settings" config --format json | jq -c "$filter")" "$usual"
+  grep PASSWORD= "$sample" > "$settings"
+  printf 'ILP_SERVER_PORT=9000\nILP_SERVER_IMAGE=a:1\nILP_LIQUIBASE_CONTEXTS=test\n' >> "$settings"
+  assert_equal "$(compose "$settings" config --format json | jq -c "$filter")" '["9000","a:1","test"]'
+}
+
 @test "the server waits until the account of the application enters the database at its address" {
   assert_equal "$(value .services.server.depends_on.database.condition)" '"service_healthy"'
   assert_equal "$(value .services.database.healthcheck.test)" '["CMD","psql","-h","127.0.0.1","-U","ilp_app","-d","ilp","-c","SELECT 1"]'

@@ -56,9 +56,9 @@ ends() {
   echo "$2" > "$work/$1.end"
 }
 
-# try_copy <number> <name> <script> <tests to run> <text in the script> <text of the broken copy>
+# try_copy <number> <name> <script> <tests to run, one file on a line> <text in the script> <text of the broken copy>
 try_copy() {
-  local number="$1" name="$2" script="$3" files="$4" old="$5" new="$6" copy content without out failed planned ran original
+  local number="$1" name="$2" script="$3" files="$4" old="$5" new="$6" copy content without out failed planned ran original run_files
   # Each copy has a folder of its own with the other scripts next to it: the scripts source the shared rules and the lookup.
   mkdir "$work/$number"
   cp "$scripts"/*.sh "$scripts/RunSummary.java" "$workflow" "$logs_workflow" "$compose" "$work/$number/"
@@ -76,7 +76,7 @@ try_copy() {
   fi
   printf '%s\n' "${content/"$old"/"$new"}" > "$copy"
   # The tests take every script from the folder of the copy: the broken one and the real others, also the shared rules.
-  # shellcheck disable=SC2086 # the list of test files is split into words on purpose
+  mapfile -t run_files <<< "$files"
   out=$(env FIND_IMAGE="$work/$number/find-image.sh" PUBLISH_IMAGE="$work/$number/publish-image.sh" \
     MOVE_DEVELOP_TAG="$work/$number/move-develop-tag.sh" REGISTRY="$work/$number/registry.sh" \
     CHOOSE_IMAGE="$work/$number/choose-image.sh" DEPLOY="$work/$number/deploy.sh" \
@@ -86,7 +86,7 @@ try_copy() {
     LOCAL_ENVIRONMENT="$work/$number/local-environment.sh" COMPOSE="$work/$number/docker-compose.yml" \
     TAKE_LOGS="$work/$number/take-logs.sh" SEND_LOGS="$work/$number/send-logs.sh" \
     WORKFLOW="$work/$number/checks.yml" LOGS_WORKFLOW="$work/$number/send-logs.yml" \
-    bats --formatter tap $files 2>&1) || true
+    bats --formatter tap "${run_files[@]}" 2>&1) || true
   # Only the failures of the tests themselves count: a test file that could not be prepared or closed is not a catch.
   failed=$(grep '^not ok ' <<< "$out" | grep -c -v -e 'setup_file failed' -e 'teardown_file failed' || true)
   # bats announces the number of the tests first; a copy is checked only when every announced test has run.
@@ -109,7 +109,7 @@ try_copy() {
 
 # The list of the copies.
 # The shared rules for the answers of the registry.
-rules="$tests/registry.bats $tests/find-image.bats $tests/publish-image.bats $tests/choose-image.bats $tests/move-develop-tag.bats"
+rules=$(printf '%s\n' "$tests/registry.bats" "$tests/find-image.bats" "$tests/publish-image.bats" "$tests/choose-image.bats" "$tests/move-develop-tag.bats")
 breaks "the old wide rule for a missing image" registry.sh "$rules" \
   'grep -q -i -x -F -e "ERROR: $reference: not found" "$log"' \
   "grep -q -i -e ': not found' -e 'manifest unknown' -e 'name unknown' \"\$log\""
@@ -137,7 +137,7 @@ breaks "the tag is not compared with the checksum after the write" registry.sh "
 # The lookup before a push.
 breaks "two questions instead of three" find-image.sh "$tests/find-image.bats" \
   'for attempt in 1 2 3; do' 'for attempt in 1 2; do'
-breaks "a refusal is taken for a missing image" find-image.sh "$tests/find-image.bats $tests/registry-answers.bats" \
+breaks "a refusal is taken for a missing image" find-image.sh "$tests/find-image.bats"$'\n'"$tests/registry-answers.bats" \
   'refused=$((refused + 1)); fi' 'echo "found=false" >> "$GITHUB_OUTPUT"; exit 0; fi'
 breaks "no pause between the questions" find-image.sh "$tests/find-image.bats" \
   'sleep 30' 'sleep 0'
@@ -167,9 +167,9 @@ breaks "the checksum is read from another image than the chosen one" choose-imag
   'digest_of "$IMAGE:$target"' 'digest_of "$IMAGE:latest"'
 # The step that deploys the image on Render.
 breaks "a service on another commit is taken for the new version" deploy.sh "$tests/deploy.bats" \
-  '[[ "$(commit_of_service "$seconds")" = "$commit" ]] || return 1' '[[ -n "$(commit_of_service "$seconds")" ]] || return 1'
+  'names_commit "$seconds" || return 1' 'json_of /actuator/info "$seconds" 200 > /dev/null || return 1'
 breaks "any status of the readiness check counts as UP" deploy.sh "$tests/deploy.bats" \
-  ')" = UP ]]' ')" != none ]]'
+  $'  jq -e \'.status == "UP"\'' $'  jq -e \'.status\''
 breaks "an HTTP error of the server counts as an answer" deploy.sh "$tests/deploy.bats" \
   '[[ " $3 " == *" $code "* ]] || return 1' ':'
 breaks "an answer of the server with text after the JSON counts" deploy.sh "$tests/deploy.bats" \
@@ -187,7 +187,7 @@ breaks "an answer that ends after the 20 minutes counts" deploy.sh "$tests/deplo
 breaks "an answer that ends exactly at the end of the 20 minutes does not count" deploy.sh "$tests/deploy.bats" \
   'if ((waited > wait_seconds)); then' 'if ((waited >= wait_seconds)); then'
 breaks "a service that runs the chosen commit is deployed again" deploy.sh "$tests/deploy.bats" \
-  'if [[ "$(commit_of_service "$ask_seconds")" = "$commit" ]]; then' 'if false; then'
+  'if names_commit "$ask_seconds"; then' 'if false; then'
 breaks "the deploy address is not checked by its form" deploy.sh "$tests/deploy.bats" \
   'if [[ ! "${DEPLOY_HOOK:-}" =~' 'if false && [[ ! "${DEPLOY_HOOK:-}" =~'
 breaks "the image is named by its tag instead of its checksum" deploy.sh "$tests/deploy.bats" \
@@ -257,7 +257,7 @@ breaks "results without the job Changed files are accepted" all-checks.sh "$test
 breaks "new issues do not fail the pull request" new-issues.sh "$tests/new-issues.bats" \
   'if [[ "$issues" -gt 0 ]]; then exit 1; fi' ''
 breaks "a pull request that the service does not know passes" new-issues.sh "$tests/new-issues.bats" \
-  '.pullRequest == $number' 'true'
+  '.pullRequest == $number and' ''
 breaks "the failure of a request is passed over" new-issues.sh "$tests/new-issues.bats" \
   $'--fail --max-time 30 "$service$1" | tr \'\\000\' \'\\001\')' $'--max-time 30 "$service$1" | tr \'\\000\' \'\\001\' || true)'
 breaks "two JSON objects count as one answer" new-issues.sh "$tests/new-issues.bats" \
@@ -294,7 +294,7 @@ breaks "a pipe hides the failure of the mutation tests" checks.yml "$tests/workf
 breaks "an image that does not stop passes as started" checks.yml "$tests/workflow.bats" \
   '[ "$code" = timeout ] || [ "$code" = 0 ]' '[ "$code" = timeout ] && [ "$code" = 0 ]'
 breaks "the answer of the lookup does not reach the push" checks.yml "$tests/workflow.bats" \
-  'FOUND: ${{ steps.lookup.outputs.found }}' "FOUND: 'false'"
+  $'          TOKEN: ${{ secrets.GITHUB_TOKEN }}\n          FOUND: ${{ steps.lookup.outputs.found }}\n' $'          TOKEN: ${{ secrets.GITHUB_TOKEN }}\n'
 breaks "the refusal of All checks is hidden" checks.yml "$tests/workflow.bats" \
   'run: bash .github/scripts/all-checks.sh' 'run: bash .github/scripts/all-checks.sh || true'
 breaks "the refusal of both registries is hidden in the workflow" checks.yml "$tests/workflow.bats" \
@@ -427,7 +427,7 @@ breaks "the set takes an image from the registry instead of the one of this run"
 breaks "the data of a developer is erased by the check" local-environment.sh "$tests/local-environment.bats" \
   'COMPOSE_PROJECT_NAME="ilp-check-$(openssl rand -hex 6)"' 'COMPOSE_PROJECT_NAME="${COMPOSE_PROJECT_NAME:-ilp-check}"'
 breaks "a set that did not start passes" local-environment.sh "$tests/local-environment.bats" \
-  'if ! docker compose up --detach --pull never; then' 'if ! docker compose up --detach --pull never && false; then'
+  'if ! set_of_services up --detach --pull never; then' 'if ! set_of_services up --detach --pull never && false; then'
 breaks "the readiness is asked instead of the general health" local-environment.sh "$tests/local-environment.bats" \
   'body=$(ask /actuator/health $((' 'body=$(ask /actuator/health/readiness $(('
 breaks "any status of the general health counts as UP" local-environment.sh "$tests/local-environment.bats" \
@@ -443,7 +443,7 @@ breaks "a list of other languages is right" local-environment.sh "$tests/local-e
 breaks "any list with English in it is right" local-environment.sh "$tests/local-environment.bats" \
   '.[0] == $expected' '(.[0] | type == "array" and any(.[]; .code == "en"))'
 breaks "the logs of the services are not shown after a failure" local-environment.sh "$tests/local-environment.bats" \
-  'docker compose logs --no-color' ':'
+  'set_of_services logs --no-color' ':'
 breaks "the data of the set stays after the check" local-environment.sh "$tests/local-environment.bats" \
   'down --volumes' 'down'
 breaks "a set that was not removed passes" local-environment.sh "$tests/local-environment.bats" \
@@ -542,6 +542,90 @@ breaks "the summary calls a lost result of the tag develop kept" RunSummary.java
   'lost("TAG", "DEVELOP")' 'false'
 breaks "Compose does not get the name of the set" local-environment.sh "$tests/local-environment.bats" \
   $'\nexport COMPOSE_PROJECT_NAME\n' $'\n'
+breaks "the local check takes the Compose file that the computer names" local-environment.sh "$tests/local-environment.bats" \
+  'docker compose --file docker-compose.yml "$@"' 'docker compose "$@"'
+breaks "the local check takes the settings of a developer" local-environment.sh "$tests/local-environment.bats" \
+  $'export COMPOSE_DISABLE_ENV_FILE=true\n' ''
+breaks "the local check takes another file of settings" local-environment.sh "$tests/local-environment.bats" \
+  $'unset COMPOSE_ENV_FILES\n' ''
+breaks "Bash judges the commit of the service" deploy.sh "$tests/deploy.bats" \
+  $'jq -e --arg commit "$commit" \'.build | objects | .commit == $commit\' <<< "$body" > /dev/null' $'[[ "$(jq -r \'.build | objects | .commit | strings\' <<< "$body")" = "$commit" ]]'
+breaks "Bash judges the readiness" deploy.sh "$tests/deploy.bats" \
+  $'jq -e \'.status == "UP"\' <<< "$body" > /dev/null' $'[[ "$(jq -r \'.status | strings\' <<< "$body")" = UP ]]'
+breaks "any text is a deployment number" deploy.sh "$tests/deploy.bats" \
+  ' | select(test("\\Adep-[a-z0-9]+\\z"))' ''
+breaks "any text is the overall health" deploy.sh "$tests/deploy.bats" \
+  ' | select(test("\\A[A-Z_]+\\z"))' ''
+breaks "the new issues of another project count" new-issues.sh "$tests/new-issues.bats" \
+  ' and .key == $project' ''
+breaks "All checks does not look at the local environment in a full run" all-checks.sh "$tests/all-checks.bats" \
+  $'rule=\'all(.[]' $'rule=\'del(.["local-environment"]) | all(.[]'
+breaks "All checks does not look at the local environment in a run of .md files" all-checks.sh "$tests/all-checks.bats" \
+  '.changes.result == "success" and all(to_entries[] |' '.changes.result == "success" and all(del(.["local-environment"]) | to_entries[] |'
+breaks "all sets share one volume of the database" docker-compose.yml "$tests/compose-file.bats" \
+  $'\nvolumes:\n  database:' $'\nvolumes:\n  database:\n    name: ilp_database'
+breaks "all sets share one volume of the files" docker-compose.yml "$tests/compose-file.bats" \
+  $'\n  files:' $'\n  files:\n    name: ilp_files'
+breaks "the server keeps the files outside its volume" docker-compose.yml "$tests/compose-file.bats" \
+  '      SPRING_PROFILES_ACTIVE: local,json-logs' $'      SPRING_PROFILES_ACTIVE: local,json-logs\n      ILP_STORAGE_FOLDER: /tmp/ilp-files'
+breaks "the database keeps the data outside its volume" docker-compose.yml "$tests/compose-file.bats" \
+  '      POSTGRES_PASSWORD:' $'      PGDATA: /var/lib/postgresql/local-data\n      POSTGRES_PASSWORD:'
+breaks "the server has another usual port" docker-compose.yml "$tests/compose-file.bats" \
+  'ILP_SERVER_PORT:-8080' 'ILP_SERVER_PORT:-9080'
+breaks "an empty port is not replaced by the usual one" docker-compose.yml "$tests/compose-file.bats" \
+  '${ILP_SERVER_PORT:-' '${ILP_SERVER_PORT-'
+breaks "an empty image is not replaced by the usual one" docker-compose.yml "$tests/compose-file.bats" \
+  '${ILP_SERVER_IMAGE:-' '${ILP_SERVER_IMAGE-'
+breaks "an empty choice of the examples is not replaced by the usual one" docker-compose.yml "$tests/compose-file.bats" \
+  '${ILP_LIQUIBASE_CONTEXTS:-' '${ILP_LIQUIBASE_CONTEXTS-'
+breaks "the image of the database is read as text" checks.yml "$tests/workflow.bats" \
+  $'docker compose --file docker-compose.yml --env-file .env.example config --format json | jq -r \'.services.database.image // empty\'' $'sed -n \'s/^ *image: \\(postgres[^ ]*\\)$/\\1/p\' docker-compose.yml'
+breaks "a passed step without its report counts" RunSummary.java "$tests/run-summary.bats" \
+  '&& NO_REPORT.equals(result)' '&& false'
+breaks "a report without tests counts" RunSummary.java "$tests/run-summary.bats" \
+  'if (all == 0) {' 'if (false) {'
+breaks "a report without mutants counts" RunSummary.java "$tests/run-summary.bats" \
+  'all == 0 ? NO_REPORT :' 'false ? NO_REPORT :'
+breaks "the summary does not ask how the step of the tests ended" RunSummary.java "$tests/run-summary.bats" \
+  'required("TESTS",' 'required("NOBODY",'
+breaks "the summary does not ask how the step of the tests with a real database ended" RunSummary.java "$tests/run-summary.bats" \
+  'required("INTEGRATION_TESTS",' 'required("NOBODY",'
+breaks "the summary does not ask how the step of the coverage ended" RunSummary.java "$tests/run-summary.bats" \
+  'required("COVERAGE",' 'required("NOBODY",'
+breaks "the summary does not ask how the step of the mutants ended" RunSummary.java "$tests/run-summary.bats" \
+  'required("MUTATION",' 'required("NOBODY",'
+breaks "the summary does not ask how the step of the tests with fake commands ended" RunSummary.java "$tests/run-summary.bats" \
+  'required("FAKE_COMMANDS",' 'required("NOBODY",'
+breaks "the summary does not ask how the step of the tests with a fake registry ended" RunSummary.java "$tests/run-summary.bats" \
+  'required("FAKE_REGISTRY",' 'required("NOBODY",'
+breaks "the summary does not ask how the step of the tests of the rules ended" RunSummary.java "$tests/run-summary.bats" \
+  'required("RUN_RULES",' 'required("NOBODY",'
+breaks "the summary misses the lost number of the libraries" RunSummary.java "$tests/run-summary.bats" \
+  'required("TRIVY", number(' 'required("NOBODY", number('
+breaks "the summary misses the lost number of the vulnerabilities" RunSummary.java "$tests/run-summary.bats" \
+  'required("TRIVY", vulnerabilities(' 'required("NOBODY", vulnerabilities('
+breaks "the summary misses the lost number of the broken copies" RunSummary.java "$tests/run-summary.bats" \
+  'lost("BROKEN_COPIES", "COPIES")' 'false'
+breaks "the summary misses the lost number of the caught copies" RunSummary.java "$tests/run-summary.bats" \
+  'lost("BROKEN_COPIES", "CAUGHT")' 'false'
+breaks "the summary misses the lost number of the unchecked copies" RunSummary.java "$tests/run-summary.bats" \
+  'lost("BROKEN_COPIES", "UNCHECKED")' 'false'
+breaks "the summary misses the lost part of the copies" RunSummary.java "$tests/run-summary.bats" \
+  'lost("BROKEN_COPIES", "PART")' 'false'
+breaks "the summary misses the lost answer whether the image was there" RunSummary.java "$tests/run-summary.bats" \
+  'lost("PUBLISH", "FOUND")' 'false'
+breaks "the summary calls an image that was there already a new one" RunSummary.java "$tests/run-summary.bats" \
+  '&& lost("PUBLISH", "AGAIN")' '&& false'
+breaks "a volume lies in the memory of the computer" docker-compose.yml "$tests/compose-file.bats" \
+  $'\nvolumes:\n  database:' $'\nvolumes:\n  database:\n    driver_opts: {type: tmpfs, device: tmpfs}'
+breaks "a sign before the deployment number is passed over" deploy.sh "$tests/deploy.bats" \
+  '\\Adep-' 'dep-'
+breaks "a sign before the overall health is passed over" deploy.sh "$tests/deploy.bats" \
+  '\\A[A-Z_]' '[A-Z_]'
+breaks "the names stand without the lost number of the vulnerabilities" RunSummary.java "$tests/run-summary.bats" \
+  'NO_REPORT.equals(critical) || names' 'names'
+breaks "the log does not say which image is tried" local-environment.sh "$tests/local-environment.bats" \
+  'echo "The image of the server: ' ': "The image of the server: '
 # The end of the list.
 
 wait

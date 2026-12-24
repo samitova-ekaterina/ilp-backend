@@ -28,17 +28,20 @@ public class RunSummary {
                     case "changes" -> List.of(new Row("Changed files", changes()));
                     case "style" -> List.of(new Row("Code format: Spotless", outcome("FORMAT")));
                     case "tests" -> List.of(
-                            new Row("Fast tests", tests(Path.of("build/test-results/test"))),
-                            new Row("Tests with a real PostgreSQL", tests(Path.of("build/test-results/integrationTest"))),
-                            new Row("Coverage of lines", coverage(Path.of("build/reports/jacoco"))),
+                            new Row("Fast tests", required("TESTS", tests(Path.of("build/test-results/test")))),
+                            new Row(
+                                    "Tests with a real PostgreSQL",
+                                    required("INTEGRATION_TESTS", tests(Path.of("build/test-results/integrationTest")))),
+                            new Row("Coverage of lines", required("COVERAGE", coverage(Path.of("build/reports/jacoco")))),
                             new Row("Code analysis: SonarQube Cloud", analysis()),
                             new Row("New issues in the pull request: SonarQube Cloud", newIssues()));
                     case "mutation" -> List.of(new Row(
-                            "Mutants detected by the tests", mutants(Path.of("build/reports/pitest/mutations.xml"))));
+                            "Mutants detected by the tests",
+                            required("MUTATION", mutants(Path.of("build/reports/pitest/mutations.xml")))));
                     case "libraries" -> List.of(
                             new Row("Licences of the libraries", outcome("LICENCES")),
-                            new Row("Libraries read by Trivy", number("LIBRARIES")),
-                            new Row("Critical vulnerabilities", vulnerabilities()));
+                            new Row("Libraries read by Trivy", required("TRIVY", number("LIBRARIES"))),
+                            new Row("Critical vulnerabilities", required("TRIVY", vulnerabilities())));
                     case "image" -> List.of(
                             new Row("Image build", imageBuild()),
                             new Row("Start of the image without settings", outcome("START")));
@@ -57,11 +60,11 @@ public class RunSummary {
                     case "pipeline-steps" -> List.of(
                             new Row(
                                     "Tests of the steps with fake docker, git and curl commands",
-                                    tests(Path.of("build/pipeline-tests/fake-commands"))),
-                            new Row("Tests with the real docker buildx and a fake registry", lookupTests()),
+                                    required("FAKE_COMMANDS", tests(Path.of("build/pipeline-tests/fake-commands")))),
+                            new Row("Tests with the real docker buildx and a fake registry", required("FAKE_REGISTRY", lookupTests())),
                             new Row(
                                     "Tests of the jobs to run, of All checks, of the vulnerabilities, of the summary, of the parts and of the Compose file",
-                                    tests(Path.of("build/pipeline-tests/run-rules"))),
+                                    required("RUN_RULES", tests(Path.of("build/pipeline-tests/run-rules")))),
                             new Row("Broken copies of the steps caught by the tests", caught()));
                     default -> throw new IllegalArgumentException(
                             "Unknown part of the summary: changes, style, tests, mutation, libraries, image, "
@@ -138,7 +141,7 @@ public class RunSummary {
     private static String vulnerabilities() {
         String names = System.getenv("VULNERABILITIES");
         String critical = number("CRITICAL");
-        return names == null || names.isBlank() ? critical : critical + ": " + names;
+        return NO_REPORT.equals(critical) || names == null || names.isBlank() ? critical : critical + ": " + names;
     }
 
     private static String imageBuild() {
@@ -184,6 +187,11 @@ public class RunSummary {
         return SUCCESS.equals(System.getenv(step)) && (value == null || value.isBlank());
     }
 
+    /** A step that has passed leaves its report, and a report without a single result is not one. */
+    private static String required(String step, String result) {
+        return SUCCESS.equals(System.getenv(step)) && NO_REPORT.equals(result) ? NO_RESULT : result;
+    }
+
     /** A check that has passed writes all its results. */
     private static String passedOnlyWithResult() {
         return SUCCESS.equals(System.getenv("CHECK")) ? NO_RESULT : outcome("CHECK");
@@ -194,7 +202,10 @@ public class RunSummary {
         if (!SUCCESS.equals(System.getenv("PUBLISH"))) {
             return notPublished();
         }
-        if (lost("PUBLISH", "ADDRESS")) {
+        // The answer of the lookup says whether the step had to write that the image was there already.
+        if (lost("PUBLISH", "ADDRESS")
+                || lost("PUBLISH", "FOUND")
+                || ("true".equals(System.getenv("FOUND")) && lost("PUBLISH", "AGAIN"))) {
             return NO_RESULT;
         }
         String address = "`" + System.getenv("ADDRESS") + "`";
@@ -322,6 +333,12 @@ public class RunSummary {
      * or whose tests did not run to the end, is not checked: it fails the job too, and the row says how many there are.
      */
     private static String caught() {
+        if (lost("BROKEN_COPIES", "COPIES")
+                || lost("BROKEN_COPIES", "CAUGHT")
+                || lost("BROKEN_COPIES", "UNCHECKED")
+                || lost("BROKEN_COPIES", "PART")) {
+            return NO_RESULT;
+        }
         String copies = System.getenv("COPIES");
         String caught = System.getenv("CAUGHT");
         if (copies == null || copies.isBlank() || caught == null || caught.isBlank()) {
@@ -376,6 +393,9 @@ public class RunSummary {
                     }
                 }
             }
+        }
+        if (all == 0) {
+            return NO_REPORT;
         }
         return (all - failed - skipped) + " passed, " + failed + " failed, " + skipped + " skipped";
     }
@@ -435,7 +455,7 @@ public class RunSummary {
                 }
             }
         }
-        return detected + " of " + all;
+        return all == 0 ? NO_REPORT : detected + " of " + all;
     }
 
     private static XMLStreamReader reader(InputStream input) throws XMLStreamException {

@@ -149,11 +149,13 @@ jobs:
           key: gradle-${{ github.job }}-${{ hashFiles('build.gradle', 'settings.gradle', 'gradle/wrapper/gradle-wrapper.properties') }}
           restore-keys: gradle-${{ github.job }}-
       - name: Run the fast tests
+        id: tests
         run: ./gradlew test
       - name: Take the image of PostgreSQL
         # The name stands in the tests; an image that is already on the machine is not downloaded by them again.
         run: sed -n 's/.*"\(postgres:[^"]*\)".*/\1/p' src/test/java/io/github/samitovaekaterina/ilp/TestDatabase.java | xargs bash .github/scripts/pull-images.sh
       - name: Run the tests with a real PostgreSQL
+        id: integration-tests
         # The application writes its log in the same JSON format as on the hosting platform. Ryuk, a helper of Testcontainers from
         # Docker Hub, removes the containers after the tests; here the whole machine is removed after the job.
         env:
@@ -161,6 +163,7 @@ jobs:
           TESTCONTAINERS_RYUK_DISABLED: 'true'
         run: ./gradlew integrationTest
       - name: Check that the coverage is not below the threshold
+        id: coverage
         # The tests have just run in the two steps above; their data is reused, they are not started again.
         run: ./gradlew jacocoTestReport jacocoTestCoverageVerification -x test -x integrationTest
       - name: Analyse the code with SonarQube Cloud
@@ -193,6 +196,9 @@ jobs:
         # bash with pipefail: tee must not hide a failure of the script
         shell: bash
         env:
+          TESTS: ${{ steps.tests.outcome }}
+          INTEGRATION_TESTS: ${{ steps.integration-tests.outcome }}
+          COVERAGE: ${{ steps.coverage.outcome }}
           ANALYSIS: ${{ steps.analysis.outcome }}
           NEW_ISSUES: ${{ steps.new-issues.outcome }}
           ISSUES: ${{ steps.new-issues.outputs.issues }}
@@ -221,6 +227,7 @@ jobs:
           key: gradle-${{ github.job }}-${{ hashFiles('build.gradle', 'settings.gradle', 'gradle/wrapper/gradle-wrapper.properties') }}
           restore-keys: gradle-${{ github.job }}-
       - name: Run the mutation tests
+        id: mutation
         run: ./gradlew pitest
       - name: Save the mutation report
         if: always()
@@ -232,6 +239,8 @@ jobs:
         if: always()
         # bash with pipefail: tee must not hide a failure of the script
         shell: bash
+        env:
+          MUTATION: ${{ steps.mutation.outcome }}
         run: java .github/scripts/RunSummary.java mutation | tee -a "$GITHUB_STEP_SUMMARY"
 
   libraries:
@@ -282,6 +291,7 @@ jobs:
         shell: bash
         env:
           LICENCES: ${{ steps.licences.outcome }}
+          TRIVY: ${{ steps.trivy.outcome }}
           LIBRARIES: ${{ steps.trivy.outputs.libraries }}
           CRITICAL: ${{ steps.trivy.outputs.critical }}
           VULNERABILITIES: ${{ steps.trivy.outputs.names }}
@@ -380,7 +390,7 @@ jobs:
       - name: Take the images that the Dockerfile and the Compose file start from
         run: |
           sed -nE 's/^[[:space:]]*FROM[[:space:]]+([^[:space:]]+).*/\1/Ip' Dockerfile | sort -u | xargs bash .github/scripts/pull-images.sh
-          sed -nE 's/^[[:space:]]*image:[[:space:]]+([^$[:space:]]+)[[:space:]]*$/\1/p' docker-compose.yml | sort -u | xargs bash .github/scripts/pull-images.sh
+          docker compose --file docker-compose.yml --env-file .env.example config --format json | jq -r '.services.database.image // empty' | xargs bash .github/scripts/pull-images.sh
       - name: Build the image of the server
         id: build
         # The image of this commit, not the one that the Compose file takes from the registry when nothing is set.
@@ -505,6 +515,10 @@ jobs:
         # bash with pipefail: tee must not hide a failure of the script
         shell: bash
         env:
+          FAKE_COMMANDS: ${{ steps.fake-commands.outcome }}
+          FAKE_REGISTRY: ${{ steps.fake-registry.outcome }}
+          RUN_RULES: ${{ steps.run-rules.outcome }}
+          BROKEN_COPIES: ${{ steps.broken-copies.outcome }}
           COPIES: ${{ steps.broken-copies.outputs.copies }}
           CAUGHT: ${{ steps.broken-copies.outputs.caught }}
           UNCHECKED: ${{ steps.broken-copies.outputs.unchecked }}
@@ -592,6 +606,7 @@ jobs:
           VERSION_NAME: ${{ steps.version-name.outcome }}
           LOOKUP: ${{ steps.lookup.outcome }}
           TAKE: ${{ steps.take.outcome }}
+          FOUND: ${{ steps.lookup.outputs.found }}
           PUBLISH: ${{ steps.publish.outcome }}
           ATTEMPT: ${{ steps.publish.outputs.attempt }}
           ADDRESS: ${{ steps.publish.outputs.address }}

@@ -3,6 +3,10 @@
 set -eu
 
 dir="${FAKE_DOCKER:?the tests set FAKE_DOCKER}"
+# Reading a Compose file asks nobody, so the real docker does it.
+if [[ "$1" = compose && "$*" = *" config --format json" ]]; then
+  PATH="${PATH//"$dir/bin:"/}" exec docker "$@"
+fi
 echo "$*" >> "$dir/calls"
 # A file <name>.code sets the exit code of a command; without it the command succeeds.
 code_of() { if [[ -f "$dir/$1.code" ]]; then cat "$dir/$1.code"; else echo 0; fi; }
@@ -47,13 +51,13 @@ case "$*" in
     fi
     echo "$3"
     ;;
-  "compose up "* | "compose down "*)
+  "compose --file docker-compose.yml up "* | "compose --file docker-compose.yml down "*)
     # What the set would get: a test compares the passwords without printing them.
-    env | grep -E '^(ILP_DB_ADMIN_PASSWORD|LIQUIBASE_COMMAND_PASSWORD|ILP_APP_PASSWORD|ILP_SERVER_IMAGE|ILP_SERVER_PORT|COMPOSE_PROJECT_NAME)=' | sort > "$dir/compose-$2.env"
-    exit "$(code_of "compose-$2")"
+    env | grep -E '^(ILP_DB_ADMIN_PASSWORD|LIQUIBASE_COMMAND_PASSWORD|ILP_APP_PASSWORD|ILP_SERVER_IMAGE|ILP_SERVER_PORT|COMPOSE_PROJECT_NAME|COMPOSE_DISABLE_ENV_FILE|COMPOSE_ENV_FILES)=' | sort > "$dir/compose-$4.env"
+    exit "$(code_of "compose-$4")"
     ;;
-  "compose ps "* | "compose logs "*)
-    echo "The $2 of the services (fake)"
+  "compose --file docker-compose.yml ps "* | "compose --file docker-compose.yml logs "*)
+    echo "The $4 of the services (fake)"
     ;;
   "tag "*)
     exit "$(code_of tag)"

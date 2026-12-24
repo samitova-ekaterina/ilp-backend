@@ -122,6 +122,29 @@ ENCODED="ghcr.io%2Fsamitova-ekaterina%2Filp-backend%40sha256%3A$(printf 'a%.0s' 
   assert_equal "$(pauses)" 1
 }
 
+@test "a commit, a status or a deployment number that only Bash would read as the right one is not taken for it" {
+  local sign before after
+  for sign in 'x\u0000' 'x\n' '\u0000x' '\nx'; do
+    # The letter x marks the text itself: the sign stands after it or before it.
+    before=${sign%x*}
+    after=${sign##*x}
+    : > "$GITHUB_OUTPUT"
+    : > "$FAKE_DOCKER/curl-calls"
+    echo 1000 > "$FAKE_DOCKER/clock"
+    render_says 0 "{\"deploy\":{\"id\":\"${before}dep-test1$after\"}}"
+    service_says info 1 "$(info_naming "$before$COMMIT$after")"
+    service_says info 2 "$(info_naming "$before$COMMIT$after")"
+    service_says info 3 "$(info_naming "$COMMIT")"
+    service_says readiness 1 "{\"status\":\"${before}UP$after\"}"
+    service_says readiness 2 '{"status":"UP"}'
+    service_says health 1 "{\"status\":\"${before}UP$after\"}"
+    run bash "$DEPLOY"
+    assert_success
+    assert_equal "$(curl_calls '^POST ')" 1
+    assert_equal "$(step_output)" $'deploy=requested\nwaited=60\nhealth=unknown'
+  done
+}
+
 @test "a server that names the chosen commit with an HTTP error is asked to deploy, not taken for running it" {
   service_says info 1 "$(info_naming "$GITHUB_SHA")" 503
   service_says info 2 "$(info_naming "$GITHUB_SHA")"

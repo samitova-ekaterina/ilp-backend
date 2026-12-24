@@ -21,16 +21,22 @@ done
 # A name for this run alone: the last step erases the data, and neither the data of a developer nor another run may lie under it.
 COMPOSE_PROJECT_NAME="ilp-check-$(openssl rand -hex 6)"
 export COMPOSE_PROJECT_NAME
+# Always this Compose file: a variable of the computer could name another one, and the last step would erase its data. The file .env of a
+# developer is not read: the check tries the image and the examples that its caller sets.
+export COMPOSE_DISABLE_ENV_FILE=true
+unset COMPOSE_ENV_FILES
+set_of_services() { docker compose --file docker-compose.yml "$@"; }
+echo "The image of the server: ${ILP_SERVER_IMAGE:-the one that docker-compose.yml names}."
 
 # finish: shows the logs after a failure of the check and removes the set with its data, however the script ends.
 finish() {
   local status=$?
   trap - EXIT
   if [[ "$status" -ne 0 ]]; then
-    docker compose ps --all || true
-    docker compose logs --no-color || true
+    set_of_services ps --all || true
+    set_of_services logs --no-color || true
   fi
-  if docker compose down --volumes; then
+  if set_of_services down --volumes; then
     echo "removed=true" >> "$GITHUB_OUTPUT"
   else
     echo "The removal of the set $COMPOSE_PROJECT_NAME is not confirmed."
@@ -73,7 +79,7 @@ done
 
 trap finish EXIT
 # Without a download: an image that is missing on the machine must not be replaced by one from the registry.
-if ! docker compose up --detach --pull never; then
+if ! set_of_services up --detach --pull never; then
   echo "The database and the server did not start."
   exit 1
 fi

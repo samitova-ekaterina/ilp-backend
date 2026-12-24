@@ -50,6 +50,24 @@ results() {
   assert_failure
 }
 
+@test "each job counts: one that is not green fails a full run, one that is not skipped fails a run of .md files" {
+  local job result
+  for job in style build tests mutation libraries image local-environment pipeline-steps; do
+    for result in failure cancelled skipped; do
+      results false success success "$job" "$result"
+      run bash "$ALL_CHECKS"
+      assert_failure
+      assert_line "The rule is not met."
+    done
+    for result in success failure cancelled; do
+      results true success skipped "$job" "$result"
+      run bash "$ALL_CHECKS"
+      assert_failure
+      assert_line "The rule is not met."
+    done
+  done
+}
+
 @test "only .md files changed and every other job skipped: the check passes" {
   results true success skipped
   run bash "$ALL_CHECKS"

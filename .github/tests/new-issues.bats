@@ -235,13 +235,36 @@ issue() { jq -n -c --arg message "$1" '{severity: "MAJOR", rule: "java:S106", co
   assert_line "SonarQube Cloud did not give the list of the issues."
 }
 
-@test "a number or a pull request with a zero byte in it fails the check" {
-  printf '{"component":{"measures":[{"metric":"new_violations","periods":[{"value":"0\0"}]}],"pullRequest":"7"}}' > "$FAKE_DOCKER/sonar-measures"
+@test "a zero byte in the project, the pull request, the number or the list fails the check; without it the same answer passes" {
+  local place text
+  # The format of printf: the place of the zero byte is empty in the right answer.
+  text='{"component":{"key":"the_%bproject","measures":[{"metric":"new_violations","periods":[{"value":"0%b"}]}],"pullRequest":"%b7"}}'
+  # shellcheck disable=SC2059 # the text is the format
+  answer() { printf "$text" "$@" > "$FAKE_DOCKER/sonar-measures"; }
+  answer '' '' ''
+  run bash "$NEW_ISSUES"
+  assert_success
+  for place in 1 2 3; do
+    case "$place" in 1) answer '\0' '' '' ;; 2) answer '' '\0' '' ;; 3) answer '' '' '\0' ;; esac
+    run bash "$NEW_ISSUES"
+    assert_failure
+  done
+  answer '' '' ''
+  printf '{"total":0,"paging":{"total":0},"issues":[\0]}' > "$FAKE_DOCKER/sonar-issues"
   run bash "$NEW_ISSUES"
   assert_failure
-  printf '{"component":{"measures":[{"metric":"new_violations","periods":[{"value":"0"}]}],"pullRequest":"\0007"}}' > "$FAKE_DOCKER/sonar-measures"
-  run bash "$NEW_ISSUES"
-  assert_failure
+  assert_line "SonarQube Cloud did not give the list of the issues."
+}
+
+@test "the service answers about another project or names none: the check fails" {
+  local component
+  for component in '"key":"other_project",' ''; do
+    echo "{\"component\":{$component\"measures\":[{\"metric\":\"new_violations\",\"periods\":[{\"value\":\"0\"}]}],\"pullRequest\":\"7\"}}" > "$FAKE_DOCKER/sonar-measures"
+    run bash "$NEW_ISSUES"
+    assert_failure
+    assert_output "SonarQube Cloud did not show the pull request 7; whether it has new issues is not known."
+    assert_equal "$(step_output)" ""
+  done
 }
 
 @test "two JSON objects in one answer fail the check" {

@@ -16,10 +16,10 @@ setup() {
 teardown() { check_fake_commands; }
 
 TWO='[{"code":"en","name":"English"},{"code":"ru","name":"Russian"}]'
-UP='compose up --detach --pull never'
-DOWN='compose down --volumes'
-LOGS='compose ps --all
-compose logs --no-color'
+UP='compose --file docker-compose.yml up --detach --pull never'
+DOWN='compose --file docker-compose.yml down --volumes'
+LOGS='compose --file docker-compose.yml ps --all
+compose --file docker-compose.yml logs --no-color'
 
 # passwords: the three passwords that the set got at its last start, <name>=<value>.
 passwords() { grep -E '^(ILP_DB_ADMIN_PASSWORD|LIQUIBASE_COMMAND_PASSWORD|ILP_APP_PASSWORD)=' "$FAKE_DOCKER/compose-up.env"; }
@@ -35,6 +35,7 @@ all_calls() { cat "$FAKE_DOCKER/calls"; }
   service_says health 3 '{"status":"UP"}'
   run bash "$LOCAL_ENVIRONMENT"
   assert_success
+  assert_line "The image of the server: ilp-backend:local-check."
   assert_line "The server is healthy after 6 s."
   assert_line "/api/v1/languages names 2 languages."
   assert_equal "$(all_calls)" "$UP"$'\n'"$DOWN"
@@ -92,6 +93,27 @@ all_calls() { cat "$FAKE_DOCKER/calls"; }
   assert_success
   assert_regex "$(name_at up)" '^ilp-check-[0-9a-f]{12}$'
   assert_equal "$(name_at down)" "$(name_at up)"
+}
+
+@test "without an image of the caller the log says that the one of the Compose file is tried" {
+  unset ILP_SERVER_IMAGE
+  run bash "$LOCAL_ENVIRONMENT"
+  assert_success
+  assert_line "The image of the server: the one that docker-compose.yml names."
+}
+
+@test "neither another Compose file nor another file of settings is used, also after a failed start" {
+  local code
+  export COMPOSE_FILE=other.yml COMPOSE_ENV_FILES=other.env COMPOSE_DISABLE_ENV_FILE=false
+  for code in 0 1; do
+    echo "$code" > "$FAKE_DOCKER/compose-up.code"
+    : > "$FAKE_DOCKER/calls"
+    run bash "$LOCAL_ENVIRONMENT"
+    assert_equal "$status" "$code"
+    # Every call names the file itself, and that is stronger than the variable.
+    assert_equal "$(grep -c -v '^compose --file docker-compose.yml ' "$FAKE_DOCKER/calls")" 0
+    assert_equal "$(sed -n '/^COMPOSE_\(DISABLE\|ENV\)/p' "$FAKE_DOCKER/compose-up.env" "$FAKE_DOCKER/compose-down.env")" $'COMPOSE_DISABLE_ENV_FILE=true\nCOMPOSE_DISABLE_ENV_FILE=true'
+  done
 }
 
 @test "another port is asked when it is set" {

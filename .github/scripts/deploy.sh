@@ -31,11 +31,13 @@ json_of() {
   printf '%s' "$body"
 }
 
-# commit_of_service <seconds>: the commit that /actuator/info names, or nothing when the server gives no clear answer.
-commit_of_service() {
+# A text of an answer is judged inside jq: Bash would drop a zero byte written as \u0000 and a line break at the end of the text.
+
+# names_commit <seconds>: succeeds when /actuator/info names the chosen commit; no clear answer is a no.
+names_commit() {
   local body
-  body=$(json_of /actuator/info "$1" 200) || return 0
-  jq -r '.build | objects | .commit | strings' <<< "$body"
+  body=$(json_of /actuator/info "$1" 200) || return 1
+  jq -e --arg commit "$commit" '.build | objects | .commit == $commit' <<< "$body" > /dev/null
 }
 
 # seconds_left: how long the next question may take, 20 seconds at most and no more than the time left; fails when none is left.
@@ -49,10 +51,10 @@ seconds_left() {
 ready() {
   local seconds body
   seconds=$(seconds_left) || return 1
-  [[ "$(commit_of_service "$seconds")" = "$commit" ]] || return 1
+  names_commit "$seconds" || return 1
   seconds=$(seconds_left) || return 1
   body=$(json_of /actuator/health/readiness "$seconds" 200) || return 1
-  [[ "$(jq -r '.status | strings' <<< "$body")" = UP ]]
+  jq -e '.status == "UP"' <<< "$body" > /dev/null
 }
 
 if [[ ! "$commit" =~ ^[0-9a-f]{40}$ || ! "$address" =~ ^"$IMAGE"@sha256:[0-9a-f]{64}$ ]]; then
@@ -60,7 +62,7 @@ if [[ ! "$commit" =~ ^[0-9a-f]{40}$ || ! "$address" =~ ^"$IMAGE"@sha256:[0-9a-f]
   exit 1
 fi
 # A rerun, or a late run of an older commit, finds the service on the chosen commit already: Render is not asked again.
-if [[ "$(commit_of_service "$ask_seconds")" = "$commit" ]]; then
+if names_commit "$ask_seconds"; then
   echo "The service already runs the commit $commit; Render is not asked to deploy it again."
   echo "deploy=already" >> "$GITHUB_OUTPUT"
 else
@@ -83,10 +85,7 @@ else
   # Only a number of the form that Render gives, from an answer that is one JSON object, goes to the log and the summary.
   id=""
   if one_object <<< "$answer"; then
-    id=$(jq -r '.deploy | objects | .id | strings' <<< "$answer")
-  fi
-  if [[ ! "$id" =~ ^dep-[a-z0-9]+$ ]]; then
-    id=""
+    id=$(jq -r '.deploy | objects | .id | strings | select(test("\\Adep-[a-z0-9]+\\z"))' <<< "$answer")
   fi
   echo "Render accepted the deployment of $address${id:+ as $id}."
   echo "deploy=requested" >> "$GITHUB_OUTPUT"
@@ -118,10 +117,7 @@ echo "waited=$waited" >> "$GITHUB_OUTPUT"
 # The overall health is reported, not judged (from step 4 on it holds the file storage); its answer 503 with DOWN counts too.
 health=""
 if body=$(json_of /actuator/health "$ask_seconds" "200 503"); then
-  health=$(jq -r '.status | strings' <<< "$body")
-fi
-if [[ ! "$health" =~ ^[A-Z_]+$ ]]; then
-  health=""
+  health=$(jq -r '.status | strings | select(test("\\A[A-Z_]+\\z"))' <<< "$body")
 fi
 echo "The overall health of the server: ${health:-not read}."
 echo "health=${health:-unknown}" >> "$GITHUB_OUTPUT"

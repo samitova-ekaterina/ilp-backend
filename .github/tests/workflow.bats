@@ -181,6 +181,9 @@ TEXT
         if: always()
         shell: bash
         env:
+          TESTS: ${{ steps.tests.outcome }}
+          INTEGRATION_TESTS: ${{ steps.integration-tests.outcome }}
+          COVERAGE: ${{ steps.coverage.outcome }}
           ANALYSIS: ${{ steps.analysis.outcome }}
           NEW_ISSUES: ${{ steps.new-issues.outcome }}
           ISSUES: ${{ steps.new-issues.outputs.issues }}
@@ -194,6 +197,7 @@ TEXT
         shell: bash
         env:
           LICENCES: ${{ steps.licences.outcome }}
+          TRIVY: ${{ steps.trivy.outcome }}
           LIBRARIES: ${{ steps.trivy.outputs.libraries }}
           CRITICAL: ${{ steps.trivy.outputs.critical }}
           VULNERABILITIES: ${{ steps.trivy.outputs.names }}
@@ -237,7 +241,7 @@ TEXT
   : > "$FAKE_DOCKER/calls"
   run bash -e -c "$(images_step local-environment)"
   assert_success
-  assert_equal "$(cat "$FAKE_DOCKER/calls")" "$(printf 'pull --quiet %s\n' $(grep -o -E 'eclipse-temurin:[^ ]+' Dockerfile | sort -u) $(grep -o -E 'postgres:.+' docker-compose.yml))"
+  assert_equal "$(cat "$FAKE_DOCKER/calls")" "$(printf 'pull --quiet %s\n' $(grep -o -E 'eclipse-temurin:[^ ]+' Dockerfile | sort -u) "$(grep -o -E 'postgres:[^"]+' src/test/java/io/github/samitovaekaterina/ilp/TestDatabase.java)")"
 }
 
 @test "a job stops when both registries refuse its image, or when no image is found" {
@@ -263,10 +267,23 @@ TEXT
   done
   # A Compose file in which no image is found is not hidden by a Dockerfile in which one is.
   echo 'FROM a:1' > Dockerfile
-  echo '    image: ${ILP_SERVER_IMAGE:-a:1}' > docker-compose.yml
+  printf 'services:\n  server:\n    image: a:1\n' > docker-compose.yml
+  touch .env.example
   run bash -e -c "$(images_step local-environment)"
   assert_failure
   assert_output --partial "No image is named"
+}
+
+@test "the image of the database is found in every form in which YAML writes it" {
+  local command form
+  command=$(images_step local-environment | tail -n 1 | sed 's/ bash .*/ echo/')
+  cd "$BATS_TEST_TMPDIR" || return 1
+  touch .env.example
+  for form in 'b:2' '"b:2"' "'b:2'" 'b:2 # a comment'; do
+    printf 'services:\n  database:\n    image: %s\n  server:\n    image: a:1\n' "$form" > docker-compose.yml
+    run bash -e -c "$command"
+    assert_output "b:2"
+  done
 }
 
 @test "the step of the Dockerfile finds every form of FROM" {
@@ -281,6 +298,7 @@ TEXT
 @test "Ryuk is off in the step that runs the tests with a real PostgreSQL" {
   assert_equal "$(step_text tests 'Run the tests with a real PostgreSQL')" "$(cat << 'TEXT'
       - name: Run the tests with a real PostgreSQL
+        id: integration-tests
         env:
           SPRING_PROFILES_ACTIVE: json-logs
           TESTCONTAINERS_RYUK_DISABLED: 'true'

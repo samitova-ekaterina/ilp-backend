@@ -32,7 +32,8 @@ json_of() {
 
 # The list of the issues is empty also for a pull request that the service does not know, so the pull request is asked about first.
 if ! measures=$(json_of "/api/measures/component?component=$PROJECT&pullRequest=$PULL_REQUEST&metricKeys=new_violations") \
-  || ! jq -e --arg number "$PULL_REQUEST" '.component | objects | .pullRequest == $number' <<< "$measures" > /dev/null; then
+  || ! jq -e --arg number "$PULL_REQUEST" --arg project "$PROJECT" \
+    '.component | objects | .pullRequest == $number and .key == $project' <<< "$measures" > /dev/null; then
   echo "SonarQube Cloud did not show the pull request $PULL_REQUEST; whether it has new issues is not known."
   exit 1
 fi
