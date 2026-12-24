@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # A fake curl command for the tests of the scripts: it plays Render and the server for the deploy step, SonarQube Cloud for the
-# new issues, and GitHub and the storage of the logs for the logs of a run, from the folder $FAKE_DOCKER, and logs every call with its method and address.
+# new issues, GitHub and the storage of the logs for the logs of a run, and Teams for the message about it, from the folder $FAKE_DOCKER, and logs every call with its method and address.
 set -eu
 
 dir="${FAKE_DOCKER:?the tests set FAKE_DOCKER}"
@@ -127,6 +127,7 @@ case "$method $url" in
     # Like the real GitHub: a log lies at another address, and without --location the answer is empty.
     if [[ "$name" = jobs/* && " $* " != *" --location "* ]]; then file=/dev/null; fi
     cat "$file" > "$output"
+    code_out "$(cat "$file.http" 2> /dev/null || echo 200)"
     ;;
   # The storage of the logs keeps every body it takes; the file storage.fails-from says from which request on it refuses, and
   # storage.code with which HTTP code; storage.takes holds how many seconds a request takes.
@@ -145,6 +146,18 @@ case "$method $url" in
     cat "$body" >> "$dir/storage"
     echo >> "$dir/storage"
     code_out 204
+    ;;
+  # Teams keeps the last message; the file teams.code holds the code of its answer, 000: no answer.
+  "POST https://teams.example.test/workflows/1?sp=%2Ftriggers&sig=secret-part")
+    code=$(cat "$dir/teams.code" 2> /dev/null || echo 200)
+    cat "$body" > "$dir/teams"
+    code_out "$code"
+    # The file teams.cut: the answer breaks off after its code.
+    if [[ -f "$dir/teams.cut" ]]; then exit 18; fi
+    if [[ "$code" = 000 ]]; then
+      if [[ " $* " = *" --show-error "* ]]; then echo "curl: (28) no answer from $url" >&2; fi
+      exit 28
+    fi
     ;;
   "GET ${SERVICE:-}/actuator/info") answer_from info '/actuator/info$' ;;
   "GET ${SERVICE:-}/actuator/health/readiness") answer_from readiness '/actuator/health/readiness$' ;;

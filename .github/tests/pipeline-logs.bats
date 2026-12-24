@@ -36,6 +36,9 @@ taken() {
   jq -c '{jobs: .}' <<< "$jobs" > "$FOLDER/jobs.json"
 }
 
+# job_of <job>: the lines of that job of the workflow.
+job_of() { sed -n "/^  $1:\$/,/^  [a-z-]*:\$/p" "$LOGS_WORKFLOW"; }
+
 # stored <jq filter>: what the storage got, all requests together.
 stored() { jq -s -r "$1" "$FAKE_DOCKER/storage"; }
 
@@ -313,7 +316,7 @@ stored() { jq -s -r "$1" "$FAKE_DOCKER/storage"; }
 
 @test "the time limit of the job holds the taking, the sending with a last try, and five minutes more" {
   local limit take send try
-  limit=$(sed -n 's/^    timeout-minutes: \([0-9][0-9]*\)$/\1/p' "$LOGS_WORKFLOW")
+  limit=$(job_of send | sed -n 's/^    timeout-minutes: \([0-9][0-9]*\)$/\1/p')
   take=$(sed -n 's/^take_seconds=\([0-9][0-9]*\)$/\1/p' "$TAKE_LOGS")
   send=$(sed -n 's/^send_seconds=\([0-9][0-9]*\)$/\1/p' "$SEND_LOGS")
   try=$(sed -n 's/^try_seconds=\([0-9][0-9]*\)$/\1/p' "$SEND_LOGS")
@@ -351,12 +354,15 @@ stored() { jq -s -r "$1" "$FAKE_DOCKER/storage"; }
   assert_equal "$(stored '.[].streams[].values[][1]')" two
 }
 
-@test "the key of the logs stands next to the scripts of develop only" {
+@test "the key of the logs and the address of Teams stand next to the scripts of develop only" {
   # The outline leaves out the settings of the actions, so this one is checked by itself.
-  run sed -n '/uses: actions\/checkout/,/^      - name: /p' "$LOGS_WORKFLOW"
-  assert_line '          persist-credentials: false'
-  refute_line --regexp '^ +(ref|repository|path): '
-  assert_equal "$(grep -c 'uses: ' "$LOGS_WORKFLOW")" 1
+  local job
+  for job in send write; do
+    run job_of "$job"
+    assert_line '          persist-credentials: false'
+    refute_line --regexp '^ +(ref|repository|path): '
+    assert_equal "$(grep -c 'uses: ' <<< "$output")" 1
+  done
 }
 
 @test "the workflow that sends the logs has the triggers, the rights, the conditions, the values and the commands of its outline" {

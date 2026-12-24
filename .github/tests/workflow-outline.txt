@@ -274,7 +274,7 @@ jobs:
         id: fake-commands
         run: |
           mkdir -p build/pipeline-tests/fake-commands
-          bats --print-output-on-failure --report-formatter junit --output build/pipeline-tests/fake-commands .github/tests/registry.bats .github/tests/find-image.bats .github/tests/publish-image.bats .github/tests/choose-image.bats .github/tests/deploy.bats .github/tests/move-develop-tag.bats .github/tests/new-issues.bats .github/tests/pull-images.bats .github/tests/pipeline-logs.bats .github/tests/workflow.bats
+          bats --print-output-on-failure --report-formatter junit --output build/pipeline-tests/fake-commands .github/tests/registry.bats .github/tests/find-image.bats .github/tests/publish-image.bats .github/tests/choose-image.bats .github/tests/deploy.bats .github/tests/move-develop-tag.bats .github/tests/new-issues.bats .github/tests/pull-images.bats .github/tests/pipeline-logs.bats .github/tests/teams-message.bats .github/tests/workflow.bats
       - name: Test the choice of the jobs with real git, the rule of All checks, the names of vulnerabilities, the summary and the parts of the broken copies
         id: run-rules
         if: ${{ !cancelled() }}

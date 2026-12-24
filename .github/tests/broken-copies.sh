@@ -81,7 +81,7 @@ try_copy() {
     CHANGED_FILES="$work/$number/changed-files.sh" ALL_CHECKS="$work/$number/all-checks.sh" \
     NEW_ISSUES="$work/$number/new-issues.sh" PULL_IMAGES="$work/$number/pull-images.sh" \
     CRITICAL_LIBRARIES="$work/$number/critical-libraries.sh" RUN_SUMMARY="$work/$number/RunSummary.java" \
-    TAKE_LOGS="$work/$number/take-logs.sh" SEND_LOGS="$work/$number/send-logs.sh" \
+    TAKE_LOGS="$work/$number/take-logs.sh" SEND_LOGS="$work/$number/send-logs.sh" WRITE_TO_TEAMS="$work/$number/write-to-teams.sh" \
     WORKFLOW="$work/$number/checks.yml" LOGS_WORKFLOW="$work/$number/send-logs.yml" \
     bats --formatter tap $files 2>&1) || true
   # Only the failures of the tests themselves count: a test file that could not be prepared or closed is not a catch.
@@ -405,19 +405,92 @@ breaks "an empty log is taken for a log" take-logs.sh "$tests/pipeline-logs.bats
 breaks "every job is said to have succeeded" send-logs.sh "$tests/pipeline-logs.bats" \
   'about: {job_name: $name, conclusion: $conclusion' 'about: {job_name: $name, conclusion: "success"'
 breaks "the scripts of the finished run stand next to the key" send-logs.yml "$tests/pipeline-logs.bats" \
-  '          persist-credentials: false' '          ref: ${{ github.event.workflow_run.head_sha }}'
+  $'next to the key.\n          persist-credentials: false' $'next to the key.\n          ref: ${{ github.event.workflow_run.head_sha }}'
+breaks "the script of the finished run stands next to the address of Teams" send-logs.yml "$tests/pipeline-logs.bats" \
+  $'as above.\n          persist-credentials: false' $'as above.\n          ref: ${{ github.event.workflow_run.head_sha }}'
 breaks "any branch may read the key of the logs" send-logs.yml "$tests/pipeline-logs.bats" \
-  '      name: logs' '      name: other'
+  $'      name: logs\n      deployment: false\n    env:' $'      name: other\n      deployment: false\n    env:'
+breaks "any branch may read the address of Teams" send-logs.yml "$tests/pipeline-logs.bats" \
+  $'      name: logs\n      deployment: false\n    steps:' $'      name: other\n      deployment: false\n    steps:'
 breaks "every run goes to one stream" send-logs.sh "$tests/pipeline-logs.bats" \
   'run: $run, attempt: $attempt}, values' 'attempt: $attempt}, values'
 breaks "the logs of a fork are sent" send-logs.yml "$tests/pipeline-logs.bats" \
-  'github.event.workflow_run.head_repository.full_name == github.repository' 'true'
+  $'into its log.\n    if: ${{ github.event.workflow_run.head_repository.full_name == github.repository' $'into its log.\n    if: ${{ true'
+breaks "a fork writes to Teams" send-logs.yml "$tests/pipeline-logs.bats" \
+  $'Write to Teams\n    if: ${{ github.event.workflow_run.head_repository.full_name == github.repository' $'Write to Teams\n    if: ${{ true'
 breaks "every step gets the key of the logs" send-logs.yml "$tests/pipeline-logs.bats" \
-  '      ATTEMPT: ${{ github.event.workflow_run.run_attempt }}' '      LOGS_KEY: ${{ secrets.GRAFANA_LOGS_KEY }}'
+  $'\n      ATTEMPT: ${{ github.event.workflow_run.run_attempt }}' $'\n      LOGS_KEY: ${{ secrets.GRAFANA_LOGS_KEY }}'
 breaks "every tag starts the checks" checks.yml "$tests/workflow.bats" \
   "    tags: ['v*']" "    tags: ['v*', '**']"
 breaks "a version tag starts no checks" checks.yml "$tests/workflow.bats" \
   "    tags: ['v*']" ''
+# The messages in Teams.
+breaks "a red run of a task branch gives no message" write-to-teams.sh "$tests/teams-message.bats" \
+  '"$main_branch" = false && "$red" = false' '"$main_branch" = false'
+breaks "every green run gives a message" write-to-teams.sh "$tests/teams-message.bats" \
+  '"$main_branch" = false && "$red" = false' 'false = true'
+breaks "a run that is out of time is not red" write-to-teams.sh "$tests/teams-message.bats" \
+  'failure | timed_out |' 'failure |'
+breaks "a run that could not start is not red" write-to-teams.sh "$tests/teams-message.bats" \
+  'timed_out | startup_failure' 'timed_out'
+breaks "a pull request from develop counts as a run of develop" write-to-teams.sh "$tests/teams-message.bats" \
+  '&& [[ "$EVENT" = push || "$EVENT" = workflow_dispatch ]]' ''
+breaks "a start by hand gives no message" write-to-teams.sh "$tests/teams-message.bats" \
+  '"$EVENT" = push || "$EVENT" = workflow_dispatch' '"$EVENT" = push'
+breaks "the runs of main give no message" write-to-teams.sh "$tests/teams-message.bats" \
+  '"$BRANCH" = develop || "$BRANCH" = main' '"$BRANCH" = develop'
+breaks "a missing address of Teams makes the step red" write-to-teams.sh "$tests/teams-message.bats" \
+  $'No message is sent."\n  exit 0' $'No message is sent."\n  exit 1'
+breaks "the messages go without HTTPS" write-to-teams.sh "$tests/teams-message.bats" \
+  '^https://[^[:space:]]+$' '^http'
+breaks "an unknown outcome of the deployment is called none" write-to-teams.sh "$tests/teams-message.bats" \
+  'else [null] end' 'else [{name: "Deploy to Render", conclusion: "skipped"}] end'
+breaks "a list of the jobs that cannot be read holds back the message" write-to-teams.sh "$tests/teams-message.bats" \
+  '"$work/jobs.json") || deployment=unknown' '"$work/jobs.json")'
+breaks "the outcome of another job is taken for the deployment" write-to-teams.sh "$tests/teams-message.bats" \
+  '.name == "Deploy to Render"' '.name != ""'
+breaks "the card holds the whole number of the commit" write-to-teams.sh "$tests/teams-message.bats" \
+  '${COMMIT:0:7}' '$COMMIT'
+breaks "the message is a simple text and not a card" write-to-teams.sh "$tests/teams-message.bats" \
+  'application/vnd.microsoft.card.adaptive' 'text/plain'
+breaks "a refusal of Teams counts as taken" write-to-teams.sh "$tests/teams-message.bats" \
+  '200 | 202)' '200 | 202 | 4?? | 5??)'
+breaks "the answer 202 of Teams counts as a refusal" write-to-teams.sh "$tests/teams-message.bats" \
+  '200 | 202)' '200)'
+breaks "the address of Teams gets into the log" write-to-teams.sh "$tests/teams-message.bats" \
+  '--globoff --silent --max-time 30' '--globoff --silent --show-error --max-time 30'
+breaks "a question to Teams has no limit" write-to-teams.sh "$tests/teams-message.bats" \
+  '--globoff --silent --max-time 30' '--globoff --silent'
+breaks "Teams gets the key of GitHub" write-to-teams.sh "$tests/teams-message.bats" \
+  $'--header \'Content-Type: application/json\' --data-binary' '--header "X: $GITHUB_KEY" --data-binary'
+breaks "the message waits longer than its job" send-logs.yml "$tests/teams-message.bats" \
+  '    timeout-minutes: 10' '    timeout-minutes: 5'
+breaks "a message without an answer is said to be refused" write-to-teams.sh "$tests/teams-message.bats" \
+  "  000 | '')" "  none)"
+breaks "a skipped run counts as red" write-to-teams.sh "$tests/teams-message.bats" \
+  'timed_out | startup_failure' 'timed_out | skipped | startup_failure'
+breaks "a red start by hand of a task branch gives no message" write-to-teams.sh "$tests/teams-message.bats" \
+  '"$main_branch" = false && "$red" = false' '"$main_branch" = false && ( "$red" = false || "$EVENT" != pull_request )'
+breaks "a red run looks like a green one" write-to-teams.sh "$tests/teams-message.bats" \
+  'then "Attention"' 'then "Good"'
+breaks "a redirect of GitHub counts as the list of the jobs" write-to-teams.sh "$tests/teams-message.bats" \
+  ' && [[ "$code" = 200 ]]' ''
+breaks "the jobs of another run are read" write-to-teams.sh "$tests/teams-message.bats" \
+  'and all(.[0].jobs[]; (.run_id | tostring) == $run)' ''
+breaks "a list without the deployment is told as no deployment" write-to-teams.sh "$tests/teams-message.bats" \
+  'then ["skipped"] else map(select(.name == "Deploy to Render") | .conclusion) end' 'then ["skipped"] else map(select(.name == "Deploy to Render") | .conclusion) | if . == [] then ["skipped"] else . end end'
+breaks "an empty list of the jobs is told as no deployment in every run" write-to-teams.sh "$tests/teams-message.bats" \
+  '. == [] and $conclusion == "startup_failure"' '. == []'
+breaks "the job of the deployment gets another name than in the message" checks.yml "$tests/teams-message.bats" \
+  'name: Deploy to Render' 'name: Deploy the server'
+breaks "a cancelled deployment is told as unknown" write-to-teams.sh "$tests/teams-message.bats" \
+  '"failure", "cancelled", "skipped"' '"failure", "skipped"'
+breaks "the message is sent as plain text" write-to-teams.sh "$tests/teams-message.bats" \
+  'Content-Type: application/json' 'Content-Type: text/plain'
+breaks "the first of two deployments is told" write-to-teams.sh "$tests/teams-message.bats" \
+  '| if length == 1 and (.[0] | IN' '| if (.[0] | IN'
+breaks "any words are told as the outcome of the deployment" write-to-teams.sh "$tests/teams-message.bats" \
+  '(.[0] | IN("success", "failure", "cancelled", "skipped", "timed_out"))' '.[0] != null'
 # The end of the list.
 
 wait

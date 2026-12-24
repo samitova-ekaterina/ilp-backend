@@ -37,3 +37,26 @@ jobs:
           LOGS_USER: ${{ vars.GRAFANA_LOGS_USER }}
           LOGS_KEY: ${{ secrets.GRAFANA_LOGS_KEY }}
         run: bash .github/scripts/send-logs.sh
+  write:
+    name: Write to Teams
+    if: ${{ github.event.workflow_run.head_repository.full_name == github.repository }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment:
+      name: logs
+      deployment: false
+    steps:
+      - name: Check out the script
+        uses: actions/checkout
+      - name: Write about the run to Teams
+        env:
+          RUN: ${{ github.event.workflow_run.id }}
+          ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+          EVENT: ${{ github.event.workflow_run.event }}
+          BRANCH: ${{ github.event.workflow_run.head_branch }}
+          COMMIT: ${{ github.event.workflow_run.head_sha }}
+          CONCLUSION: ${{ github.event.workflow_run.conclusion }}
+          RUN_URL: ${{ github.event.workflow_run.html_url }}
+          GITHUB_KEY: ${{ secrets.GITHUB_TOKEN }}
+          TEAMS_WEBHOOK_URL: ${{ secrets.TEAMS_WEBHOOK_URL }}
+        run: bash .github/scripts/write-to-teams.sh
