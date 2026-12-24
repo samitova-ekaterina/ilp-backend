@@ -1,6 +1,8 @@
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.UncheckedIOException;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Locale;
@@ -18,29 +20,41 @@ public class RunSummary {
 
     private static final String NO_REPORT = "no report";
     private static final String SUCCESS = "success";
+    private static final String NO_RESULT = "the result is missing";
+    private static final String DAMAGED = "the report is damaged";
+    private static final String GRADLE_REPORT = "TEST-";
+    private static final Path COVERAGE_REPORT = Path.of("build/reports/jacoco/test/jacocoTestReport.xml");
     private static final String PROJECT_PAGE =
             "https://sonarcloud.io/project/overview?id=samitova-ekaterina_ilp-backend";
 
-    public static void main(String[] args) throws IOException, XMLStreamException {
+    public static void main(String[] args) {
         List<Row> rows =
                 switch (args.length == 1 ? args[0] : "") {
                     case "changes" -> List.of(new Row("Changed files", changes()));
                     case "style" -> List.of(new Row("Code format: Spotless", outcome("FORMAT")));
                     case "tests" -> List.of(
-                            new Row("Fast tests", tests(Path.of("build/test-results/test"))),
-                            new Row("Tests with a real PostgreSQL", tests(Path.of("build/test-results/integrationTest"))),
-                            new Row("Coverage of lines", coverage(Path.of("build/reports/jacoco"))),
+                            new Row("Fast tests", required("TESTS", gradleTests(Path.of("build/test-results/test")))),
+                            new Row(
+                                    "Tests with a real PostgreSQL",
+                                    required("INTEGRATION_TESTS", gradleTests(Path.of("build/test-results/integrationTest")))),
+                            new Row("Coverage of lines", required("COVERAGE", coverage(COVERAGE_REPORT))),
                             new Row("Code analysis: SonarQube Cloud", analysis()),
                             new Row("New issues in the pull request: SonarQube Cloud", newIssues()));
                     case "mutation" -> List.of(new Row(
-                            "Mutants detected by the tests", mutants(Path.of("build/reports/pitest/mutations.xml"))));
+                            "Mutants detected by the tests",
+                            required("MUTATION", mutants(Path.of("build/reports/pitest/mutations.xml")))));
                     case "libraries" -> List.of(
                             new Row("Licences of the libraries", outcome("LICENCES")),
-                            new Row("Libraries read by Trivy", number("LIBRARIES")),
-                            new Row("Critical vulnerabilities", vulnerabilities()));
+                            new Row("Libraries read by Trivy", required("TRIVY", number("LIBRARIES"))),
+                            new Row("Critical vulnerabilities", required("TRIVY", vulnerabilities())));
                     case "image" -> List.of(
                             new Row("Image build", imageBuild()),
                             new Row("Start of the image without settings", outcome("START")));
+                    case "local-environment" -> List.of(
+                            new Row("Image build", outcome("BUILD")),
+                            new Row("Start of the database and the server", localStart()),
+                            new Row("Answer of /api/v1/languages", localAnswer()),
+                            new Row("Removal of the set", localRemoval()));
                     case "publish" -> List.of(new Row("Image in the registry", publish()));
                     case "deploy" -> List.of(
                             new Row("Image to deploy", chosenImage()),
@@ -51,19 +65,23 @@ public class RunSummary {
                     case "pipeline-steps" -> List.of(
                             new Row(
                                     "Tests of the steps with fake docker, git and curl commands",
-                                    tests(Path.of("build/pipeline-tests/fake-commands"))),
-                            new Row("Tests with the real docker buildx and a fake registry", lookupTests()),
+                                    required("FAKE_COMMANDS", batsTests(Path.of("build/pipeline-tests/fake-commands")))),
+                            new Row("Tests with the real docker buildx and a fake registry", required("FAKE_REGISTRY", lookupTests())),
                             new Row(
-                                    "Tests of the jobs to run, of All checks, of the vulnerabilities, of the summary and of the parts",
-                                    tests(Path.of("build/pipeline-tests/run-rules"))),
+                                    "Tests of the jobs to run, of All checks, of the vulnerabilities, of the summary, of the parts and of the Compose file",
+                                    required("RUN_RULES", batsTests(Path.of("build/pipeline-tests/run-rules")))),
                             new Row("Broken copies of the steps caught by the tests", caught()));
                     default -> throw new IllegalArgumentException(
-                            "Unknown part of the summary: changes, style, tests, mutation, libraries, image, publish, "
-                                    + "deploy or pipeline-steps is expected.");
+                            "Unknown part of the summary: changes, style, tests, mutation, libraries, image, "
+                                    + "local-environment, publish, deploy or pipeline-steps is expected.");
                 };
         System.out.println("| Check | Result |");
         System.out.println("| --- | --- |");
         rows.forEach(row -> System.out.println("| " + row.check() + " | " + row.result() + " |"));
+        // A result that got lost on its way here must not look like a check that has passed.
+        if (rows.stream().anyMatch(row -> row.result().contains(NO_RESULT))) {
+            System.exit(1);
+        }
     }
 
     private record Row(String check, String result) {}
@@ -83,10 +101,10 @@ public class RunSummary {
         if (!SUCCESS.equals(System.getenv("READ"))) {
             return outcome("READ");
         }
-        String reason = System.getenv("REASON");
-        if (reason == null || reason.isBlank()) {
-            return NO_REPORT;
+        if (lost("READ", "MARKDOWN_ONLY") || lost("READ", "REASON")) {
+            return NO_RESULT;
         }
+        String reason = System.getenv("REASON");
         return "true".equals(System.getenv("MARKDOWN_ONLY"))
                 ? reason + "; the checks of the code are skipped"
                 : "the checks of the code run: " + reason;
@@ -109,6 +127,9 @@ public class RunSummary {
 
     /** Only a pull request has new issues: they are counted after its analysis, also when the verdict is negative. */
     private static String newIssues() {
+        if (lost("NEW_ISSUES", "ISSUES")) {
+            return NO_RESULT;
+        }
         String issues = System.getenv("ISSUES");
         // After a failed analysis the service may still hold the one before it.
         String whose = SUCCESS.equals(System.getenv("ANALYSIS")) ? "" : " in the last analysis that the service has";
@@ -125,23 +146,84 @@ public class RunSummary {
     private static String vulnerabilities() {
         String names = System.getenv("VULNERABILITIES");
         String critical = number("CRITICAL");
-        return names == null || names.isBlank() ? critical : critical + ": " + names;
+        return NO_REPORT.equals(critical) || names == null || names.isBlank() ? critical : critical + ": " + names;
     }
 
     private static String imageBuild() {
+        if (lost("BUILD", "BUILD_SECONDS")) {
+            return NO_RESULT;
+        }
         String result = outcome("BUILD");
         String seconds = System.getenv("BUILD_SECONDS");
-        return SUCCESS.equals(System.getenv("BUILD")) && seconds != null && !seconds.isBlank()
-                ? result + " in " + seconds + " s"
-                : result;
+        return SUCCESS.equals(System.getenv("BUILD")) ? result + " in " + seconds + " s" : result;
+    }
+
+    private static String localStart() {
+        String waited = System.getenv("WAITED");
+        return waited == null || waited.isBlank() ? passedOnlyWithResult() : "healthy after " + waited + " s";
+    }
+
+    /** The step stops at the first failure, so without a healthy server nothing is asked. */
+    private static String localAnswer() {
+        String languages = System.getenv("LANGUAGES");
+        if (languages != null && !languages.isBlank()) {
+            return languages + " languages";
+        }
+        if (SUCCESS.equals(System.getenv("CHECK"))) {
+            return NO_RESULT;
+        }
+        String waited = System.getenv("WAITED");
+        if (waited == null || waited.isBlank()) {
+            return "not asked";
+        }
+        return "cancelled".equals(System.getenv("CHECK")) ? "cancelled" : "not the expected one: the log says why";
+    }
+
+    private static String localRemoval() {
+        if ("true".equals(System.getenv("REMOVED"))) {
+            return "removed with its data";
+        }
+        return "failure".equals(System.getenv("CHECK")) ? "not confirmed: the log says why" : passedOnlyWithResult();
+    }
+
+    /** A step that has passed writes its results; GitHub gives a result that was not written as an empty value. */
+    private static boolean lost(String step, String output) {
+        String value = System.getenv(output);
+        return SUCCESS.equals(System.getenv(step)) && (value == null || value.isBlank());
+    }
+
+    /** A step that has passed leaves its report, and a report without a single result is not one. */
+    private static String required(String step, String result) {
+        // A step of tests that has passed has no failed test, so a report with one is not the report of that step.
+        boolean contradicts = result.contains(" passed, ") && !result.contains(" passed, 0 failed, ");
+        boolean whole = !NO_REPORT.equals(result) && !DAMAGED.equals(result) && !contradicts;
+        return whole || !SUCCESS.equals(System.getenv(step)) ? result : NO_RESULT;
+    }
+
+    /** A check that has passed writes all its results. */
+    private static String passedOnlyWithResult() {
+        return SUCCESS.equals(System.getenv("CHECK")) ? NO_RESULT : outcome("CHECK");
     }
 
     /** The address with the checksum names exactly one image; a version is added to the image of its commit. */
     private static String publish() {
         if (!SUCCESS.equals(System.getenv("PUBLISH"))) {
-            return notPublished();
+            if (!lost("LOOKUP", "FOUND")) {
+                return notPublished();
+            }
+            // Without the answer of the lookup nothing is published, unless it got lost only on its way to the summary.
+            String attempt = System.getenv("ATTEMPT");
+            return attempt == null || attempt.isBlank()
+                    ? NO_RESULT + ": the lookup did not say whether the image is in the registry"
+                    : notPublished() + "; of the lookup " + NO_RESULT;
         }
-        String address = "`" + number("ADDRESS") + "`";
+        // The answer of the lookup says whether the step had to write that the image was there already.
+        if (lost("PUBLISH", "ADDRESS")
+                || lost("PUBLISH", "FOUND")
+                || ("true".equals(System.getenv("FOUND")) && lost("PUBLISH", "AGAIN"))) {
+            return NO_RESULT;
+        }
+        String address = "`" + System.getenv("ADDRESS") + "`";
         if ("tag".equals(System.getenv("GITHUB_REF_TYPE"))) {
             return "the version `" + System.getenv("GITHUB_REF_NAME") + "` is added to " + address;
         }
@@ -155,43 +237,54 @@ public class RunSummary {
         if (!SUCCESS.equals(System.getenv("CHOOSE"))) {
             return "failure".equals(System.getenv("CHOOSE")) ? "not chosen: the log says why" : outcome("CHOOSE");
         }
+        if (lost("CHOOSE", "COMMIT") || lost("CHOOSE", "ADDRESS")) {
+            return NO_RESULT;
+        }
         String commit = System.getenv("COMMIT");
         String address = System.getenv("ADDRESS");
-        if (commit == null || commit.isBlank() || address == null || address.isBlank()) {
-            return NO_REPORT;
-        }
         String which = commit.equals(System.getenv("GITHUB_SHA")) ? "this commit" : "a newer commit of develop";
         return "`" + address + "`, the image of " + which + " `" + commit + "`";
     }
 
-    /** A service that already runs the chosen commit is not deployed again; a request without an answer is not confirmed. */
+    /** A service that already runs the chosen commit is not deployed again; a request that Render did not confirm is named. */
     private static String deployment() {
+        if (lost("DEPLOY", "REQUEST")) {
+            return NO_RESULT;
+        }
         String id = System.getenv("DEPLOY_ID");
         return switch (String.valueOf(System.getenv("REQUEST"))) {
             case "already" -> "not asked: the service already runs this commit";
             case "requested" -> "requested" + (id == null || id.isBlank() ? "" : " as `" + id + "`");
-            case "unconfirmed" -> "not confirmed: Render did not answer the request; whether a deployment started is not known";
+            case "unconfirmed" -> "not confirmed: Render did not confirm the request; whether a deployment started is not known";
             default -> "failure".equals(System.getenv("DEPLOY")) ? "not requested: the log says why" : outcome("DEPLOY");
         };
     }
 
     /** The pipeline waits for the new version for up to 20 minutes: /actuator/info names the commit and readiness is UP. */
     private static String newVersion() {
+        if (lost("DEPLOY", "WAITED")) {
+            return NO_RESULT;
+        }
         String waited = System.getenv("WAITED");
-        if (SUCCESS.equals(System.getenv("DEPLOY")) && waited != null && !waited.isBlank()) {
+        if (SUCCESS.equals(System.getenv("DEPLOY"))) {
             return "after " + waited + " s";
         }
         String request = String.valueOf(System.getenv("REQUEST"));
         if ("failure".equals(System.getenv("DEPLOY")) && ("requested".equals(request) || "already".equals(request))) {
             return "not within 20 minutes; when the new version does not start, Render keeps the version before";
         }
-        return "not checked";
+        return "cancelled".equals(System.getenv("DEPLOY")) && ("requested".equals(request) || "already".equals(request))
+                ? "cancelled: the step was stopped while it waited"
+                : "not checked";
     }
 
     /** The overall health is reported and not judged: from step 4 on it holds the check of the file storage. */
     private static String health() {
+        if (lost("DEPLOY", "HEALTH")) {
+            return NO_RESULT;
+        }
         String health = System.getenv("HEALTH");
-        if (!SUCCESS.equals(System.getenv("DEPLOY")) || health == null || health.isBlank()) {
+        if (!SUCCESS.equals(System.getenv("DEPLOY"))) {
             return "not checked";
         }
         return "unknown".equals(health) ? "not read" : "`" + health + "`";
@@ -199,6 +292,9 @@ public class RunSummary {
 
     /** The tag develop is set only after the new version answers, so it always names an image that has started on Render. */
     private static String developTag() {
+        if (lost("TAG", "DEVELOP")) {
+            return NO_RESULT;
+        }
         String state = String.valueOf(System.getenv("TAG"));
         if (SUCCESS.equals(state)) {
             return "moved".equals(System.getenv("DEVELOP"))
@@ -254,6 +350,12 @@ public class RunSummary {
      * or whose tests did not run to the end, is not checked: it fails the job too, and the row says how many there are.
      */
     private static String caught() {
+        if (lost("BROKEN_COPIES", "COPIES")
+                || lost("BROKEN_COPIES", "CAUGHT")
+                || lost("BROKEN_COPIES", "UNCHECKED")
+                || lost("BROKEN_COPIES", "PART")) {
+            return NO_RESULT;
+        }
         String copies = System.getenv("COPIES");
         String caught = System.getenv("CAUGHT");
         if (copies == null || copies.isBlank() || caught == null || caught.isBlank()) {
@@ -268,11 +370,11 @@ public class RunSummary {
     }
 
     /** These tests need WireMock: when it was not downloaded, they do not run, and the row says why. */
-    private static String lookupTests() throws IOException, XMLStreamException {
+    private static String lookupTests() {
         String jar = System.getenv("WIREMOCK_JAR");
-        return jar == null || jar.isBlank()
+        return (jar == null || jar.isBlank()) && !SUCCESS.equals(System.getenv("FAKE_REGISTRY"))
                 ? "not run: WireMock was not downloaded"
-                : tests(Path.of("build/pipeline-tests/fake-registry"));
+                : batsTests(Path.of("build/pipeline-tests/fake-registry"));
     }
 
     private static String number(String variable) {
@@ -280,106 +382,170 @@ public class RunSummary {
         return value == null || value.isBlank() ? NO_REPORT : value;
     }
 
+    private static String gradleTests(Path folder) {
+        try {
+            return tests(reports(folder));
+        } catch (IOException e) {
+            return damaged(folder, e);
+        }
+    }
+
+    /** One start of bats writes one report. A folder that is there and cannot be opened gives a report that cannot be read. */
+    private static String batsTests(Path folder) {
+        Path report = folder.resolve("report.xml");
+        boolean none = absent(folder) || Files.isDirectory(folder) && absent(report);
+        return tests(none ? List.of() : List.of(report));
+    }
+
     /** The numbers stand in each element testsuite: Gradle writes one per test class, bats one per test file. */
-    private static String tests(Path folder) throws IOException, XMLStreamException {
-        if (!Files.isDirectory(folder)) {
-            return NO_REPORT;
-        }
-        List<Path> reports;
-        try (Stream<Path> files = Files.list(folder)) {
-            reports = files.filter(file -> file.getFileName().toString().endsWith(".xml"))
-                    .toList();
-        }
+    private static String tests(List<Path> reports) {
         if (reports.isEmpty()) {
             return NO_REPORT;
         }
-        int all = 0;
-        int failed = 0;
-        int skipped = 0;
+        // The sums are long: numbers that are too large together must not turn into another sum.
+        long all = 0;
+        long failed = 0;
+        long skipped = 0;
+        // Each file and each group in it is judged on its own: the numbers of the others must not hide one that is empty or cut.
         for (Path report : reports) {
-            try (InputStream input = Files.newInputStream(report)) {
-                XMLStreamReader xml = reader(input);
-                while (xml.hasNext()) {
-                    if (xml.next() == XMLStreamConstants.START_ELEMENT
-                            && xml.getLocalName().equals("testsuite")) {
-                        all += attribute(xml, "tests");
-                        failed += attribute(xml, "failures") + attribute(xml, "errors");
-                        skipped += attribute(xml, "skipped");
+            String file = report.getFileName().toString();
+            long[] numbers = new long[3];
+            try {
+                read(report, (xml, depth) -> {
+                    if (xml.getLocalName().equals("testsuite")) {
+                        // A copy under another name would be counted once more; a @DisplayName on a class ends here too.
+                        if (file.startsWith(GRADLE_REPORT)
+                                && !file.equals(GRADLE_REPORT + xml.getAttributeValue(null, "name") + ".xml")) {
+                            throw new XMLStreamException("It is the report of another class.");
+                        }
+                        long bad = (long) number(xml, "failures") + number(xml, "errors");
+                        long left = number(xml, "skipped");
+                        if (number(xml, "tests") == 0 || bad + left > number(xml, "tests")) {
+                            throw new XMLStreamException("No test, or more failed and skipped tests than tests.");
+                        }
+                        numbers[0] += number(xml, "tests");
+                        numbers[1] += bad;
+                        numbers[2] += left;
                     }
-                }
+                });
+            } catch (IOException | XMLStreamException | NumberFormatException e) {
+                return damaged(report, e);
             }
+            if (numbers[0] == 0) {
+                return damaged(report, new XMLStreamException("No test is in it."));
+            }
+            all += numbers[0];
+            failed += numbers[1];
+            skipped += numbers[2];
         }
         return (all - failed - skipped) + " passed, " + failed + " failed, " + skipped + " skipped";
     }
 
     /** The report repeats the counters for every class and package; the totals are the ones directly under the root. */
-    private static String coverage(Path folder) throws IOException, XMLStreamException {
-        if (!Files.isDirectory(folder)) {
+    private static String coverage(Path report) {
+        if (absent(report)) {
             return NO_REPORT;
         }
-        List<Path> reports;
-        try (Stream<Path> files = Files.walk(folder)) {
-            reports = files.filter(file -> file.getFileName().toString().endsWith(".xml"))
+        // Covered, all, and how many totals the report has.
+        long[] lines = new long[3];
+        try {
+            read(report, (xml, depth) -> {
+                if (depth == 2
+                        && xml.getLocalName().equals("counter")
+                        && "LINE".equals(xml.getAttributeValue(null, "type"))) {
+                    lines[0] = number(xml, "covered");
+                    lines[1] = lines[0] + number(xml, "missed");
+                    if (++lines[2] > 1) {
+                        throw new XMLStreamException("Two totals of the lines.");
+                    }
+                }
+            });
+        } catch (IOException | XMLStreamException | NumberFormatException e) {
+            return damaged(report, e);
+        }
+        return lines[1] == 0 ? NO_REPORT : String.format(Locale.ROOT, "%.1f %%", 100.0 * lines[0] / lines[1]);
+    }
+
+    private static String mutants(Path report) {
+        if (absent(report)) {
+            return NO_REPORT;
+        }
+        int[] numbers = new int[2];
+        try {
+            read(report, (xml, depth) -> {
+                if (xml.getLocalName().equals("mutation")) {
+                    String detected = String.valueOf(xml.getAttributeValue(null, "detected"));
+                    if (!detected.equals("true") && !detected.equals("false")) {
+                        throw new XMLStreamException("A mutant without a result.");
+                    }
+                    numbers[0]++;
+                    numbers[1] += detected.equals("true") ? 1 : 0;
+                }
+            });
+        } catch (IOException | XMLStreamException e) {
+            return damaged(report, e);
+        }
+        return numbers[0] == 0 ? NO_REPORT : numbers[1] + " of " + numbers[0];
+    }
+
+    /** A link to a file that is gone is there all the same: it is a report that cannot be read, not one that was never written. */
+    private static boolean absent(Path path) {
+        return Files.notExists(path, LinkOption.NOFOLLOW_LINKS);
+    }
+
+    /** Gradle writes TEST-(class).xml into the folder of the run itself; any other file there and any folder inside is not its report. */
+    private static List<Path> reports(Path folder) throws IOException {
+        if (absent(folder)) {
+            return List.of();
+        }
+        try (Stream<Path> files = Files.list(folder)) {
+            return files.filter(file -> file.getFileName().toString().startsWith(GRADLE_REPORT))
+                    .filter(file -> file.getFileName().toString().endsWith(".xml"))
+                    .sorted()
                     .toList();
+        } catch (UncheckedIOException e) {
+            throw e.getCause();
         }
-        if (reports.isEmpty()) {
-            return NO_REPORT;
-        }
-        try (InputStream input = Files.newInputStream(reports.get(0))) {
-            XMLStreamReader xml = reader(input);
+    }
+
+    /** What to do with the start of an element; the root of the report has the depth 1. */
+    private interface Element {
+        void read(XMLStreamReader xml, int depth) throws XMLStreamException;
+    }
+
+    /** Reads the report to its end, so a cut one is noticed also when the numbers stand before the cut. */
+    private static void read(Path report, Element element) throws IOException, XMLStreamException {
+        XMLInputFactory factory = XMLInputFactory.newFactory();
+        // The coverage report names a description file that is not saved next to it; it is not needed for reading.
+        factory.setProperty(XMLInputFactory.SUPPORT_DTD, false);
+        factory.setProperty(XMLInputFactory.IS_SUPPORTING_EXTERNAL_ENTITIES, false);
+        try (InputStream input = Files.newInputStream(report)) {
+            XMLStreamReader xml = factory.createXMLStreamReader(input);
             int depth = 0;
             while (xml.hasNext()) {
                 int event = xml.next();
                 if (event == XMLStreamConstants.START_ELEMENT) {
                     depth++;
-                    if (depth == 2
-                            && xml.getLocalName().equals("counter")
-                            && "LINE".equals(xml.getAttributeValue(null, "type"))) {
-                        int covered = attribute(xml, "covered");
-                        int lines = covered + attribute(xml, "missed");
-                        return lines == 0
-                                ? NO_REPORT
-                                : String.format(Locale.ROOT, "%.1f %%", 100.0 * covered / lines);
-                    }
+                    element.read(xml, depth);
                 } else if (event == XMLStreamConstants.END_ELEMENT) {
                     depth--;
                 }
             }
         }
-        return NO_REPORT;
     }
 
-    private static String mutants(Path report) throws IOException, XMLStreamException {
-        if (!Files.isRegularFile(report)) {
-            return NO_REPORT;
+    /** The error output goes to the log of the job only; the other rows of the table stay. */
+    private static String damaged(Path report, Exception reason) {
+        System.err.println(report + ": " + reason.getMessage());
+        return DAMAGED;
+    }
+
+    /** A number that is not there, not whole or below zero makes the report a damaged one. */
+    private static int number(XMLStreamReader xml, String name) {
+        int value = Integer.parseInt(String.valueOf(xml.getAttributeValue(null, name)));
+        if (value < 0) {
+            throw new NumberFormatException(name + " is below zero.");
         }
-        int all = 0;
-        int detected = 0;
-        try (InputStream input = Files.newInputStream(report)) {
-            XMLStreamReader xml = reader(input);
-            while (xml.hasNext()) {
-                if (xml.next() == XMLStreamConstants.START_ELEMENT
-                        && xml.getLocalName().equals("mutation")) {
-                    all++;
-                    if ("true".equals(xml.getAttributeValue(null, "detected"))) {
-                        detected++;
-                    }
-                }
-            }
-        }
-        return detected + " of " + all;
-    }
-
-    private static XMLStreamReader reader(InputStream input) throws XMLStreamException {
-        XMLInputFactory factory = XMLInputFactory.newFactory();
-        // The coverage report names a description file that is not saved next to it; it is not needed for reading.
-        factory.setProperty(XMLInputFactory.SUPPORT_DTD, false);
-        factory.setProperty(XMLInputFactory.IS_SUPPORTING_EXTERNAL_ENTITIES, false);
-        return factory.createXMLStreamReader(input);
-    }
-
-    private static int attribute(XMLStreamReader xml, String name) {
-        String value = xml.getAttributeValue(null, name);
-        return value == null ? 0 : Integer.parseInt(value);
+        return value;
     }
 }

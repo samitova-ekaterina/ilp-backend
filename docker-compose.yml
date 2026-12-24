@@ -1,0 +1,46 @@
+# The local environment: the database and the server start with one command. How to use it: README, "How to start the application on a computer".
+name: ilp
+
+services:
+  database:
+    # The version of the tests, see TestDatabase.java.
+    image: postgres:17.5
+    environment:
+      # Compose stops and names the password that is missing or empty in the file .env.
+      POSTGRES_PASSWORD: ${ILP_DB_ADMIN_PASSWORD:?write it in the file .env, see .env.example}
+      # These two are read by the file of the accounts at the first start.
+      LIQUIBASE_COMMAND_PASSWORD: ${LIQUIBASE_COMMAND_PASSWORD:?write it in the file .env, see .env.example}
+      ILP_APP_PASSWORD: ${ILP_APP_PASSWORD:?write it in the file .env, see .env.example}
+    volumes:
+      - database:/var/lib/postgresql/data
+      - ./local/database-accounts.sql:/docker-entrypoint-initdb.d/database-accounts.sql:ro
+    healthcheck:
+      # Enters under the account of the application: without the accounts the database is not ready. With the address: at the first
+      # start the database answers without it too early.
+      test: ["CMD", "psql", "-h", "127.0.0.1", "-U", "ilp_app", "-d", "ilp", "-c", "SELECT 1"]
+      interval: 2s
+      timeout: 5s
+      retries: 30
+      start_period: 60s
+
+  server:
+    image: ${ILP_SERVER_IMAGE:-ghcr.io/samitova-ekaterina/ilp-backend:develop}
+    depends_on:
+      database:
+        condition: service_healthy
+    environment:
+      # local: sign-in without HTTPS; json-logs: the log in the format of the hosting platform.
+      SPRING_PROFILES_ACTIVE: local,json-logs
+      ILP_DB_URL: jdbc:postgresql://database:5432/ilp
+      ILP_APP_PASSWORD: ${ILP_APP_PASSWORD:?write it in the file .env, see .env.example}
+      LIQUIBASE_COMMAND_PASSWORD: ${LIQUIBASE_COMMAND_PASSWORD:?write it in the file .env, see .env.example}
+      SPRING_LIQUIBASE_CONTEXTS: ${ILP_LIQUIBASE_CONTEXTS:-!test}
+    ports:
+      # Only this computer reaches the server; the database has no port outside the set at all.
+      - "127.0.0.1:${ILP_SERVER_PORT:-8080}:8080"
+    volumes:
+      - files:/home/ilp/files
+
+volumes:
+  database:
+  files:

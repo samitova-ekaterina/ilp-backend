@@ -50,7 +50,7 @@ stored() { jq -s -r "$1" "$FAKE_DOCKER/storage"; }
   assert_equal "$(cat "$FOLDER/1.txt" "$FOLDER/2.txt")" onetwo
   assert_equal "$(curl_calls 'GET https://api.github.com/')" 3
   # Every question carries the key and stays on HTTPS, also after GitHub sends it on to the address of the log.
-  assert_equal "$(grep -c -e '--proto =https --proto-redir =https .*--fail --location --max-time 120 --header Authorization: Bearer key-of-github ' "$FAKE_DOCKER/curl-arguments")" 3
+  assert_equal "$(grep -c -e '--proto =https --proto-redir =https .*--fail --location --max-time 120 --header Authorization: Bearer key-of-github --write-out %{http_code} ' "$FAKE_DOCKER/curl-arguments")" 3
 }
 
 @test "a job of the list that cannot be read stops both steps, and no job is lost without a word" {
@@ -120,6 +120,25 @@ stored() { jq -s -r "$1" "$FAKE_DOCKER/storage"; }
   assert_line "Logs taken: 1; not given by GitHub: 1."
   assert [ ! -e "$FOLDER/1.txt" ]
   assert_equal "$(cat "$FOLDER/2.txt")" two
+}
+
+@test "a list or a log with another code than 200 is not taken, also when curl calls it a success" {
+  local code
+  run_has "$(job 1 Build success)" "$(job 2 'Code style' success)"
+  log_of 1 'a part of the log'
+  log_of 2 two
+  for code in 206 302; do
+    echo "$code" > "$FAKE_DOCKER/github/jobs_1_logs.http"
+    run bash "$TAKE_LOGS"
+    assert_failure
+    assert_line "GitHub did not give the log of the job Build."
+    assert_line "Logs taken: 1; not given by GitHub: 1."
+    assert [ ! -e "$FOLDER/1.txt" ]
+  done
+  echo 302 > "$FAKE_DOCKER/github/runs_77_attempts_2_jobs.http"
+  run bash "$TAKE_LOGS"
+  assert_failure
+  assert_output --partial "GitHub did not give the whole list of the jobs of the run 77; no log is taken."
 }
 
 @test "an empty log is not taken for a log" {

@@ -14,13 +14,15 @@ page="$service/project/issues?id=$PROJECT&pullRequest=$PULL_REQUEST&resolved=fal
 
 # json_of <address>: prints the answer when it is one whole JSON object. A failed request and any other answer are tried again, five
 # times in all: right after an analysis the service can answer for a short time with an error that it does not know the pull
-# request. What a JSON object says is judged once, below. The retries are made here
-# and not by curl, because curl leaves the beginning of a cut answer in front of the next one.
+# request. Only the HTTP code 200 is an answer: --fail lets a redirect through. What a JSON object says is judged once, below. The retries are made here
+# and not by curl, because curl leaves the beginning of a cut answer in front of the next one. Bash drops a zero byte without a word,
+# so tr puts another sign in its place and a damaged answer stays different from a right one.
 json_of() {
-  local body try
+  local body out try
   for try in 1 2 3 4 5; do
     if [[ "$try" -gt 1 ]]; then sleep 15; fi
-    if body=$(curl --proto '=https' --silent --show-error --fail --max-time 30 "$service$1") \
+    if out=$(set -o pipefail; curl --proto '=https' --silent --show-error --fail --max-time 30 --write-out '\n%{http_code}' "$service$1" | tr '\000' '\001') \
+      && [[ "${out##*$'\n'}" = 200 ]] && body=${out%$'\n'*} \
       && jq -e -s 'length == 1 and (.[0] | type == "object")' <<< "$body" > /dev/null 2>&1; then
       printf '%s\n' "$body"
       return 0
@@ -31,7 +33,8 @@ json_of() {
 
 # The list of the issues is empty also for a pull request that the service does not know, so the pull request is asked about first.
 if ! measures=$(json_of "/api/measures/component?component=$PROJECT&pullRequest=$PULL_REQUEST&metricKeys=new_violations") \
-  || ! jq -e --arg number "$PULL_REQUEST" '.component | objects | .pullRequest == $number' <<< "$measures" > /dev/null; then
+  || ! jq -e --arg number "$PULL_REQUEST" --arg project "$PROJECT" \
+    '.component | objects | .pullRequest == $number and .key == $project' <<< "$measures" > /dev/null; then
   echo "SonarQube Cloud did not show the pull request $PULL_REQUEST; whether it has new issues is not known."
   exit 1
 fi
@@ -50,12 +53,26 @@ take_numbers() {
     | if test(\"\\\\A[0-9]+\\\\z\") then . else \"not a number\" end end" <<< "$3")
   while IFS= read -r value; do take_number "$1" "$value"; done <<< "$values"
 }
-# The value of a measure stands in one of three fields; every one that is there counts.
+# has_form <jq condition> <answer>: succeeds when the fields that hold the numbers have the form in which they are read below; in
+# another form a number would be passed over without a word.
+has_form() { jq -e "$1" <<< "$2" > /dev/null; }
+# The value of a measure stands in one of three fields; every one that is there counts. Each count of the new issues has a value of
+# its own: next to a whole one, a count without a value would be passed over.
+if ! has_form '.component.measures | type == "array" and all(.[]; type == "object"
+    and (.metric | type == "string" and test("\\A[a-z][a-z0-9_]*\\z"))
+    and (.periods | . == null or (type == "array" and all(.[]; type == "object" and .value != null)))
+    and (.period | . == null or (type == "object" and .value != null))
+    and (.metric != "new_violations" or .value != null or .period != null or (.periods | . != null and . != [])))' "$measures"; then
+  missing+=("the measures in their usual form")
+fi
 take_numbers "the count of the new issues" \
   '.component.measures[]? | select(.metric? == "new_violations") | .periods[]?.value?, .period?.value?, .value?' "$measures"
 found=0
 if list=$(json_of "/api/issues/search?componentKeys=$PROJECT&pullRequest=$PULL_REQUEST&resolved=false&ps=100"); then
   # The number of the list stands in two fields; each one that is there counts.
+  if ! has_form '(.paging | . == null or (type == "object" and .total != null)) and ((has("total") | not) or .total != null)' "$list"; then
+    missing+=("the pages of the list in their usual form")
+  fi
   take_numbers "the number of the issues in the list" '.paging?.total?, .total?' "$list"
   found=$(jq -r 'if (.issues | type) == "array" then .issues | length else "none" end' <<< "$list")
   take_number "the issues of the list" "$found"

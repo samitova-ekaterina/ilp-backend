@@ -17,6 +17,8 @@ PULL_IMAGES="${PULL_IMAGES:-$BATS_TEST_DIRNAME/../scripts/pull-images.sh}"
 CRITICAL_LIBRARIES="${CRITICAL_LIBRARIES:-$BATS_TEST_DIRNAME/../scripts/critical-libraries.sh}"
 TAKE_LOGS="${TAKE_LOGS:-$BATS_TEST_DIRNAME/../scripts/take-logs.sh}"
 SEND_LOGS="${SEND_LOGS:-$BATS_TEST_DIRNAME/../scripts/send-logs.sh}"
+LOCAL_ENVIRONMENT="${LOCAL_ENVIRONMENT:-$BATS_TEST_DIRNAME/../scripts/local-environment.sh}"
+COMPOSE="${COMPOSE:-$BATS_TEST_DIRNAME/../../docker-compose.yml}"
 RUN_SUMMARY="${RUN_SUMMARY:-$BATS_TEST_DIRNAME/../scripts/RunSummary.java}"
 WORKFLOW="${WORKFLOW:-$BATS_TEST_DIRNAME/../workflows/checks.yml}"
 LOGS_WORKFLOW="${LOGS_WORKFLOW:-$BATS_TEST_DIRNAME/../workflows/send-logs.yml}"
@@ -64,11 +66,11 @@ use_fake_git() {
   chmod +x "$FAKE_DOCKER/bin/git"
 }
 
-# The fake curl plays Render and the server for the deploy step; the fake clock moves with the pauses and with the calls.
+# The fake curl plays Render and the server for the deploy step and for the local environment; the fake clock moves with the pauses and with the calls.
 use_fake_curl() {
   cp "$BATS_TEST_DIRNAME/fake-curl/curl" "$FAKE_DOCKER/bin/curl"
   chmod +x "$FAKE_DOCKER/bin/curl"
-  mkdir -p "$FAKE_DOCKER/info" "$FAKE_DOCKER/readiness" "$FAKE_DOCKER/health"
+  mkdir -p "$FAKE_DOCKER/info" "$FAKE_DOCKER/readiness" "$FAKE_DOCKER/health" "$FAKE_DOCKER/languages"
   touch "$FAKE_DOCKER/curl-calls" "$FAKE_DOCKER/curl-arguments"
   echo 1000 > "$FAKE_DOCKER/clock"
   # shellcheck disable=SC2016 # the lines of the fake commands keep their $ signs
@@ -81,7 +83,7 @@ use_fake_curl() {
     > "$FAKE_DOCKER/sleep-hook"
 }
 
-# service_says <info, readiness or health> <call number> <text> [<HTTP code> [<curl exit code>]]: the answer to that call, HTTP
+# service_says <info, readiness, health or languages> <call number> <text> [<HTTP code> [<curl exit code>]]: the answer to that call, HTTP
 # 200 unless given; later calls repeat the last answer; down: no answer; an exit code cuts the transfer after the text, like 18.
 service_says() {
   printf '%s' "$3" > "$FAKE_DOCKER/$1/$2"
@@ -89,10 +91,10 @@ service_says() {
   if [[ -n "${5:-}" ]]; then echo "$5" > "$FAKE_DOCKER/$1/$2.exit"; fi
 }
 
-# service_takes <info, readiness or health> <seconds>: how long each answer of the fake server takes; the fake clock moves by it.
+# service_takes <info, readiness, health or languages> <seconds>: how long each answer of the fake server takes; the fake clock moves by it.
 service_takes() { echo "$2" > "$FAKE_DOCKER/$1.delay"; }
 
-# question_starts_late <info, readiness or health> <call number> <seconds>: how late curl starts that question, and the later
+# question_starts_late <info, readiness, health or languages> <call number> <seconds>: how late curl starts that question, and the later
 # ones that repeat its answer; the fake clock moves by it, and --max-time does not count it.
 question_starts_late() { echo "$3" > "$FAKE_DOCKER/$1/$2.start"; }
 
@@ -110,6 +112,12 @@ render_takes() { echo "$1" > "$FAKE_DOCKER/render.delay"; }
 
 # refuses <image>: the fake docker gives a refusal of the registry for this image.
 refuses() { touch "$FAKE_DOCKER/refuses-$(tr '/:' '__' <<< "$1")"; }
+
+# forget_compose_settings: a variable of the computer is stronger than the file of the settings and names what Compose reads.
+forget_compose_settings() {
+  unset ILP_DB_ADMIN_PASSWORD LIQUIBASE_COMMAND_PASSWORD ILP_APP_PASSWORD ILP_LIQUIBASE_CONTEXTS ILP_SERVER_PORT ILP_SERVER_IMAGE
+  unset COMPOSE_PROJECT_NAME COMPOSE_FILE COMPOSE_PROFILES COMPOSE_ENV_FILES COMPOSE_DISABLE_ENV_FILE
+}
 
 curl_calls() { grep -c -e "$1" "$FAKE_DOCKER/curl-calls" || true; }
 pauses() { grep -c . "$FAKE_DOCKER/sleeps" || true; }

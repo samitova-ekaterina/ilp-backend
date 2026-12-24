@@ -11,6 +11,9 @@ FROM eclipse-temurin:25-jre
 RUN useradd --system --create-home ilp
 USER ilp
 WORKDIR /home/ilp
+# The folder of the uploaded files. A new volume takes its owner from here; without the folder it would belong to root.
+RUN mkdir files
+ENV ILP_STORAGE_FOLDER=/home/ilp/files
 # The libraries change rarely and come first; the code of the application changes with every commit and comes last.
 COPY --from=layers /layers/extracted/dependencies/ ./
 COPY --from=layers /layers/extracted/spring-boot-loader/ ./

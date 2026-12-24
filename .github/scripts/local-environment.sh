@@ -1,0 +1,116 @@
+#!/usr/bin/env bash
+# Starts the set of docker-compose.yml with an image that is already on the machine and with passwords made for this run, waits
+# until the server says that it, the database and the folder of the files work, asks it for the languages and removes the set.
+# Run from the root of the repository. Tested by the job Pipeline steps: .github/tests/local-environment.bats.
+set -eu
+
+wait_seconds=180
+pause=3
+ask_seconds=10
+
+export ILP_SERVER_PORT="${ILP_SERVER_PORT:-8080}"
+address="http://127.0.0.1:$ILP_SERVER_PORT"
+# On the computer of a developer there is no step output.
+GITHUB_OUTPUT="${GITHUB_OUTPUT:-/dev/null}"
+for tool in curl jq openssl; do
+  if ! command -v "$tool" > /dev/null; then
+    echo "The program $tool is needed for this check; nothing is started."
+    exit 1
+  fi
+done
+# A name for this run alone: the last step erases the data, and neither the data of a developer nor another run may lie under it.
+COMPOSE_PROJECT_NAME="ilp-check-$(openssl rand -hex 6)"
+export COMPOSE_PROJECT_NAME
+# Always this Compose file: a variable of the computer could name another one, and the last step would erase its data. The file .env of a
+# developer is not read: the check tries the image and the examples that its caller sets.
+export COMPOSE_DISABLE_ENV_FILE=true
+unset COMPOSE_ENV_FILES
+set_of_services() { docker compose --file docker-compose.yml "$@"; }
+echo "The image of the server: ${ILP_SERVER_IMAGE:-the one that docker-compose.yml names}."
+
+# finish: shows the logs after a failure of the check and removes the set with its data, however the script ends.
+finish() {
+  local status=$?
+  trap - EXIT
+  if [[ "$status" -ne 0 ]]; then
+    set_of_services ps --all || true
+    set_of_services logs --no-color || true
+  fi
+  if set_of_services down --volumes; then
+    echo "removed=true" >> "$GITHUB_OUTPUT"
+  else
+    echo "The removal of the set $COMPOSE_PROJECT_NAME is not confirmed."
+    status=1
+  fi
+  exit "$status"
+}
+
+# ask <path> <seconds>: prints the answer of the server; fails when curl fails or the HTTP code is not 200, and says which.
+# Bash drops a zero byte without a word, so tr puts another sign in its place and a damaged answer stays different from a right one.
+ask() {
+  local out code
+  if ! out=$(set -o pipefail; curl --silent --max-time "$2" --write-out '\n%{http_code}' "$address$1" | tr '\000' '\001'); then
+    echo "No whole answer from $1." >&2
+    return 1
+  fi
+  code=${out##*$'\n'}
+  if [[ "$code" != 200 ]]; then
+    echo "The answer of $1 has the HTTP code $code: ${out%$'\n'*}" >&2
+    return 1
+  fi
+  printf '%s\n' "${out%$'\n'*}"
+}
+
+# healthy: the general health counts the database and the folder of the files, the readiness counts neither. A question gets the time
+# left at most.
+healthy() {
+  local body left=$((deadline - $(date +%s)))
+  if ((left <= 0)); then return 1; fi
+  body=$(ask /actuator/health $((left < ask_seconds ? left : ask_seconds)) 2> /dev/null) || return 1
+  jq -e -s 'length == 1 and (.[0] | type == "object" and .status == "UP")' <<< "$body" > /dev/null 2>&1
+}
+
+# A password of this run is of no use after it; it is hidden in the log of GitHub all the same. A terminal would print the command.
+for name in ILP_DB_ADMIN_PASSWORD LIQUIBASE_COMMAND_PASSWORD ILP_APP_PASSWORD; do
+  password=$(openssl rand -hex 24)
+  if [[ "${GITHUB_ACTIONS:-}" = true ]]; then echo "::add-mask::$password"; fi
+  export "$name=$password"
+done
+
+trap finish EXIT
+# Without a download: an image that is missing on the machine must not be replaced by one from the registry.
+if ! set_of_services up --detach --pull never; then
+  echo "The database and the server did not start."
+  exit 1
+fi
+start=$(date +%s)
+deadline=$((start + wait_seconds))
+until healthy; do
+  left=$((deadline - $(date +%s)))
+  if ((left <= 0)); then
+    echo "The server did not become healthy within $wait_seconds seconds. Its answer now:"
+    ask /actuator/health "$ask_seconds" || true
+    exit 1
+  fi
+  sleep $((left < pause ? left : pause))
+done
+waited=$(($(date +%s) - start))
+# A question that curl started late can still end after the time: such an answer does not count.
+if ((waited > wait_seconds)); then
+  echo "The server was healthy only after $waited s, later than $wait_seconds seconds: the answer does not count."
+  exit 1
+fi
+echo "The server is healthy after $waited s."
+echo "waited=$waited" >> "$GITHUB_OUTPUT"
+
+# The languages lie in the database: a right answer shows that the migrations ran and that the application reads what they wrote.
+# A migration that adds a language changes this list too.
+body=$(ask /api/v1/languages "$ask_seconds") || exit 1
+expected='[{"code": "en", "name": "English"}, {"code": "ru", "name": "Russian"}]'
+if ! jq -e -s --argjson expected "$expected" 'length == 1 and .[0] == $expected' <<< "$body" > /dev/null; then
+  echo "The answer of /api/v1/languages is not the list of the languages that the migrations write: $body"
+  exit 1
+fi
+languages=$(jq length <<< "$body")
+echo "/api/v1/languages names $languages languages."
+echo "languages=$languages" >> "$GITHUB_OUTPUT"

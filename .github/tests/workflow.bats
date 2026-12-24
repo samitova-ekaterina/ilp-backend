@@ -5,6 +5,7 @@ setup() {
   load helpers
   prepare_step
   use_fake_docker
+  forget_compose_settings
 }
 
 teardown() { check_fake_commands; }
@@ -61,6 +62,28 @@ TEXT
     runs-on: ubuntu-latest
     env:
       IMAGE: ghcr.io/${{ github.repository }}
+TEXT
+  )"
+  assert_equal "$(job_head local-environment)" "$(cat << 'TEXT'
+  local-environment:
+    name: Local environment
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+TEXT
+  )"
+}
+
+@test "the local environment runs the image built from the application file of this run, and its failure is not hidden" {
+  assert_order local-environment 'name: Take the application file of the job Build' 'docker build ' 'bash .github/scripts/local-environment.sh' 'RunSummary.java local-environment'
+  assert_equal "$(step_text local-environment 'Build the image of the server' | sed -n 's/^        run: //p')" 'docker build --tag ilp-backend:local-check .'
+  assert_equal "$(step_text local-environment 'Start the database and the server, ask for the languages and remove the set')" "$(cat << 'TEXT'
+      - name: Start the database and the server, ask for the languages and remove the set
+        id: check
+        env:
+          ILP_SERVER_IMAGE: ilp-backend:local-check
+          ILP_SERVER_PORT: 9080
+        run: bash .github/scripts/local-environment.sh
 TEXT
   )"
 }
@@ -159,6 +182,9 @@ TEXT
         if: always()
         shell: bash
         env:
+          TESTS: ${{ steps.tests.outcome }}
+          INTEGRATION_TESTS: ${{ steps.integration-tests.outcome }}
+          COVERAGE: ${{ steps.coverage.outcome }}
           ANALYSIS: ${{ steps.analysis.outcome }}
           NEW_ISSUES: ${{ steps.new-issues.outcome }}
           ISSUES: ${{ steps.new-issues.outputs.issues }}
@@ -172,6 +198,7 @@ TEXT
         shell: bash
         env:
           LICENCES: ${{ steps.licences.outcome }}
+          TRIVY: ${{ steps.trivy.outcome }}
           LIBRARIES: ${{ steps.trivy.outputs.libraries }}
           CRITICAL: ${{ steps.trivy.outputs.critical }}
           VULNERABILITIES: ${{ steps.trivy.outputs.names }}
@@ -185,7 +212,9 @@ images_step() {
   case "$1" in
     tests) step_text tests 'Take the image of PostgreSQL' ;;
     image) step_text image 'Take the images that the Dockerfile starts from' ;;
-  esac | sed -n 's/^        run: //p'
+    # Its commands stand on the lines below "run: |".
+    local-environment) step_text local-environment 'Take the images that the Dockerfile and the Compose file start from' ;;
+  esac | sed -n -e 's/^        run: \([^|]\)/\1/p' -e 's/^          //p'
 }
 
 @test "each job takes the images that it uses itself, before it uses them" {
@@ -201,6 +230,7 @@ TEXT
   )"
   assert_order tests 'name: Take the image of PostgreSQL' './gradlew integrationTest'
   assert_order image 'name: Take the images that the Dockerfile starts from' 'docker build '
+  assert_order local-environment 'name: Take the images that the Dockerfile and the Compose file start from' 'docker build '
   cd "$BATS_TEST_DIRNAME/../.." || return 1
   run bash -e -c "$(images_step tests)"
   assert_success
@@ -209,6 +239,10 @@ TEXT
   run bash -e -c "$(images_step image)"
   assert_success
   assert_equal "$(cat "$FAKE_DOCKER/calls")" "$(grep -o -E 'eclipse-temurin:[^ ]+' Dockerfile | sort -u | sed 's/^/pull --quiet /')"
+  : > "$FAKE_DOCKER/calls"
+  run bash -e -c "$(images_step local-environment)"
+  assert_success
+  assert_equal "$(cat "$FAKE_DOCKER/calls")" "$(printf 'pull --quiet %s\n' $(grep -o -E 'eclipse-temurin:[^ ]+' Dockerfile | sort -u) "$(grep -o -E 'postgres:[^"]+' src/test/java/io/github/samitovaekaterina/ilp/TestDatabase.java)")"
 }
 
 @test "a job stops when both registries refuse its image, or when no image is found" {
@@ -218,7 +252,7 @@ TEXT
     refuses "$image"
     refuses "public.ecr.aws/docker/library/$image"
   done
-  for job in tests image; do
+  for job in tests image local-environment; do
     run bash -e -c "$(images_step "$job")"
     assert_failure
     assert_output --partial "Neither Docker Hub nor"
@@ -226,11 +260,30 @@ TEXT
   cd "$BATS_TEST_TMPDIR" || return 1
   mkdir -p .github/scripts src/test/java/io/github/samitovaekaterina/ilp
   cp "$PULL_IMAGES" .github/scripts/pull-images.sh
-  touch Dockerfile src/test/java/io/github/samitovaekaterina/ilp/TestDatabase.java
-  for job in tests image; do
+  touch Dockerfile docker-compose.yml src/test/java/io/github/samitovaekaterina/ilp/TestDatabase.java
+  for job in tests image local-environment; do
     run bash -e -c "$(images_step "$job")"
     assert_failure
     assert_output --partial "No image is named"
+  done
+  # A Compose file in which no image is found is not hidden by a Dockerfile in which one is.
+  echo 'FROM a:1' > Dockerfile
+  printf 'services:\n  server:\n    image: a:1\n' > docker-compose.yml
+  touch .env.example
+  run bash -e -c "$(images_step local-environment)"
+  assert_failure
+  assert_output --partial "No image is named"
+}
+
+@test "the image of the database is found in every form in which YAML writes it" {
+  local command form
+  command=$(images_step local-environment | tail -n 1 | sed 's/ bash .*/ echo/')
+  cd "$BATS_TEST_TMPDIR" || return 1
+  touch .env.example
+  for form in 'b:2' '"b:2"' "'b:2'" 'b:2 # a comment'; do
+    printf 'services:\n  database:\n    image: %s\n  server:\n    image: a:1\n' "$form" > docker-compose.yml
+    run bash -e -c "$command"
+    assert_output "b:2"
   done
 }
 
@@ -246,6 +299,7 @@ TEXT
 @test "Ryuk is off in the step that runs the tests with a real PostgreSQL" {
   assert_equal "$(step_text tests 'Run the tests with a real PostgreSQL')" "$(cat << 'TEXT'
       - name: Run the tests with a real PostgreSQL
+        id: integration-tests
         env:
           SPRING_PROFILES_ACTIVE: json-logs
           TESTCONTAINERS_RYUK_DISABLED: 'true'
@@ -272,7 +326,7 @@ TEXT
         run: bash .github/tests/broken-copies.sh
 TEXT
   )"
-  mkdir -p "$reports"
+  mkdir -p "$reports"/{fake-commands,run-rules} "$BATS_TEST_TMPDIR"/nothing/{copy,run-rules}
   # workflow.bats is left out of the reports, has a failure, no test at all or a skipped test, or there are no reports.
   for left in '' 'tests="9" failures="1" errors="0" skipped="0"' 'tests="0" failures="0" errors="0" skipped="0"' \
     'tests="9" failures="0" errors="0" skipped="1"' none; do
@@ -285,11 +339,17 @@ TEXT
       else
         echo "<testsuite name=\"my-$name\" tests=\"9\" failures=\"0\" errors=\"0\" skipped=\"0\" time=\"1\">"
       fi
-    done > "$reports/report.xml"
-    # A good report of an earlier start beside a bad one does not help.
-    if [[ "$left" = tests* ]]; then echo '<testsuite name="workflow.bats" tests="9" failures="0" errors="0" skipped="0" time="1">' > "$reports/old.xml"; fi
+    done > "$reports/run-rules/report.xml"
+    # A good report of another group beside a bad one does not help.
+    if [[ "$left" = tests* ]]; then echo '<testsuite name="workflow.bats" tests="9" failures="0" errors="0" skipped="0" time="1">' > "$reports/fake-commands/report.xml"; fi
     name=workflow.bats
-    if [[ "$left" = none ]]; then reports="$BATS_TEST_TMPDIR/nothing" name=all-checks.bats; fi
+    if [[ "$left" = none ]]; then
+      # Good reports in a file or a folder that no step writes do not stand in for the lost ones.
+      for file in copy/report.xml copy/unrelated.txt run-rules/old.xml; do
+        sed "s/my-workflow.bats/workflow.bats/" "$reports/run-rules/report.xml" > "$BATS_TEST_TMPDIR/nothing/$file"
+      done
+      reports="$BATS_TEST_TMPDIR/nothing" name=all-checks.bats
+    fi
     run env REPORTS="$reports" timeout 20 bash "$BATS_TEST_DIRNAME/broken-copies.sh"
     assert_failure 1
     assert_output "The reports in build/pipeline-tests do not say that $name has passed on the real scripts, so the broken copies are not tried."
