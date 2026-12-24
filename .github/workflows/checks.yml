@@ -149,11 +149,13 @@ jobs:
           key: gradle-${{ github.job }}-${{ hashFiles('build.gradle', 'settings.gradle', 'gradle/wrapper/gradle-wrapper.properties') }}
           restore-keys: gradle-${{ github.job }}-
       - name: Run the fast tests
+        id: tests
         run: ./gradlew test
       - name: Take the image of PostgreSQL
         # The name stands in the tests; an image that is already on the machine is not downloaded by them again.
         run: sed -n 's/.*"\(postgres:[^"]*\)".*/\1/p' src/test/java/io/github/samitovaekaterina/ilp/TestDatabase.java | xargs bash .github/scripts/pull-images.sh
       - name: Run the tests with a real PostgreSQL
+        id: integration-tests
         # The application writes its log in the same JSON format as on the hosting platform. Ryuk, a helper of Testcontainers from
         # Docker Hub, removes the containers after the tests; here the whole machine is removed after the job.
         env:
@@ -161,6 +163,7 @@ jobs:
           TESTCONTAINERS_RYUK_DISABLED: 'true'
         run: ./gradlew integrationTest
       - name: Check that the coverage is not below the threshold
+        id: coverage
         # The tests have just run in the two steps above; their data is reused, they are not started again.
         run: ./gradlew jacocoTestReport jacocoTestCoverageVerification -x test -x integrationTest
       - name: Analyse the code with SonarQube Cloud
@@ -193,6 +196,9 @@ jobs:
         # bash with pipefail: tee must not hide a failure of the script
         shell: bash
         env:
+          TESTS: ${{ steps.tests.outcome }}
+          INTEGRATION_TESTS: ${{ steps.integration-tests.outcome }}
+          COVERAGE: ${{ steps.coverage.outcome }}
           ANALYSIS: ${{ steps.analysis.outcome }}
           NEW_ISSUES: ${{ steps.new-issues.outcome }}
           ISSUES: ${{ steps.new-issues.outputs.issues }}
@@ -221,6 +227,7 @@ jobs:
           key: gradle-${{ github.job }}-${{ hashFiles('build.gradle', 'settings.gradle', 'gradle/wrapper/gradle-wrapper.properties') }}
           restore-keys: gradle-${{ github.job }}-
       - name: Run the mutation tests
+        id: mutation
         run: ./gradlew pitest
       - name: Save the mutation report
         if: always()
@@ -232,6 +239,8 @@ jobs:
         if: always()
         # bash with pipefail: tee must not hide a failure of the script
         shell: bash
+        env:
+          MUTATION: ${{ steps.mutation.outcome }}
         run: java .github/scripts/RunSummary.java mutation | tee -a "$GITHUB_STEP_SUMMARY"
 
   libraries:
@@ -282,6 +291,7 @@ jobs:
         shell: bash
         env:
           LICENCES: ${{ steps.licences.outcome }}
+          TRIVY: ${{ steps.trivy.outcome }}
           LIBRARIES: ${{ steps.trivy.outputs.libraries }}
           CRITICAL: ${{ steps.trivy.outputs.critical }}
           VULNERABILITIES: ${{ steps.trivy.outputs.names }}
@@ -358,6 +368,53 @@ jobs:
           START: ${{ steps.start.outcome }}
         run: java .github/scripts/RunSummary.java image | tee -a "$GITHUB_STEP_SUMMARY"
 
+  local-environment:
+    name: Local environment
+    needs: build
+    runs-on: ubuntu-latest
+    # The set gets three minutes to become healthy; a job that hangs must not hold the run for hours.
+    timeout-minutes: 15
+    steps:
+      - name: Check out the code
+        uses: actions/checkout@v6
+      - name: Set up Java 25
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '25'
+      - name: Take the application file of the job Build
+        uses: actions/download-artifact@v8
+        with:
+          name: application
+          path: build/libs
+      - name: Take the images that the Dockerfile and the Compose file start from
+        run: |
+          sed -nE 's/^[[:space:]]*FROM[[:space:]]+([^[:space:]]+).*/\1/Ip' Dockerfile | sort -u | xargs bash .github/scripts/pull-images.sh
+          docker compose --file docker-compose.yml --env-file .env.example config --format json | jq -r '.services.database.image // empty' | xargs bash .github/scripts/pull-images.sh
+      - name: Build the image of the server
+        id: build
+        # The image of this commit, not the one that the Compose file takes from the registry when nothing is set.
+        run: docker build --tag ilp-backend:local-check .
+      - name: Start the database and the server, ask for the languages and remove the set
+        id: check
+        env:
+          ILP_SERVER_IMAGE: ilp-backend:local-check
+          # Not the usual port: the setting must change the port of the computer and not the one of the server in its container.
+          ILP_SERVER_PORT: 9080
+        # The job Pipeline steps tests the script.
+        run: bash .github/scripts/local-environment.sh
+      - name: Write the results to the summary of the run and to the log
+        if: always()
+        # bash with pipefail: tee must not hide a failure of the script
+        shell: bash
+        env:
+          BUILD: ${{ steps.build.outcome }}
+          CHECK: ${{ steps.check.outcome }}
+          WAITED: ${{ steps.check.outputs.waited }}
+          LANGUAGES: ${{ steps.check.outputs.languages }}
+          REMOVED: ${{ steps.check.outputs.removed }}
+        run: java .github/scripts/RunSummary.java local-environment | tee -a "$GITHUB_STEP_SUMMARY"
+
   pipeline-steps:
     name: Pipeline steps
     # Tests the scripts of the pipeline without the registry of GitHub and without a key; it needs no build.
@@ -412,14 +469,14 @@ jobs:
         # These tests need no WireMock, so they run before it is downloaded.
         run: |
           mkdir -p build/pipeline-tests/fake-commands
-          bats --print-output-on-failure --report-formatter junit --output build/pipeline-tests/fake-commands .github/tests/registry.bats .github/tests/find-image.bats .github/tests/publish-image.bats .github/tests/choose-image.bats .github/tests/deploy.bats .github/tests/move-develop-tag.bats .github/tests/new-issues.bats .github/tests/pull-images.bats .github/tests/pipeline-logs.bats .github/tests/teams-message.bats .github/tests/workflow.bats
-      - name: Test the choice of the jobs with real git, the rule of All checks, the names of vulnerabilities, the summary and the parts of the broken copies
+          bats --print-output-on-failure --report-formatter junit --output build/pipeline-tests/fake-commands .github/tests/registry.bats .github/tests/find-image.bats .github/tests/publish-image.bats .github/tests/choose-image.bats .github/tests/deploy.bats .github/tests/move-develop-tag.bats .github/tests/new-issues.bats .github/tests/pull-images.bats .github/tests/local-environment.bats .github/tests/pipeline-logs.bats .github/tests/teams-message.bats .github/tests/workflow.bats
+      - name: Test the choice of the jobs with real git, the rule of All checks, the names of vulnerabilities, the summary, the parts of the broken copies and the Compose file
         id: run-rules
-        # These tests need neither docker nor WireMock; they run also when the tests before them have failed.
+        # These tests start no container and need no WireMock; they run also when the tests before them have failed.
         if: ${{ !cancelled() }}
         run: |
           mkdir -p build/pipeline-tests/run-rules
-          bats --print-output-on-failure --report-formatter junit --output build/pipeline-tests/run-rules .github/tests/changed-files.bats .github/tests/all-checks.bats .github/tests/critical-libraries.bats .github/tests/run-summary.bats .github/tests/broken-copies.bats
+          bats --print-output-on-failure --report-formatter junit --output build/pipeline-tests/run-rules .github/tests/changed-files.bats .github/tests/all-checks.bats .github/tests/critical-libraries.bats .github/tests/run-summary.bats .github/tests/broken-copies.bats .github/tests/compose-file.bats
       - name: Download WireMock
         id: wiremock
         if: ${{ !cancelled() && env.WIREMOCK_VERSION != '' }}
@@ -458,6 +515,10 @@ jobs:
         # bash with pipefail: tee must not hide a failure of the script
         shell: bash
         env:
+          FAKE_COMMANDS: ${{ steps.fake-commands.outcome }}
+          FAKE_REGISTRY: ${{ steps.fake-registry.outcome }}
+          RUN_RULES: ${{ steps.run-rules.outcome }}
+          BROKEN_COPIES: ${{ steps.broken-copies.outcome }}
           COPIES: ${{ steps.broken-copies.outputs.copies }}
           CAUGHT: ${{ steps.broken-copies.outputs.caught }}
           UNCHECKED: ${{ steps.broken-copies.outputs.unchecked }}
@@ -468,7 +529,7 @@ jobs:
     name: All checks
     # The one job a branch rule looks at: it runs also when another job has failed or was skipped.
     if: always()
-    needs: [changes, style, build, tests, mutation, libraries, image, pipeline-steps]
+    needs: [changes, style, build, tests, mutation, libraries, image, local-environment, pipeline-steps]
     runs-on: ubuntu-latest
     steps:
       - name: Check out the code
@@ -545,6 +606,7 @@ jobs:
           VERSION_NAME: ${{ steps.version-name.outcome }}
           LOOKUP: ${{ steps.lookup.outcome }}
           TAKE: ${{ steps.take.outcome }}
+          FOUND: ${{ steps.lookup.outputs.found }}
           PUBLISH: ${{ steps.publish.outcome }}
           ATTEMPT: ${{ steps.publish.outputs.attempt }}
           ADDRESS: ${{ steps.publish.outputs.address }}

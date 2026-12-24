@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# A fake curl command for the tests of the scripts: it plays Render and the server for the deploy step, SonarQube Cloud for the
+# A fake curl command for the tests of the scripts: it plays Render and the server for the deploy step and for the local environment, SonarQube Cloud for the
 # new issues, GitHub and the storage of the logs for the logs of a run, and Teams for the message about it, from the folder $FAKE_DOCKER, and logs every call with its method and address.
 set -eu
 
@@ -91,23 +91,28 @@ case "$method $url" in
     code=$(cat "$dir/render.code")
     if [[ "$code" -ne 0 ]]; then
       echo "curl: ($code) The requested URL returned an error" >&2
+      code_out "$(cat "$dir/render.http" 2> /dev/null || echo 000)"
       exit "$code"
     fi
     cat "$dir/render.out"
+    code_out "$(cat "$dir/render.http" 2> /dev/null || echo 200)"
     ;;
-  # The files sonar-measures and sonar-issues hold the answers, <name>.code the exit code of curl after them.
+  # The files sonar-measures and sonar-issues hold the answers, <name>.code the exit code of curl after them, <name>.http the HTTP code.
   "GET https://sonarcloud.io/api/measures/component?component=the_project&pullRequest=7&metricKeys=new_violations")
     # The file sonar-measures-first is the answer to the first question only.
     if [[ -f "$dir/sonar-measures-first" ]]; then
       cat "$dir/sonar-measures-first"
+      code_out 200
       rm "$dir/sonar-measures-first"
       exit "$(cat "$dir/sonar-measures-first.code")"
     fi
     cat "$dir/sonar-measures"
+    code_out "$(cat "$dir/sonar-measures.http" 2> /dev/null || echo 200)"
     exit "$(cat "$dir/sonar-measures.code" 2> /dev/null || echo 0)"
     ;;
   "GET https://sonarcloud.io/api/issues/search?componentKeys=the_project&pullRequest=7&resolved=false&ps=100")
     cat "$dir/sonar-issues"
+    code_out "$(cat "$dir/sonar-issues.http" 2> /dev/null || echo 200)"
     exit "$(cat "$dir/sonar-issues.code" 2> /dev/null || echo 0)"
     ;;
   # The folder github holds the answers of GitHub; <name>.fails holds how many questions about it fail first, <name>.takes how many
@@ -186,6 +191,7 @@ case "$method $url" in
   "GET ${SERVICE:-}/actuator/info") answer_from info '/actuator/info$' ;;
   "GET ${SERVICE:-}/actuator/health/readiness") answer_from readiness '/actuator/health/readiness$' ;;
   "GET ${SERVICE:-}/actuator/health") answer_from health '/actuator/health$' ;;
+  "GET ${SERVICE:-}/api/v1/languages") answer_from languages '/api/v1/languages$' ;;
   *)
     echo "fake curl: unexpected call: $method $url" | tee -a "$dir/unexpected" >&2
     exit 99

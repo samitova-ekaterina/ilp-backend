@@ -194,7 +194,72 @@ issue() { jq -n -c --arg message "$1" '{severity: "MAJOR", rule: "java:S106", co
 @test "every question goes only by HTTPS, fails on an error status and waits at most 30 seconds" {
   run bash "$NEW_ISSUES"
   assert_success
-  assert_equal "$(grep -c -F -e '--proto =https --silent --show-error --fail --max-time 30 https://' "$FAKE_DOCKER/curl-arguments")" 2
+  assert_equal "$(grep -c -F -e '--proto =https --silent --show-error --fail --max-time 30 --write-out \n%{http_code} https://' "$FAKE_DOCKER/curl-arguments")" 2
+}
+
+@test "an answer with another code than 200 is no answer, also when curl calls it a success" {
+  echo 302 > "$FAKE_DOCKER/sonar-issues.http"
+  run bash "$NEW_ISSUES"
+  assert_failure
+  assert_line "SonarQube Cloud did not give the list of the issues."
+  assert_equal "$(step_output)" ""
+  rm "$FAKE_DOCKER/sonar-issues.http"
+  echo 302 > "$FAKE_DOCKER/sonar-measures.http"
+  run bash "$NEW_ISSUES"
+  assert_failure
+  assert_output --partial "did not show the pull request 7"
+}
+
+@test "numbers in a form in which they would be passed over fail the check, the usual forms do not" {
+  local measures form
+  for measures in \
+    '[{"metric":"new_violations","periods":{"value":"1"},"value":"0"}]' \
+    '{"single":{"metric":"new_violations","value":"0"}}' \
+    '[{"metric":"new_violations","periods":["1"],"value":"0"}]' \
+    '[{"metric":"new_violations","periods":[{"index":1}],"value":"0"}]' \
+    '[{"metric":"new_violations","period":[{"value":"1"}],"value":"0"}]' \
+    '[{"metric":"new_violations","period":{"index":1},"value":"0"}]' \
+    '[{"value":"1"},{"metric":"new_violations","value":"0"}]' \
+    '[{"metric":["new_violations"],"value":"1"},{"metric":"new_violations","value":"0"}]' \
+    '[["new_violations","1"],{"metric":"new_violations","value":"0"}]' \
+    '[{"metric":"","value":"1"},{"metric":"new_violations","value":"0"}]' \
+    '[{"metric":"new_violations","value":"0"},{"metric":" ","value":"1"}]' \
+    '[{"metric":"new_violations ","value":"1"},{"metric":"new_violations","value":"0"}]' \
+    '[{"metric":"new_violations\\n","value":"1"},{"metric":"new_violations","value":"0"}]' \
+    '[{"metric":"new_violations"},{"metric":"new_violations","value":"0"}]' \
+    '[{"metric":"new_violations","value":"0"},{"metric":"new_violations","periods":[]}]' \
+    '[{"metric":"new_violations","value":"0"},{"metric":"new_violations","value":null,"period":null,"periods":null}]'; do
+    echo "{\"component\":{\"key\":\"the_project\",\"measures\":$measures,\"pullRequest\":\"7\"}}" > "$FAKE_DOCKER/sonar-measures"
+    run bash "$NEW_ISSUES"
+    assert_failure
+    assert_line "SonarQube Cloud did not give the measures in their usual form."
+  done
+  for measures in \
+    '[{"metric":"new_violations","value":"0"}]' \
+    '[{"metric":"new_violations","period":{"index":1,"value":"0"}}]' \
+    '[{"metric":"coverage"},{"metric":"new_violations","value":"0"}]' \
+    '[{"metric":"new_violations","value":"0","periods":[]}]' \
+    '[{"metric":"new_violations","periods":[{"index":1,"value":"0"}]}]'; do
+    echo "{\"component\":{\"key\":\"the_project\",\"measures\":$measures,\"pullRequest\":\"7\"}}" > "$FAKE_DOCKER/sonar-measures"
+    run bash "$NEW_ISSUES"
+    assert_success
+  done
+  for form in '[{"total":1}]' '"1"' '{"pageSize":100}'; do
+    echo "{\"total\":0,\"paging\":$form,\"issues\":[]}" > "$FAKE_DOCKER/sonar-issues"
+    run bash "$NEW_ISSUES"
+    assert_failure
+    assert_line "SonarQube Cloud did not give the pages of the list in their usual form."
+  done
+  echo '{"total":null,"paging":{"total":0},"issues":[]}' > "$FAKE_DOCKER/sonar-issues"
+  run bash "$NEW_ISSUES"
+  assert_failure
+  assert_line "SonarQube Cloud did not give the pages of the list in their usual form."
+  echo '{"total":0,"issues":[]}' > "$FAKE_DOCKER/sonar-issues"
+  run bash "$NEW_ISSUES"
+  assert_success
+  echo '{"paging":{"total":0},"issues":[]}' > "$FAKE_DOCKER/sonar-issues"
+  run bash "$NEW_ISSUES"
+  assert_success
 }
 
 @test "the service answers about another pull request: the check fails" {
@@ -233,6 +298,38 @@ issue() { jq -n -c --arg message "$1" '{severity: "MAJOR", rule: "java:S106", co
   run bash "$NEW_ISSUES"
   assert_failure
   assert_line "SonarQube Cloud did not give the list of the issues."
+}
+
+@test "a zero byte in the project, the pull request, the number or the list fails the check; without it the same answer passes" {
+  local place text
+  # The format of printf: the place of the zero byte is empty in the right answer.
+  text='{"component":{"key":"the_%bproject","measures":[{"metric":"new_violations","periods":[{"value":"0%b"}]}],"pullRequest":"%b7"}}'
+  # shellcheck disable=SC2059 # the text is the format
+  answer() { printf "$text" "$@" > "$FAKE_DOCKER/sonar-measures"; }
+  answer '' '' ''
+  run bash "$NEW_ISSUES"
+  assert_success
+  for place in 1 2 3; do
+    case "$place" in 1) answer '\0' '' '' ;; 2) answer '' '\0' '' ;; 3) answer '' '' '\0' ;; esac
+    run bash "$NEW_ISSUES"
+    assert_failure
+  done
+  answer '' '' ''
+  printf '{"total":0,"paging":{"total":0},"issues":[\0]}' > "$FAKE_DOCKER/sonar-issues"
+  run bash "$NEW_ISSUES"
+  assert_failure
+  assert_line "SonarQube Cloud did not give the list of the issues."
+}
+
+@test "the service answers about another project or names none: the check fails" {
+  local component
+  for component in '"key":"other_project",' ''; do
+    echo "{\"component\":{$component\"measures\":[{\"metric\":\"new_violations\",\"periods\":[{\"value\":\"0\"}]}],\"pullRequest\":\"7\"}}" > "$FAKE_DOCKER/sonar-measures"
+    run bash "$NEW_ISSUES"
+    assert_failure
+    assert_output "SonarQube Cloud did not show the pull request 7; whether it has new issues is not known."
+    assert_equal "$(step_output)" ""
+  done
 }
 
 @test "two JSON objects in one answer fail the check" {
