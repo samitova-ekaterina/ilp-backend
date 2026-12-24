@@ -326,7 +326,7 @@ TEXT
         run: bash .github/tests/broken-copies.sh
 TEXT
   )"
-  mkdir -p "$reports"
+  mkdir -p "$reports"/{fake-commands,run-rules} "$BATS_TEST_TMPDIR"/nothing/{copy,run-rules}
   # workflow.bats is left out of the reports, has a failure, no test at all or a skipped test, or there are no reports.
   for left in '' 'tests="9" failures="1" errors="0" skipped="0"' 'tests="0" failures="0" errors="0" skipped="0"' \
     'tests="9" failures="0" errors="0" skipped="1"' none; do
@@ -339,11 +339,17 @@ TEXT
       else
         echo "<testsuite name=\"my-$name\" tests=\"9\" failures=\"0\" errors=\"0\" skipped=\"0\" time=\"1\">"
       fi
-    done > "$reports/report.xml"
-    # A good report of an earlier start beside a bad one does not help.
-    if [[ "$left" = tests* ]]; then echo '<testsuite name="workflow.bats" tests="9" failures="0" errors="0" skipped="0" time="1">' > "$reports/old.xml"; fi
+    done > "$reports/run-rules/report.xml"
+    # A good report of another group beside a bad one does not help.
+    if [[ "$left" = tests* ]]; then echo '<testsuite name="workflow.bats" tests="9" failures="0" errors="0" skipped="0" time="1">' > "$reports/fake-commands/report.xml"; fi
     name=workflow.bats
-    if [[ "$left" = none ]]; then reports="$BATS_TEST_TMPDIR/nothing" name=all-checks.bats; fi
+    if [[ "$left" = none ]]; then
+      # Good reports in a file or a folder that no step writes do not stand in for the lost ones.
+      for file in copy/report.xml copy/unrelated.txt run-rules/old.xml; do
+        sed "s/my-workflow.bats/workflow.bats/" "$reports/run-rules/report.xml" > "$BATS_TEST_TMPDIR/nothing/$file"
+      done
+      reports="$BATS_TEST_TMPDIR/nothing" name=all-checks.bats
+    fi
     run env REPORTS="$reports" timeout 20 bash "$BATS_TEST_DIRNAME/broken-copies.sh"
     assert_failure 1
     assert_output "The reports in build/pipeline-tests do not say that $name has passed on the real scripts, so the broken copies are not tried."

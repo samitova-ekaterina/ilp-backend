@@ -7,9 +7,9 @@ setup() {
   # The folder of the repository may have a space and an apostrophe in its name.
   stage="$BATS_TEST_TMPDIR/the owner's stage"
   export REPORTS="$BATS_TEST_TMPDIR/reports"
-  mkdir -p "$REPORTS" "$stage/tests" "$stage/scripts" "$stage/workflows" "$BATS_TEST_TMPDIR/bin"
+  mkdir -p "$REPORTS/run-rules" "$stage/tests" "$stage/scripts" "$stage/workflows" "$BATS_TEST_TMPDIR/bin"
   touch "$stage/tests/toy.bats" "$stage/scripts/RunSummary.java" "$stage/workflows/checks.yml" "$stage/workflows/send-logs.yml" "$stage/../docker-compose.yml"
-  echo '<testsuite name="toy.bats" tests="9" failures="0" errors="0" skipped="0" time="1">' > "$REPORTS/report.xml"
+  echo '<testsuite name="toy.bats" tests="9" failures="0" errors="0" skipped="0" time="1">' > "$REPORTS/run-rules/report.xml"
   unset PART PARTS GITHUB_OUTPUT
 }
 
@@ -73,6 +73,17 @@ try() {
 }
 
 names() { sed -n "s/^Broken copy '\(.*\)': caught\. .*/\1/p" <<< "$output"; }
+
+@test "a file of tests that has passed in any of the three groups counts as passed" {
+  local group from=run-rules
+  real_list
+  for group in fake-commands fake-registry; do
+    mv "$REPORTS/$from" "$REPORTS/$group"
+    from="$group"
+    try 1 3
+    assert_success
+  done
+}
 
 @test "no two copies of the list have the same name" {
   assert [ -n "$(declared)" ]

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Breaks copies of the scripts, of RunSummary.java, of the workflows and of the Compose file on purpose, one mistake per copy, and checks that the tests fail on every broken copy.
 # The job Pipeline steps runs it after the tests have passed on the real scripts; a copy that the tests miss fails the job.
-# REPORTS: the folder of the reports of those tests; the job writes them to build/pipeline-tests.
+# REPORTS: the folder of the reports of those tests; the job writes them to build/pipeline-tests, one report.xml for each of the three groups.
 # AT_ONCE: how many copies are tried at the same time; the machine of the job has four processors.
 # PART and PARTS: the job runs on several machines at once, and each takes its share of the copies; without them all are tried.
 # shellcheck disable=SC2016 # the texts to break are written as they stand in the scripts, with their $ signs
@@ -17,7 +17,7 @@ reports="${REPORTS:-$tests/../../build/pipeline-tests}"
 # Every file of tests must have passed on the real scripts before: a test that fails always would look like a catch.
 for file in "$tests"/*.bats; do
   name=$(basename "$file")
-  suites=$(grep -r -h -s -F -e "<testsuite name=\"$name\" " "$reports" || true)
+  suites=$(grep -h -s -F -e "<testsuite name=\"$name\" " "$reports"/{fake-commands,run-rules,fake-registry}/report.xml || true)
   if [[ -z "$suites" ]] || grep -q -v -E ' tests="[1-9][0-9]*" failures="0" errors="0" skipped="0" ' <<< "$suites"; then
     echo "The reports in build/pipeline-tests do not say that $name has passed on the real scripts, so the broken copies are not tried."
     exit 1
@@ -700,6 +700,18 @@ breaks "the sum of the failed tests runs over" RunSummary.java "$tests/run-summa
   '(long) number(xml, "failures")' 'number(xml, "failures")'
 breaks "the sum of the lines runs over" RunSummary.java "$tests/run-summary.bats" \
   'long[] lines = new long[3];' 'int[] lines = new int[3];'
+breaks "a strange file among the reports of Gradle is counted" RunSummary.java "$tests/run-summary.bats" \
+  'files.filter(file -> file.getFileName().toString().startsWith(GRADLE_REPORT))' 'files.filter(file -> true)'
+breaks "a file of Gradle that is not a report is read" RunSummary.java "$tests/run-summary.bats" \
+  '.filter(file -> file.getFileName().toString().endsWith(".xml"))' ''
+breaks "a report under the name of another class is counted" RunSummary.java "$tests/run-summary.bats" \
+  'if (file.startsWith(GRADLE_REPORT)' 'if (false'
+breaks "a folder of bats that cannot be opened counts as no report" RunSummary.java "$tests/run-summary.bats" \
+  'Files.isDirectory(folder) && absent(report)' 'absent(report)'
+breaks "a group of bats that did not run has a damaged report" RunSummary.java "$tests/run-summary.bats" \
+  'absent(folder) || Files.isDirectory(folder)' 'Files.isDirectory(folder)'
+breaks "a report whose name only begins with the class is counted" RunSummary.java "$tests/run-summary.bats" \
+  '!file.equals(GRADLE_REPORT + xml.getAttributeValue(null, "name") + ".xml")' '!file.startsWith(GRADLE_REPORT + xml.getAttributeValue(null, "name"))'
 # The end of the list.
 
 wait

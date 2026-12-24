@@ -155,15 +155,15 @@ needs_report() {
 }
 
 @test "a step that has passed without a report, or with a report without results, is not called passed" {
-  local none='<testsuites/>' one='<testsuite tests="9" failures="0" errors="0" skipped="0"/>' nine="9 passed, 0 failed, 0 skipped"
+  local none='<testsuites/>' one='<testsuite name="a" tests="9" failures="0" errors="0" skipped="0"/>' nine="9 passed, 0 failed, 0 skipped"
   export WIREMOCK_JAR=wiremock.jar
-  needs_report tests "Fast tests" TESTS build/test-results/test a.xml "$none" "$one" "$nine"
-  needs_report tests "Tests with a real PostgreSQL" INTEGRATION_TESTS build/test-results/integrationTest a.xml "$none" "$one" "$nine"
+  needs_report tests "Fast tests" TESTS build/test-results/test TEST-a.xml "$none" "$one" "$nine"
+  needs_report tests "Tests with a real PostgreSQL" INTEGRATION_TESTS build/test-results/integrationTest TEST-a.xml "$none" "$one" "$nine"
   needs_report tests "Coverage of lines" COVERAGE build/reports/jacoco/test jacocoTestReport.xml '<report/>' '<report><counter type="LINE" missed="1" covered="4"/></report>' "80.0 %"
   needs_report mutation "Mutants detected by the tests" MUTATION build/reports/pitest mutations.xml '<mutations/>' '<mutations><mutation detected="true"/></mutations>' "1 of 1"
-  needs_report pipeline-steps "Tests of the steps with fake docker, git and curl commands" FAKE_COMMANDS build/pipeline-tests/fake-commands a.xml "$none" "$one" "$nine"
-  needs_report pipeline-steps "Tests with the real docker buildx and a fake registry" FAKE_REGISTRY build/pipeline-tests/fake-registry a.xml "$none" "$one" "$nine"
-  needs_report pipeline-steps "Tests of the jobs to run, of All checks, of the vulnerabilities, of the summary, of the parts and of the Compose file" RUN_RULES build/pipeline-tests/run-rules a.xml "$none" "$one" "$nine"
+  needs_report pipeline-steps "Tests of the steps with fake docker, git and curl commands" FAKE_COMMANDS build/pipeline-tests/fake-commands report.xml "$none" "$one" "$nine"
+  needs_report pipeline-steps "Tests with the real docker buildx and a fake registry" FAKE_REGISTRY build/pipeline-tests/fake-registry report.xml "$none" "$one" "$nine"
+  needs_report pipeline-steps "Tests of the jobs to run, of All checks, of the vulnerabilities, of the summary, of the parts and of the Compose file" RUN_RULES build/pipeline-tests/run-rules report.xml "$none" "$one" "$nine"
 }
 
 # damaged <part> <row> <variable of the step> <text of a damaged report>...: next to a whole report each of them is noticed, the table
@@ -185,17 +185,27 @@ damaged() {
 }
 
 @test "one damaged report among whole ones is noticed: cut, empty, without a number or with impossible ones" {
-  local whole='<testsuite tests="9" failures="0" errors="0" skipped="0"/>' name
-  local bad=('' '<testsuites/>' '<testsuites><testsuite tests="1" failures="0" errors="0" skipped="0"/>' '<testsuite failures="0" errors="0" skipped="0"/>'
-    '<testsuite tests="1" errors="0" skipped="0"/>' '<testsuite tests="1" failures="0" skipped="0"/>' '<testsuite tests="1" failures="0" errors="0"/>'
-    '<testsuite tests="1" failures="2" errors="0" skipped="0"/>' '<testsuite tests="1" failures="2147483647" errors="1" skipped="0"/>' '<testsuite tests="1" failures="0" errors="0" skipped="-1"/>' '<testsuite tests="many" failures="0" errors="0" skipped="0"/>'
-    "<testsuites>$whole<testsuite tests=\"0\" failures=\"0\" errors=\"0\" skipped=\"0\"/></testsuites>")
-  # The whole report stands before the damaged one and after it.
-  for name in a.xml z.xml; do
+  local name kind whole bad right=' tests="9" failures="0" errors="0" skipped="0"/>'
+  # The whole report of Gradle stands before the damaged one and after it; bats has one report with several groups.
+  for name in a z bats; do
     rm -rf build
-    report build/test-results/test m.xml "$whole"
-    DAMAGED_FILE="build/test-results/test/$name"
-    damaged tests "Fast tests" TESTS "${bad[@]}"
+    kind="<testsuite name=\"$name\""
+    whole="$kind$right"
+    bad=('' '<testsuites/>' "<testsuites>$kind tests=\"1\" failures=\"0\" errors=\"0\" skipped=\"0\"/>" "$kind failures=\"0\" errors=\"0\" skipped=\"0\"/>"
+      "$kind tests=\"1\" errors=\"0\" skipped=\"0\"/>" "$kind tests=\"1\" failures=\"0\" skipped=\"0\"/>" "$kind tests=\"1\" failures=\"0\" errors=\"0\"/>"
+      "$kind tests=\"1\" failures=\"2\" errors=\"0\" skipped=\"0\"/>" "$kind tests=\"1\" failures=\"2147483647\" errors=\"1\" skipped=\"0\"/>"
+      "$kind tests=\"1\" failures=\"0\" errors=\"0\" skipped=\"-1\"/>" "$kind tests=\"many\" failures=\"0\" errors=\"0\" skipped=\"0\"/>"
+      "<testsuites>$whole$kind tests=\"0\" failures=\"0\" errors=\"0\" skipped=\"0\"/></testsuites>")
+    if [[ "$name" = bats ]]; then
+      mkdir -p build/pipeline-tests/fake-commands
+      DAMAGED_FILE=build/pipeline-tests/fake-commands/report.xml
+      damaged pipeline-steps "Tests of the steps with fake docker, git and curl commands" FAKE_COMMANDS "${bad[@]}"
+    else
+      report build/test-results/test TEST-m.xml "<testsuite name=\"m\"$right"
+      DAMAGED_FILE="build/test-results/test/TEST-$name.xml"
+      # The last two are the report of another class and one that does not name its class.
+      damaged tests "Fast tests" TESTS "${bad[@]}" "<testsuite name=\"m\"$right" "<testsuite$right"
+    fi
   done
   mkdir -p build/reports/jacoco/test build/reports/pitest
   DAMAGED_FILE=build/reports/jacoco/test/jacocoTestReport.xml
@@ -207,12 +217,12 @@ damaged() {
 }
 
 @test "a report that cannot be opened is a damaged one, and the other rows stay" {
-  local one='<testsuite tests="9" failures="0" errors="0" skipped="0"/>' folder state words
+  local one='<testsuite name="a" tests="9" failures="0" errors="0" skipped="0"/>' folder state words
   # A link to a file that is gone: it is in the list of the folder, and opening it fails.
-  report build/test-results/test a.xml "$one"
-  report build/test-results/integrationTest a.xml "$one"
+  report build/test-results/test TEST-a.xml "$one"
+  report build/test-results/integrationTest TEST-a.xml "$one"
   mkdir -p build/reports/jacoco/test build/reports/pitest
-  ln -s "$PWD/none" build/test-results/test/b.xml
+  ln -s "$PWD/none" build/test-results/test/TEST-b.xml
   ln -s "$PWD/none" build/reports/jacoco/test/jacocoTestReport.xml
   ln -s "$PWD/none" build/reports/pitest/mutations.xml
   for state in success failure; do
@@ -226,9 +236,14 @@ damaged() {
     assert_line "| Mutants detected by the tests | $words |"
   done
   # The folder itself cannot be read either.
+  mv build/test-results/integrationTest build/tests && ln -s "$PWD/none" build/test-results/integrationTest
+  run env INTEGRATION_TESTS=success TESTS=failure COVERAGE=failure "${SUMMARY[@]}" tests
+  assert_failure 1
+  assert_line "| Tests with a real PostgreSQL | the result is missing |"
+  assert_line "| Fast tests | the report is damaged |"
   export WIREMOCK_JAR=wiremock.jar
   mkdir -p build/pipeline-tests
-  report build/pipeline-tests/run-rules a.xml "$one"
+  report build/pipeline-tests/run-rules report.xml "$one"
   for folder in fake-commands fake-registry; do ln -s "$PWD/none" "build/pipeline-tests/$folder"; done
   run env FAKE_COMMANDS=success FAKE_REGISTRY=failure RUN_RULES=success "${SUMMARY[@]}" pipeline-steps
   assert_failure 1
@@ -237,26 +252,50 @@ damaged() {
   assert_line --partial "of the parts and of the Compose file | 9 passed, 0 failed, 0 skipped |"
 }
 
-@test "only the reports of the step itself are read: a copy in a folder inside and a strange file next to the coverage change nothing" {
-  local one='<testsuite tests="9" failures="0" errors="0" skipped="0"/>' strange name
-  report build/test-results/test a.xml "$one"
+@test "only the reports of the step itself are read: a copy in a folder inside and a strange file next to them change nothing" {
+  local one='<testsuite name="a" tests="9" failures="0" errors="0" skipped="0"/>' strange name
+  report build/test-results/test TEST-a.xml "$one"
+  report build/test-results/test 'TEST-b$Inner.xml' '<testsuite name="b$Inner" tests="1" failures="0" errors="0" skipped="0"/>'
   report build/reports/jacoco/test jacocoTestReport.xml '<report><counter type="LINE" missed="1" covered="4"/></report>'
+  report build/pipeline-tests/run-rules report.xml "$one"
   for strange in "$one" '<testsuite' '<report><counter type="LINE" missed="0" covered="1"/></report>'; do
-    report build/test-results/test/old a.xml "$strange"
-    for name in a.xml z.xml; do
+    report build/test-results/test/old TEST-a.xml "$strange"
+    report build/pipeline-tests/run-rules/old report.xml "$strange"
+    for name in a.xml z.xml TEST-a.xml.bak; do
+      report build/test-results/test "$name" "$strange"
+      report build/pipeline-tests/run-rules "$name" "$strange"
       report build/reports/jacoco "$name" "$strange"
       report build/reports/jacoco/test "$name" "$strange"
     done
     run env TESTS=success COVERAGE=success "${SUMMARY[@]}" tests
     assert_success
-    assert_line "| Fast tests | 9 passed, 0 failed, 0 skipped |"
+    assert_line "| Fast tests | 10 passed, 0 failed, 0 skipped |"
     assert_line "| Coverage of lines | 80.0 % |"
+    run env RUN_RULES=success "${SUMMARY[@]}" pipeline-steps
+    assert_success
+    assert_line --partial "of the parts and of the Compose file | 9 passed, 0 failed, 0 skipped |"
   done
+  # The name must be the whole name of the class.
+  report build/test-results/test TEST-a-copy.xml "$one"
+  run env TESTS=success COVERAGE=success "${SUMMARY[@]}" tests
+  assert_failure 1
+  assert_line "| Fast tests | the result is missing |"
+  # A group that did not run has no folder: it has no report, and not a damaged one.
+  run "${SUMMARY[@]}" pipeline-steps
+  assert_line "| Tests of the steps with fake docker, git and curl commands | no report |"
+  # They do not stand in for a report that is lost either.
+  rm build/test-results/test/TEST-*.xml build/pipeline-tests/run-rules/report.xml
+  run env TESTS=success COVERAGE=success "${SUMMARY[@]}" tests
+  assert_failure 1
+  assert_line "| Fast tests | the result is missing |"
+  run env RUN_RULES=success "${SUMMARY[@]}" pipeline-steps
+  assert_failure 1
+  assert_line --partial "of the parts and of the Compose file | the result is missing |"
 }
 
 @test "numbers that are too large together keep their sum" {
-  report build/test-results/test a.xml '<testsuite tests="2147483647" failures="0" errors="0" skipped="0"/>'
-  report build/test-results/test b.xml '<testsuite tests="2" failures="0" errors="0" skipped="0"/>'
+  report build/test-results/test TEST-a.xml '<testsuite name="a" tests="2147483647" failures="0" errors="0" skipped="0"/>'
+  report build/test-results/test TEST-b.xml '<testsuite name="b" tests="2" failures="0" errors="0" skipped="0"/>'
   report build/reports/jacoco/test jacocoTestReport.xml '<report><counter type="LINE" missed="2147483647" covered="2147483647"/></report>'
   run env TESTS=success COVERAGE=success "${SUMMARY[@]}" tests
   assert_success
@@ -265,7 +304,7 @@ damaged() {
 }
 
 @test "failed tests in the report of a step that has passed are a contradiction, in the one of a failed step they are its result" {
-  report build/test-results/test a.xml '<testsuite tests="9" failures="1" errors="1" skipped="3"/>'
+  report build/test-results/test TEST-a.xml '<testsuite name="a" tests="9" failures="1" errors="1" skipped="3"/>'
   run env TESTS=success "${SUMMARY[@]}" tests
   assert_failure 1
   assert_line "| Fast tests | the result is missing |"

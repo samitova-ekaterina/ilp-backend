@@ -22,6 +22,7 @@ public class RunSummary {
     private static final String SUCCESS = "success";
     private static final String NO_RESULT = "the result is missing";
     private static final String DAMAGED = "the report is damaged";
+    private static final String GRADLE_REPORT = "TEST-";
     private static final Path COVERAGE_REPORT = Path.of("build/reports/jacoco/test/jacocoTestReport.xml");
     private static final String PROJECT_PAGE =
             "https://sonarcloud.io/project/overview?id=samitova-ekaterina_ilp-backend";
@@ -32,10 +33,10 @@ public class RunSummary {
                     case "changes" -> List.of(new Row("Changed files", changes()));
                     case "style" -> List.of(new Row("Code format: Spotless", outcome("FORMAT")));
                     case "tests" -> List.of(
-                            new Row("Fast tests", required("TESTS", tests(Path.of("build/test-results/test")))),
+                            new Row("Fast tests", required("TESTS", gradleTests(Path.of("build/test-results/test")))),
                             new Row(
                                     "Tests with a real PostgreSQL",
-                                    required("INTEGRATION_TESTS", tests(Path.of("build/test-results/integrationTest")))),
+                                    required("INTEGRATION_TESTS", gradleTests(Path.of("build/test-results/integrationTest")))),
                             new Row("Coverage of lines", required("COVERAGE", coverage(COVERAGE_REPORT))),
                             new Row("Code analysis: SonarQube Cloud", analysis()),
                             new Row("New issues in the pull request: SonarQube Cloud", newIssues()));
@@ -64,11 +65,11 @@ public class RunSummary {
                     case "pipeline-steps" -> List.of(
                             new Row(
                                     "Tests of the steps with fake docker, git and curl commands",
-                                    required("FAKE_COMMANDS", tests(Path.of("build/pipeline-tests/fake-commands")))),
+                                    required("FAKE_COMMANDS", batsTests(Path.of("build/pipeline-tests/fake-commands")))),
                             new Row("Tests with the real docker buildx and a fake registry", required("FAKE_REGISTRY", lookupTests())),
                             new Row(
                                     "Tests of the jobs to run, of All checks, of the vulnerabilities, of the summary, of the parts and of the Compose file",
-                                    required("RUN_RULES", tests(Path.of("build/pipeline-tests/run-rules")))),
+                                    required("RUN_RULES", batsTests(Path.of("build/pipeline-tests/run-rules")))),
                             new Row("Broken copies of the steps caught by the tests", caught()));
                     default -> throw new IllegalArgumentException(
                             "Unknown part of the summary: changes, style, tests, mutation, libraries, image, "
@@ -373,7 +374,7 @@ public class RunSummary {
         String jar = System.getenv("WIREMOCK_JAR");
         return (jar == null || jar.isBlank()) && !SUCCESS.equals(System.getenv("FAKE_REGISTRY"))
                 ? "not run: WireMock was not downloaded"
-                : tests(Path.of("build/pipeline-tests/fake-registry"));
+                : batsTests(Path.of("build/pipeline-tests/fake-registry"));
     }
 
     private static String number(String variable) {
@@ -381,14 +382,23 @@ public class RunSummary {
         return value == null || value.isBlank() ? NO_REPORT : value;
     }
 
-    /** The numbers stand in each element testsuite: Gradle writes one per test class, bats one per test file. */
-    private static String tests(Path folder) {
-        List<Path> reports;
+    private static String gradleTests(Path folder) {
         try {
-            reports = reports(folder);
+            return tests(reports(folder));
         } catch (IOException e) {
             return damaged(folder, e);
         }
+    }
+
+    /** One start of bats writes one report. A folder that is there and cannot be opened gives a report that cannot be read. */
+    private static String batsTests(Path folder) {
+        Path report = folder.resolve("report.xml");
+        boolean none = absent(folder) || Files.isDirectory(folder) && absent(report);
+        return tests(none ? List.of() : List.of(report));
+    }
+
+    /** The numbers stand in each element testsuite: Gradle writes one per test class, bats one per test file. */
+    private static String tests(List<Path> reports) {
         if (reports.isEmpty()) {
             return NO_REPORT;
         }
@@ -398,10 +408,16 @@ public class RunSummary {
         long skipped = 0;
         // Each file and each group in it is judged on its own: the numbers of the others must not hide one that is empty or cut.
         for (Path report : reports) {
+            String file = report.getFileName().toString();
             long[] numbers = new long[3];
             try {
                 read(report, (xml, depth) -> {
                     if (xml.getLocalName().equals("testsuite")) {
+                        // A copy under another name would be counted once more; a @DisplayName on a class ends here too.
+                        if (file.startsWith(GRADLE_REPORT)
+                                && !file.equals(GRADLE_REPORT + xml.getAttributeValue(null, "name") + ".xml")) {
+                            throw new XMLStreamException("It is the report of another class.");
+                        }
                         long bad = (long) number(xml, "failures") + number(xml, "errors");
                         long left = number(xml, "skipped");
                         if (number(xml, "tests") == 0 || bad + left > number(xml, "tests")) {
@@ -477,13 +493,14 @@ public class RunSummary {
         return Files.notExists(path, LinkOption.NOFOLLOW_LINKS);
     }
 
-    /** The reports of one run lie in its folder itself; a copy in a folder inside it would be counted once more. */
+    /** Gradle writes TEST-(class).xml into the folder of the run itself; any other file there and any folder inside is not its report. */
     private static List<Path> reports(Path folder) throws IOException {
         if (absent(folder)) {
             return List.of();
         }
         try (Stream<Path> files = Files.list(folder)) {
-            return files.filter(file -> file.getFileName().toString().endsWith(".xml"))
+            return files.filter(file -> file.getFileName().toString().startsWith(GRADLE_REPORT))
+                    .filter(file -> file.getFileName().toString().endsWith(".xml"))
                     .sorted()
                     .toList();
         } catch (UncheckedIOException e) {
