@@ -702,10 +702,14 @@ public class PdfBoxReader implements PdfReader {
             int before = depthAround;
             depthAround = depth;
             part.draw();
-            while (depth > depthAround) {
+            endPartsInside(depthAround);
+            depthAround = before;
+        }
+
+        private void endPartsInside(int outerDepth) {
+            while (depth > outerDepth) {
                 endMarkedContentSequence();
             }
-            depthAround = before;
         }
 
         private void draw(String order, List<COSBase> operands) {
