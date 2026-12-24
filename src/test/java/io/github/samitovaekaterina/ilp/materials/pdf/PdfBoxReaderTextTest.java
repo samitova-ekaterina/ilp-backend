@@ -73,7 +73,7 @@ class PdfBoxReaderTextTest extends PdfReadingTestBase {
             write(content, font, 12, Matrix.getTranslateInstance(50, 500), "ZZZ");
         });
 
-        assertThat(reader.inspect(file, 30)).isEqualTo(new PdfInspection(1, false));
+        assertThat(reader.inspect(file, 30, () -> true)).isEqualTo(new PdfInspection(1, false));
         assertThat(read(file).pages().getFirst().hasText()).isFalse();
     }
 
@@ -391,7 +391,8 @@ class PdfBoxReaderTextTest extends PdfReadingTestBase {
         Drawing letter = withAPicture("/Span << /ActualText (I) >> BDC " + drawing + " EMC");
         PdfWord word = onlyWordOf(letter);
 
-        assertThat(reader.inspect(pdf(folder, letter), 30).hasText()).isTrue();
+        assertThat(reader.inspect(pdf(folder, letter), 30, () -> true).hasText())
+                .isTrue();
         assertThat(word.text()).isEqualTo("I");
         assertPlace(word.place(), left, top, width, height);
         assertThat(word.font()).isEqualTo(new PdfFont(false, false, height));
@@ -632,7 +633,7 @@ class PdfBoxReaderTextTest extends PdfReadingTestBase {
     void manyDrawnFiguresBesideManyLettersAreReadInTime() {
         String parts = partWithDrawnLetters(1, 4_900, 300, 500).repeat(10);
 
-        assertTimeout(Duration.ofSeconds(5), () -> reader.inspect(pdf(folder, inHelvetica(parts)), 30));
+        assertTimeout(Duration.ofSeconds(5), () -> reader.inspect(pdf(folder, inHelvetica(parts)), 30, () -> true));
     }
 
     private static String partWithDrawnLetters(int drawn, int letters, int figures, int height) {
@@ -721,7 +722,8 @@ class PdfBoxReaderTextTest extends PdfReadingTestBase {
     void aDrawnLetterStandsBesideATextOfTheSameSize(String orders) {
         Drawing drawing = inHelvetica(orders.replace("LETTER", "/Span << /ActualText (I) >> BDC 50 500 2 12 re f EMC"));
 
-        assertThat(reader.inspect(pdf(folder, drawing), 30).hasText()).isTrue();
+        assertThat(reader.inspect(pdf(folder, drawing), 30, () -> true).hasText())
+                .isTrue();
         assertThat(wordsOf(drawing)).extracting(PdfWord::text).contains("I", "am");
     }
 
@@ -799,7 +801,7 @@ class PdfBoxReaderTextTest extends PdfReadingTestBase {
                 },
                 orders("/Form Do ".repeat(10_000)));
 
-        assertThat(reader.inspect(file, 30).hasText()).isTrue();
+        assertThat(reader.inspect(file, 30, () -> true).hasText()).isTrue();
     }
 
     @ParameterizedTest
@@ -819,7 +821,7 @@ class PdfBoxReaderTextTest extends PdfReadingTestBase {
             write(content, font, 12, Matrix.getTranslateInstance(50, 500), "n".repeat(100_000));
         });
 
-        assertThat(reader.inspect(file, 30).hasText()).isTrue();
+        assertThat(reader.inspect(file, 30, () -> true).hasText()).isTrue();
     }
 
     @Test
@@ -840,7 +842,7 @@ class PdfBoxReaderTextTest extends PdfReadingTestBase {
         Path most = pdf(folder, actualTextOver("n ".repeat(49_999) + "n", "n"));
         Path tooMany = pdf(folder, actualTextOver("n ".repeat(50_000), "n"));
 
-        assertThat(reader.inspect(most, 30).hasText()).isTrue();
+        assertThat(reader.inspect(most, 30, () -> true).hasText()).isTrue();
         assertRefused(tooMany, UnreadablePdfException.class);
     }
 
@@ -860,7 +862,7 @@ class PdfBoxReaderTextTest extends PdfReadingTestBase {
         Path most = pdf(folder, actualTextOver("a", "n".repeat(99_999)));
         Path tooMany = pdf(folder, actualTextOver("a", "n".repeat(100_000)));
 
-        assertThat(reader.inspect(most, 30).hasText()).isTrue();
+        assertThat(reader.inspect(most, 30, () -> true).hasText()).isTrue();
         assertRefused(tooMany, UnreadablePdfException.class);
     }
 
@@ -1025,7 +1027,7 @@ class PdfBoxReaderTextTest extends PdfReadingTestBase {
         Path most = pdf(folder, signsOfTwoHundredLetters(500));
         Path tooMany = pdf(folder, signsOfTwoHundredLetters(501));
 
-        assertThat(reader.inspect(most, 30).hasText()).isTrue();
+        assertThat(reader.inspect(most, 30, () -> true).hasText()).isTrue();
         assertRefused(tooMany, UnreadablePdfException.class);
     }
 

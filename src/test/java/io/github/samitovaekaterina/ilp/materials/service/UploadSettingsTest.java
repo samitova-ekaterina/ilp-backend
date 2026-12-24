@@ -5,6 +5,7 @@ import static io.github.samitovaekaterina.ilp.materials.pdf.TestPdfs.pdf;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import io.github.samitovaekaterina.ilp.common.time.ClockConfig;
 import io.github.samitovaekaterina.ilp.materials.pdf.PdfBoxReader;
 import io.github.samitovaekaterina.ilp.materials.web.UploadRequestConfig;
 import jakarta.servlet.MultipartConfigElement;
@@ -29,7 +30,8 @@ class UploadSettingsTest {
             .withInitializer(new ConfigDataApplicationContextInitializer())
             .withPropertyValues("java.io.tmpdir=/temporary")
             .withInitializer(UploadSettingsTest::forgetTheVariablesOfTheComputer)
-            .withUserConfiguration(PdfBoxReader.class, UploadConfig.class, UploadRequestConfig.class);
+            .withUserConfiguration(
+                    ClockConfig.class, PdfBoxReader.class, UploadConfig.class, UploadRequestConfig.class);
 
     // A developer may have the variables of the application set: the tests name every value themselves.
     private static void forgetTheVariablesOfTheComputer(ConfigurableApplicationContext context) {

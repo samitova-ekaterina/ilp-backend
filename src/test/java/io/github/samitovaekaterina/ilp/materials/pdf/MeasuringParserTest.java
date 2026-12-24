@@ -110,7 +110,7 @@ class MeasuringParserTest extends PdfReadingTestBase {
 
     private void assertTold(Path file) {
         assertThat(textsOf(read(file).pages().getFirst())).containsExactly("Lesson");
-        assertThat(reader.inspect(file, 30).hasText()).isTrue();
+        assertThat(reader.inspect(file, 30, () -> true).hasText()).isTrue();
     }
 
     private void assertTooLarge(Path file) {
@@ -304,9 +304,10 @@ class MeasuringParserTest extends PdfReadingTestBase {
             String table = stream("/Filter " + filter + " /DecodeParms " + told.formatted(columns), part);
             Path file = file(page("", WORD, font, table));
             if (columns == 100_000) {
-                assertThat(usual.inspect(file, 30).hasText()).isTrue();
+                assertThat(usual.inspect(file, 30, () -> true).hasText()).isTrue();
             } else {
-                assertThatThrownBy(() -> usual.inspect(file, 30)).isInstanceOf(UnreadablePdfException.class);
+                assertThatThrownBy(() -> usual.inspect(file, 30, () -> true))
+                        .isInstanceOf(UnreadablePdfException.class);
             }
         }
     }
@@ -342,7 +343,7 @@ class MeasuringParserTest extends PdfReadingTestBase {
         assertThat(COSName.getPDFName("NameOfAFile")).isNotSameAs(before);
 
         COSName again = COSName.getPDFName("NameOfAFile");
-        assertThatThrownBy(() -> reader.inspect(saved("no file of this kind"), 30))
+        assertThatThrownBy(() -> reader.inspect(saved("no file of this kind"), 30, () -> true))
                 .isInstanceOf(UnreadablePdfException.class);
         assertThat(COSName.getPDFName("NameOfAFile")).isNotSameAs(again);
     }
@@ -434,7 +435,7 @@ class MeasuringParserTest extends PdfReadingTestBase {
         Path most = file(page("[]".repeat(961_534) + " n " + WORD));
         Path tooMany = file(page("[]".repeat(961_535) + " n " + WORD));
 
-        assertThat(usual.inspect(most, 30).hasText()).isTrue();
-        assertThatThrownBy(() -> usual.inspect(tooMany, 30)).isInstanceOf(UnreadablePdfException.class);
+        assertThat(usual.inspect(most, 30, () -> true).hasText()).isTrue();
+        assertThatThrownBy(() -> usual.inspect(tooMany, 30, () -> true)).isInstanceOf(UnreadablePdfException.class);
     }
 }

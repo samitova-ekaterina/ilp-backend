@@ -207,10 +207,10 @@ class PdfBoxReaderLayersTest extends PdfReadingTestBase {
 
     @Test
     void aFileWhoseTextIsAllHiddenHasNoText() throws Exception {
-        assertThat(reader.inspect(file(USUAL, written("/OC /Off BDC 11 EMC"), ""), 30)
+        assertThat(reader.inspect(file(USUAL, written("/OC /Off BDC 11 EMC"), ""), 30, () -> true)
                         .hasText())
                 .isFalse();
-        assertThat(reader.inspect(file(USUAL, written("/OC /On BDC 11 EMC"), ""), 30)
+        assertThat(reader.inspect(file(USUAL, written("/OC /On BDC 11 EMC"), ""), 30, () -> true)
                         .hasText())
                 .isTrue();
     }

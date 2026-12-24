@@ -198,14 +198,14 @@ public class PdfBoxReader implements PdfReader {
     }
 
     @Override
-    public PdfInspection inspect(Path file, int mostPages) {
-        return withDocument(file, (document, pages) -> {
+    public PdfInspection inspect(Path file, int mostPages, BooleanSupplier timeIsLeft) {
+        return withDocument(file, timeIsLeft, (document, pages) -> {
             boolean hasText = false;
             Layers layers = Layers.of(document);
             // A file with more pages is refused for their number: what stands on them is not even looked at.
             boolean isSearched = pages.size() <= mostPages;
             for (int number = 1; isSearched && number <= pages.size() && !hasText; number++) {
-                hasText = !linesOf(document, layers, pages.get(number - 1), number, () -> true)
+                hasText = !linesOf(document, layers, pages.get(number - 1), number, timeIsLeft)
                         .isEmpty();
             }
             return new PdfInspection(pages.size(), hasText);
@@ -214,7 +214,7 @@ public class PdfBoxReader implements PdfReader {
 
     @Override
     public PdfDocument read(Path file, BooleanSupplier timeIsLeft) {
-        return withDocument(file, (document, pages) -> {
+        return withDocument(file, timeIsLeft, (document, pages) -> {
             List<PdfPage> read = new ArrayList<>();
             Layers layers = Layers.of(document);
             for (int number = 1; number <= pages.size(); number++) {
@@ -225,16 +225,16 @@ public class PdfBoxReader implements PdfReader {
         });
     }
 
-    private static void requireTime(BooleanSupplier timeIsLeft) {
+    static void requireTime(BooleanSupplier timeIsLeft) {
         if (!timeIsLeft.getAsBoolean()) {
             throw new ReadingTimeExceededException();
         }
     }
 
-    private <T> T withDocument(Path file, Reading<T> reading) {
+    private <T> T withDocument(Path file, BooleanSupplier timeIsLeft, Reading<T> reading) {
         // The file is opened here: on some damaged files the library fails without closing what it has opened.
         try (RandomAccessRead source = opened(file)) {
-            return withDocument(source, reading);
+            return withDocument(source, timeIsLeft, reading);
         } catch (IOException e) {
             throw new UncheckedIOException("The PDF cannot be closed", e);
         } finally {
@@ -264,8 +264,8 @@ public class PdfBoxReader implements PdfReader {
         }
     }
 
-    private <T> T withDocument(RandomAccessRead source, Reading<T> reading) {
-        try (PDDocument document = new MeasuringParser(source, this::workingData, limits).parse()) {
+    private <T> T withDocument(RandomAccessRead source, BooleanSupplier timeIsLeft, Reading<T> reading) {
+        try (PDDocument document = new MeasuringParser(source, this::workingData, limits, timeIsLeft).parse()) {
             if (!document.getCurrentAccessPermission().canExtractContent()) {
                 throw new ExtractionForbiddenException();
             }
@@ -514,6 +514,8 @@ public class PdfBoxReader implements PdfReader {
         }
 
         void letter(String text) {
+            // A font may have a table of a million rows, and each letter looks through all of it.
+            requireTime(timeIsLeft);
             requireWithinTheMostLetters(Math.max(1, text.length()));
         }
 

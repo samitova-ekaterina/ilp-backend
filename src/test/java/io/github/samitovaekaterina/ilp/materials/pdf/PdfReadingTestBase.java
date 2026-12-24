@@ -56,7 +56,7 @@ abstract class PdfReadingTestBase {
     }
 
     protected void assertRefused(Path file, Class<? extends PdfException> refusal) {
-        assertThatThrownBy(() -> reader.inspect(file, 30)).isInstanceOf(refusal);
+        assertThatThrownBy(() -> reader.inspect(file, 30, () -> true)).isInstanceOf(refusal);
         assertThatThrownBy(() -> read(file)).isInstanceOf(refusal);
     }
 

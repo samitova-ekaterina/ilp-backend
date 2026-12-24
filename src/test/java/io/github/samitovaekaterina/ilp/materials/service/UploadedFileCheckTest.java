@@ -12,6 +12,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import io.github.samitovaekaterina.ilp.common.error.ErrorCode;
 import io.github.samitovaekaterina.ilp.common.error.RefusalException;
+import io.github.samitovaekaterina.ilp.common.time.TestClock;
 import io.github.samitovaekaterina.ilp.materials.pdf.PdfBoxReader;
 import io.github.samitovaekaterina.ilp.materials.pdf.PdfDocument;
 import io.github.samitovaekaterina.ilp.materials.pdf.PdfInspection;
@@ -22,6 +23,8 @@ import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -42,6 +45,8 @@ class UploadedFileCheckTest {
     private Path folder;
 
     private PdfReader reader;
+
+    private final TestClock clock = new TestClock(Instant.EPOCH);
 
     @BeforeEach
     void prepareTheReader() {
@@ -127,7 +132,7 @@ class UploadedFileCheckTest {
         List<Integer> pagesToSearch = new ArrayList<>();
         PdfReader reader = new PdfReader() {
             @Override
-            public PdfInspection inspect(Path file, int most) {
+            public PdfInspection inspect(Path file, int most, BooleanSupplier timeIsLeft) {
                 pagesToSearch.add(most);
                 return new PdfInspection(1, true);
             }
@@ -138,7 +143,7 @@ class UploadedFileCheckTest {
             }
         };
 
-        new UploadedFileCheck(reader, 100, 7).check(Files.writeString(folder.resolve("lesson.pdf"), "a PDF"));
+        new UploadedFileCheck(reader, 100, 7, clock).check(Files.writeString(folder.resolve("lesson.pdf"), "a PDF"));
 
         assertThat(pagesToSearch).containsExactly(7);
     }
@@ -176,13 +181,13 @@ class UploadedFileCheckTest {
         Path file = pdf(folder, text("Lesson"));
         PdfReader late = new PdfReader() {
             @Override
-            public PdfInspection inspect(Path lesson, int mostPages) {
+            public PdfInspection inspect(Path lesson, int mostPages, BooleanSupplier timeIsLeft) {
                 try {
                     Files.delete(lesson);
                 } catch (IOException e) {
                     throw new UncheckedIOException(e);
                 }
-                return reader.inspect(lesson, mostPages);
+                return reader.inspect(lesson, mostPages, timeIsLeft);
             }
 
             @Override
@@ -191,12 +196,38 @@ class UploadedFileCheckTest {
             }
         };
 
-        assertThatThrownBy(() -> new UploadedFileCheck(late, PLENTY, MAX_PAGES).check(file))
+        assertThatThrownBy(() -> new UploadedFileCheck(late, PLENTY, MAX_PAGES, clock).check(file))
                 .isInstanceOf(UncheckedIOException.class);
     }
 
+    // A file made to hold the server is stopped and refused like any other that cannot be read.
+    @Test
+    void theCheckTakesHalfAMinuteAtMost() {
+        Path file = pdf(folder, text("Lesson"));
+        Duration[] took = {Duration.ofSeconds(30).minusNanos(1)};
+        PdfReader slow = new PdfReader() {
+            @Override
+            public PdfInspection inspect(Path lesson, int mostPages, BooleanSupplier timeIsLeft) {
+                assertThat(timeIsLeft.getAsBoolean()).isTrue();
+                clock.advance(took[0]);
+                return reader.inspect(lesson, mostPages, timeIsLeft);
+            }
+
+            @Override
+            public PdfDocument read(Path lesson, BooleanSupplier timeIsLeft) {
+                throw new AssertionError("The check does not read the whole file");
+            }
+        };
+        UploadedFileCheck check = new UploadedFileCheck(slow, PLENTY, MAX_PAGES, clock);
+
+        assertThat(check.check(file).pageCount()).isEqualTo(1);
+
+        took[0] = Duration.ofSeconds(30);
+        assertRefused(check, file, ErrorCode.UNREADABLE_FILE);
+    }
+
     private UploadedFileCheck check(int maxSizeBytes) {
-        return new UploadedFileCheck(reader, maxSizeBytes, MAX_PAGES);
+        return new UploadedFileCheck(reader, maxSizeBytes, MAX_PAGES, clock);
     }
 
     private static Change forbiddenToTakeTheText() {

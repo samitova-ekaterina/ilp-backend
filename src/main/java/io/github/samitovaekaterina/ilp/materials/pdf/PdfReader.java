@@ -9,13 +9,13 @@ public interface PdfReader {
     /**
      * Counts the pages and looks for text up to the first page that has it. In a file with more than {@code mostPages}
      * pages looks for no text. Refuses a file that is damaged, needs a password or forbids taking its text with a
-     * {@link PdfException}.
+     * {@link PdfException}. Stops with {@link ReadingTimeExceededException} when {@code timeIsLeft} says so.
      */
-    PdfInspection inspect(Path file, int mostPages);
+    PdfInspection inspect(Path file, int mostPages, BooleanSupplier timeIsLeft);
 
     /**
-     * Reads the whole document. Asks {@code timeIsLeft} at every order of a page and after the page, and stops with
-     * {@link ReadingTimeExceededException} when it is not. Refuses the same files as the inspection. Refuses
+     * Reads the whole document. Asks {@code timeIsLeft} at every part of the file, order and letter, and after each page.
+     * Stops with {@link ReadingTimeExceededException} when it is not. Refuses the same files as the inspection. Refuses
      * also a fault on a page that the inspection did not reach.
      */
     PdfDocument read(Path file, BooleanSupplier timeIsLeft);

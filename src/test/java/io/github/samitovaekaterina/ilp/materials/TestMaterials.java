@@ -24,6 +24,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
 import java.nio.file.Path;
+import java.time.Clock;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -106,7 +107,8 @@ public final class TestMaterials {
         return new MaterialUpload(
                 new CefrLevelService(levels),
                 new LanguageService(languages),
-                new UploadedFileCheck(new PdfBoxReader(settings.workingFolder()), LARGEST_FILE, MOST_PAGES),
+                new UploadedFileCheck(
+                        new PdfBoxReader(settings.workingFolder()), LARGEST_FILE, MOST_PAGES, Clock.systemUTC()),
                 new Files(),
                 new Materials(new Rows(), groups.learningLinks(), new RandomCodes(new Random(1)), events::add, clock),
                 new Transactions(),

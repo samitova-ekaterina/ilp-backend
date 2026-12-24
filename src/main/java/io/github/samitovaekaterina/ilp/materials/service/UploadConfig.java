@@ -1,6 +1,7 @@
 package io.github.samitovaekaterina.ilp.materials.service;
 
 import io.github.samitovaekaterina.ilp.materials.pdf.PdfReader;
+import java.time.Clock;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -11,7 +12,7 @@ import org.springframework.context.annotation.Configuration;
 public class UploadConfig {
 
     @Bean
-    UploadedFileCheck uploadedFileCheck(PdfReader reader, UploadSettings settings) {
-        return new UploadedFileCheck(reader, settings.maxFileSizeBytes(), settings.maxPages());
+    UploadedFileCheck uploadedFileCheck(PdfReader reader, UploadSettings settings, Clock clock) {
+        return new UploadedFileCheck(reader, settings.maxFileSizeBytes(), settings.maxPages(), clock);
     }
 }

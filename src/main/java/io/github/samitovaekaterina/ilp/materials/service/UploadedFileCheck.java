@@ -6,14 +6,21 @@ import io.github.samitovaekaterina.ilp.materials.pdf.ExtractionForbiddenExceptio
 import io.github.samitovaekaterina.ilp.materials.pdf.PasswordProtectedPdfException;
 import io.github.samitovaekaterina.ilp.materials.pdf.PdfInspection;
 import io.github.samitovaekaterina.ilp.materials.pdf.PdfReader;
+import io.github.samitovaekaterina.ilp.materials.pdf.ReadingTimeExceededException;
 import io.github.samitovaekaterina.ilp.materials.pdf.UnreadablePdfException;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
 
 /** Decides whether an uploaded file can become a material. */
 public class UploadedFileCheck {
+
+    // A textbook takes less than a second: only a file made to hold the server needs longer.
+    private static final Duration LONGEST_CHECK = Duration.ofSeconds(30);
 
     private final PdfReader reader;
 
@@ -21,10 +28,13 @@ public class UploadedFileCheck {
 
     private final int maxPages;
 
-    public UploadedFileCheck(PdfReader reader, int maxSizeBytes, int maxPages) {
+    private final Clock clock;
+
+    public UploadedFileCheck(PdfReader reader, int maxSizeBytes, int maxPages, Clock clock) {
         this.reader = reader;
         this.maxSizeBytes = maxSizeBytes;
         this.maxPages = maxPages;
+        this.clock = clock;
     }
 
     /**
@@ -48,9 +58,10 @@ public class UploadedFileCheck {
     }
 
     private PdfInspection inspect(Path file) {
+        Instant end = clock.instant().plus(LONGEST_CHECK);
         try {
-            return reader.inspect(file, maxPages);
-        } catch (UnreadablePdfException e) {
+            return reader.inspect(file, maxPages, () -> clock.instant().isBefore(end));
+        } catch (UnreadablePdfException | ReadingTimeExceededException e) {
             throw new RefusalException(ErrorCode.UNREADABLE_FILE);
         } catch (PasswordProtectedPdfException e) {
             throw new RefusalException(ErrorCode.PASSWORD_PROTECTED);

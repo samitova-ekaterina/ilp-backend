@@ -56,7 +56,7 @@ class PdfBoxReaderFilesTest extends PdfReadingTestBase {
 
     @Test
     void aFileWithTextOnSomeOfItsPagesHasText() {
-        assertThat(reader.inspect(pdf(folder, nothing(), nothing(), text("here")), 30))
+        assertThat(reader.inspect(pdf(folder, nothing(), nothing(), text("here")), 30, () -> true))
                 .isEqualTo(new PdfInspection(3, true));
     }
 
@@ -65,15 +65,15 @@ class PdfBoxReaderFilesTest extends PdfReadingTestBase {
         // The reading of the first page would refuse the file.
         Path file = pdf(folder, orders("n ".repeat(1_000_001)), text("here"));
 
-        assertThat(reader.inspect(file, 1)).isEqualTo(new PdfInspection(2, false));
-        assertThatThrownBy(() -> reader.inspect(file, 2)).isInstanceOf(UnreadablePdfException.class);
+        assertThat(reader.inspect(file, 1, () -> true)).isEqualTo(new PdfInspection(2, false));
+        assertThatThrownBy(() -> reader.inspect(file, 2, () -> true)).isInstanceOf(UnreadablePdfException.class);
     }
 
     @Test
     void theInspectionStopsAtTheFirstPageWithTextAndTheReadingGoesOn() {
         Path file = pdf(folder, text("here"), orders("n ".repeat(1_000_001)));
 
-        assertThat(reader.inspect(file, 2)).isEqualTo(new PdfInspection(2, true));
+        assertThat(reader.inspect(file, 2, () -> true)).isEqualTo(new PdfInspection(2, true));
         assertThatThrownBy(() -> read(file)).isInstanceOf(UnreadablePdfException.class);
     }
 
@@ -81,7 +81,7 @@ class PdfBoxReaderFilesTest extends PdfReadingTestBase {
     void aFileThatIsNotThereIsAFailureOfTheServer() {
         Path gone = folder.resolve("gone.pdf");
 
-        assertThatThrownBy(() -> reader.inspect(gone, 30))
+        assertThatThrownBy(() -> reader.inspect(gone, 30, () -> true))
                 .isInstanceOf(UncheckedIOException.class)
                 .hasMessage("The PDF cannot be opened");
         assertThatThrownBy(() -> read(gone)).isInstanceOf(UncheckedIOException.class);
@@ -93,7 +93,7 @@ class PdfBoxReaderFilesTest extends PdfReadingTestBase {
         // A file in the place of the folder.
         Files.writeString(workingFolder(), "");
 
-        assertThatThrownBy(() -> reader.inspect(file, 30))
+        assertThatThrownBy(() -> reader.inspect(file, 30, () -> true))
                 .isInstanceOf(UncheckedIOException.class)
                 .hasMessage("The working data of a PDF has no place on the disk");
     }
@@ -103,7 +103,7 @@ class PdfBoxReaderFilesTest extends PdfReadingTestBase {
         Path file = changedPdf(
                 folder, document -> document.getPages().getCOSObject().setInt(COSName.COUNT, 1), pagesWithText(3));
 
-        assertThat(reader.inspect(file, 30).pageCount()).isEqualTo(3);
+        assertThat(reader.inspect(file, 30, () -> true).pageCount()).isEqualTo(3);
         assertThat(read(file).pages()).hasSize(3);
     }
 
@@ -144,7 +144,7 @@ class PdfBoxReaderFilesTest extends PdfReadingTestBase {
         Path tooMany = pdf(folder, orders("n ".repeat(1_000_001)));
 
         assertThat(read(most).pages()).hasSize(1);
-        assertThat(reader.inspect(most, 30).pageCount()).isEqualTo(1);
+        assertThat(reader.inspect(most, 30, () -> true).pageCount()).isEqualTo(1);
         assertRefused(tooMany, UnreadablePdfException.class);
     }
 
@@ -163,7 +163,7 @@ class PdfBoxReaderFilesTest extends PdfReadingTestBase {
         Path twice = changedPdf(folder, formOfSpaces(20_000_000), orders("/Self Do ".repeat(2)));
         Path thrice = changedPdf(folder, formOfSpaces(20_000_000), orders("/Self Do ".repeat(3)));
 
-        assertThat(reader.inspect(twice, 30).pageCount()).isEqualTo(1);
+        assertThat(reader.inspect(twice, 30, () -> true).pageCount()).isEqualTo(1);
         assertRefused(thrice, UnreadablePdfException.class);
     }
 
@@ -201,7 +201,7 @@ class PdfBoxReaderFilesTest extends PdfReadingTestBase {
         Path most = pdf(folder, text("n".repeat(100_000)));
         Path tooMany = pdf(folder, text("n".repeat(100_001)));
 
-        assertThat(reader.inspect(most, 30).hasText()).isTrue();
+        assertThat(reader.inspect(most, 30, () -> true).hasText()).isTrue();
         assertRefused(tooMany, UnreadablePdfException.class);
     }
 
@@ -209,7 +209,7 @@ class PdfBoxReaderFilesTest extends PdfReadingTestBase {
     void ordersPackedTwiceAreMeasuredWithoutKeepingThemWhole() {
         // As one piece it would take more memory than the tests have.
         assertRefused(changedPdf(folder, contentsPackedAsLettersToo(3_000), nothing()), UnreadablePdfException.class);
-        assertThat(reader.inspect(changedPdf(folder, contentsPackedAsLettersToo(1), nothing()), 30)
+        assertThat(reader.inspect(changedPdf(folder, contentsPackedAsLettersToo(1), nothing()), 30, () -> true)
                         .pageCount())
                 .isEqualTo(1);
     }
@@ -229,7 +229,8 @@ class PdfBoxReaderFilesTest extends PdfReadingTestBase {
         Change one = document -> document.getPage(0).setContents(plain(half));
         Change two = document -> document.getPage(0).setContents(List.of(plain(half), plain(half)));
 
-        assertThat(reader.inspect(changedPdf(folder, one, nothing()), 30).pageCount())
+        assertThat(reader.inspect(changedPdf(folder, one, nothing()), 30, () -> true)
+                        .pageCount())
                 .isEqualTo(1);
         assertRefused(changedPdf(folder, two, nothing()), UnreadablePdfException.class);
     }
@@ -249,7 +250,8 @@ class PdfBoxReaderFilesTest extends PdfReadingTestBase {
         Change threeSteps =
                 contentsPackedAs(squeezedMillionsOfSpaces(20), COSName.FLATE_DECODE, COSName.CRYPT, COSName.CRYPT);
 
-        assertThat(reader.inspect(changedPdf(folder, twoSteps, nothing()), 30).pageCount())
+        assertThat(reader.inspect(changedPdf(folder, twoSteps, nothing()), 30, () -> true)
+                        .pageCount())
                 .isEqualTo(1);
         assertRefused(changedPdf(folder, threeSteps, nothing()), UnreadablePdfException.class);
     }
@@ -362,7 +364,7 @@ class PdfBoxReaderFilesTest extends PdfReadingTestBase {
                 text("Lesson"));
 
         assertThat(textsOf(read(file).pages().getFirst())).containsExactly("Lesson");
-        assertThat(reader.inspect(changedPdf(folder, this::takeTheContentsAway, text("Lesson")), 30))
+        assertThat(reader.inspect(changedPdf(folder, this::takeTheContentsAway, text("Lesson")), 30, () -> true))
                 .isEqualTo(new PdfInspection(1, false));
     }
 
@@ -402,7 +404,7 @@ class PdfBoxReaderFilesTest extends PdfReadingTestBase {
                         .setItem(COSName.FILTER, COSName.DCT_DECODE),
                 text("Lesson"));
 
-        assertThatThrownBy(() -> reader.inspect(file, 30))
+        assertThatThrownBy(() -> reader.inspect(file, 30, () -> true))
                 .isInstanceOf(UnreadablePdfException.class)
                 .hasMessage("The PDF cannot be read: the orders of a page are not packed as orders");
     }
@@ -452,7 +454,7 @@ class PdfBoxReaderFilesTest extends PdfReadingTestBase {
                 null,
                 () -> {
                     try {
-                        reader.inspect(file, 30);
+                        reader.inspect(file, 30, () -> true);
                     } catch (PdfException e) {
                         refusals.add(e);
                     }
@@ -525,7 +527,7 @@ class PdfBoxReaderFilesTest extends PdfReadingTestBase {
     void aFailureOfTheLibraryIsNamedByItsKindAndNotByItsWords() throws IOException {
         Path file = Files.writeString(folder.resolve("lesson.pdf"), "secret words of the user");
 
-        assertThatThrownBy(() -> reader.inspect(file, 30))
+        assertThatThrownBy(() -> reader.inspect(file, 30, () -> true))
                 .isInstanceOf(UnreadablePdfException.class)
                 .hasMessage("The PDF cannot be read: java.io.IOException")
                 .hasNoCause();
@@ -552,14 +554,14 @@ class PdfBoxReaderFilesTest extends PdfReadingTestBase {
         rights.setCanPrint(false);
         Path file = changedPdf(folder, protection("", rights), text("Lesson"));
 
-        assertThat(reader.inspect(file, 30)).isEqualTo(new PdfInspection(1, true));
+        assertThat(reader.inspect(file, 30, () -> true)).isEqualTo(new PdfInspection(1, true));
         assertThat(textsOf(read(file).pages().getFirst())).containsExactly("Lesson");
     }
 
     // The end of the time and what is left behind.
 
     @Test
-    void theTimeIsAskedAtEveryOrderAndAfterEveryPage() {
+    void theTimeIsAskedAtEveryPartOfTheFileAtEveryOrderAndAfterEveryPage() {
         AtomicInteger asked = new AtomicInteger();
 
         reader.read(pdf(folder, orders("0 0 5 5 re f"), orders("n")), () -> {
@@ -567,13 +569,25 @@ class PdfBoxReaderFilesTest extends PdfReadingTestBase {
             return true;
         });
 
-        // The orders of a page are gone through twice, for its text and for its drawings.
-        assertThat(asked).hasValue(2 * 2 + 1 + 2 + 1);
+        // The file has four parts: its objects, their places and the orders of two pages. The orders of a page are gone
+        // through twice, for its text and for its drawings.
+        assertThat(asked).hasValue(4 + 2 * 2 + 1 + 2 + 1);
     }
 
-    // In the text of the first page, in its drawings, after it, on the second page and after the last one.
+    @Test
+    void theTimeIsAskedAtEveryLetter() {
+        AtomicInteger one = new AtomicInteger();
+        AtomicInteger three = new AtomicInteger();
+
+        reader.inspect(pdf(folder, text("a")), 30, () -> one.incrementAndGet() > 0);
+        reader.inspect(pdf(folder, text("abc")), 30, () -> three.incrementAndGet() > 0);
+
+        assertThat(three).hasValue(one.get() + 2);
+    }
+
+    // At the first part of the file, on the first page, after it, on the second page and after the last one.
     @ParameterizedTest
-    @ValueSource(ints = {1, 3, 5, 6, 8})
+    @ValueSource(ints = {1, 4, 6, 8, 10, 12})
     void theReadingStopsWhereTheTimeIsOver(int answers) {
         AtomicInteger asked = new AtomicInteger();
         Path file = pdf(folder, orders("0 0 5 5 re f"), orders("n"));
@@ -590,7 +604,10 @@ class PdfBoxReaderFilesTest extends PdfReadingTestBase {
         Path file = changedPdf(folder, protection("", new AccessPermission()), text("Lesson"));
         List<Path> during = new ArrayList<>();
 
-        reader.read(file, () -> during.addAll(temporaryFilesOfTheLibrary()));
+        reader.read(file, () -> {
+            during.addAll(temporaryFilesOfTheLibrary());
+            return true;
+        });
 
         assertThat(during).isNotEmpty();
         assertThat(temporaryFilesOfTheLibrary()).isEmpty();
@@ -603,7 +620,7 @@ class PdfBoxReaderFilesTest extends PdfReadingTestBase {
         Path broken = Files.writeString(folder.resolve("broken.pdf"), "not a PDF");
 
         read(good);
-        reader.inspect(good, 30);
+        reader.inspect(good, 30, () -> true);
         assertRefused(locked, PasswordProtectedPdfException.class);
         assertRefused(broken, UnreadablePdfException.class);
         assertThatThrownBy(() -> reader.read(good, () -> false)).isInstanceOf(ReadingTimeExceededException.class);

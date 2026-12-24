@@ -8,6 +8,7 @@ import java.io.OutputStream;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
+import java.util.function.BooleanSupplier;
 import org.apache.pdfbox.cos.COSArray;
 import org.apache.pdfbox.cos.COSBase;
 import org.apache.pdfbox.cos.COSDictionary;
@@ -69,9 +70,14 @@ class MeasuringParser extends PDFParser {
 
     private final Opened opened;
 
-    MeasuringParser(RandomAccessRead source, StreamCacheCreateFunction workingData, Limits limits) throws IOException {
+    private final BooleanSupplier timeIsLeft;
+
+    MeasuringParser(
+            RandomAccessRead source, StreamCacheCreateFunction workingData, Limits limits, BooleanSupplier timeIsLeft)
+            throws IOException {
         // The document that the library makes here stays empty: another one takes its place.
         super(source, "", null, null, IOUtils.createMemoryOnlyStreamCache());
+        this.timeIsLeft = timeIsLeft;
         opened = new Opened(limits);
         RandomAccessStreamCache cache = workingData.create();
         document = new MeasuredDocument(this, cache, opened);
@@ -83,6 +89,13 @@ class MeasuringParser extends PDFParser {
         COSBase object = super.parseDirObject();
         opened.objects(object instanceof COSNumber ? MEMORY_OF_A_NUMBER : MEMORY_OF_AN_OBJECT);
         return object;
+    }
+
+    // For a part without its end the library goes through the whole rest of the file.
+    @Override
+    protected COSStream parseCOSStream(COSDictionary dictionary) throws IOException {
+        PdfBoxReader.requireTime(timeIsLeft);
+        return super.parseCOSStream(dictionary);
     }
 
     // Such a part may hide its kind, so what is opened in between counts as objects.
