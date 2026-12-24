@@ -430,6 +430,14 @@ class MeasuringParserTest extends PdfReadingTestBase {
     }
 
     @Test
+    void aFileLockedByACertificateNeedsAKeyLikeOneWithAPassword() throws IOException {
+        String lock = "/Encrypt << /Filter /Adobe.PubSec /SubFilter /adbe.pkcs7.s4 /V 2 /R 3 /Length 128 /P -4"
+                + " /Recipients [<00>] >> /ID [<00> <00>]";
+
+        assertRefused(file(page(WORD), "", lock), PasswordProtectedPdfException.class);
+    }
+
+    @Test
     void theApplicationTakesAMillionObjects() throws IOException {
         PdfReader usual = new PdfBoxReader(workingFolder().toString());
         Path most = file(page("[]".repeat(961_534) + " n " + WORD));

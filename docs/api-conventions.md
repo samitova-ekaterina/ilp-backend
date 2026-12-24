@@ -117,7 +117,7 @@ A refusal by a rule of the application has a name of its own:
 | 409 | `invitation.own-group` | The teacher of a group sends the code of its own invitation: a teacher cannot join the own group |
 | 413 | `material.file-too-large` | The file of an upload is larger than the limit. Also the answer to a form that is too large without its file, or has too many fields |
 | 415 | `material.unreadable-file` | The file of an upload is not a PDF, is damaged or is built to hold the server: a page asks for more work than any page of a book, or the check of the file takes longer than half a minute. A file is known by its content, not by its name or by the type the browser sends |
-| 400 | `material.password-protected` | The file of an upload opens only with a password |
+| 400 | `material.password-protected` | The file of an upload opens only with a password or a certificate |
 | 400 | `material.extraction-not-allowed` | The owner of the file forbids taking its text |
 | 400 | `material.too-many-pages` | The file has more pages than the limit |
 | 400 | `material.no-text-layer` | No page of the file has text, as in a scan. A file with text on some of its pages is accepted |

@@ -91,6 +91,16 @@ class MeasuringParser extends PDFParser {
         return object;
     }
 
+    // A certificate locks a file as a password does, and the server has no classes to open it.
+    @Override
+    protected void prepareDecryption() throws IOException {
+        try {
+            super.prepareDecryption();
+        } catch (NoClassDefFoundError e) {
+            throw new PasswordProtectedPdfException();
+        }
+    }
+
     // For a part without its end the library goes through the whole rest of the file.
     @Override
     protected COSStream parseCOSStream(COSDictionary dictionary) throws IOException {
