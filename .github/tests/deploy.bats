@@ -106,6 +106,45 @@ ENCODED="ghcr.io%2Fsamitova-ekaterina%2Filp-backend%40sha256%3A$(printf 'a%.0s' 
   assert_equal "$(step_output)" $'deploy=requested\nid=dep-test1\nwaited=90\nhealth=UP'
 }
 
+@test "an answer with a zero byte in it names no commit, is not ready and gives no deployment number" {
+  render_says 0 ''
+  printf '{"deploy":{"id":"dep-a\0b"}}' > "$FAKE_DOCKER/render.out"
+  printf '{"build":{"commit":"%s\0%s"}}' "${COMMIT:0:20}" "${COMMIT:20}" > "$FAKE_DOCKER/info/1"
+  service_says info 2 "$(info_naming "$COMMIT")"
+  printf '{"status":"U\0P"}' > "$FAKE_DOCKER/readiness/1"
+  service_says readiness 2 '{"status":"UP"}'
+  printf '{"status":"U\0P"}' > "$FAKE_DOCKER/health/1"
+  run bash "$DEPLOY"
+  assert_success
+  refute_output --partial "dep-a"
+  assert_line "The overall health of the server: not read."
+  assert_equal "$(curl_calls 'POST ')" 1
+  assert_equal "$(pauses)" 1
+}
+
+@test "a commit, a status or a deployment number that only Bash would read as the right one is not taken for it" {
+  local sign before after
+  for sign in 'x\u0000' 'x\n' '\u0000x' '\nx'; do
+    # The letter x marks the text itself: the sign stands after it or before it.
+    before=${sign%x*}
+    after=${sign##*x}
+    : > "$GITHUB_OUTPUT"
+    : > "$FAKE_DOCKER/curl-calls"
+    echo 1000 > "$FAKE_DOCKER/clock"
+    render_says 0 "{\"deploy\":{\"id\":\"${before}dep-test1$after\"}}"
+    service_says info 1 "$(info_naming "$before$COMMIT$after")"
+    service_says info 2 "$(info_naming "$before$COMMIT$after")"
+    service_says info 3 "$(info_naming "$COMMIT")"
+    service_says readiness 1 "{\"status\":\"${before}UP$after\"}"
+    service_says readiness 2 '{"status":"UP"}'
+    service_says health 1 "{\"status\":\"${before}UP$after\"}"
+    run bash "$DEPLOY"
+    assert_success
+    assert_equal "$(curl_calls '^POST ')" 1
+    assert_equal "$(step_output)" $'deploy=requested\nwaited=60\nhealth=unknown'
+  done
+}
+
 @test "a server that names the chosen commit with an HTTP error is asked to deploy, not taken for running it" {
   service_says info 1 "$(info_naming "$GITHUB_SHA")" 503
   service_says info 2 "$(info_naming "$GITHUB_SHA")"
@@ -183,12 +222,42 @@ ENCODED="ghcr.io%2Fsamitova-ekaterina%2Filp-backend%40sha256%3A$(printf 'a%.0s' 
 
 @test "a refusal of Render fails the step and says that the deployment is not confirmed" {
   render_says 22 ''
+  echo 503 > "$FAKE_DOCKER/render.http"
   run bash "$DEPLOY"
   assert_failure
-  assert_output --partial "Render did not confirm the deployment (curl exit code 22); whether a deployment started is not known."
+  assert_output --partial "Render did not confirm the deployment (curl exit code 22, HTTP code 503); whether a deployment started is not known."
   assert_equal "$(curl_calls '/actuator/info$')" 1
   assert_equal "$(pauses)" 0
   assert_equal "$(step_output)" "deploy=unconfirmed"
+}
+
+@test "Render confirms with a code of success only: a redirect with the same answer is not one" {
+  local code
+  for code in 302 199 300; do
+    : > "$GITHUB_OUTPUT"
+    echo "$code" > "$FAKE_DOCKER/render.http"
+    run bash "$DEPLOY"
+    assert_failure
+    assert_output --partial "Render did not confirm the deployment (curl exit code 0, HTTP code $code); whether a deployment started is not known."
+    assert_equal "$(step_output)" "deploy=unconfirmed"
+  done
+  # An answer that was cut is no confirmation, whatever its code.
+  render_says 18 ''
+  echo 200 > "$FAKE_DOCKER/render.http"
+  run bash "$DEPLOY"
+  assert_failure
+  assert_output --partial "Render did not confirm the deployment (curl exit code 18, HTTP code 200)"
+  render_says 0 '{"deploy":{"id":"dep-test1"}}'
+  service_says info 2 "$(info_naming "$GITHUB_SHA")"
+  for code in 200 202; do
+    : > "$GITHUB_OUTPUT"
+    # The first question finds the older commit again.
+    : > "$FAKE_DOCKER/curl-calls"
+    echo "$code" > "$FAKE_DOCKER/render.http"
+    run bash "$DEPLOY"
+    assert_success
+    assert_line "Render accepted the deployment of $ADDRESS as dep-test1."
+  done
 }
 
 @test "the call to Render is a POST that fails on an error status and is tried again on overload and lost connections, no try after 5 minutes" {
@@ -196,7 +265,7 @@ ENCODED="ghcr.io%2Fsamitova-ekaterina%2Filp-backend%40sha256%3A$(printf 'a%.0s' 
   run bash "$DEPLOY"
   assert_success
   assert_equal "$(grep -c -e ' --data ' "$FAKE_DOCKER/curl-arguments")" 1
-  assert_equal "$(grep -c -e '--fail --max-time 60 --retry 3 --retry-delay 30 --retry-max-time 300 --retry-connrefused --data ' "$FAKE_DOCKER/curl-arguments")" 1
+  assert_equal "$(grep -c -e '--fail --max-time 60 --retry 3 --retry-delay 30 --retry-max-time 300 --retry-connrefused --write-out .n%{http_code} --data ' "$FAKE_DOCKER/curl-arguments")" 1
 }
 
 @test "the time limit of the job Deploy to Render holds the request with its retries, the 20 minutes and ten minutes more" {
