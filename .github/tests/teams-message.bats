@@ -135,6 +135,8 @@ EOT
 {"name":"Deploy to Render","conclusion":"failure"}|failure
 {"name":"Deploy to Render","conclusion":"timed_out"}|timed out
 {"name":"Deploy to Render","conclusion":"cancelled"}|cancelled
+{"name":"Deploy to Render","conclusion":"neutral"}|neutral
+{"name":"Deploy to Render","conclusion":"action_required"}|action required
 {"name":"Deploy to Render","conclusion":"skipped"}|no deployment
 {"name":"Build","conclusion":"success"},{"name":"Deploy to Render","conclusion":"success"}|success
 {"name":"Build","conclusion":"success","run_attempt":1},{"name":"Deploy to Render","conclusion":"success"}|success
@@ -168,8 +170,6 @@ EOT
     done
   done << 'EOT'
 {"name":"Deploy to Render","conclusion":null}
-{"name":"Deploy to Render","conclusion":"neutral"}
-{"name":"Deploy to Render","conclusion":"action_required"}
 {"name":"Deploy to Render","conclusion":{"a":1}}
 {"name":"Deploy to Render","conclusion":"success\n"}
 {"name":"Deploy to Render","conclusion":null,"status":"in_progress"}
@@ -442,7 +442,7 @@ EOT
 EOT
 }
 
-@test "the fake curl fails the test when an option has a wrong value, a header is cut in two or the page of the jobs has no size" {
+@test "the fake curl fails the test when an option has a wrong value, a header is cut in two, something is given twice or the page of the jobs has no size" {
   local curl="$FAKE_DOCKER/bin/curl" jobs="https://api.github.com/repos/$GITHUB_REPOSITORY/actions/runs/77/attempts/2/jobs"
   local right=(--silent --retry 3 --retry-delay 5 --max-time 20 --header 'Content-Type: application/json' --output "$BATS_TEST_TMPDIR/list")
   run "$curl" "${right[@]}" "$jobs?per_page=100"
@@ -463,6 +463,14 @@ EOT
   refused_by_curl "${right[@]}" --header 'Content-Type:' "$jobs?per_page=100"
   refused_by_curl "${right[@]}" "$jobs?per_page=100" "$jobs?per_page=100"
   refused_by_curl "${right[@]}" --unknown "$jobs?per_page=100"
+  # The real curl would send both texts one after the other, take the last of two limits and send a header twice.
+  refused_by_curl --data-binary '{}' --data-binary '{}' "$TEAMS_WEBHOOK_URL"
+  refused_by_curl --data '{}' --data-binary '{}' "$TEAMS_WEBHOOK_URL"
+  refused_by_curl --data-binary '{}' --data '{}' "$TEAMS_WEBHOOK_URL"
+  refused_by_curl "${right[@]}" --max-time 20 "$jobs?per_page=100"
+  refused_by_curl "${right[@]}" --header 'content-type: text/plain' "$jobs?per_page=100"
+  run "$curl" "${right[@]}" --header 'Authorization: Bearer key' "$jobs?per_page=100"
+  assert_success
 }
 
 @test "the questions to GitHub and to Teams have a limit and stay on HTTPS, and the key of GitHub goes to GitHub only" {

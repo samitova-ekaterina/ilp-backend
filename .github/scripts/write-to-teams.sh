@@ -43,7 +43,7 @@ if [[ "$main_branch" = true ]]; then
       deployment=$(jq -r --arg conclusion "$CONCLUSION" '
         (if .jobs == [] and $conclusion == "startup_failure" then ["skipped"]
           else [.jobs[] | select(.name == "Deploy to Render") | .conclusion] end)
-        | if length == 1 and (.[0] | IN("success", "failure", "cancelled", "skipped", "timed_out")) then .[0] else "unknown" end' "$work/jobs.json") || deployment=unknown
+        | if length == 1 then .[0] // "unknown" else "unknown" end' "$work/jobs.json") || deployment=unknown
     fi
   fi
   if [[ "$deployment" = skipped ]]; then deployment="no deployment"; fi

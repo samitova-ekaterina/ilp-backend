@@ -23,6 +23,7 @@ wrong() {
 }
 # Every option is taken with its own value, as the real curl takes them: a value cut in two or left out stands out.
 addresses=0
+given=""
 while [[ $# -gt 0 ]]; do
   option="$1"
   shift
@@ -46,10 +47,17 @@ while [[ $# -gt 0 ]]; do
     --user) if [[ ! "$value" =~ ^[^:]+:. ]]; then wrong "a user without a key"; fi ;;
   esac
   case "$option" in
+    # One name for both: the real curl joins what they give, and the joined text is not the one that the script meant.
+    --data | --data-binary) option=body ;;
+    --header) option="header-${value%%:*}" ;;
+  esac
+  if [[ " ${given,,} " == *" ${option,,} "* ]]; then wrong "given twice: $option"; fi
+  given="$given $option"
+  case "$option" in
     --max-time) max_time="$value" ;;
     --write-out) write_out="$value" ;;
     --output) output="$value" ;;
-    --data-binary) body="$value" ;;
+    body) body="$value" ;;
   esac
 done
 if [[ "$addresses" -ne 1 || "$url" != http* ]]; then wrong "not one address at the end: $url"; fi

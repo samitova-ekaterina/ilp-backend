@@ -61,10 +61,33 @@ value() { compose "$sample" config --format json | jq -c "$1"; }
   done
 }
 
-# commands_of <file>: the commands of Docker in the whole file, each on a line of its own.
+# code_and_text_of <file>: a file in Markdown, one command or one piece of a text on a line, after the letter C for code and T for text. In a block of
+# code a command goes on after \ (Bash), ` (PowerShell) or ^ (cmd) at the end of its line; in a text a line ends only where its paragraph does.
+code_and_text_of() {
+  tr -d '\r' < "$1" | awk '
+    function tell(kind, text) { gsub(/[;&|]|\$\(/, "\n" kind " ", text); print kind " " text }
+    function tell_paragraph(   piece, count, i) {
+      count = split(paragraph, piece, "`")
+      for (i = 1; i <= count; i++) { gsub(/\n/, i % 2 ? "\nT " : " ", piece[i]); tell(i % 2 ? "T" : "C", piece[i]) }
+      paragraph = ""
+    }
+    # A block of code can stand in a quotation or in a list. It ends with the signs that it began with, and one line of code has them on both sides.
+    { line = $0; sub(/^[ \t>]*(([-*+]|[0-9]+[.)])[ \t]+)?/, "", line); mark = match(line, /^(```+[^`]*|~~~+.*)$/) ? line : "" }
+    !block && mark { tell_paragraph(); match(mark, /^(`+|~+)/); block = substr(mark, 1, RLENGTH); next }
+    block && index(mark, block) == 1 && mark ~ /^(`+|~+)[ \t]*$/ { tell("C", command); command = block = ""; next }
+    block { goes_on = sub(/([\\^]|[ \t]`)[ \t]*$/, " "); command = command $0; if (!goes_on) { tell("C", command); command = "" }; next }
+    /^[ \t]*$/ { tell_paragraph(); next }
+    { paragraph = paragraph "\n" $0 }
+    END { tell_paragraph(); tell("C", command) }'
+}
+
+# commands_of <file>: the commands of Docker in the whole file, each on a line of its own. In code the program may also be named with its folder, with
+# an ending, in quotes and with capital letters, as Windows allows; in a text only docker in small letters is a command: Docker is the name of the product.
 commands_of() {
-  sed 's/[`;&|]\|\$(/\n/g' "$1" \
-    | sed -n 's/^\(.*[^A-Za-z0-9_./-]\)\{0,1\}\(docker\(-compose\|\.exe\)\{0,1\}[[:space:]].*[^[:space:]]\)[[:space:]]*$/\2/p' | grep -v -x 'docker compose'
+  local docker="docker\\(-compose\\)\\{0,1\\}\\(\\.exe\\|\\.cmd\\)\\{0,1\\}[\"']\\{0,1\\}[[:space:]].*[^[:space:]]"
+  code_and_text_of "$1" \
+    | sed -n -e "s/^T \\(.*[^A-Za-z0-9_.\\/-]\\)\\{0,1\\}\\($docker\\)[[:space:]]*\$/\\2/p" -e "s/^C \\(.*[^A-Za-z0-9_.-]\\)\\{0,1\\}\\($docker\\)[[:space:]]*\$/\\2/Ip" \
+    | grep -v -x 'docker compose'
 }
 
 @test "the commands of README name the set themselves, so the settings of another project do not choose what is erased" {
@@ -92,9 +115,42 @@ commands_of() {
     echo "${text/"$down"/"$more"}" > "$spoiled"
     refute [ "$(commands_of "$spoiled")" = "$(commands_of "$root/README.md")" ]
   done
-  # Also in another part of README.
-  { echo "$text"; echo 'Clean up with `docker compose down --volumes`.'; } > "$spoiled"
-  refute [ "$(commands_of "$spoiled")" = "$(commands_of "$root/README.md")" ]
+  # Also in another part of README, each with the lines that have to be seen (! stands for |): in a text, in a block of code, on two lines and with other names.
+  local down='docker compose down -v' prune='docker volume prune' seen
+  while IFS='|' read -r more seen; do
+    printf '%s\n\n%b\n' "$text" "${more//!/|}" > "$spoiled"
+    assert_equal "$(commands_of "$spoiled" | tr -s ' ')" "$(commands_of "$root/README.md"; printf '%b' "${seen//,/\\n}")"
+  done << EOT
+Clean up with \`$down\`.|$down
+Clean up with $down|$down
+Clean up with \`docker compose\\ndown -v\`.|$down
+$down\\n$prune|$down,$prune
+- $down\\n- $prune|$down,$prune
+    $down\\n    $prune|$down,$prune
+\`\`\`$down\`\`\`|$down
+\`\`\`\\n$down\\n$prune\\n\`\`\`|$down,$prune
+Text\\n  \`\`\`\\n  Docker compose down\\n  \`\`\`\\nText \`Docker volume prune\`|Docker compose down,Docker volume prune
+- \`\`\`\\n  $down\\n  $prune\\n  \`\`\`|$down,$prune
+> \`\`\`\\n> $down\\n> $prune\\n> \`\`\`|$down,$prune
+\`\`\`powershell\\ndocker compose \`\\n  down -v\\n\`\`\`|$down
+\`\`\`\\ndocker \\\\\\n  compose \\\\\\n  down -v\\n\`\`\`|$down
+~~~\\r\\ndocker ^\\r\\n  volume prune\\r\\n~~~|$prune
+\`\`\`\\ndocker volume rm \`docker volume ls -q\`\\n$down\\n\`\`\`|docker volume ls -q\`,$down
+~~~\\n\`\`\`\\n$down\\n$prune\\n~~~|$down,$prune
+Run \`docker ps -a; $down && $prune\`.|docker ps -a,$down,$prune
+\`docker rm \$(docker ps -q)\`|docker rm,docker ps -q)
+\`docker ps -q ! xargs docker rm\`|docker ps -q,docker rm
+Run \`docker-compose.exe down -v\`.|docker-compose.exe down -v
+Run \`docker.cmd volume prune\`.|docker.cmd volume prune
+Run \`/usr/bin/docker compose down -v\`.|$down
+Run \`& "C:/Program Files/Docker/docker.exe" compose down -v\`.|docker.exe" compose down -v
+\`\`\`\\n$down \\\\|$down
+EOT
+  # The name of the product, of a file and of a folder is not a command.
+  for more in 'Docker Compose is needed.' 'See `docker-compose.yml`, `local/docker` and docs/docker compose.' 'Start `Docker` first.' 'It uses `docker compose`.'; do
+    printf '%s\n\n%s\n' "$text" "$more" > "$spoiled"
+    assert_equal "$(commands_of "$spoiled")" "$(commands_of "$root/README.md")"
+  done
 }
 
 @test "nothing else is mounted, and each service has these fields and variables only: another folder would keep the data outside the volume" {

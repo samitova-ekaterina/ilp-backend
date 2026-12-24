@@ -978,14 +978,18 @@ breaks "an empty list of the jobs is told as no deployment in every run" write-t
   '.jobs == [] and $conclusion == "startup_failure"' '.jobs == []'
 breaks "the job of the deployment gets another name than in the message" checks.yml "$tests/teams-message.bats" \
   'name: Deploy to Render' 'name: Deploy the server'
-breaks "a cancelled deployment is told as unknown" write-to-teams.sh "$tests/teams-message.bats" \
-  '"failure", "cancelled", "skipped"' '"failure", "skipped"'
+breaks "a deployment that waits for an action is told as unknown" write-to-teams.sh "$tests/teams-message.bats" \
+  '.[0] // "unknown"' '(.[0] | select(. != "action_required")) // "unknown"'
 breaks "the message is sent as plain text" write-to-teams.sh "$tests/teams-message.bats" \
   'Content-Type: application/json' 'Content-Type: text/plain'
 breaks "the first of two deployments is told" write-to-teams.sh "$tests/teams-message.bats" \
-  '| if length == 1 and (.[0] | IN' '| if (.[0] | IN'
-breaks "any words are told as the outcome of the deployment" write-to-teams.sh "$tests/teams-message.bats" \
-  '(.[0] | IN("success", "failure", "cancelled", "skipped", "timed_out"))' '.[0] != null'
+  '| if length == 1 then' '| if length > 0 then'
+breaks "a deployment without an outcome is told as null" write-to-teams.sh "$tests/teams-message.bats" \
+  '.[0] // "unknown"' '.[0]'
+breaks "the message carries a second text" write-to-teams.sh "$tests/teams-message.bats" \
+  '--data-binary "@$work/message"' '--data-binary junk --data-binary "@$work/message"'
+breaks "the logs carry a second text" send-logs.sh "$tests/pipeline-logs.bats" \
+  '--data-binary "@$work/body"' '--data-binary junk --data-binary "@$work/body"'
 # The end of the list.
 
 wait
