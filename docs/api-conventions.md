@@ -31,7 +31,7 @@ These rules apply to every request the server accepts. They are checked in code 
 | 401 | The user is not signed in or the session has ended |
 | 403 | The role of the user has no right to do this, or a changing request came without the anti-forgery token |
 | 404 | There is no such address or item. Only a signed-in user gets this answer, see "Sign-in and access" |
-| 406 | The client does not take JSON. An address that changes something gives this answer before the change |
+| 406 | The client does not take JSON: the header `Accept` names other types only. An address that changes something gives this answer before the change, also when JSON has the weight of zero there |
 | 409 | The request contradicts the current state |
 | 413 | The sent file, or the form it is sent in, is larger than allowed |
 | 415 | The type of the sent data is not supported, or the sent file is not a whole PDF |
@@ -43,6 +43,7 @@ An error is never returned with the code 200.
 ## Data
 
 - Requests and responses are JSON. The exception is a request with a file, such as `POST /api/v1/materials`: it is a form of the type `multipart/form-data`, and its answer is JSON.
+- JSON is always sent in UTF-8, as its standard asks. An encoding or another parameter named for JSON in the header `Accept` changes nothing: the class `AnswerTypes` passes it over.
 - Field names are written in camel case: `createdAt`.
 - Dates and times are strings in the ISO 8601 format, in UTC: `2026-11-21T12:00:00Z`.
 - A long list is returned in pages: `?page=0&size=20&sort=createdAt,desc`. Reference lists, such as languages, are short and are returned as a whole.

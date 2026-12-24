@@ -3,6 +3,7 @@ package io.github.samitovaekaterina.ilp.materials.pdf;
 import java.text.Normalizer;
 import java.util.Arrays;
 import java.util.List;
+import java.util.regex.MatchResult;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -87,8 +88,12 @@ final class PlacesOfCharacters {
         return before;
     }
 
+    static List<String> charactersOf(String text) {
+        return ONE_CHARACTER.matcher(text).results().map(MatchResult::group).toList();
+    }
+
     // One sign for "fi" and two signs, or a letter with its accent and the two apart, are the same letters.
-    private static String letters(String text) {
+    static String letters(String text) {
         return VisibleText.withoutInvisible(Normalizer.normalize(text, Normalizer.Form.NFKD));
     }
 }

@@ -40,6 +40,19 @@ class PaintSweepTest {
                 .containsExactlyInAnyOrder(7, 8, 9);
     }
 
+    // Six sides and three figures; whether the smallest is inside the second, whether each of them is inside the
+    // largest, and the first question once more. When the work is used up before the last of them, all are told.
+    @ParameterizedTest
+    @CsvSource({"13, 1", "12, 1 2 3", "11, 1 2 3"})
+    void aFigureIsNotJudgedByAPartOfThoseInsideIt(long work, String told) {
+        List<PaintSweep.Outline> nested =
+                List.of(rectangle(1, 40, 40, 20, 20), rectangle(2, 20, 20, 60, 60), rectangle(3, 0, 0, 100, 100));
+
+        assertThat(new PaintSweep(nested, EVEN_ODD, new Rectangle2D.Double(45, 45, 5, 5), 0.5, work).keysOfSeen())
+                .map(String::valueOf)
+                .containsExactlyInAnyOrder(told.split(" "));
+    }
+
     @Test
     void aFigureThatIsNotAskedForIsNotTold() {
         List<PaintSweep.Outline> figures = List.of(

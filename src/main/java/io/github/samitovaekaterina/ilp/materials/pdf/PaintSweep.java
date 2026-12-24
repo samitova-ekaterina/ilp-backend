@@ -189,29 +189,51 @@ final class PaintSweep {
             around.stream().filter(asked::get).forEach(withGaps::set);
             return;
         }
-        // From the smallest figure outwards: the paint belongs to those above the last gap between them.
-        boolean isWithoutGaps = true;
-        for (int rank = around.nextSetBit(0); rank >= 0; rank = around.nextSetBit(rank + 1)) {
-            isWithoutGaps &= isPainted.test(sum);
-            sum -= turns[rank];
+        for (int rank = around.nextSetBit(0); rank >= 0 && workLeft >= 0; rank = around.nextSetBit(rank + 1)) {
             if (asked.get(rank)) {
-                if (!hasAnotherInside(rank)) {
+                List<Integer> inside = ranksInside(rank);
+                if (inside.isEmpty()) {
                     asked.clear(rank);
                 } else {
                     painted.set(rank);
-                    withGaps.set(rank, withGaps.get(rank) || !isWithoutGaps);
+                    withGaps.set(rank, withGaps.get(rank) || isApartFrom(inside, sum));
                 }
             }
         }
     }
 
-    private boolean hasAnotherInside(int rank) {
-        for (int inner = around.nextSetBit(0); inner < rank; inner = around.nextSetBit(inner + 1)) {
-            if (isTooMuchWork(1) || outlines.get(inner).isInside(outlines.get(rank), near)) {
+    // The figures around the place that lie inside the given one, the smallest first.
+    private List<Integer> ranksInside(int rank) {
+        List<Integer> inside = new ArrayList<>();
+        for (int inner = around.nextSetBit(0); inner < rank && workLeft >= 0; inner = around.nextSetBit(inner + 1)) {
+            if (isInside(inner, rank)) {
+                inside.add(inner);
+            }
+        }
+        return inside;
+    }
+
+    // Goes from the smallest figure outwards: where there is no paint on the way, the paint belongs to those before.
+    private boolean isApartFrom(List<Integer> inside, int sum) {
+        int left = sum;
+        for (int number = 0; number < inside.size(); number++) {
+            left -= turns[inside.get(number)];
+            if (!isPainted.test(left) && isAWayOut(inside, number + 1)) {
                 return true;
             }
         }
         return false;
+    }
+
+    // Figures that only cross each other are left together: none of them is outside the other.
+    private boolean isAWayOut(List<Integer> inside, int left) {
+        List<Integer> others = inside.subList(left, inside.size());
+        return inside.subList(0, left).stream()
+                .allMatch(inner -> others.stream().allMatch(outer -> isInside(inner, outer)));
+    }
+
+    private boolean isInside(int inner, int outer) {
+        return isTooMuchWork(1) || outlines.get(inner).isInside(outlines.get(outer), near);
     }
 
     // Counted before the work: it takes its time whatever it finds.
@@ -229,16 +251,15 @@ final class PaintSweep {
 
         // Two figures in one place are not inside each other.
         boolean isInside(Outline other, double near) {
-            return enlarged(other.place, near).contains(place)
-                    && !enlarged(place, near).contains(other.place);
+            return other.holds(this, near) && !holds(other, near);
         }
 
-        private static Rectangle2D enlarged(Rectangle2D place, double near) {
-            return new Rectangle2D.Double(
-                    place.getX() - near,
-                    place.getY() - near,
-                    place.getWidth() + 2 * near,
-                    place.getHeight() + 2 * near);
+        // Compared number by number: this is asked millions of times for figures in each other.
+        private boolean holds(Outline other, double near) {
+            return other.place.getMinX() >= place.getMinX() - near
+                    && other.place.getMinY() >= place.getMinY() - near
+                    && other.place.getMaxX() <= place.getMaxX() + near
+                    && other.place.getMaxY() <= place.getMaxY() + near;
         }
     }
 

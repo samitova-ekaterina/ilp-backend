@@ -15,16 +15,21 @@ import java.nio.file.Path;
 import java.text.Normalizer;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.NavigableMap;
 import java.util.Objects;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.function.BooleanSupplier;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 import java.util.stream.Stream;
 import org.apache.pdfbox.Loader;
 import org.apache.pdfbox.contentstream.PDFGraphicsStreamEngine;
@@ -47,11 +52,14 @@ import org.apache.pdfbox.pdmodel.encryption.InvalidPasswordException;
 import org.apache.pdfbox.pdmodel.font.PDFont;
 import org.apache.pdfbox.pdmodel.font.PDFontDescriptor;
 import org.apache.pdfbox.pdmodel.font.PDType1Font;
+import org.apache.pdfbox.pdmodel.font.PDType3Font;
+import org.apache.pdfbox.pdmodel.font.PDVectorFont;
 import org.apache.pdfbox.pdmodel.font.Standard14Fonts;
 import org.apache.pdfbox.pdmodel.graphics.color.PDColor;
 import org.apache.pdfbox.pdmodel.graphics.form.PDFormXObject;
 import org.apache.pdfbox.pdmodel.graphics.form.PDTransparencyGroup;
 import org.apache.pdfbox.pdmodel.graphics.image.PDImage;
+import org.apache.pdfbox.pdmodel.graphics.image.PDImageXObject;
 import org.apache.pdfbox.pdmodel.graphics.state.RenderingMode;
 import org.apache.pdfbox.pdmodel.interactive.action.PDActionURI;
 import org.apache.pdfbox.pdmodel.interactive.action.PDURIDictionary;
@@ -60,6 +68,7 @@ import org.apache.pdfbox.pdmodel.interactive.annotation.PDAnnotationLink;
 import org.apache.pdfbox.text.PDFTextStripper;
 import org.apache.pdfbox.text.TextPosition;
 import org.apache.pdfbox.util.Matrix;
+import org.apache.pdfbox.util.Vector;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
@@ -136,6 +145,24 @@ public class PdfBoxReader implements PdfReader {
     // In sizes of a letter: narrower than any letter, so an index after a letter stands farther.
     private static final double START_OF_A_WORD = 0.125;
 
+    // In sizes of a letter: as deep as a letter goes under its line.
+    private static final double LOWEST_OF_A_LINE = -0.25;
+
+    // In sizes of the letters beside it: a letter that begins a chapter goes down for three lines.
+    private static final double HIGHEST_LETTER = 5;
+
+    // In the same sizes, for each letter: a wider figure stands for no letter but a line.
+    private static final double WIDEST_LETTER = 4;
+
+    // Signs that are lines themselves, of any length: a place for an answer and a dash.
+    private static final Pattern LINES = Pattern.compile("[\\p{Pc}\\p{Pd}]*");
+
+    // In units of the page: what is drawn higher is a picture, and the lines beside it are not its own.
+    private static final float HIGHEST_LINE = 72;
+
+    // Each drawn figure is compared with each printed letter of its part: a line of print asks for a few thousand.
+    private static final long MOST_COMPARISONS_OF_A_PAGE = 1_000_000;
+
     private static final float BOLD_WEIGHT = 600;
 
     // How far a letter goes to the right for each point up; a made italic goes by 0.2 and more.
@@ -201,8 +228,9 @@ public class PdfBoxReader implements PdfReader {
     public PdfDocument read(Path file, BooleanSupplier timeIsLeft) {
         return withDocument(file, (document, pages) -> {
             List<PdfPage> read = new ArrayList<>();
+            Layers layers = Layers.of(document);
             for (int number = 1; number <= pages.size(); number++) {
-                read.add(pageOf(document, pages.get(number - 1), number, timeIsLeft));
+                read.add(pageOf(document, layers, pages.get(number - 1), number, timeIsLeft));
                 requireTime(timeIsLeft);
             }
             return new PdfDocument(read);
@@ -269,12 +297,13 @@ public class PdfBoxReader implements PdfReader {
         }
     }
 
-    private static PdfPage pageOf(PDDocument document, PDPage page, int number, BooleanSupplier timeIsLeft)
+    private static PdfPage pageOf(
+            PDDocument document, Layers layers, PDPage page, int number, BooleanSupplier timeIsLeft)
             throws IOException {
         // First of all: the reading of the text refuses a page without an end.
         List<PdfLine> lines = linesOf(document, page, number, timeIsLeft);
         PageFrame frame = new PageFrame(page);
-        PageDrawings drawings = new PageDrawings(page, frame, new PageWork(timeIsLeft));
+        PageDrawings drawings = new PageDrawings(page, frame, layers, new PageWork(timeIsLeft));
         drawings.processPage(page);
         return new PdfPage(
                 number,
@@ -475,6 +504,8 @@ public class PdfBoxReader implements PdfReader {
 
         private long addresses;
 
+        private long comparisons;
+
         private final BooleanSupplier timeIsLeft;
 
         PageWork(BooleanSupplier timeIsLeft) {
@@ -509,6 +540,13 @@ public class PdfBoxReader implements PdfReader {
         private void requireWithinTheMostLetters(int more) {
             letters += more;
             requireWithin(letters, MOST_LETTERS_OF_A_PAGE);
+        }
+
+        // Tells whether there is work left to compare each printed letter with each figure and with the whole text. The
+        // text takes a hundred times less. A page is not refused for them.
+        boolean compare(long printed, int figures, int letters) {
+            comparisons += printed * figures + printed * letters / 100;
+            return comparisons <= MOST_COMPARISONS_OF_A_PAGE;
         }
 
         void address(int length) {
@@ -638,7 +676,7 @@ public class PdfBoxReader implements PdfReader {
         @Override
         protected void processOperator(Operator order, List<COSBase> operands) throws IOException {
             work.order();
-            if (replaced != null && replaced.signs.isEmpty()) {
+            if (replaced != null) {
                 draw(order.getName(), operands);
             }
             super.processOperator(order, operands);
@@ -669,7 +707,7 @@ public class PdfBoxReader implements PdfReader {
                 String text = properties == null || !takesGivenTexts ? null : properties.getString(COSName.ACTUAL_TEXT);
                 if (text != null) {
                     work.textInsteadOfSigns(text);
-                    replaced = new Replaced(depth);
+                    replaced = new Replaced(depth, text);
                 }
                 super.beginMarkedContentSequence(kind, takesGivenTexts ? properties : new COSDictionary());
             }
@@ -690,8 +728,11 @@ public class PdfBoxReader implements PdfReader {
 
         private void endReplaced() {
             if (replaced != null) {
-                if (replaced.signs.isEmpty()) {
-                    replaced.drawing.place().ifPresent(this::addDrawnWord);
+                replaced.takeSigns(getCurrentPage(), work, this::drawnLetter);
+                replaced.signs.forEach(sign -> fonts.put(sign.letter(), sign.font()));
+                for (PaintedSign sign : replaced.signsOfTheLine()) {
+                    replacedWith.put(sign.letter(), replaced);
+                    super.processTextPosition(sign.letter());
                 }
                 replaced = null;
             }
@@ -715,8 +756,9 @@ public class PdfBoxReader implements PdfReader {
         private void draw(String order, List<COSBase> operands) {
             MarkedDrawing drawing = replaced.drawing;
             switch (order) {
-                case "m", "l", "c", "v", "y" -> drawing.addToThePath(pointsOf(numbersOf(operands)));
-                case "re" -> drawing.addToThePath(pointsOf(cornersOf(numbersOf(operands))));
+                case "m" -> drawing.beginAFigure(pointsOf(numbersOf(operands)));
+                case "re" -> drawing.beginAFigure(pointsOf(cornersOf(numbersOf(operands))));
+                case "l", "c", "v", "y" -> drawing.addToThePath(pointsOf(numbersOf(operands)));
                 case "f", "F", "f*", "S", "s", "B", "B*", "b", "b*" -> drawing.paintThePath();
                 case "n" -> drawing.endThePath();
                 case "BI" -> drawing.addAPicture(cornersOfAPicture(place()));
@@ -766,11 +808,11 @@ public class PdfBoxReader implements PdfReader {
         }
 
         // A letter may be drawn as a picture or by lines: the file tells which one it is, and it has no font.
-        private void addDrawnWord(Rectangle2D place) {
+        private PaintedSign drawnLetter(Rectangle2D place, String letters) {
             PDRectangle page = getCurrentPage().getCropBox();
             float height = (float) place.getHeight();
-            float left = (float) place.getX() - page.getLowerLeftX();
-            float low = (float) place.getY() - page.getLowerLeftY();
+            float left = (float) place.getX();
+            float low = (float) place.getY();
             float width = (float) place.getWidth();
             TextPosition letter = new TextPosition(
                     getCurrentPage().getRotation(),
@@ -779,31 +821,26 @@ public class PdfBoxReader implements PdfReader {
                     new Matrix(height, 0, 0, height, left, low),
                     left + width,
                     low,
-                    height,
+                    Math.min(height, HIGHEST_LINE),
                     width,
-                    height * WIDTH_OF_A_SPACE,
+                    Math.min(height, HIGHEST_LINE) * WIDTH_OF_A_SPACE,
                     "",
                     new int[] {0},
                     FONT_OF_A_DRAWN_LETTER,
                     height,
                     Math.round(height));
-            add(letter, new PdfFont(false, false, frame.roundedPoints(height)));
+            return new PaintedSign(letter, letters, new PdfFont(false, false, frame.roundedPoints(height)), true);
         }
 
         @Override
         protected void processTextPosition(TextPosition letter) {
             work.letter(letter.getUnicode());
-            add(letter, fontOf(letter));
-        }
-
-        private void add(TextPosition letter, PdfFont font) {
-            fonts.put(letter, font);
-            if (replaced != null) {
-                replaced.signs.add(letter);
-                replaced.texts.add(letter.getUnicode());
-                replacedWith.put(letter, replaced);
+            if (replaced == null) {
+                fonts.put(letter, fontOf(letter));
+                super.processTextPosition(letter);
+            } else {
+                replaced.printed.add(new PaintedSign(letter, letter.getUnicode(), fontOf(letter), false));
             }
-            super.processTextPosition(letter);
         }
 
         @Override
@@ -823,7 +860,13 @@ public class PdfBoxReader implements PdfReader {
             String text = withoutZeroCharacters(letter.getUnicode());
             return group == null
                     ? new Piece(text, startsAWord, List.of(letter), PlacesOfCharacters.evenly(text, 1))
-                    : new Piece(text, startsAWord, group.signs, PlacesOfCharacters.of(text, group.texts));
+                    : new Piece(
+                            text,
+                            startsAWord,
+                            group.signs.stream().map(PaintedSign::letter).toList(),
+                            PlacesOfCharacters.of(
+                                    text,
+                                    group.signs.stream().map(PaintedSign::text).toList()));
         }
 
         private void addWordsOf(Piece piece, List<Sign> word) {
@@ -846,16 +889,25 @@ public class PdfBoxReader implements PdfReader {
             String left = piece.text().substring(start, end);
             double from = piece.places().start(start);
             double to = piece.places().end(end);
+            TextPosition first = null;
             for (int number = (int) from; number < to; number++) {
                 TextPosition letter = signs.get(number);
-                // A text may stand instead of signs of two lines: a word is told where it begins.
-                if (!isOnTheLineOf(signs.get((int) from), letter)) {
-                    break;
+                // A text may stand instead of signs of two lines: a word is told where it begins. A drawn letter has no
+                // line of its own: a dash lies over it, and a comma under it.
+                if (!isDrawn(letter)) {
+                    first = first == null ? letter : first;
+                    if (!isOnTheLineOf(first, letter)) {
+                        break;
+                    }
                 }
                 PdfRect place = placeOf(letter, Math.max(0, from - number), Math.min(1, to - number));
                 word.add(new Sign(left, place, fonts.get(letter)));
                 left = "";
             }
+        }
+
+        private static boolean isDrawn(TextPosition letter) {
+            return letter.getFont() == FONT_OF_A_DRAWN_LETTER;
         }
 
         // The next line goes back to its beginning or stands farther away; an index raised over the line goes on.
@@ -951,21 +1003,234 @@ public class PdfBoxReader implements PdfReader {
     /** A text and the signs painted for it, several when the file gives a text instead of them. */
     private record Piece(String text, boolean startsAWord, List<TextPosition> signs, PlacesOfCharacters places) {}
 
+    /** Makes a sign of a drawn figure. */
+    @FunctionalInterface
+    private interface DrawnSign {
+        PaintedSign of(Rectangle2D place, String letters);
+    }
+
+    /** A painted sign with the text it has by itself, before the library puts the given one there. */
+    private record PaintedSign(TextPosition letter, String text, PdfFont font, boolean isDrawn) {
+
+        // Spaces say nothing of the place of a word, wherever they are painted.
+        boolean isBlank() {
+            return !text.isEmpty()
+                    && text.codePoints()
+                            .allMatch(character -> Character.isSpaceChar(character)
+                                    || Character.getType(character) == Character.FORMAT);
+        }
+
+        boolean hasLetters() {
+            return VisibleText.isVisible(text);
+        }
+    }
+
     /** A part of the page with a text given instead of its signs. */
     private static final class Replaced {
 
-        private final List<TextPosition> signs = new ArrayList<>();
+        private final List<PaintedSign> printed = new ArrayList<>();
 
-        // What the signs are by themselves: the library puts the given text in the place of it.
-        private final List<String> texts = new ArrayList<>();
+        // The signs that stand for the text, known when the part ends.
+        private List<PaintedSign> signs = List.of();
 
         private final MarkedDrawing drawing = new MarkedDrawing();
 
         // How many marked parts were open around it and with it.
         private final int depth;
 
-        Replaced(int depth) {
+        private final String text;
+
+        Replaced(int depth, String text) {
             this.depth = depth;
+            this.text = text;
+        }
+
+        // The signs that tell the library where the text stands. A drawn letter may be low or high: it tells the place
+        // when nothing is printed, not even a space.
+        List<PaintedSign> signsOfTheLine() {
+            List<PaintedSign> ofTheText =
+                    signs.stream().filter(sign -> !sign.isDrawn()).toList();
+            if (!ofTheText.isEmpty()) {
+                return ofTheText;
+            }
+            return printed.isEmpty() ? signs : printed;
+        }
+
+        void takeSigns(PDPage page, PageWork work, DrawnSign drawn) {
+            List<PaintedSign> withLetters =
+                    printed.stream().filter(PaintedSign::hasLetters).toList();
+            String letters = PlacesOfCharacters.letters(text);
+            signs = printed;
+            if (letters.isEmpty()) {
+                return;
+            }
+            if (lettersOf(withLetters).equals(letters)) {
+                signs = withLetters;
+            } else if (work.compare(withLetters.size(), drawing.figures().size(), letters.length())
+                    && printed.stream().allMatch(sign -> sign.hasLetters() || sign.isBlank())) {
+                List<PaintedSign> together = withDrawn(withLetters, letters, page, drawn);
+                signs = together.isEmpty() ? printed : together;
+            }
+        }
+
+        private static String lettersOf(List<PaintedSign> signs) {
+            return signs.stream()
+                    .map(sign -> PlacesOfCharacters.letters(sign.text()))
+                    .collect(Collectors.joining());
+        }
+
+        // The letters that are not printed are looked for in the drawing; nothing when they are not all found.
+        private List<PaintedSign> withDrawn(
+                List<PaintedSign> withLetters, String letters, PDPage page, DrawnSign drawn) {
+            NavigableMap<Integer, List<Rectangle2D>> places = placesAmong(withLetters, page);
+            if (places.isEmpty()) {
+                return List.of();
+            }
+            List<String> runs = new ArrayList<>();
+            int start = 0;
+            for (int place : places.keySet()) {
+                runs.add(lettersOf(withLetters.subList(start, place)));
+                start = place;
+            }
+            runs.add(lettersOf(withLetters.subList(start, withLetters.size())));
+            List<String> missing = DrawnLetters.between(letters, runs);
+            if (missing.isEmpty()
+                    || !withLetters.isEmpty()
+                            && areTooWide(List.copyOf(places.values()), missing, sizeOf(withLetters.getFirst()))) {
+                return List.of();
+            }
+            List<String> words = BETWEEN_WORDS
+                    .splitAsStream(text)
+                    .map(PlacesOfCharacters::letters)
+                    .toList();
+            List<PaintedSign> together = new ArrayList<>();
+            int before = 0;
+            start = 0;
+            for (Map.Entry<Integer, List<Rectangle2D>> place : places.entrySet()) {
+                together.addAll(withLetters.subList(start, place.getKey()));
+                start = place.getKey();
+                before += runs.removeFirst().length();
+                String lettersOfThePlace = missing.removeFirst();
+                together.addAll(signsOf(place.getValue(), lettersOfThePlace, before, words, drawn));
+                before += lettersOfThePlace.length();
+            }
+            together.addAll(withLetters.subList(start, withLetters.size()));
+            return together;
+        }
+
+        private static double sizeOf(PaintedSign sign) {
+            return new Baseline(sign.letter().getTextMatrix()).size();
+        }
+
+        private static boolean areTooWide(List<List<Rectangle2D>> places, List<String> missing, double size) {
+            return IntStream.range(0, missing.size())
+                    .filter(place -> !LINES.matcher(missing.get(place)).matches())
+                    .anyMatch(place -> MarkedDrawing.joined(places.get(place)).stream()
+                                    .mapToDouble(Rectangle2D::getWidth)
+                                    .sum()
+                            > WIDEST_LETTER
+                                    * size
+                                    * PlacesOfCharacters.charactersOf(missing.get(place))
+                                            .size());
+        }
+
+        private static List<PaintedSign> signsOf(
+                List<Rectangle2D> figures, String letters, int before, List<String> words, DrawnSign drawn) {
+            if (letters.isEmpty()) {
+                return List.of();
+            }
+            List<Rectangle2D> joined = MarkedDrawing.joined(figures);
+            List<String> parts = DrawnLetters.dividedBetween(joined.size(), letters, before, words);
+            if (parts.size() < joined.size()) {
+                return List.of(drawn.of(MarkedDrawing.whole(joined), letters));
+            }
+            return IntStream.range(0, parts.size())
+                    .mapToObj(number -> drawn.of(joined.get(number), parts.get(number)))
+                    .toList();
+        }
+
+        // The figures by the number of the printed letters before them, counted from the corner that is seen.
+        private NavigableMap<Integer, List<Rectangle2D>> placesAmong(List<PaintedSign> withLetters, PDPage page) {
+            PDRectangle visible = page.getCropBox();
+            List<PrintedPlace> letters = withLetters.stream()
+                    .map(sign -> PrintedPlace.of(sign.letter()))
+                    .toList();
+            NavigableMap<Integer, List<Rectangle2D>> places = new TreeMap<>();
+            for (Rectangle2D painted : drawing.figures()) {
+                Rectangle2D figure = new Rectangle2D.Double(
+                        painted.getX() - visible.getLowerLeftX(),
+                        painted.getY() - visible.getLowerLeftY(),
+                        painted.getWidth(),
+                        painted.getHeight());
+                List<Beside> seen =
+                        letters.stream().map(letter -> letter.see(figure)).toList();
+                if (seen.isEmpty() || isALetter(seen)) {
+                    int before = seen.size();
+                    while (before > 0 && !seen.get(before - 1).isAfterTheLetter()) {
+                        before--;
+                    }
+                    places.computeIfAbsent(before, number -> new ArrayList<>()).add(figure);
+                }
+            }
+            return places;
+        }
+
+        // Stands on a line of the printed letters and has a height of a letter. What goes through one of them, or under
+        // or over it, is a line, a frame or a background.
+        private static boolean isALetter(List<Beside> seen) {
+            return seen.stream().anyMatch(place -> place.isOnTheLine() && place.isAsHighAsALetter())
+                    && seen.stream().noneMatch(place -> place.isOnTheLine() && place.goesPastTheMiddle());
+        }
+    }
+
+    /** Where a printed letter begins, its line and how far it goes along the line. */
+    private record PrintedPlace(Baseline line, double x, double y, double width) {
+
+        static PrintedPlace of(TextPosition letter) {
+            Matrix matrix = letter.getTextMatrix();
+            Baseline line = new Baseline(matrix);
+            double x = matrix.getTranslateX();
+            double y = matrix.getTranslateY();
+            return new PrintedPlace(line, x, y, line.along(letter.getEndX() - x, letter.getEndY() - y));
+        }
+
+        Beside see(Rectangle2D figure) {
+            double[] acrosses = {figure.getMinX() - x, figure.getMaxX() - x};
+            double[] ups = {figure.getMinY() - y, figure.getMaxY() - y};
+            double left = Double.POSITIVE_INFINITY;
+            double right = Double.NEGATIVE_INFINITY;
+            double low = Double.POSITIVE_INFINITY;
+            double high = Double.NEGATIVE_INFINITY;
+            for (double across : acrosses) {
+                for (double up : ups) {
+                    left = Math.min(left, line.along(across, up));
+                    right = Math.max(right, line.along(across, up));
+                    low = Math.min(low, line.over(across, up));
+                    high = Math.max(high, line.over(across, up));
+                }
+            }
+            return new Beside(left - width / 2, right - width / 2, low, high, width);
+        }
+    }
+
+    /** Where a figure stands by a printed letter: from its middle and its line, in its sizes. */
+    private record Beside(double left, double right, double low, double high, double width) {
+
+        boolean isOnTheLine() {
+            return high >= LOWEST_OF_A_LINE && low < 1;
+        }
+
+        boolean isAsHighAsALetter() {
+            return high - low <= HIGHEST_LETTER;
+        }
+
+        boolean goesPastTheMiddle() {
+            return left < 0 && right > 0;
+        }
+
+        // On the same line, what is more to the right; on another line, what is lower.
+        boolean isAfterTheLetter() {
+            return high < LOWEST_OF_A_LINE || isOnTheLine() && left + right > -width;
         }
     }
 
@@ -1030,7 +1295,12 @@ public class PdfBoxReader implements PdfReader {
 
         // How far the way leads from the line, up or down, in sizes of a letter.
         double above(double x, double y) {
-            return size() == 0 ? 0 : Math.abs(x * upX() + y * upY()) / (size() * size());
+            return Math.abs(over(x, y));
+        }
+
+        // The same with a minus for the way down.
+        double over(double x, double y) {
+            return size() == 0 ? 0 : (x * upX() + y * upY()) / (size() * size());
         }
 
         double upX() {
@@ -1054,6 +1324,100 @@ public class PdfBoxReader implements PdfReader {
         }
     }
 
+    /** Tells which layers of a document are seen when it is opened. */
+    private static final class Layers {
+
+        private final Set<COSDictionary> on = Collections.newSetFromMap(new IdentityHashMap<>());
+
+        private final Set<COSDictionary> off = Collections.newSetFromMap(new IdentityHashMap<>());
+
+        private final boolean areSeenUsually;
+
+        private Layers(COSDictionary settings) {
+            areSeenUsually = !COSName.OFF.equals(settings.getCOSName(COSName.BASE_STATE));
+            on.addAll(dictionariesOf(settings.getDictionaryObject(COSName.ON)));
+            off.addAll(dictionariesOf(settings.getDictionaryObject(COSName.OFF)));
+        }
+
+        static Layers of(PDDocument document) {
+            COSDictionary all = document.getDocumentCatalog().getCOSObject().getCOSDictionary(COSName.OCPROPERTIES);
+            COSDictionary settings = all == null ? null : all.getCOSDictionary(COSName.D);
+            return new Layers(settings == null ? new COSDictionary() : settings);
+        }
+
+        // A layer, or a rule about several of them. Nothing says that a part belongs to no layer.
+        boolean show(COSDictionary layer, PageWork work) {
+            if (layer == null) {
+                return true;
+            }
+            if (!COSName.OCMD.equals(layer.getCOSName(COSName.TYPE))) {
+                return isOn(layer);
+            }
+            COSArray rule = layer.getCOSArray(COSName.VE);
+            return rule != null && rule.size() > 0 ? isTrue(rule, work) : showTogether(layer);
+        }
+
+        private boolean showTogether(COSDictionary several) {
+            List<COSDictionary> layers = dictionariesOf(several.getDictionaryObject(COSName.OCGS));
+            COSName policy = several.getCOSName(COSName.P);
+            if (layers.isEmpty()) {
+                return true;
+            }
+            if (COSName.ALL_ON.equals(policy)) {
+                return layers.stream().allMatch(this::isOn);
+            }
+            if (COSName.ANY_OFF.equals(policy)) {
+                return !layers.stream().allMatch(this::isOn);
+            }
+            if (COSName.ALL_OFF.equals(policy)) {
+                return layers.stream().noneMatch(this::isOn);
+            }
+            return layers.stream().anyMatch(this::isOn);
+        }
+
+        // The first member names what is done with the rest: they are layers or rules of the same kind.
+        private boolean isTrue(COSArray rule, PageWork work) {
+            // A rule may name another one many times, so each of them counts as an order.
+            work.order();
+            Stream<COSBase> members = IntStream.range(1, rule.size()).mapToObj(rule::getObject);
+            return switch (rule.getName(0, "")) {
+                case "And" -> members.allMatch(member -> isTrue(member, work));
+                case "Or" -> members.anyMatch(member -> isTrue(member, work));
+                case "Not" -> members.noneMatch(member -> isTrue(member, work));
+                default -> true;
+            };
+        }
+
+        private boolean isTrue(COSBase member, PageWork work) {
+            return member instanceof COSArray rule
+                    ? isTrue(rule, work)
+                    : !(member instanceof COSDictionary layer) || isOn(layer);
+        }
+
+        // The usage of a layer may hide it from a reader of the page and leave it for the print.
+        private boolean isOn(COSDictionary layer) {
+            COSDictionary usage = layer.getCOSDictionary(COSName.USAGE);
+            COSDictionary view = usage == null ? null : usage.getCOSDictionary(COSName.VIEW);
+            boolean isHiddenOnTheScreen = view != null && COSName.OFF.equals(view.getCOSName(COSName.VIEW_STATE));
+            return !isHiddenOnTheScreen && !off.contains(layer) && (areSeenUsually || on.contains(layer));
+        }
+
+        private static List<COSDictionary> dictionariesOf(COSBase named) {
+            if (named instanceof COSDictionary one) {
+                return List.of(one);
+            }
+            List<COSDictionary> several = new ArrayList<>();
+            if (named instanceof COSArray members) {
+                for (int number = 0; number < members.size(); number++) {
+                    if (members.getObject(number) instanceof COSDictionary member) {
+                        several.add(member);
+                    }
+                }
+            }
+            return several;
+        }
+    }
+
     /** Finds the pictures and the filled rectangles of one page that are seen on it. */
     private static final class PageDrawings extends PDFGraphicsStreamEngine {
 
@@ -1072,9 +1436,25 @@ public class PdfBoxReader implements PdfReader {
 
         private boolean cutsOff;
 
-        PageDrawings(PDPage page, PageFrame frame, PageWork work) {
+        // The letters painted now that will cut off what is drawn after them, or null when there are none.
+        private Rectangle2D cuttingLetters;
+
+        private final Map<COSDictionary, Map<Integer, Rectangle2D>> outlines = new IdentityHashMap<>();
+
+        private final Layers layers;
+
+        // How many marked parts are open, how many of them were open where the drawn part of the page began, and the
+        // number of the one whose layer is not seen, or zero.
+        private int depth;
+
+        private int depthAround;
+
+        private int hiddenDepth;
+
+        PageDrawings(PDPage page, PageFrame frame, Layers layers, PageWork work) {
             super(page);
             this.frame = frame;
+            this.layers = layers;
             this.work = work;
             this.near = SAME_POINT / frame.points(1);
             this.path = new PaintedPath(near);
@@ -1089,15 +1469,56 @@ public class PdfBoxReader implements PdfReader {
         @Override
         public void showTransparencyGroup(PDTransparencyGroup group) throws IOException {
             // Inside a group the opacity is counted anew: what the whole group has is known only here.
-            if (isOpaque() && PageWork.isPackedAsOrders(group.getCOSObject())) {
-                super.showTransparencyGroup(group);
+            if (isOpaque() && isShown(group)) {
+                inside(() -> super.showTransparencyGroup(group));
             }
         }
 
         @Override
         public void showForm(PDFormXObject form) throws IOException {
-            if (PageWork.isPackedAsOrders(form.getCOSObject())) {
-                super.showForm(form);
+            if (isShown(form)) {
+                inside(() -> super.showForm(form));
+            }
+        }
+
+        private boolean isShown(PDFormXObject form) {
+            return isShown(form.getCOSObject().getCOSDictionary(COSName.OC))
+                    && PageWork.isPackedAsOrders(form.getCOSObject());
+        }
+
+        // A part of the page on a layer of its own; everything around it must be seen as well.
+        private boolean isShown(COSDictionary layer) {
+            return hiddenDepth == 0 && layers.show(layer, work);
+        }
+
+        @Override
+        public void beginMarkedContentSequence(COSName kind, COSDictionary properties) {
+            depth++;
+            if (hiddenDepth == 0 && COSName.OC.equals(kind) && !layers.show(properties, work)) {
+                hiddenDepth = depth;
+            }
+        }
+
+        @Override
+        public void endMarkedContentSequence() {
+            // An end without a beginning in the same part of the page ends nothing.
+            if (depth > depthAround) {
+                endPartsInside(depth - 1);
+            }
+        }
+
+        private void inside(Drawing part) throws IOException {
+            int before = depthAround;
+            depthAround = depth;
+            part.draw();
+            endPartsInside(depthAround);
+            depthAround = before;
+        }
+
+        private void endPartsInside(int outerDepth) {
+            depth = outerDepth;
+            if (hiddenDepth > depth) {
+                hiddenDepth = 0;
             }
         }
 
@@ -1105,7 +1526,9 @@ public class PdfBoxReader implements PdfReader {
         public void drawImage(PDImage image) {
             Matrix place = getGraphicsState().getCurrentTransformationMatrix();
             List<Point2D> corners = cornersOfAPicture(place);
-            if (isOpaque() && PaintedPath.isSeen(corners, seen(), near)) {
+            COSDictionary layer =
+                    image instanceof PDImageXObject named ? named.getCOSObject().getCOSDictionary(COSName.OC) : null;
+            if (isOpaque() && isShown(layer) && PaintedPath.isSeen(corners, seen(), near)) {
                 images.add(placeOf(corners));
             }
         }
@@ -1143,13 +1566,19 @@ public class PdfBoxReader implements PdfReader {
         @Override
         public void endPath() {
             // A path may cut off what is drawn after it, but not itself.
-            if (cutsOff && path.current() != null && getGraphicsStackSize() <= MOST_STATES_THAT_CUT) {
-                getGraphicsState().intersectClippingPath(new GeneralPath(path.bounds()));
-                // Asked for at once: until then the library keeps every path that cuts, one list for each state.
-                getGraphicsState().getCurrentClippingPath();
+            if (cutsOff && path.current() != null) {
+                cutTo(path.bounds());
             }
             cutsOff = false;
             path.clear();
+        }
+
+        private void cutTo(Rectangle2D place) {
+            if (getGraphicsStackSize() <= MOST_STATES_THAT_CUT) {
+                getGraphicsState().intersectClippingPath(new GeneralPath(place));
+                // Asked for at once: until then the library keeps every path that cuts, one list for each state.
+                getGraphicsState().getCurrentClippingPath();
+            }
         }
 
         @Override
@@ -1159,7 +1588,7 @@ public class PdfBoxReader implements PdfReader {
 
         @Override
         public void fillPath(int windingRule) {
-            if (isOpaque()) {
+            if (isOpaque() && hiddenDepth == 0) {
                 List<List<Point2D>> filled = path.filledRectangles(windingRule, seen());
                 PdfColour colour = filled.isEmpty() ? null : colour();
                 for (List<Point2D> corners : filled) {
@@ -1185,8 +1614,50 @@ public class PdfBoxReader implements PdfReader {
         }
 
         @Override
-        protected void showText(byte[] string) {
-            // The text is read by PageText; the letters of some fonts are pictures and would be taken for them here.
+        public void beginText() {
+            cuttingLetters = null;
+        }
+
+        // What is drawn after the letters is seen only through them, by the frame of all of them.
+        @Override
+        public void endText() {
+            if (cuttingLetters != null) {
+                cutTo(cuttingLetters);
+            }
+            cuttingLetters = null;
+        }
+
+        @Override
+        protected void showFontGlyph(Matrix place, PDFont font, int code, Vector width) {
+            if (getGraphicsState().getTextState().getRenderingMode().isClip()) {
+                Rectangle2D letter = place.createAffineTransform()
+                        .createTransformedShape(outlineOf(font, code, width))
+                        .getBounds2D();
+                cuttingLetters = cuttingLetters == null ? letter : cuttingLetters.createUnion(letter);
+            }
+        }
+
+        @Override
+        protected void showType3Glyph(Matrix place, PDType3Font font, int code, Vector width) {
+            // The text is read by PageText; the letters of such a font are pictures and would be taken for them here.
+        }
+
+        // One font may paint a letter a hundred thousand times.
+        private Rectangle2D outlineOf(PDFont font, int code, Vector width) {
+            return outlines.computeIfAbsent(font.getCOSObject(), said -> new HashMap<>())
+                    .computeIfAbsent(code, letter -> readOutline(font, letter, width));
+        }
+
+        // A letter that cannot be read is taken for its whole place on the line.
+        private static Rectangle2D readOutline(PDFont font, int code, Vector width) {
+            try {
+                return font.getFontMatrix()
+                        .createAffineTransform()
+                        .createTransformedShape(((PDVectorFont) font).getNormalizedPath(code))
+                        .getBounds2D();
+            } catch (IOException | RuntimeException e) {
+                return new Rectangle2D.Double(0, LOWEST_OF_A_LINE, width.getX(), 1 - LOWEST_OF_A_LINE);
+            }
         }
 
         private boolean isOpaque() {

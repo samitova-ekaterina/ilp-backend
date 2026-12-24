@@ -46,6 +46,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Import;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.web.servlet.MockMvc;
@@ -279,10 +280,18 @@ class MaterialUploadIT extends IntegrationTestBase {
     void aClientThatDoesNotTakeTheAnswerIsRefusedBeforeAnythingIsKept() throws Exception {
         MockMultipartFile lesson = file("Unit 5.pdf", Files.readAllBytes(pdf(folder, text("Lesson"))));
 
-        for (String type : List.of("text/plain", "application/pdf")) {
-            upload(lesson, "B1", "en", "true", type)
+        for (String types : List.of(
+                "text/plain",
+                "application/pdf",
+                "application/json;q=0",
+                "text/plain, application/json;q=0",
+                "application/json;q=0, */*",
+                "application/*;q=0",
+                "*/*;q=0")) {
+            upload(lesson, "B1", "en", "true", types)
                     .andExpect(status().isNotAcceptable())
-                    .andExpect(header().doesNotExist("Location"));
+                    .andExpect(header().doesNotExist("Location"))
+                    .andExpect(jsonPath("$.code").value("common.bad-request"));
         }
         assertNothingIsKept();
         assertThat(told.materials).isEmpty();
@@ -290,7 +299,28 @@ class MaterialUploadIT extends IntegrationTestBase {
         upload(lesson, "B1", "en", "true", "application/json").andExpect(status().isCreated());
         assertThat(newFiles()).hasSize(1);
         assertThat(told.materials).hasSize(1);
-        upload(lesson, "B1", "en", "true", "application/*").andExpect(status().isCreated());
+        upload(lesson, "B1", "en", "true", "application/*;q=0.1").andExpect(status().isCreated());
+    }
+
+    // JSON is sent in UTF-8 and nothing else: an answer that cannot be written would come after the work is done.
+    @ParameterizedTest
+    @ValueSource(
+            strings = {
+                "application/json;charset=ISO-8859-1",
+                "application/json;charset=windows-1251",
+                "application/json;charset=UTF-16",
+                "application/json;charset=ISO-8859-1, application/json;charset=UTF-8",
+                "application/json;charset=ISO-8859-1;q=0, application/json"
+            })
+    void anotherEncodingInTheRequestDoesNotStopTheAnswer(String types) throws Exception {
+        MockMultipartFile lesson = file("Unit 5.pdf", Files.readAllBytes(pdf(folder, text("Lesson"))));
+
+        upload(lesson, "B1", "en", "true", types)
+                .andExpect(status().isCreated())
+                .andExpect(header().exists("Location"))
+                .andExpect(content().contentType(MediaType.APPLICATION_JSON))
+                .andExpect(jsonPath("$.name").value("Unit 5"));
+        assertThat(told.materials).hasSize(1);
     }
 
     @Test

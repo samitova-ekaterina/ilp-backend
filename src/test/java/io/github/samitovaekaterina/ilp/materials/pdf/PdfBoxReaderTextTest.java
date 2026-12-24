@@ -14,12 +14,16 @@ import static io.github.samitovaekaterina.ilp.materials.pdf.TestPdfs.together;
 import static io.github.samitovaekaterina.ilp.materials.pdf.TestPdfs.write;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.within;
+import static org.junit.jupiter.api.Assertions.assertTimeout;
 
 import io.github.samitovaekaterina.ilp.materials.pdf.TestPdfs.Drawing;
 import java.io.IOException;
 import java.io.OutputStream;
+import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.List;
 import java.util.stream.Stream;
 import org.apache.pdfbox.cos.COSDictionary;
@@ -369,6 +373,8 @@ class PdfBoxReaderTextTest extends PdfReadingTestBase {
         "50 500 2 12 re f, 50, 88, 2, 12",
         "50 500 m 50 512 l S, 50, 88, 1, 12",
         "50 500 m 62 500 l S, 50, 99, 12, 1",
+        "50 500 l 50 512 l S, 50, 88, 1, 12",
+        "50 500 m 50 512 l 200 500 m S, 50, 88, 1, 12",
         "50 500 2 12 re W n 50 500 1 6 re f, 50, 94, 1, 6",
         "50 500 m 60 500 l 60 520 l h S, 50, 80, 10, 20",
         "50 500 m 60 500 l 60 520 7 l h S, 50, 80, 10, 20",
@@ -389,6 +395,288 @@ class PdfBoxReaderTextTest extends PdfReadingTestBase {
         assertThat(word.text()).isEqualTo("I");
         assertPlace(word.place(), left, top, width, height);
         assertThat(word.font()).isEqualTo(new PdfFont(false, false, height));
+    }
+
+    // The word "can" is printed at 75, and the letter is drawn beside it or in it.
+    @ParameterizedTest
+    @CsvSource({
+        "I can, BAR 50 WORD, I 50 2|can 75 19.34",
+        "I can, WORD BAR 50, I 50 2|can 75 19.34",
+        "I can, PICTURE 50 WORD, I 50 20|can 75 19.34",
+        "can I, WORD BAR 150, can 75 19.34|I 150 2",
+        "can I, BAR 150 WORD, can 75 19.34|I 150 2",
+        "I can I, WORD BAR 150 BAR 50, I 50 2|can 75 19.34|I 150 2",
+        "I l can, BAR 50 BAR 60 WORD, I 50 2|l 60 2|can 75 19.34",
+        "do can, BAR 50 BAR 53 BAR 56 WORD, do 50 8|can 75 19.34",
+        // Two strokes of one letter: they touch or stand over each other.
+        "ab cd can ef gh, BAR 40 BAR 60 WORD BAR 110 BAR 150, ab 40 2|cd 60 2|can 75 19.34|ef 110 2|gh 150 2",
+        "l i can, BAR 40 BAR 50 BAR 52 WORD, l 40 2|i 50 4|can 75 19.34",
+        "l i can, BAR 40 BAR 50 BAR 51 WORD, l 40 2|i 50 3|can 75 19.34",
+        "do it can, BAR 40 BAR 60 WORD, do 40 2|it 60 2|can 75 19.34",
+        "Ican, BAR 70 WORD, Ican 70 24.34",
+        "canI, WORD BAR 97, canI 75 24",
+        // One space may be printed anywhere.
+        "I, BLANK BAR 50, I 50 2",
+        "I, BAR 50 BLANK, I 50 2",
+        "I I, BAR 50 BAR 150, I 50 2|I 150 2",
+        "I    I, BAR 150 BAR 50, I 50 2|I 150 2",
+        "I I, BARS, I 50 2|I 150 2",
+        // A background, a line through the word and one under it are no letters.
+        "can, FRAME WORD, can 75 19.34",
+        "can, WORD LINE, can 75 19.34",
+        "I can, FRAME BAR 50 WORD, I 50 2|can 75 19.34",
+        "I can, BAR 50 WORD LINE, I 50 2|can 75 19.34",
+        "I can, UNDER BAR 50 WORD, I 50 2|can 75 19.34",
+        // A line under the text, a picture beside it and one far away are not the full stop that is missing.
+        "can., WORD RULE, can. 75 19.34",
+        "can., WORD FAR, can. 75 19.34",
+        "can., WORD HIGH, can. 75 19.34",
+        "can., WORD DOT, can. 75 23",
+        "can., WORD LONG, can. 75 19.34",
+        "can., WORD DASH, can. 75 69",
+        "can.., WORD LONG, can.. 75 70",
+        // A line for an answer and a dash are as long as they are drawn.
+        "can _, WORD ANSWER, can 75 19.34|_ 100 250",
+        "can ___, WORD ANSWER, can 75 19.34|___ 100 250",
+        "can -, WORD ANSWER, can 75 19.34|- 100 250",
+        "can _., WORD ANSWER, can 75 9.34|_. 87.67 6.67",
+        // Each printed letter stands where it is painted, however many letters are drawn before it.
+        "I can I n x, BAR 50 WORD BAR 105 BAR 110 OTHER, I 50 2|can 75 19.34|I 105 2|n 110 2|x 150 6",
+        // Nobody says what stands for what: the text is spread over the printed letters.
+        "we can, BAR 50 WORD OTHER, we 75 8.22|can 87.67 68.33"
+    })
+    void printedAndDrawnLettersOfOneTextKeepTheirPlaces(String given, String drawing, String told) {
+        String orders = drawing.replace("WORD", "BT /F 12 Tf 75 500 Td (can) Tj ET")
+                .replace("OTHER", "BT /F 12 Tf 150 500 Td (x) Tj ET")
+                .replace("BLANK", "BT /F 12 Tf 75 500 Td ( ) Tj ET")
+                .replace("BARS", "50 500 2 12 re 150 500 2 12 re f")
+                .replace("UNDER", "40 497 80 1 re f")
+                .replace("RULE", "75 493 200 1 re f")
+                .replace("FAR", "96 100 2 2 re f")
+                .replace("HIGH", "96 460 40 61 re f")
+                .replace("ANSWER", "100 500 250 1 re f")
+                .replace("LONG", "96 500 49 1 re f")
+                .replace("DASH", "96 500 48 1 re f")
+                .replace("DOT", "96 500 2 60 re f")
+                .replaceAll("BAR (\\d+)", "$1 500 2 12 re f")
+                .replaceAll("PICTURE (\\d+)", "q 20 0 0 12 $1 500 cm /Im Do Q")
+                .replace("FRAME", "40 495 80 20 re f")
+                .replace("LINE", "75 498 m 95.7 498 l S");
+
+        assertThat(wordsOf(together(
+                        fontF(), withAPicture("/Span << /ActualText (" + given + ") >> BDC " + orders + " EMC"))))
+                .extracting(word -> word.text() + " " + rounded(word.place().left()) + " "
+                        + rounded(word.place().width()))
+                .containsExactly(told.split("\\|"));
+    }
+
+    private static String rounded(float number) {
+        return BigDecimal.valueOf(number)
+                .setScale(2, RoundingMode.HALF_UP)
+                .stripTrailingZeros()
+                .toPlainString();
+    }
+
+    private static Drawing fontF() {
+        return (document, sheet, content) ->
+                sheet.getResources().put(COSName.getPDFName("F"), font(FontName.HELVETICA));
+    }
+
+    // A dash lies over the line and a comma under it; a letter as high as two lines begins the first of them.
+    @ParameterizedTest
+    @CsvSource({
+        "-can, 65 504 6 1 re f, 65, 88, 29.344, 12",
+        "'can,', 97 497 2 4 re f, 75, 88, 24, 15",
+        "Tcan, 60 480 12 32 re f, 60, 88, 34.344, 32"
+    })
+    void aDrawnSignOfAWordHasNoLineOfItsOwn(
+            String given, String drawing, float left, float top, float width, float height) {
+        PdfWord word = onlyWordOf(inHelvetica(
+                "/Span << /ActualText (" + given + ") >> BDC BT /F 12 Tf 75 500 Td (can) Tj ET " + drawing + " EMC"));
+
+        assertThat(word.text()).isEqualTo(given);
+        assertPlace(word.place(), left, top, width, height);
+        assertThat(word.font().size()).isEqualTo(12);
+    }
+
+    // A stroke at the edge of a line belongs to it: the lowest and the highest place of a letter.
+    @ParameterizedTest
+    @CsvSource({
+        "56.7 497.5 6 1 re f, a_ b, 12.7 9.34",
+        "56.7 496 6 1.1 re f, a_ b, 12.7 9.34",
+        "56.7 508 3 3 re f, a^ b, 9.7 9.34",
+        "56.7 511.9 3 3 re f, a^ b, 9.7 9.34"
+    })
+    void aStrokeBelongsToTheLineItTouches(String drawing, String given, String widths) {
+        List<PdfWord> words = wordsOf(inHelvetica("/Span << /ActualText (" + given
+                + ") >> BDC BT /F 12 Tf 50 500 Td (a) Tj 20 0 Td (b) Tj ET " + drawing + " EMC"));
+
+        assertThat(words).extracting(PdfWord::text).containsExactly(given.split(" "));
+        assertThat(words.getFirst().place().left()).isEqualTo(50);
+        assertThat(words.getFirst().place().width()).isCloseTo(Float.parseFloat(widths.split(" ")[0]), within(CLOSE));
+        assertThat(words.getLast().place().left()).isEqualTo(70);
+    }
+
+    // The letter n goes from 50 to 56, its middle is at 53, and its line from 497.5 to 510. A figure over the middle or
+    // on another line is no letter, and the text is spread over the printed one.
+    @ParameterizedTest
+    @CsvSource({
+        "n I, 53 500 8 8, n 50 6|I 53 8",
+        "n I, 52.9 500 8 8, n 50 2|I 54 2",
+        "n I, 51 500 8 8, n 50 2|I 54 2",
+        "I n, 45 500 8 8, I 45 8|n 50 6",
+        "I n, 45 500 7 8, I 45 7|n 50 6",
+        "I n, 45 500 8.1 8, I 50 2|n 54 2",
+        "n I, 54 500 1 8, n 50 6|I 54 1",
+        "I n, 48 500 4 8, I 48 4|n 50 6",
+        "n I, 60 509.9 2 2, n 50 6|I 60 2",
+        "n I, 60 510 2 2, n 50 2|I 54 2",
+        "n I, 60 496.5 2 1, n 50 6|I 60 2",
+        "n I, 60 496.4 2 1, n 50 2|I 54 2",
+        "I n, 40 496.5 2 1, I 40 2|n 50 6"
+    })
+    void aDrawnLetterStandsBesideThePrintedOneOnItsLine(String given, String rectangle, String told) {
+        Drawing letter = (document, sheet, content) -> {
+            sheet.getResources().put(COSName.getPDFName("C"), font(FontName.COURIER));
+            orders("/Span << /ActualText (" + given + ") >> BDC BT /C 10 Tf 50 500 Td (n) Tj ET " + rectangle
+                            + " re f EMC")
+                    .on(document, sheet, content);
+        };
+
+        assertThat(wordsOf(letter))
+                .extracting(word -> word.text() + " " + rounded(word.place().left()) + " "
+                        + rounded(word.place().width()))
+                .containsExactly(told.split("\\|"));
+    }
+
+    // The letter stands over a word of the next line, and a frame lies behind a word that goes up.
+    @Test
+    void onlyTheLettersOfItsOwnLineAreLookedAtBesideAFigure() {
+        List<PdfWord> words = wordsOf(inHelvetica("/Span << /ActualText (I one two) >> BDC BT /F 12 Tf"
+                + " 100 500 Td (one) Tj -50 -14 Td (two) Tj ET 60 500 2 9 re f EMC"));
+        List<PdfWord> turned = wordsOf(inHelvetica("/Span << /ActualText (I can) >> BDC BT /F 12 Tf"
+                + " 0 1 -1 0 200 300 Tm (can) Tj ET 180 270 30 60 re f 188 280 12 2 re f EMC"));
+
+        assertThat(words).extracting(word -> word.place().left()).containsExactly(60f, 100f, 50f);
+        assertPlace(turned.getFirst().place(), 188, 318, 12, 2);
+    }
+
+    // The space stands on a line of its own, and the drawing is as high as three of them.
+    @Test
+    void aPrintedSpaceTellsTheLineOfADrawnLetter() {
+        assertThat(onlyPageOf(inHelvetica("/Span << /ActualText (I) >> BDC BT /F 12 Tf 80 500 Td ( ) Tj ET"
+                                + " 40 440 60 60 re f EMC BT /F 12 Tf 110 460 Td (Below) Tj ET"))
+                        .lines())
+                .hasSize(2);
+    }
+
+    // The line goes up, down and back; the letter is drawn before the word and after it.
+    @ParameterizedTest
+    @CsvSource({
+        "0 1 -1 0 200 300, 188 280 12 2, 188 340 12 2",
+        "0 -1 1 0 200 300, 200 318 12 2, 200 260 12 2",
+        "-1 0 0 -1 200 300, 218 288 2 12, 160 288 2 12"
+    })
+    void aLetterIsDrawnBesideATurnedWord(String matrix, String first, String last) {
+        List<PdfWord> words = wordsOf(inHelvetica("/Span << /ActualText (I can l) >> BDC BT /F 12 Tf " + matrix
+                + " Tm (can) Tj ET " + last + " re f " + first + " re f EMC"));
+
+        assertThat(words).extracting(PdfWord::text).containsExactly("I", "can", "l");
+        assertThat(List.of(words.getFirst(), words.getLast()))
+                .extracting(word -> rounded(word.place().left()) + " "
+                        + rounded(600 - word.place().top() - word.place().height()) + " "
+                        + rounded(word.place().width()) + " "
+                        + rounded(word.place().height()))
+                .containsExactly(first, last);
+    }
+
+    // The place of a printed space tells the library the line, and the drawing beside other lines tells nothing.
+    @ParameterizedTest
+    @ValueSource(strings = {"BT /F 12 Tf 80 500 Td ( ) Tj ET", ""})
+    void aHighPictureGivenAsALetterLeavesTheLinesBesideIt(String space) {
+        assertThat(wordsOf(inHelvetica("/Span << /ActualText (I) >> BDC " + space
+                        + " 40 300 320 260 re f EMC BT /F 12 Tf 50 460 Td (Below line) Tj ET")))
+                .extracting(PdfWord::text)
+                .containsExactlyInAnyOrder("I", "Below", "line");
+    }
+
+    // A sign whose letter the file does not tell stands for something: the drawing beside it is no letter then.
+    @Test
+    void aSignWithoutALetterOfItsOwnStandsForTheText() {
+        PdfWord word = onlyWordOf((document, sheet, content) -> {
+            content.beginMarkedContent(COSName.getPDFName("Span"), actualText("I"));
+            write(content, fontWhereZMeans(document, "\u0000"), 12, Matrix.getTranslateInstance(75, 500), "Z");
+            orders("50 500 2 12 re f").on(document, sheet, content);
+            content.endMarkedContent();
+        });
+
+        assertThat(word.place().left()).isEqualTo(75);
+    }
+
+    // Each letter is compared with each figure and with a hundredth of the text. Here each of the two takes a hundred
+    // thousand times for a part, and a page has a million.
+    @Test
+    void drawnLettersAreNotLookedForWithoutEnd() {
+        String parts = "";
+        for (int height = 500; height > 440; height -= 10) {
+            parts += partWithDrawnLetters(9000, 1000, 100, height);
+        }
+
+        assertThat(wordsOf(inHelvetica(parts)))
+                .filteredOn(word -> word.text().startsWith("I"))
+                .extracting(word -> word.place().left())
+                .containsExactly(50f, 50f, 50f, 50f, 50f, 75f);
+    }
+
+    @Test
+    void manyDrawnFiguresBesideManyLettersAreReadInTime() {
+        String parts = partWithDrawnLetters(1, 4_900, 300, 500).repeat(10);
+
+        assertTimeout(Duration.ofSeconds(5), () -> reader.inspect(pdf(folder, inHelvetica(parts)), 30));
+    }
+
+    private static String partWithDrawnLetters(int drawn, int letters, int figures, int height) {
+        String text = "n".repeat(letters);
+        return "/Span << /ActualText (" + "I".repeat(drawn) + " " + text + ") >> BDC BT /F 1 Tf 75 " + height + " Td ("
+                + text + ") Tj ET " + ("50 " + height + " 2 1 re f ").repeat(figures) + "EMC ";
+    }
+
+    // The word stands on two lines, and a letter is drawn on each of them.
+    @Test
+    void aLetterIsDrawnOnItsOwnLine() {
+        List<PdfWord> words = wordsOf(inHelvetica("/Span << /ActualText (one I two I) >> BDC BT /F 12 Tf"
+                + " 100 500 Td (one) Tj -50 -14 Td (two) Tj ET 150 500 2 9 re f 150 486 2 9 re f EMC"));
+
+        assertThat(words).extracting(PdfWord::text).containsExactly("one", "I", "two", "I");
+        assertThat(words).extracting(word -> word.place().left()).containsExactly(100f, 150f, 50f, 150f);
+        assertThat(words.get(1).place().top()).isLessThan(words.get(3).place().top());
+    }
+
+    // The spaces are painted between the letters, before them, after them; the last ones, in another line.
+    @ParameterizedTest
+    @ValueSource(
+            strings = {
+                "LETTERG SPACES LETTERO",
+                "SPACES LETTERG LETTERO",
+                "LETTERG LETTERO SPACES",
+                "LETTERG LETTERO",
+                "BT /N 18 Tf 200 300 Td (   ) Tj ET LETTERG LETTERO",
+                "LETTERG BT /N 18 Tf 10 500 Td (   ) Tj ET LETTERO"
+            })
+    void spacesChangeNeitherThePlaceNorTheFontOfAWord(String signs) {
+        String orders = signs.replace("SPACES", "BT /N 12 Tf 200 500 Td (   ) Tj ET")
+                .replace("LETTERG", "BT /B 12 Tf 50 500 Td (g) Tj ET")
+                .replace("LETTERO", "BT /B 12 Tf 57 500 Td (o) Tj ET");
+        List<PdfWord> words = wordsOf((document, sheet, content) -> {
+            sheet.getResources().put(COSName.getPDFName("N"), font(FontName.HELVETICA));
+            sheet.getResources().put(COSName.getPDFName("B"), font(FontName.HELVETICA_BOLD));
+            orders("/Span << /ActualText (go) >> BDC " + orders + " EMC BT /N 12 Tf 100 500 Td (on) Tj ET")
+                    .on(document, sheet, content);
+        });
+
+        assertThat(words).extracting(PdfWord::text).containsExactly("go", "on");
+        assertPlace(words.getFirst().place(), 50, 88, 14.332f, 12);
+        assertThat(words.getFirst().font()).isEqualTo(new PdfFont(true, false, 12));
     }
 
     // Three units are the usual space at this size, however wide the drawn letter is.
