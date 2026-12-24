@@ -1379,13 +1379,17 @@ public class PdfBoxReader implements PdfReader {
         private boolean isTrue(COSArray rule, PageWork work) {
             // A rule may name another one many times, so each of them counts as an order.
             work.order();
-            Stream<COSBase> members = IntStream.range(1, rule.size()).mapToObj(rule::getObject);
             return switch (rule.getName(0, "")) {
-                case "And" -> members.allMatch(member -> isTrue(member, work));
-                case "Or" -> members.anyMatch(member -> isTrue(member, work));
-                case "Not" -> members.noneMatch(member -> isTrue(member, work));
+                case "And" -> membersOf(rule).allMatch(member -> isTrue(member, work));
+                case "Or" -> membersOf(rule).anyMatch(member -> isTrue(member, work));
+                case "Not" -> membersOf(rule).noneMatch(member -> isTrue(member, work));
                 default -> true;
             };
+        }
+
+        // Read one by one: a list of them would be kept for every level of a rule that names itself.
+        private static Stream<COSBase> membersOf(COSArray rule) {
+            return IntStream.range(1, rule.size()).mapToObj(rule::getObject);
         }
 
         private boolean isTrue(COSBase member, PageWork work) {
