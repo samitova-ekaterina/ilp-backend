@@ -61,11 +61,18 @@ value() { compose "$sample" config --format json | jq -c "$1"; }
   done
 }
 
+# commands_of <file>: the commands of Docker in the whole file, each on a line of its own.
+commands_of() {
+  sed 's/[`;&|]\|\$(/\n/g' "$1" \
+    | sed -n 's/^\(.*[^A-Za-z0-9_./-]\)\{0,1\}\(docker\(-compose\|\.exe\)\{0,1\}[[:space:]].*[^[:space:]]\)[[:space:]]*$/\2/p' | grep -v -x 'docker compose'
+}
+
 @test "the commands of README name the set themselves, so the settings of another project do not choose what is erased" {
-  local begin='docker compose --file docker-compose.yml --project-name ilp --env-file .env ' commands line
-  commands=$(sed -n '/^## How to start the application on a computer$/,/^## How the application is deployed$/p' "$root/README.md" | grep -o 'docker compose [^`]*')
-  assert_regex "$commands" 'down --volumes'
-  while IFS= read -r line; do assert_equal "${line:0:${#begin}}" "$begin"; done <<< "$commands"
+  local begin='docker compose --file docker-compose.yml --project-name ilp --env-file .env '
+  # Every command of Docker in README, in its order, each one alone: also one in the middle of a line or written in another way.
+  assert_equal "$(commands_of "$root/README.md")" "$(printf '%s\n' "${begin}pull" "${begin}up -d" "${begin}up -d" "${begin}logs server" "${begin}down" \
+    'docker volume ls --filter label=com.docker.compose.project=ilp' "${begin}down --volumes" 'docker build --tag ilp-backend:mine .' "${begin}up -d" \
+    "${begin}down" "${begin}exec database psql -U postgres -d ilp")"
   # The same beginning with the settings of another project, in the window and in the file .env.
   mkdir "$BATS_TEST_TMPDIR/here"
   cp "$COMPOSE" "$BATS_TEST_TMPDIR/here/docker-compose.yml"
@@ -75,6 +82,19 @@ value() { compose "$sample" config --format json | jq -c "$1"; }
   export COMPOSE_FILE=other.yml COMPOSE_PROJECT_NAME=other COMPOSE_DISABLE_ENV_FILE=true COMPOSE_ENV_FILES=none
   # shellcheck disable=SC2086 # the words of the command
   assert_equal "$($begin config --format json | jq -c '[.name, (.volumes[] | .name)]')" '["ilp","ilp_database","ilp_files"]'
+}
+
+@test "a command of Docker that README adds in any way is seen" {
+  local more spoiled="$BATS_TEST_TMPDIR/README.md" down='--env-file .env down`' text
+  text=$(cat "$root/README.md")
+  for more in '--env-file .env down; docker compose down --volumes`' '--env-file .env down && docker compose down --volumes`' '--env-file .env down`, then `docker  compose down --volumes`' \
+    '--env-file .env down`, then `docker-compose down --volumes`' '--env-file .env down`, then `sudo docker volume prune`' '--env-file .env  down`' '--env-file .env down -v`'; do
+    echo "${text/"$down"/"$more"}" > "$spoiled"
+    refute [ "$(commands_of "$spoiled")" = "$(commands_of "$root/README.md")" ]
+  done
+  # Also in another part of README.
+  { echo "$text"; echo 'Clean up with `docker compose down --volumes`.'; } > "$spoiled"
+  refute [ "$(commands_of "$spoiled")" = "$(commands_of "$root/README.md")" ]
 }
 
 @test "nothing else is mounted, and each service has these fields and variables only: another folder would keep the data outside the volume" {

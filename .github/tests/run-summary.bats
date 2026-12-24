@@ -330,6 +330,24 @@ damaged() {
   assert_line --partial "| New version answers | not within 20 minutes;"
 }
 
+@test "a deployment that was stopped or failed after the new version had answered says when it answered" {
+  local state request
+  for state in cancelled failure; do
+    for request in requested already; do
+      run env DEPLOY=$state REQUEST=$request WAITED=0 HEALTH= "${SUMMARY[@]}" deploy
+      assert_success
+      assert_line "| New version answers | after 0 s |"
+      assert_line "| Overall health of the server | not checked |"
+      run env DEPLOY=$state REQUEST=$request WAITED=30 HEALTH=DOWN "${SUMMARY[@]}" deploy
+      assert_line "| New version answers | after 30 s |"
+      assert_line '| Overall health of the server | `DOWN` |'
+      assert_line --partial "| not moved: the step of the deployment ended badly after the new version had answered |"
+      run env DEPLOY=$state REQUEST=$request WAITED=30 HEALTH=unknown "${SUMMARY[@]}" deploy
+      assert_line "| Overall health of the server | not read |"
+    done
+  done
+}
+
 @test "the lost answer of the lookup is named also when nothing was published" {
   local row="Image in the registry" state
   for state in failure cancelled skipped; do

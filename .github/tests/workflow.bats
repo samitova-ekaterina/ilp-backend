@@ -322,7 +322,7 @@ TEXT
         id: broken-copies
         env:
           PART: ${{ matrix.part }}
-          PARTS: 3
+          PARTS: 5
         run: bash .github/tests/broken-copies.sh
 TEXT
   )"

@@ -286,7 +286,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [1, 2, 3]
+        part: [1, 2, 3, 4, 5]
     env:
       BATS_VERSION: 1.13.0
       BATS_SUPPORT_VERSION: 0.3.0
@@ -353,7 +353,7 @@ jobs:
         id: broken-copies
         env:
           PART: ${{ matrix.part }}
-          PARTS: 3
+          PARTS: 5
         run: bash .github/tests/broken-copies.sh
       - name: Write the results to the summary of the run and to the log
         if: always()

@@ -425,8 +425,8 @@ jobs:
       # The other parts go on when one has failed, so the log names every copy that the tests miss.
       fail-fast: false
       matrix:
-        # Three machines: each one runs all the tests and then its share of the broken copies, the longest work of the job.
-        part: [1, 2, 3]
+        # Five machines: each one runs all the tests and then its share of the broken copies, the longest work of the job.
+        part: [1, 2, 3, 4, 5]
     env:
       # Fixed versions: a version once published on npm cannot be replaced.
       BATS_VERSION: 1.13.0
@@ -508,7 +508,7 @@ jobs:
         env:
           PART: ${{ matrix.part }}
           # As many as there are machines in the matrix above; workflow.bats compares the two.
-          PARTS: 3
+          PARTS: 5
         run: bash .github/tests/broken-copies.sh
       - name: Write the results to the summary of the run and to the log
         if: always()

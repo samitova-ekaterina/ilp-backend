@@ -265,8 +265,9 @@ public class RunSummary {
         if (lost("DEPLOY", "WAITED")) {
             return NO_RESULT;
         }
+        // The time is written down as soon as the version has answered, so it is right also when the step failed or was stopped later.
         String waited = System.getenv("WAITED");
-        if (SUCCESS.equals(System.getenv("DEPLOY"))) {
+        if (waited != null && !waited.isBlank()) {
             return "after " + waited + " s";
         }
         String request = String.valueOf(System.getenv("REQUEST"));
@@ -284,7 +285,7 @@ public class RunSummary {
             return NO_RESULT;
         }
         String health = System.getenv("HEALTH");
-        if (!SUCCESS.equals(System.getenv("DEPLOY"))) {
+        if (health == null || health.isBlank()) {
             return "not checked";
         }
         return "unknown".equals(health) ? "not read" : "`" + health + "`";
@@ -302,7 +303,10 @@ public class RunSummary {
                     : "already names the deployed image";
         }
         if (!SUCCESS.equals(System.getenv("DEPLOY")) && !"failure".equals(state) && !"cancelled".equals(state)) {
-            return "not moved: the deployment did not succeed";
+            String waited = System.getenv("WAITED");
+            return waited == null || waited.isBlank()
+                    ? "not moved: the deployment did not succeed"
+                    : "not moved: the step of the deployment ended badly after the new version had answered";
         }
         return stoppedTag(state);
     }

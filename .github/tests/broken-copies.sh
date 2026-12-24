@@ -310,9 +310,9 @@ breaks "a check of the new issues that did not run counts as none" RunSummary.ja
 breaks "the summary does not say which part of the copies it counts" RunSummary.java "$tests/run-summary.bats" \
   '" in the part " + part' '""'
 breaks "a part of the broken copies is given to no machine" checks.yml "$tests/workflow.bats" \
-  'PARTS: 3' 'PARTS: 4'
+  'PARTS: 5' 'PARTS: 6'
 breaks "two machines take the same part of the broken copies" checks.yml "$tests/workflow.bats" \
-  'part: [1, 2, 3]' 'part: [1, 2, 2]'
+  'part: [1, 2, 3, 4, 5]' 'part: [1, 2, 3, 4, 4]'
 # The images from the second registry.
 breaks "the second registry is not asked" pull-images.sh "$tests/pull-images.bats" \
   'if ! docker pull --quiet "$second/$image"; then' 'if true; then'
@@ -551,6 +551,8 @@ breaks "the wait for the server has no end in time" local-environment.sh "$tests
   'wait_seconds=180' 'wait_seconds=1800'
 breaks "any list of languages is right" local-environment.sh "$tests/local-environment.bats" \
   'if ! jq -e -s --argjson expected' 'if false && ! jq -e -s --argjson expected'
+breaks "a field that the description does not name is right in the list of languages" local-environment.sh "$tests/local-environment.bats" \
+  '.[0] == $expected' '(.[0] | map({code, name})) == $expected'
 breaks "a list of other languages is right" local-environment.sh "$tests/local-environment.bats" \
   '.[0] == $expected' '(.[0] | length) == 2'
 breaks "any list with English in it is right" local-environment.sh "$tests/local-environment.bats" \
@@ -779,6 +781,12 @@ breaks "a group without tests hides behind the others" RunSummary.java "$tests/r
   'number(xml, "tests") == 0 || ' ''
 breaks "a deployment stopped while it waited is called not checked" RunSummary.java "$tests/run-summary.bats" \
   'return "cancelled".equals(System.getenv("DEPLOY")) &&' 'return false &&'
+breaks "a version that has answered is said not to have answered when the step ends badly" RunSummary.java "$tests/run-summary.bats" \
+  'if (waited != null && !waited.isBlank()) {' 'if (SUCCESS.equals(System.getenv("DEPLOY"))) {'
+breaks "the row of the tag says that no version answered when one did" RunSummary.java "$tests/run-summary.bats" \
+  ': "not moved: the step of the deployment ended badly after the new version had answered"' ': "not moved: the deployment did not succeed"'
+breaks "the health that was read is not told when the step ends badly" RunSummary.java "$tests/run-summary.bats" \
+  'if (health == null || health.isBlank()) {' 'if (!SUCCESS.equals(System.getenv("DEPLOY"))) {'
 breaks "an empty number of the list is passed over" new-issues.sh "$tests/new-issues.bats" \
   ' and ((has("total") | not) or .total != null)' ''
 breaks "the volume of the files cannot be written to" docker-compose.yml "$tests/compose-file.bats" \
