@@ -7,7 +7,7 @@ setup() {
   use_fake_docker
   use_fake_curl
   unset COMPOSE_PROJECT_NAME ILP_SERVER_PORT ILP_LIQUIBASE_CONTEXTS
-  export ILP_SERVER_IMAGE=ilp-backend:local-check SERVICE=http://127.0.0.1:8080
+  export GITHUB_ACTIONS=true ILP_SERVER_IMAGE=ilp-backend:local-check SERVICE=http://127.0.0.1:8080
   export ILP_DB_ADMIN_PASSWORD=old LIQUIBASE_COMMAND_PASSWORD=old ILP_APP_PASSWORD=old
   service_says health 1 '{"status":"UP"}'
   service_says languages 1 "$TWO"
@@ -20,6 +20,12 @@ UP='compose up --detach --pull never'
 DOWN='compose down --volumes'
 LOGS='compose ps --all
 compose logs --no-color'
+
+# passwords: the three passwords that the set got at its last start, <name>=<value>.
+passwords() { grep -E '^(ILP_DB_ADMIN_PASSWORD|LIQUIBASE_COMMAND_PASSWORD|ILP_APP_PASSWORD)=' "$FAKE_DOCKER/compose-up.env"; }
+
+# name_at <up or down>: the name of the set at that call.
+name_at() { sed -n 's/^COMPOSE_PROJECT_NAME=//p' "$FAKE_DOCKER/compose-$1.env"; }
 
 all_calls() { cat "$FAKE_DOCKER/calls"; }
 
@@ -37,9 +43,10 @@ all_calls() { cat "$FAKE_DOCKER/calls"; }
 
 @test "every run has three new passwords of its own, each hidden in the log" {
   local first name password
+  export ILP_EXTRA_PASSWORD=other COMPOSE_LABEL=PASSWORD
   run bash "$LOCAL_ENVIRONMENT"
   assert_success
-  first=$(grep PASSWORD "$FAKE_DOCKER/compose-up.env")
+  first=$(passwords)
   for name in ILP_DB_ADMIN_PASSWORD LIQUIBASE_COMMAND_PASSWORD ILP_APP_PASSWORD; do
     password=$(sed -n "s/^$name=//p" <<< "$first")
     assert_regex "$password" '^[0-9a-f]{48}$'
@@ -49,16 +56,34 @@ all_calls() { cat "$FAKE_DOCKER/calls"; }
   done
   assert_equal "$(sed 's/^[^=]*=//' <<< "$first" | sort -u | wc -l)" 3
   run bash "$LOCAL_ENVIRONMENT"
-  assert_equal "$(grep -h PASSWORD "$FAKE_DOCKER/compose-up.env" - <<< "$first" | sed 's/^[^=]*=//' | sort -u | wc -l)" 6
+  assert_equal "$( (passwords; echo "$first") | sed 's/^[^=]*=//' | sort -u | wc -l)" 6
 }
 
-@test "the set has a name of its own, whatever name is set, so the data of a developer is not erased, and the image is the one of the job" {
+@test "outside GitHub no password is printed, also when the set is not removed" {
+  local password
+  unset GITHUB_ACTIONS GITHUB_OUTPUT
+  echo 1 > "$FAKE_DOCKER/compose-down.code"
+  run bash "$LOCAL_ENVIRONMENT"
+  assert_failure
+  assert_equal "$(passwords | wc -l)" 3
+  while IFS= read -r password; do refute_output --partial "$password"; done < <(passwords | sed 's/^[^=]*=//')
+  refute_output --partial "add-mask"
+}
+
+@test "every run erases only the set that it has started, whatever name is set, also after a failed start; the image is the one of the job" {
+  local first
   export COMPOSE_PROJECT_NAME=ilp
   run bash "$LOCAL_ENVIRONMENT"
   assert_success
-  for call in up down; do
-    assert_equal "$(grep -c -x -e 'COMPOSE_PROJECT_NAME=ilp-check' -e 'ILP_SERVER_IMAGE=ilp-backend:local-check' "$FAKE_DOCKER/compose-$call.env")" 2
-  done
+  first=$(name_at up)
+  assert_regex "$first" '^ilp-check-[0-9a-f]{12}$'
+  assert_equal "$(name_at down)" "$first"
+  assert_equal "$(grep -c -x 'ILP_SERVER_IMAGE=ilp-backend:local-check' "$FAKE_DOCKER/compose-up.env")" 1
+  echo 1 > "$FAKE_DOCKER/compose-up.code"
+  run bash "$LOCAL_ENVIRONMENT"
+  assert_failure
+  assert_equal "$(name_at down)" "$(name_at up)"
+  assert_not_equal "$(name_at up)" "$first"
 }
 
 @test "another port is asked when it is set" {
@@ -79,11 +104,11 @@ all_calls() { cat "$FAKE_DOCKER/calls"; }
   assert_equal "$(step_output)" "removed=true"
 }
 
-@test "a server that does not become healthy within three minutes fails the step with its last answer and the logs" {
+@test "a server that does not become healthy within three minutes fails the step with its answer and the logs" {
   service_says health 1 '{"status":"DOWN"}' 503
   run bash "$LOCAL_ENVIRONMENT"
   assert_failure
-  assert_line "The server did not become healthy within 180 seconds. Its last answer:"
+  assert_line "The server did not become healthy within 180 seconds. Its answer now:"
   assert_line 'The answer of /actuator/health has the HTTP code 503: {"status":"DOWN"}'
   assert_line "The logs of the services (fake)"
   assert_equal "$(pauses)" 60
@@ -110,8 +135,61 @@ all_calls() { cat "$FAKE_DOCKER/calls"; }
   run bash "$LOCAL_ENVIRONMENT"
   assert_failure
   assert_line "No whole answer from /actuator/health."
-  # With the pauses the 15th question is the first to end after 180 seconds; one more reads the last answer.
-  assert_equal "$(curl_calls /actuator/health)" 16
+  # With the pauses 14 questions fit into 180 seconds; one more reads the answer for the log.
+  assert_equal "$(curl_calls /actuator/health)" 15
+  # The 14th question starts after 13 of 10 seconds with their pauses of 3, at 169; the 15th would start after the end.
+  assert_equal "$(tail -n 1 "$FAKE_DOCKER/sleeps")" 1
+}
+
+@test "an answer counts up to the end of the three minutes and not after it" {
+  local seconds
+  for seconds in 179 180; do
+    question_starts_late health 1 "$seconds"
+    run bash "$LOCAL_ENVIRONMENT"
+    assert_success
+    assert_line "The server is healthy after $seconds s."
+  done
+  for seconds in 181 192; do
+    : > "$FAKE_DOCKER/calls"
+    : > "$FAKE_DOCKER/curl-calls"
+    : > "$GITHUB_OUTPUT"
+    question_starts_late health 1 "$seconds"
+    run bash "$LOCAL_ENVIRONMENT"
+    assert_failure
+    assert_line "The server was healthy only after $seconds s, later than 180 seconds: the answer does not count."
+    assert_equal "$(curl_calls /api/v1/languages)" 0
+    assert_equal "$(all_calls)" "$UP"$'\n'"$LOGS"$'\n'"$DOWN"
+    assert_equal "$(step_output)" "removed=true"
+  done
+}
+
+@test "the last pause and the last question end with the three minutes" {
+  service_says health 1 '{"status":"DOWN"}' 503
+  question_starts_late health 1 178
+  service_says health 2 '{"status":"UP"}'
+  run bash "$LOCAL_ENVIRONMENT"
+  assert_failure
+  assert_line "The server did not become healthy within 180 seconds. Its answer now:"
+  assert_equal "$(cat "$FAKE_DOCKER/sleeps")" 2
+  : > "$FAKE_DOCKER/curl-arguments"
+  : > "$FAKE_DOCKER/curl-calls"
+  question_starts_late health 1 173
+  run bash "$LOCAL_ENVIRONMENT"
+  assert_success
+  assert_line "The server is healthy after 176 s."
+  assert_equal "$(grep -o -e '--max-time [0-9]*' "$FAKE_DOCKER/curl-arguments")" $'--max-time 10\n--max-time 4\n--max-time 10'
+}
+
+@test "an answer with a zero byte in it is not a right one" {
+  printf '{"status":"U\0P"}' > "$FAKE_DOCKER/health/1"
+  service_says health 2 '{"status":"UP"}'
+  run bash "$LOCAL_ENVIRONMENT"
+  assert_success
+  assert_line "The server is healthy after 3 s."
+  printf '[{"code":"e\0n","name":"English"},{"code":"ru","name":"Russian"}]' > "$FAKE_DOCKER/languages/1"
+  run bash "$LOCAL_ENVIRONMENT"
+  assert_failure
+  assert_output --partial "is not the list of the languages"
 }
 
 @test "on a computer without a step output the check works, and without a program that it needs it starts nothing" {
@@ -131,13 +209,15 @@ all_calls() { cat "$FAKE_DOCKER/calls"; }
 @test "a wrong answer about the languages fails the step with the answer and the logs" {
   local wrong
   for wrong in '' '[]' '{}' '[{"code":"ru","name":"Russian"}]' '[{"code":"en","name":""}]' '[{"code":"en"}]' '[{"code":"en","name":"English"},{"code":"","name":"X"}]' \
+    '[{"code":"en","name":"Russian"},{"code":"ru","name":"English"}]' '[{"code":"en","name":"English"}]' '[{"code":"en","name":"English"},{"code":"en","name":"English"}]' \
+    '[{"code":"ru","name":"Russian"},{"code":"en","name":"English"}]' '[{"code":"en","name":"English"},{"code":"ru","name":" "}]' \
     '[{"code":"en","name":"English"},{"code":"rus","name":"Russian"}]' '[{"code":"en","name":"English"},null]' '<html>en</html>' "$TWO$TWO" "$TWO oops"; do
     : > "$GITHUB_OUTPUT"
     : > "$FAKE_DOCKER/calls"
     service_says languages 1 "$wrong"
     run bash "$LOCAL_ENVIRONMENT"
     assert_failure
-    assert_line "The answer of /api/v1/languages is not a list of languages with English in it: $wrong"
+    assert_line "The answer of /api/v1/languages is not the list of the languages that the migrations write: $wrong"
     assert_equal "$(all_calls)" "$UP"$'\n'"$LOGS"$'\n'"$DOWN"
     assert_equal "$(step_output)" $'waited=0\nremoved=true'
   done
@@ -162,6 +242,8 @@ all_calls() { cat "$FAKE_DOCKER/calls"; }
   echo 1 > "$FAKE_DOCKER/compose-down.code"
   run bash "$LOCAL_ENVIRONMENT"
   assert_failure
-  assert_line "The set was not removed."
+  assert_line --regexp '^The removal of the set ilp-check-[0-9a-f]{12} is not confirmed[.]$'
+  # The logs belong to a failure of the check itself.
+  assert_equal "$(all_calls)" "$UP"$'\n'"$DOWN"
   assert_equal "$(step_output)" $'waited=0\nlanguages=2'
 }

@@ -15,12 +15,13 @@ page="$service/project/issues?id=$PROJECT&pullRequest=$PULL_REQUEST&resolved=fal
 # json_of <address>: prints the answer when it is one whole JSON object. A failed request and any other answer are tried again, five
 # times in all: right after an analysis the service can answer for a short time with an error that it does not know the pull
 # request. What a JSON object says is judged once, below. The retries are made here
-# and not by curl, because curl leaves the beginning of a cut answer in front of the next one.
+# and not by curl, because curl leaves the beginning of a cut answer in front of the next one. Bash drops a zero byte without a word,
+# so tr puts another sign in its place and a damaged answer stays different from a right one.
 json_of() {
   local body try
   for try in 1 2 3 4 5; do
     if [[ "$try" -gt 1 ]]; then sleep 15; fi
-    if body=$(curl --proto '=https' --silent --show-error --fail --max-time 30 "$service$1") \
+    if body=$(set -o pipefail; curl --proto '=https' --silent --show-error --fail --max-time 30 "$service$1" | tr '\000' '\001') \
       && jq -e -s 'length == 1 and (.[0] | type == "object")' <<< "$body" > /dev/null 2>&1; then
       printf '%s\n' "$body"
       return 0

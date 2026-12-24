@@ -49,7 +49,7 @@ case "$*" in
     ;;
   "compose up "* | "compose down "*)
     # What the set would get: a test compares the passwords without printing them.
-    env | grep -E '^(ILP|LIQUIBASE|COMPOSE)_' | sort > "$dir/compose-$2.env"
+    env | grep -E '^(ILP_DB_ADMIN_PASSWORD|LIQUIBASE_COMMAND_PASSWORD|ILP_APP_PASSWORD|ILP_SERVER_IMAGE|ILP_SERVER_PORT|COMPOSE_PROJECT_NAME)=' | sort > "$dir/compose-$2.env"
     exit "$(code_of "compose-$2")"
     ;;
   "compose ps "* | "compose logs "*)

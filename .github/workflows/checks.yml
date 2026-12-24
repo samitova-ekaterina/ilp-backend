@@ -389,6 +389,8 @@ jobs:
         id: check
         env:
           ILP_SERVER_IMAGE: ilp-backend:local-check
+          # Not the usual port: the setting must change the port of the computer and not the one of the server in its container.
+          ILP_SERVER_PORT: 9080
         # The job Pipeline steps tests the script.
         run: bash .github/scripts/local-environment.sh
       - name: Write the results to the summary of the run and to the log

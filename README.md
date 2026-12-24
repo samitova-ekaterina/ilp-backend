@@ -77,10 +77,13 @@ The test users all have the password `TestPassword1`; the database holds only it
 
 The file [`docker-compose.yml`](docker-compose.yml) starts the database and the server with one command. Only Docker with Docker Compose is needed, for example Docker Desktop; neither Java nor PostgreSQL has to be installed. The commands are run in the root of the repository.
 
-1. Copy the sample of the settings and write passwords of your own, of letters and digits, into the new file `.env`. Git ignores this file:
+1. Only before the first start, copy the sample of the settings and write passwords of your own, of letters and digits, into the new file `.env`. Git ignores this file. The commands leave a file `.env` that is there already as it is: without its passwords the server cannot enter the old database.
 
    ```
-   cp .env.example .env
+   # Git Bash, Linux, macOS
+   test -e .env || cp .env.example .env
+   # PowerShell
+   if (-not (Test-Path .env)) { Copy-Item .env.example .env }
    ```
 
 2. Take the images: PostgreSQL and the server of the newest version of `develop` that runs on Render:
@@ -99,6 +102,7 @@ In about half a minute [`http://localhost:8080/actuator/health`](http://localhos
 
 | To do | Command |
 |---|---|
+| Start the set again, with the data and the settings as they were | `docker compose up -d` |
 | Read the log of the server | `docker compose logs server` |
 | Stop the set and keep the data | `docker compose down` |
 | Stop the set and erase the database and the uploaded files | `docker compose down --volumes` |

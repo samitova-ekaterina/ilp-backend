@@ -18,6 +18,7 @@ public class RunSummary {
 
     private static final String NO_REPORT = "no report";
     private static final String SUCCESS = "success";
+    private static final String NO_RESULT = "the result is missing";
     private static final String PROJECT_PAGE =
             "https://sonarcloud.io/project/overview?id=samitova-ekaterina_ilp-backend";
 
@@ -69,6 +70,10 @@ public class RunSummary {
         System.out.println("| Check | Result |");
         System.out.println("| --- | --- |");
         rows.forEach(row -> System.out.println("| " + row.check() + " | " + row.result() + " |"));
+        // A result that got lost on its way here must not look like a check that has passed.
+        if (rows.stream().anyMatch(row -> NO_RESULT.equals(row.result()))) {
+            System.exit(1);
+        }
     }
 
     private record Row(String check, String result) {}
@@ -143,7 +148,7 @@ public class RunSummary {
 
     private static String localStart() {
         String waited = System.getenv("WAITED");
-        return waited == null || waited.isBlank() ? outcome("CHECK") : "healthy after " + waited + " s";
+        return waited == null || waited.isBlank() ? passedOnlyWithResult() : "healthy after " + waited + " s";
     }
 
     /** The step stops at the first failure, so without a healthy server nothing is asked. */
@@ -151,6 +156,9 @@ public class RunSummary {
         String languages = System.getenv("LANGUAGES");
         if (languages != null && !languages.isBlank()) {
             return languages + " languages";
+        }
+        if (SUCCESS.equals(System.getenv("CHECK"))) {
+            return NO_RESULT;
         }
         String waited = System.getenv("WAITED");
         if (waited == null || waited.isBlank()) {
@@ -163,7 +171,12 @@ public class RunSummary {
         if ("true".equals(System.getenv("REMOVED"))) {
             return "removed with its data";
         }
-        return "failure".equals(System.getenv("CHECK")) ? "not confirmed: the log says why" : outcome("CHECK");
+        return "failure".equals(System.getenv("CHECK")) ? "not confirmed: the log says why" : passedOnlyWithResult();
+    }
+
+    /** A check that has passed writes all its results. */
+    private static String passedOnlyWithResult() {
+        return SUCCESS.equals(System.getenv("CHECK")) ? NO_RESULT : outcome("CHECK");
     }
 
     /** The address with the checksum names exactly one image; a version is added to the image of its commit. */

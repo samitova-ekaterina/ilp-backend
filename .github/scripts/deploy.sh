@@ -20,9 +20,10 @@ retry_seconds=300
 one_object() { jq -e -s 'length == 1 and (.[0] | type == "object")' > /dev/null 2>&1; }
 
 # json_of <path> <seconds> <HTTP codes>: the answer only if curl succeeds, the code is one of those given and it is one JSON object.
+# Bash drops a zero byte without a word, so tr puts another sign in its place and a damaged answer stays different from a right one.
 json_of() {
   local out code body
-  out=$(curl --silent --max-time "$2" --write-out '\n%{http_code}' "$SERVICE$1") || return 1
+  out=$(set -o pipefail; curl --silent --max-time "$2" --write-out '\n%{http_code}' "$SERVICE$1" | tr '\000' '\001') || return 1
   code=${out##*$'\n'}
   body=${out%$'\n'*}
   [[ " $3 " == *" $code "* ]] || return 1
@@ -72,8 +73,8 @@ else
   encoded=$(jq -rn --arg value "$address" '$value | @uri')
   # curl retries 408, 429, 500, 502, 503, 504, a timeout and a refused connection, no try after 5 minutes: a repeat does no harm.
   status=0
-  answer=$(curl --silent --show-error --fail --max-time "$try_seconds" --retry 3 --retry-delay 30 \
-    --retry-max-time "$retry_seconds" --retry-connrefused --data '' "$DEPLOY_HOOK&imgURL=$encoded") || status=$?
+  answer=$(set -o pipefail; curl --silent --show-error --fail --max-time "$try_seconds" --retry 3 --retry-delay 30 \
+    --retry-max-time "$retry_seconds" --retry-connrefused --data '' "$DEPLOY_HOOK&imgURL=$encoded" | tr '\000' '\001') || status=$?
   if [[ "$status" -ne 0 ]]; then
     echo "Render did not confirm the deployment (curl exit code $status); whether a deployment started is not known."
     echo "deploy=unconfirmed" >> "$GITHUB_OUTPUT"

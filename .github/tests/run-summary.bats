@@ -42,6 +42,18 @@ local_rows() { java "$RUN_SUMMARY" local-environment 2> /dev/null | tail -n +3 |
   assert_equal "$(BUILD=success CHECK=cancelled WAITED=27 local_rows)" $'passed\nhealthy after 27 s\ncancelled\ncancelled'
 }
 
+@test "the local environment: a result that got lost is not called passed and fails the step" {
+  local lost="the result is missing"
+  assert_equal "$(BUILD=success CHECK=success local_rows)" "passed"$'\n'"$lost"$'\n'"$lost"$'\n'"$lost"
+  assert_equal "$(BUILD=success CHECK=success LANGUAGES=2 REMOVED=true local_rows)" "passed"$'\n'"$lost"$'\n2 languages\nremoved with its data'
+  assert_equal "$(BUILD=success CHECK=success WAITED=27 REMOVED=true local_rows)" $'passed\nhealthy after 27 s\n'"$lost"$'\nremoved with its data'
+  assert_equal "$(BUILD=success CHECK=success WAITED=27 LANGUAGES=2 local_rows)" $'passed\nhealthy after 27 s\n2 languages\n'"$lost"
+  BUILD=success CHECK=success WAITED=27 LANGUAGES=2 run java "$RUN_SUMMARY" local-environment
+  assert_failure
+  BUILD=success CHECK=success WAITED=27 LANGUAGES=2 REMOVED=true run java "$RUN_SUMMARY" local-environment
+  assert_success
+}
+
 @test "the broken copies: of one part, without parts, not checked, no report" {
   name="Broken copies of the steps caught by the tests"
   assert_equal "$(COPIES=48 CAUGHT=48 UNCHECKED=0 PART='2 of 3' row pipeline-steps "$name")" "| $name | 48 of 48 in the part 2 of 3 |"

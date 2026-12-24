@@ -175,7 +175,7 @@ breaks "an HTTP error of the server counts as an answer" deploy.sh "$tests/deplo
 breaks "an answer of the server with text after the JSON counts" deploy.sh "$tests/deploy.bats" \
   'one_object <<< "$body" || return 1' ':'
 breaks "a cut transfer of an answer of the server counts" deploy.sh "$tests/deploy.bats" \
-  '"$SERVICE$1") || return 1' '"$SERVICE$1") || true'
+  $'"$SERVICE$1" | tr \'\\000\' \'\\001\') || return 1' $'"$SERVICE$1" | tr \'\\000\' \'\\001\') || true'
 breaks "a question to the server may run past the end of the 20 minutes" deploy.sh "$tests/deploy.bats" \
   'echo $((left < ask_seconds ? left : ask_seconds))' 'echo "$ask_seconds"'
 breaks "a question to the server starts after the end of the 20 minutes" deploy.sh "$tests/deploy.bats" \
@@ -259,7 +259,7 @@ breaks "new issues do not fail the pull request" new-issues.sh "$tests/new-issue
 breaks "a pull request that the service does not know passes" new-issues.sh "$tests/new-issues.bats" \
   '.pullRequest == $number' 'true'
 breaks "the failure of a request is passed over" new-issues.sh "$tests/new-issues.bats" \
-  '--fail --max-time 30 "$service$1")' '--max-time 30 "$service$1" || true)'
+  $'--fail --max-time 30 "$service$1" | tr \'\\000\' \'\\001\')' $'--max-time 30 "$service$1" | tr \'\\000\' \'\\001\' || true)'
 breaks "two JSON objects count as one answer" new-issues.sh "$tests/new-issues.bats" \
   "'length == 1 and" "'length >= 1 and"
 breaks "a refusal is not asked for again" new-issues.sh "$tests/new-issues.bats" \
@@ -425,11 +425,11 @@ breaks "a version tag starts no checks" checks.yml "$tests/workflow.bats" \
 breaks "the set takes an image from the registry instead of the one of this run" local-environment.sh "$tests/local-environment.bats" \
   ' --pull never' ''
 breaks "the data of a developer is erased by the check" local-environment.sh "$tests/local-environment.bats" \
-  'COMPOSE_PROJECT_NAME=ilp-check' 'COMPOSE_PROJECT_NAME="${COMPOSE_PROJECT_NAME:-ilp-check}"'
+  'COMPOSE_PROJECT_NAME="ilp-check-$(openssl rand -hex 6)"' 'COMPOSE_PROJECT_NAME="${COMPOSE_PROJECT_NAME:-ilp-check}"'
 breaks "a set that did not start passes" local-environment.sh "$tests/local-environment.bats" \
   'if ! docker compose up --detach --pull never; then' 'if ! docker compose up --detach --pull never && false; then'
 breaks "the readiness is asked instead of the general health" local-environment.sh "$tests/local-environment.bats" \
-  'body=$(ask /actuator/health 2> /dev/null)' 'body=$(ask /actuator/health/readiness 2> /dev/null)'
+  'body=$(ask /actuator/health $((' 'body=$(ask /actuator/health/readiness $(('
 breaks "any status of the general health counts as UP" local-environment.sh "$tests/local-environment.bats" \
   ' and .status == "UP"' ''
 breaks "an answer with an HTTP error counts" local-environment.sh "$tests/local-environment.bats" \
@@ -437,11 +437,11 @@ breaks "an answer with an HTTP error counts" local-environment.sh "$tests/local-
 breaks "the wait for the server has no end in time" local-environment.sh "$tests/local-environment.bats" \
   'wait_seconds=180' 'wait_seconds=1800'
 breaks "any list of languages is right" local-environment.sh "$tests/local-environment.bats" \
-  'if ! jq -e -s "$rule" <<< "$body" > /dev/null; then' 'if false; then'
-breaks "a list without English is right" local-environment.sh "$tests/local-environment.bats" \
-  ' and any(.[]; .code == "en")' ''
-breaks "a language without a name is right" local-environment.sh "$tests/local-environment.bats" \
-  ' and length > 0' ''
+  'if ! jq -e -s --argjson expected' 'if false && ! jq -e -s --argjson expected'
+breaks "a list of other languages is right" local-environment.sh "$tests/local-environment.bats" \
+  '.[0] == $expected' '(.[0] | length) == 2'
+breaks "any list with English in it is right" local-environment.sh "$tests/local-environment.bats" \
+  '.[0] == $expected' '(.[0] | type == "array" and any(.[]; .code == "en"))'
 breaks "the logs of the services are not shown after a failure" local-environment.sh "$tests/local-environment.bats" \
   'docker compose logs --no-color' ':'
 breaks "the data of the set stays after the check" local-environment.sh "$tests/local-environment.bats" \
@@ -451,7 +451,7 @@ breaks "a set that was not removed passes" local-environment.sh "$tests/local-en
 breaks "a failure is lost when the set is removed" local-environment.sh "$tests/local-environment.bats" \
   'exit "$status"' 'exit 0'
 breaks "a password of the run is not hidden in the log" local-environment.sh "$tests/local-environment.bats" \
-  '  echo "::add-mask::$password"' '  :'
+  'then echo "::add-mask::$password"; fi' 'then :; fi'
 breaks "the passwords are the same in every run" local-environment.sh "$tests/local-environment.bats" \
   '$(openssl rand -hex 24)' '$(printf %048d 0)'
 breaks "the server is open to the whole network" docker-compose.yml "$tests/compose-file.bats" \
@@ -478,9 +478,7 @@ breaks "the local environment is checked with the image of develop" checks.yml "
 breaks "the summary calls a wrong answer about the languages not asked" RunSummary.java "$tests/run-summary.bats" \
   ': "not the expected one: the log says why"' ': "not asked"'
 breaks "a server that never answers a question is waited for without a limit" local-environment.sh "$tests/local-environment.bats" \
-  ' --max-time "$ask_seconds"' ''
-breaks "a code of a language may have any form" local-environment.sh "$tests/local-environment.bats" \
-  'test("^[a-z]{2}$")' 'test(".")'
+  ' --max-time "$2"' ''
 breaks "a missing program is taken for a server that is not healthy" local-environment.sh "$tests/local-environment.bats" \
   'if ! command -v "$tool" > /dev/null; then' 'if false; then'
 breaks "the data of a developer moves to another name" docker-compose.yml "$tests/compose-file.bats" \
@@ -491,6 +489,34 @@ breaks "the server asks for HTTPS on the computer of a developer" docker-compose
   'SPRING_PROFILES_ACTIVE: local,json-logs' 'SPRING_PROFILES_ACTIVE: json-logs'
 breaks "the summary calls a cancelled check a wrong answer" RunSummary.java "$tests/run-summary.bats" \
   'return "cancelled".equals(System.getenv("CHECK")) ? "cancelled" : "not the' 'return false ? "cancelled" : "not the'
+breaks "two runs share one set" local-environment.sh "$tests/local-environment.bats" \
+  'ilp-check-$(openssl rand -hex 6)' 'ilp-check'
+breaks "the passwords of a run are printed in a terminal" local-environment.sh "$tests/local-environment.bats" \
+  'if [[ "${GITHUB_ACTIONS:-}" = true ]]; then echo' 'if true; then echo'
+breaks "an answer after the three minutes counts" local-environment.sh "$tests/local-environment.bats" \
+  'if ((waited > wait_seconds)); then' 'if false; then'
+breaks "the last pause goes over the three minutes" local-environment.sh "$tests/local-environment.bats" \
+  'sleep $((left < pause ? left : pause))' 'sleep "$pause"'
+breaks "the last question goes over the three minutes" local-environment.sh "$tests/local-environment.bats" \
+  '$((left < ask_seconds ? left : ask_seconds))' '"$ask_seconds"'
+breaks "a zero byte in an answer of the local server is dropped" local-environment.sh "$tests/local-environment.bats" \
+  $' | tr \'\\000\' \'\\001\')' ')'
+breaks "a zero byte in an answer of the deployed server is dropped" deploy.sh "$tests/deploy.bats" \
+  $'"$SERVICE$1" | tr \'\\000\' \'\\001\')' '"$SERVICE$1")'
+breaks "a zero byte in the answer of Render is dropped" deploy.sh "$tests/deploy.bats" \
+  $'imgURL=$encoded" | tr \'\\000\' \'\\001\')' 'imgURL=$encoded")'
+breaks "a zero byte in an answer of the analysis is dropped" new-issues.sh "$tests/new-issues.bats" \
+  $' | tr \'\\000\' \'\\001\')' ')'
+breaks "the summary calls a lost result passed" RunSummary.java "$tests/run-summary.bats" \
+  'CHECK")) ? NO_RESULT : outcome("CHECK")' 'CHECK")) ? outcome("CHECK") : outcome("CHECK")'
+breaks "a lost result does not fail the step" RunSummary.java "$tests/run-summary.bats" \
+  'System.exit(1)' 'System.exit(0)'
+breaks "the port of the computer changes the port of the server" docker-compose.yml "$tests/compose-file.bats" \
+  '      SPRING_PROFILES_ACTIVE: local,json-logs' $'      SPRING_PROFILES_ACTIVE: local,json-logs\n      PORT: ${ILP_SERVER_PORT:-8080}'
+breaks "the database and the server change their volumes" docker-compose.yml "$tests/compose-file.bats" \
+  $'      - database:/var/lib/postgresql/data\n' $'      - files:/home/ilp/files\n'
+breaks "the administrator of the database gets the password of the owner" docker-compose.yml "$tests/compose-file.bats" \
+  'POSTGRES_PASSWORD: ${ILP_DB_ADMIN_PASSWORD:?' 'POSTGRES_PASSWORD: ${LIQUIBASE_COMMAND_PASSWORD:?'
 # The end of the list.
 
 wait

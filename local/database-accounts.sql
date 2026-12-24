@@ -7,7 +7,10 @@
 CREATE ROLE ilp_owner LOGIN CREATEROLE PASSWORD :'owner_password';
 CREATE DATABASE ilp OWNER ilp_owner ENCODING 'UTF8' TEMPLATE template0;
 
--- The application works under ilp_app. Its rights come from ilp_write, which the migrations then find ready.
+-- The application works under ilp_app. Its rights come from ilp_write, which the migrations then find ready. All or nothing: a first start
+-- that is broken off leaves no account without its rights, and Compose then does not call the database ready.
+BEGIN;
 CREATE ROLE ilp_write NOLOGIN;
 CREATE ROLE ilp_app LOGIN PASSWORD :'app_password';
 GRANT ilp_write TO ilp_app;
+COMMIT;

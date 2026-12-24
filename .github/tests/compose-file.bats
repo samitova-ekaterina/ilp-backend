@@ -40,7 +40,9 @@ value() { compose "$sample" config --format json | jq -c "$1"; }
 }
 
 @test "only this computer reaches the server, at the port of the settings, and nothing outside the set reaches the database" {
-  assert_equal "$(ILP_SERVER_PORT=9000 value '[.services.server.ports[] | [.host_ip, .published]]')" '[["127.0.0.1","9000"]]'
+  assert_equal "$(ILP_SERVER_PORT=9000 value '[.services.server.ports[] | [.host_ip, .published, .target]]')" '[["127.0.0.1","9000",8080]]'
+  # The setting is for the computer: the server itself stays at 8080.
+  assert_equal "$(ILP_SERVER_PORT=9000 value '[.services.server.environment | keys[] | select(test("PORT"))]')" '[]'
   assert_equal "$(value '[.services[] | .ports[]? | [.host_ip, .published, .target]]')" '[["127.0.0.1","8080",8080]]'
   assert_equal "$(value '.services.database.ports')" null
 }
@@ -49,7 +51,8 @@ value() { compose "$sample" config --format json | jq -c "$1"; }
   local folder
   folder=$(sed -n 's/^ENV ILP_STORAGE_FOLDER=//p' "$root/Dockerfile")
   assert_regex "$folder" '^/home/ilp/.'
-  assert_equal "$(value '[.services[].volumes[] | select(.type == "volume") | [.source, .target]] | sort')" "[[\"database\",\"/var/lib/postgresql/data\"],[\"files\",\"$folder\"]]"
+  assert_equal "$(value '[.services | to_entries[] | .key as $service | .value.volumes[] | select(.type == "volume") | [$service, .source, .target]] | sort')" \
+    "[[\"database\",\"database\",\"/var/lib/postgresql/data\"],[\"server\",\"files\",\"$folder\"]]"
 }
 
 @test "the server waits until the account of the application enters the database at its address" {
@@ -66,9 +69,10 @@ value() { compose "$sample" config --format json | jq -c "$1"; }
   assert_equal "$(compose "$settings" config --format json | jq -r .services.server.environment.SPRING_LIQUIBASE_CONTEXTS)" test
 }
 
-@test "each account has the same password in the database and in the server, and the administrator has one of its own" {
-  assert_equal "$(value '[.services.database.environment | .LIQUIBASE_COMMAND_PASSWORD, .ILP_APP_PASSWORD]')" "$(value '[.services.server.environment | .LIQUIBASE_COMMAND_PASSWORD, .ILP_APP_PASSWORD]')"
-  assert_equal "$(value '[.services.database.environment | .POSTGRES_PASSWORD, .LIQUIBASE_COMMAND_PASSWORD, .ILP_APP_PASSWORD] | unique | length')" 3
+@test "each account gets the password of its own setting, the same in the database and in the server" {
+  export ILP_DB_ADMIN_PASSWORD=of-admin LIQUIBASE_COMMAND_PASSWORD=of-owner ILP_APP_PASSWORD=of-app
+  assert_equal "$(value '[.services.database.environment | .POSTGRES_PASSWORD, .LIQUIBASE_COMMAND_PASSWORD, .ILP_APP_PASSWORD]')" '["of-admin","of-owner","of-app"]'
+  assert_equal "$(value '[.services.server.environment | .LIQUIBASE_COMMAND_PASSWORD, .ILP_APP_PASSWORD]')" '["of-owner","of-app"]'
   # The server never gets the password of the administrator.
   assert_equal "$(value '.services.server.environment | [has("POSTGRES_PASSWORD"), has("ILP_DB_ADMIN_PASSWORD")]')" '[false,false]'
 }
@@ -77,18 +81,22 @@ value() { compose "$sample" config --format json | jq -c "$1"; }
   local accounts="$root/local/database-accounts.sql"
   assert_equal "$(value '[.services.database.volumes[] | select(.type == "bind") | [(.source | split("/")[-2:] | join("/")), .target, .read_only]]')" '[["local/database-accounts.sql","/docker-entrypoint-initdb.d/database-accounts.sql",true]]'
   # Every variable that the file reads is one that the database gets, and every PASSWORD is one of those values.
-  run bash -c "sed -n 's/^\\\\getenv [a-z_]* //p' '$accounts' | sort"
-  assert_output $'ILP_APP_PASSWORD\nLIQUIBASE_COMMAND_PASSWORD'
+  assert_equal "$(sed -n 's/^\\getenv [a-z_]* //p' "$accounts" | sort)" $'ILP_APP_PASSWORD\nLIQUIBASE_COMMAND_PASSWORD'
   assert_equal "$(grep -c PASSWORD\  "$accounts")" "$(grep -c -E "PASSWORD :'(owner|app)_password';\$" "$accounts")"
 }
 
 @test "the accounts have the rights that README names and no more" {
-  assert_equal "$(grep -E '^[A-Z]' "$root/local/database-accounts.sql")" "$(cat << 'SQL'
+  # Every line but the empty ones and the comments. The rights come in one piece: a start that is broken off leaves no account without them.
+  assert_equal "$(grep -v -E '^[[:space:]]*(--.*)?$' "$root/local/database-accounts.sql")" "$(cat << 'SQL'
+\getenv owner_password LIQUIBASE_COMMAND_PASSWORD
+\getenv app_password ILP_APP_PASSWORD
 CREATE ROLE ilp_owner LOGIN CREATEROLE PASSWORD :'owner_password';
 CREATE DATABASE ilp OWNER ilp_owner ENCODING 'UTF8' TEMPLATE template0;
+BEGIN;
 CREATE ROLE ilp_write NOLOGIN;
 CREATE ROLE ilp_app LOGIN PASSWORD :'app_password';
 GRANT ilp_write TO ilp_app;
+COMMIT;
 SQL
   )"
 }

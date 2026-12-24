@@ -81,6 +81,7 @@ TEXT
         id: check
         env:
           ILP_SERVER_IMAGE: ilp-backend:local-check
+          ILP_SERVER_PORT: 9080
         run: bash .github/scripts/local-environment.sh
 TEXT
   )"

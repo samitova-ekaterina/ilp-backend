@@ -106,6 +106,22 @@ ENCODED="ghcr.io%2Fsamitova-ekaterina%2Filp-backend%40sha256%3A$(printf 'a%.0s' 
   assert_equal "$(step_output)" $'deploy=requested\nid=dep-test1\nwaited=90\nhealth=UP'
 }
 
+@test "an answer with a zero byte in it names no commit, is not ready and gives no deployment number" {
+  render_says 0 ''
+  printf '{"deploy":{"id":"dep-a\0b"}}' > "$FAKE_DOCKER/render.out"
+  printf '{"build":{"commit":"%s\0%s"}}' "${COMMIT:0:20}" "${COMMIT:20}" > "$FAKE_DOCKER/info/1"
+  service_says info 2 "$(info_naming "$COMMIT")"
+  printf '{"status":"U\0P"}' > "$FAKE_DOCKER/readiness/1"
+  service_says readiness 2 '{"status":"UP"}'
+  printf '{"status":"U\0P"}' > "$FAKE_DOCKER/health/1"
+  run bash "$DEPLOY"
+  assert_success
+  refute_output --partial "dep-a"
+  assert_line "The overall health of the server: not read."
+  assert_equal "$(curl_calls 'POST ')" 1
+  assert_equal "$(pauses)" 1
+}
+
 @test "a server that names the chosen commit with an HTTP error is asked to deploy, not taken for running it" {
   service_says info 1 "$(info_naming "$GITHUB_SHA")" 503
   service_says info 2 "$(info_naming "$GITHUB_SHA")"

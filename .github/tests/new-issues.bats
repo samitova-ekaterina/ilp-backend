@@ -235,6 +235,15 @@ issue() { jq -n -c --arg message "$1" '{severity: "MAJOR", rule: "java:S106", co
   assert_line "SonarQube Cloud did not give the list of the issues."
 }
 
+@test "a number or a pull request with a zero byte in it fails the check" {
+  printf '{"component":{"measures":[{"metric":"new_violations","periods":[{"value":"0\0"}]}],"pullRequest":"7"}}' > "$FAKE_DOCKER/sonar-measures"
+  run bash "$NEW_ISSUES"
+  assert_failure
+  printf '{"component":{"measures":[{"metric":"new_violations","periods":[{"value":"0"}]}],"pullRequest":"\0007"}}' > "$FAKE_DOCKER/sonar-measures"
+  run bash "$NEW_ISSUES"
+  assert_failure
+}
+
 @test "two JSON objects in one answer fail the check" {
   echo '{}' >> "$FAKE_DOCKER/sonar-issues"
   run bash "$NEW_ISSUES"
