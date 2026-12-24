@@ -425,6 +425,10 @@ breaks "every tag starts the checks" checks.yml "$tests/workflow.bats" \
 breaks "a version tag starts no checks" checks.yml "$tests/workflow.bats" \
   "    tags: ['v*']" ''
 # The messages in Teams.
+breaks "the job that writes to Teams may change the repository" send-logs.yml "$tests/pipeline-logs.bats" \
+  $'contents: read\n    # A minute and a half' $'contents: write\n    # A minute and a half'
+breaks "a job without rights of its own may read" send-logs.yml "$tests/pipeline-logs.bats" \
+  'permissions: {}' 'permissions: read-all'
 breaks "a red run of a task branch gives no message" write-to-teams.sh "$tests/teams-message.bats" \
   '"$main_branch" = false && "$red" = false' '"$main_branch" = false'
 breaks "every green run gives a message" write-to-teams.sh "$tests/teams-message.bats" \

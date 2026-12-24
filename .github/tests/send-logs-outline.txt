@@ -3,14 +3,15 @@ on:
   workflow_run:
     workflows: [Checks]
     types: [completed]
-permissions:
-  actions: read
-  contents: read
+permissions: {}
 jobs:
   send:
     name: Send the logs to Grafana Cloud
     if: ${{ github.event.workflow_run.head_repository.full_name == github.repository }}
     runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: read
     timeout-minutes: 25
     environment:
       name: logs
@@ -41,6 +42,9 @@ jobs:
     name: Write to Teams
     if: ${{ github.event.workflow_run.head_repository.full_name == github.repository }}
     runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: read
     timeout-minutes: 10
     environment:
       name: logs

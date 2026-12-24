@@ -7,9 +7,8 @@ on:
     workflows: [Checks]
     types: [completed]
 
-permissions:
-  actions: read
-  contents: read
+# Each job names its own rights.
+permissions: {}
 
 jobs:
   send:
@@ -17,6 +16,9 @@ jobs:
     # Only the runs of this repository: the code of a fork could write anything into its log.
     if: ${{ github.event.workflow_run.head_repository.full_name == github.repository }}
     runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: read
     # Eight minutes for taking the logs, nine and a last try for sending them, the rest for the setup; pipeline-logs.bats checks the sum.
     timeout-minutes: 25
     # The GitHub environment logs gives its key only to develop, so the workflow file of another branch cannot read it.
@@ -57,6 +59,9 @@ jobs:
     name: Write to Teams
     if: ${{ github.event.workflow_run.head_repository.full_name == github.repository }}
     runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: read
     # A minute and a half for the question to GitHub, three for the message, the rest for the setup.
     timeout-minutes: 10
     environment:

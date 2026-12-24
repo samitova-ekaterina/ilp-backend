@@ -52,7 +52,7 @@ jq -n --arg repository "$GITHUB_REPOSITORY" --arg branch "$BRANCH" --arg commit 
   --arg red "$red" --arg deployment "$deployment" --arg url "$RUN_URL" '
   ($conclusion | gsub("_"; " ")) as $outcome
   | {type: "message", attachments: [{contentType: "application/vnd.microsoft.card.adaptive", contentUrl: null, content: {
-      "$schema": "http://adaptivecards.io/schemas/adaptive-card.json", type: "AdaptiveCard", version: "1.4",
+      "$schema": "https://adaptivecards.io/schemas/adaptive-card.json", type: "AdaptiveCard", version: "1.4",
       body: [
         {type: "TextBlock", size: "Medium", weight: "Bolder", wrap: true, text: "Pipeline: \($outcome)",
           color: (if $conclusion == "success" then "Good" elif $red == "true" then "Attention" else "Warning" end)},
