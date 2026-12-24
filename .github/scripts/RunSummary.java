@@ -191,7 +191,8 @@ public class RunSummary {
     /** A step that has passed leaves its report, and a report without a single result is not one. */
     private static String required(String step, String result) {
         // A step of tests that has passed has no failed test, so a report with one is not the report of that step.
-        boolean whole = !NO_REPORT.equals(result) && !DAMAGED.equals(result) && !result.matches(".* passed, [1-9]\\d* failed, .*");
+        boolean contradicts = result.contains(" passed, ") && !result.contains(" passed, 0 failed, ");
+        boolean whole = !NO_REPORT.equals(result) && !DAMAGED.equals(result) && !contradicts;
         return whole || !SUCCESS.equals(System.getenv(step)) ? result : NO_RESULT;
     }
 

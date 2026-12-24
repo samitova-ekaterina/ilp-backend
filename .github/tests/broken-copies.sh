@@ -663,7 +663,7 @@ breaks "a cut answer of Render counts as a confirmation" deploy.sh "$tests/deplo
 breaks "a measure without a name is passed over" new-issues.sh "$tests/new-issues.bats" \
   ' and (.metric | type == "string")' ''
 breaks "a passed step with failed tests counts" RunSummary.java "$tests/run-summary.bats" \
-  ' && !result.matches(".* passed, [1-9]\\d* failed, .*")' ''
+  ' && !contradicts;' ';'
 breaks "a group without tests hides behind the others" RunSummary.java "$tests/run-summary.bats" \
   'number(xml, "tests") == 0 || ' ''
 breaks "a deployment stopped while it waited is called not checked" RunSummary.java "$tests/run-summary.bats" \
