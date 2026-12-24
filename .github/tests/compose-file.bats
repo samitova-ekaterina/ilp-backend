@@ -61,49 +61,37 @@ value() { compose "$sample" config --format json | jq -c "$1"; }
   done
 }
 
-# docker_in <file>: every place of README that names Docker in code, whole and in its order, one on a line: a block of code or a piece of a line
-# between two signs `. Nothing is searched for inside of it, so a comment, another command or another way of writing makes it another text.
-# A place that is written in a way that README does not use is printed after the word UNKNOWN. In a text Docker is the name of the product.
-docker_in() {
-  tr -d '\r' < "$1" | awk '
-    function unknown() { print "UNKNOWN " NR ": " $0 }
-    function names_docker(text) { return tolower(text) ~ /docker/ }
-    # The only fences in use: three signs, a word for the language, and three signs at the end.
-    block && /^ *``` *$/ { if (names_docker(code)) print code; block = 0; next }
-    block { line = $0; sub(/^ +/, "", line); code = code (code == "" ? "" : "\\n") line; next }
-    /^ *```[^`]*$/ { block = 1; code = ""; next }
-    /<!--|^[ \t>]*(```|~~~|<)/ { unknown(); next }
-    /^\|[-:| ]+\|$/ { width = gsub(/\|/, "") }
-    !names_docker($0) { next }
-    /^(    |[ ]*\t|[ ]*>|[ ]*\[[^]]*\]:)|``/ { unknown(); next }
-    {
-      line = $0
-      gsub(/\]\([^)`]*\)/, "]", line)
-      count = split(line, piece, "`")
-      if (count % 2 == 0) { unknown(); next }
-      cells = 0
-      for (i = 1; i <= count; i += 2) {
-        # A row of a table shows as many cells as its head has: what stands after one more sign | is not shown.
-        cells += gsub(/\|/, "", piece[i])
-        if (piece[i] ~ /Docker[- ]compose/) { unknown(); next }
-        gsub(/Docker/, "", piece[i])
-        if (names_docker(piece[i])) { unknown(); next }
-      }
-      if (/^\|/ && cells != width) { unknown(); next }
-      for (i = 2; i <= count; i += 2) if (names_docker(piece[i]) && piece[i] !~ /^(docker-compose\.yml|Dockerfile)$/) print piece[i]
-    }
-    END { if (block) unknown() }'
+@test "README says about Docker what its list says: the section about the set and every other line that names Docker" {
+  tr -d '\r' < "$BATS_TEST_DIRNAME/readme-docker.txt" > "$BATS_TEST_TMPDIR/list.txt"
+  bash "$BATS_TEST_DIRNAME/readme-docker.sh" > "$BATS_TEST_TMPDIR/readme.txt"
+  run diff -u "$BATS_TEST_TMPDIR/list.txt" "$BATS_TEST_TMPDIR/readme.txt"
+  if [[ "$status" -ne 0 ]]; then
+    fail "README says something else about Docker than its list. After an intended change try the commands, then write the list again, in bash:
+bash .github/tests/readme-docker.sh > .github/tests/readme-docker.txt
+$output"
+  fi
+}
+
+@test "the list takes whole lines of README and reads nothing inside them" {
+  # shellcheck disable=SC2016 # the signs ` of Markdown
+  local -a others=('Run Docker.exe  compose down -v.' '| Stop | | `docker compose down`' '   # docker compose down' 'Run [this](docker volume prune).' '<!-- not shown')
+  local -a section=('## How to start the application on a computer' '```' 'cd here' '```' '' '### More' '| To do | Command |')
+  printf '%s\r\n' '# Title' 'Not this line.' "${others[@]}" "${section[@]}" '## The next section' 'Not this one.' > "$BATS_TEST_TMPDIR/README.md"
+  assert_equal "$(bash "$BATS_TEST_DIRNAME/readme-docker.sh" "$BATS_TEST_TMPDIR/README.md")" "$(printf '%s\n' "${others[@]}" "${section[@]}")"
+  run bash "$BATS_TEST_DIRNAME/readme-docker.sh" <(printf '%s\n' "${others[@]}" '## How to start it')
+  assert_failure
 }
 
 @test "the commands of README name the set themselves, so the settings of another project do not choose what is erased" {
-  local begin='docker compose --file docker-compose.yml --project-name ilp --env-file .env '
-  # Every command of Docker in README, in its order.
-  assert_equal "$(docker_in "$root/README.md")" "$(printf '%s\n' 'docker compose' "${begin}pull" "${begin}up -d" "${begin}up -d" "${begin}logs server" "${begin}down" \
-    'docker volume ls --filter label=com.docker.compose.project=ilp' "${begin}down --volumes" 'docker build --tag ilp-backend:mine .' "${begin}up -d" \
-    "${begin}down" "${begin}exec database psql -U postgres -d ilp")"
+  local begin='docker compose --file docker-compose.yml --project-name ilp --env-file .env ' list="$BATS_TEST_DIRNAME/readme-docker.txt"
+  # nameless <file>: the commands of Compose that begin in another way.
+  nameless() { sed 's/docker compose /\n&/g' "$1" | grep '^docker compose ' | grep -v -F -- "$begin"; }
+  assert_equal "$(nameless "$list")" ''
+  echo "${begin}down && docker compose down -v" > "$BATS_TEST_TMPDIR/wrong.txt"
+  assert_equal "$(nameless "$BATS_TEST_TMPDIR/wrong.txt")" 'docker compose down -v'
   # What README says about the two commands that differ in one word.
-  grep -q -F -x "| Stop the set and keep the data | \`${begin}down\` |" "$root/README.md"
-  grep -q -F -x "| Stop the set and erase the database and the uploaded files: the volumes \`ilp_database\` and \`ilp_files\`, nothing else | \`${begin}down --volumes\` |" "$root/README.md"
+  grep -q -F "| Stop the set and keep the data | \`${begin}down\` |" "$list"
+  grep -q -F "| Stop the set and erase the database and the uploaded files: the volumes \`ilp_database\` and \`ilp_files\`, nothing else | \`${begin}down --volumes\` |" "$list"
   # The same beginning with the settings of another project, in the window and in the file .env.
   mkdir "$BATS_TEST_TMPDIR/here"
   cp "$COMPOSE" "$BATS_TEST_TMPDIR/here/docker-compose.yml"
@@ -113,95 +101,6 @@ docker_in() {
   export COMPOSE_FILE=other.yml COMPOSE_PROJECT_NAME=other COMPOSE_DISABLE_ENV_FILE=true COMPOSE_ENV_FILES=none
   # shellcheck disable=SC2086 # the words of the command
   assert_equal "$($begin config --format json | jq -c '[.name, (.volumes[] | .name)]')" '["ilp","ilp_database","ilp_files"]'
-}
-
-@test "a command of Docker that README adds, changes or hides is seen" {
-  local text begin='docker compose --file docker-compose.yml --project-name ilp --env-file .env' spoiled="$BATS_TEST_TMPDIR/README.md" command from to more count=0
-  text=$(cat "$root/README.md")
-  # spoil <README>: it has to be another text, and the list of its commands another list.
-  spoil() {
-    refute [ "$1" = "$text" ]
-    printf '%s\n' "$1" > "$spoiled"
-    refute [ "$(docker_in "$spoiled")" = "$(docker_in "$root/README.md")" ]
-  }
-  # Each command: without it, in a comment, after another command, as a text to print, twice, and with something after it.
-  while IFS= read -r command; do
-    count=$((count + 1))
-    # shellcheck disable=SC2016 # the signs ` of Markdown
-    for from in '`'"$command"'`' $'\n   '"$command"$'\n'; do
-      if [[ "$text" != *"$from"* ]]; then continue; fi
-      for to in '' "# $command" "docker compose down -v # $command" "docker compose ps # $command" "echo $command" "$command; $command" "$command && docker volume prune" \
-        "$command # all" "$command -v" "$command \\" "${command/docker/docker.exe}" "${command/docker/Docker}" "${command/docker/\/usr\/bin\/docker}" "${command/ /  }" " $command"; do
-        # Spaces before a command in a block of code mean nothing.
-        if [[ "$to" = " $command" && "$from" = $'\n'* ]]; then continue; fi
-        spoil "${text/"$from"/"${from/"$command"/"$to"}"}"
-      done
-    done
-  done < <(docker_in "$root/README.md" | sort -u)
-  assert_equal "$count" 9
-  # The name of the set and its file are lost, so the settings of the window choose what is erased.
-  spoil "${text/"$begin down --volumes"/docker compose --env-file .env down --volumes}"
-  # A command that is hidden from the reader, also by one more sign | in the row of its table.
-  spoil "${text/"Stop the set and keep the data"/"Stop the set | and keep the data"}"
-  spoil "${text/"3. Start the set"/Then <!--$'\n'3. Start the set}"
-  # In another part of README, in all the ways of Markdown and of the three command lines.
-  while IFS= read -r more; do
-    spoil "$text"$'\n\n'"$(printf '%b' "$more")"
-  done << 'EOT'
-Clean up with `docker compose down -v`.
-Clean up with docker compose down -v.
-Clean up with `docker compose\ndown -v`.
-Clean up with `sudo\ndocker compose down -v`.
-Clean up with ``docker compose down -v``.
-Clean up with ``Docker volume prune``.
-Clean up with Docker compose down -v.
-- docker compose down -v
-    docker compose down -v
-    Docker compose down -v
-    Docker volume prune
-\tDocker volume prune
-    /usr/bin/docker compose down -v
-    docker compose `\n      down --volumes
-```docker compose down -v```
-```\ndocker compose down -v\n```
-```\n# docker compose down -v\n```
-```bash\ndocker volume rm `docker volume ls -q`\n```
-```bash\ndocker volume rm $(docker volume ls -q)\n```
-```bash\ndocker \\\n  compose \\\n  down -v\n```
-```powershell\ndocker compose `\n  down --volumes\n```
-```\r\ndocker ^\r\n  volume prune\r\n```
-```\ncd here\nDocker compose down\n```
-```\ndocker compose down -v
-~~~\ndocker compose down -v\n~~~
-~~~\nDocker volume prune\n~~~
-> ```\n> docker compose down -v\n> ```
-> Docker volume prune
-Run `cd here && DOCKER_HOST=a docker volume prune`.
-Run `docker ps -q | xargs docker rm`.
-Run `docker-compose.exe down -v`.
-Run `docker.cmd volume prune`.
-Run `DOCKER volume prune`.
-Run `& "C:/Program Files/Docker/docker.exe" compose down -v`.
-<code>docker compose down -v</code>
-See [this](`docker compose down -v`).
-Run `docker compose` with `down -v`.
-[//]: # (Run `docker compose down -v`.)
-| a | b | `docker compose down -v` |
-Run `docker build --file Dockerfile`.
-<details>\n\n`docker compose down -v`
-EOT
-  # The ends of the lines may be those of Windows.
-  sed 's/$/\r/' "$root/README.md" > "$spoiled"
-  assert_equal "$(docker_in "$spoiled")" "$(docker_in "$root/README.md")"
-  # The name of the product and of a file is not a command.
-  while IFS= read -r more; do
-    printf '%s\n\n%s\n' "$text" "$more" > "$spoiled"
-    assert_equal "$(docker_in "$spoiled")" "$(docker_in "$root/README.md")"
-  done << 'EOT'
-Docker Compose is needed, and Docker Desktop has it.
-See [`docker-compose.yml`](docker-compose.yml) and [the images](https://hub.docker.com/_/postgres).
-It uses a `Dockerfile`.
-EOT
 }
 
 @test "nothing else is mounted, and each service has these fields and variables only: another folder would keep the data outside the volume" {
