@@ -131,7 +131,7 @@ The names of errors are kept in one place, the enum `ErrorCode`. The response ne
 
 The generated description of the API shows both rules for every operation: the `X-Request-Id` header on every response and the error body as the `default` response, which stands for every status without a description of its own. They are added in one place, the class `ApiDescriptionCustomizer`, so a new address gets them without any extra code.
 
-Every address names its own refusals in the annotation `@Refuses`, such as `@Refuses({ErrorCode.NOT_FOUND})`. An address without them has `@Refuses({})`. `ApiDescriptionCustomizer` writes each of them under its status, with the name and the text from `ErrorCode`. The common 401 and 403 are not named there: the class adds them itself. A `429` answer also describes the `Retry-After` header. A test fails when an address has no `@Refuses` or names a common refusal in it.
+Every address names its own refusals in the annotation `@Refuses`, such as `@Refuses({ErrorCode.NOT_FOUND})`. An address without them has `@Refuses({})`. `ApiDescriptionCustomizer` writes each of them under its status, with the name and the text from `ErrorCode`. The common 401 and 403 are not named there: the class adds them itself, and it adds 406 to an address that names the type of its answer in `produces`. A `429` answer also describes the `Retry-After` header. A test fails when an address has no `@Refuses` or names a common refusal in it.
 
 ## Descriptions
 

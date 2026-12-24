@@ -23,6 +23,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.security.web.csrf.CookieCsrfTokenRepository;
+import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.method.HandlerMethod;
 
 class ApiDescriptionCustomizerTest {
@@ -200,6 +201,25 @@ class ApiDescriptionCustomizerTest {
         customizer.customize(operation, address("notMarked"));
 
         assertThat(operation.getResponses()).containsOnlyKeys("200");
+    }
+
+    @Test
+    void anAddressThatNamesTheTypeOfItsAnswerRefusesAClientThatDoesNotTakeIt() throws Exception {
+        OpenAPI description = describing(OPEN, PathItem.HttpMethod.POST);
+        Operation operation = operation(description, OPEN, PathItem.HttpMethod.POST);
+
+        customizer.customize(operation, address("withoutAType"));
+        assertThat(operation.getResponses()).containsOnlyKeys("200");
+
+        customizer.customize(operation, address("answersWithJson"));
+        customizer.customise(description);
+
+        ApiResponse answer = operation.getResponses().get("406");
+        assertThat(answer.getDescription())
+                .isEqualTo("The client does not take JSON."
+                        + " common.bad-request: The request cannot be processed as it was sent.");
+        assertThatItHasTheErrorBody(answer);
+        assertThat(answer.getHeaders()).containsOnlyKeys("X-Request-Id");
     }
 
     @Test
@@ -402,5 +422,11 @@ class ApiDescriptionCustomizerTest {
 
         @Refuses({ErrorCode.INVALID_CREDENTIALS})
         public void wrongPassword() {}
+
+        @PostMapping("/example")
+        public void withoutAType() {}
+
+        @PostMapping(path = "/example", produces = "application/json")
+        public void answersWithJson() {}
     }
 }

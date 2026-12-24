@@ -22,9 +22,11 @@ import java.util.TreeMap;
 import java.util.stream.Collectors;
 import org.springdoc.core.customizers.GlobalOpenApiCustomizer;
 import org.springdoc.core.customizers.OperationCustomizer;
+import org.springframework.core.annotation.AnnotatedElementUtils;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
 import org.springframework.stereotype.Component;
+import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.method.HandlerMethod;
 
 /** Completes the API description with the request number, the error body and the refusals of every address. */
@@ -50,6 +52,16 @@ public class ApiDescriptionCustomizer implements GlobalOpenApiCustomizer, Operat
         Refuses refuses = handlerMethod.getMethodAnnotation(Refuses.class);
         if (refuses != null) {
             describeOwnRefusals(operation, List.of(refuses.value()));
+        }
+        // Such an address refuses a client that does not take JSON before it changes anything.
+        RequestMapping mapping =
+                AnnotatedElementUtils.findMergedAnnotation(handlerMethod.getMethod(), RequestMapping.class);
+        if (mapping != null && mapping.produces().length > 0) {
+            operation
+                    .getResponses()
+                    .addApiResponse(
+                            "406",
+                            errorResponse("The client does not take JSON. " + named(List.of(ErrorCode.BAD_REQUEST))));
         }
         // The library marks a body of JSON as required, but not a form with a file.
         if (operation.getRequestBody() != null && operation.getRequestBody().getRequired() == null) {

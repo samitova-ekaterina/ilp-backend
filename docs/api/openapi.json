@@ -1210,6 +1210,25 @@
               }
             }
           },
+          "406" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "The client does not take JSON. common.bad-request: The request cannot be processed as it was sent.",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
           "default" : {
             "content" : {
               "application/problem+json" : {
@@ -1578,6 +1597,25 @@
               }
             },
             "description" : "common.not-found: The requested address does not exist.",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "406" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "The client does not take JSON. common.bad-request: The request cannot be processed as it was sent.",
             "headers" : {
               "X-Request-Id" : {
                 "description" : "The number the server gave to this request.",
@@ -2065,6 +2103,25 @@
               }
             }
           },
+          "406" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "The client does not take JSON. common.bad-request: The request cannot be processed as it was sent.",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
           "409" : {
             "content" : {
               "application/problem+json" : {
@@ -2383,6 +2440,25 @@
               }
             }
           },
+          "406" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "The client does not take JSON. common.bad-request: The request cannot be processed as it was sent.",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
           "413" : {
             "content" : {
               "application/problem+json" : {
@@ -2554,6 +2630,25 @@
               }
             },
             "description" : "auth.forbidden: This action is not allowed for the account. auth.csrf: The request has no valid anti-forgery token.",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "406" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "The client does not take JSON. common.bad-request: The request cannot be processed as it was sent.",
             "headers" : {
               "X-Request-Id" : {
                 "description" : "The number the server gave to this request.",
