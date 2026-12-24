@@ -15,8 +15,9 @@ services:
       - database:/var/lib/postgresql/data
       - ./local/database-accounts.sql:/docker-entrypoint-initdb.d/database-accounts.sql:ro
     healthcheck:
-      # With the address: at the first start the database answers without it before the accounts are created.
-      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "ilp_app", "-d", "ilp"]
+      # Enters under the account of the application: without the accounts the database is not ready. With the address: at the first
+      # start the database answers without it too early.
+      test: ["CMD", "psql", "-h", "127.0.0.1", "-U", "ilp_app", "-d", "ilp", "-c", "SELECT 1"]
       interval: 2s
       timeout: 5s
       retries: 30

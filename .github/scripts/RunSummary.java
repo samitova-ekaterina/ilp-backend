@@ -153,7 +153,10 @@ public class RunSummary {
             return languages + " languages";
         }
         String waited = System.getenv("WAITED");
-        return waited == null || waited.isBlank() ? "not asked" : "not the expected one: the log says why";
+        if (waited == null || waited.isBlank()) {
+            return "not asked";
+        }
+        return "cancelled".equals(System.getenv("CHECK")) ? "cancelled" : "not the expected one: the log says why";
     }
 
     private static String localRemoval() {

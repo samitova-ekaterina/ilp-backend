@@ -66,7 +66,7 @@ use_fake_git() {
   chmod +x "$FAKE_DOCKER/bin/git"
 }
 
-# The fake curl plays Render and the server for the deploy step; the fake clock moves with the pauses and with the calls.
+# The fake curl plays Render and the server for the deploy step and for the local environment; the fake clock moves with the pauses and with the calls.
 use_fake_curl() {
   cp "$BATS_TEST_DIRNAME/fake-curl/curl" "$FAKE_DOCKER/bin/curl"
   chmod +x "$FAKE_DOCKER/bin/curl"
@@ -83,7 +83,7 @@ use_fake_curl() {
     > "$FAKE_DOCKER/sleep-hook"
 }
 
-# service_says <info, readiness or health> <call number> <text> [<HTTP code> [<curl exit code>]]: the answer to that call, HTTP
+# service_says <info, readiness, health or languages> <call number> <text> [<HTTP code> [<curl exit code>]]: the answer to that call, HTTP
 # 200 unless given; later calls repeat the last answer; down: no answer; an exit code cuts the transfer after the text, like 18.
 service_says() {
   printf '%s' "$3" > "$FAKE_DOCKER/$1/$2"
@@ -91,10 +91,10 @@ service_says() {
   if [[ -n "${5:-}" ]]; then echo "$5" > "$FAKE_DOCKER/$1/$2.exit"; fi
 }
 
-# service_takes <info, readiness or health> <seconds>: how long each answer of the fake server takes; the fake clock moves by it.
+# service_takes <info, readiness, health or languages> <seconds>: how long each answer of the fake server takes; the fake clock moves by it.
 service_takes() { echo "$2" > "$FAKE_DOCKER/$1.delay"; }
 
-# question_starts_late <info, readiness or health> <call number> <seconds>: how late curl starts that question, and the later
+# question_starts_late <info, readiness, health or languages> <call number> <seconds>: how late curl starts that question, and the later
 # ones that repeat its answer; the fake clock moves by it, and --max-time does not count it.
 question_starts_late() { echo "$3" > "$FAKE_DOCKER/$1/$2.start"; }
 

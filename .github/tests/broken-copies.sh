@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Breaks copies of the scripts, of RunSummary.java and of the workflows and of the Compose file on purpose, one mistake per copy, and checks that the tests fail on every broken copy.
+# Breaks copies of the scripts, of RunSummary.java, of the workflows and of the Compose file on purpose, one mistake per copy, and checks that the tests fail on every broken copy.
 # The job Pipeline steps runs it after the tests have passed on the real scripts; a copy that the tests miss fails the job.
 # REPORTS: the folder of the reports of those tests; the job writes them to build/pipeline-tests.
 # AT_ONCE: how many copies are tried at the same time; the machine of the job has four processors.
@@ -425,7 +425,7 @@ breaks "a version tag starts no checks" checks.yml "$tests/workflow.bats" \
 breaks "the set takes an image from the registry instead of the one of this run" local-environment.sh "$tests/local-environment.bats" \
   ' --pull never' ''
 breaks "the data of a developer is erased by the check" local-environment.sh "$tests/local-environment.bats" \
-  '${COMPOSE_PROJECT_NAME:-ilp-check}' '${COMPOSE_PROJECT_NAME:-ilp}'
+  'COMPOSE_PROJECT_NAME=ilp-check' 'COMPOSE_PROJECT_NAME="${COMPOSE_PROJECT_NAME:-ilp-check}"'
 breaks "a set that did not start passes" local-environment.sh "$tests/local-environment.bats" \
   'if ! docker compose up --detach --pull never; then' 'if ! docker compose up --detach --pull never && false; then'
 breaks "the readiness is asked instead of the general health" local-environment.sh "$tests/local-environment.bats" \
@@ -477,6 +477,20 @@ breaks "the local environment is checked with the image of develop" checks.yml "
   '          ILP_SERVER_IMAGE: ilp-backend:local-check' '          ILP_SERVER_IMAGE: ghcr.io/samitova-ekaterina/ilp-backend:develop'
 breaks "the summary calls a wrong answer about the languages not asked" RunSummary.java "$tests/run-summary.bats" \
   '"not asked" : "not the expected one: the log says why"' '"not asked" : "not asked"'
+breaks "a server that never answers a question is waited for without a limit" local-environment.sh "$tests/local-environment.bats" \
+  ' --max-time "$ask_seconds"' ''
+breaks "a code of a language may have any form" local-environment.sh "$tests/local-environment.bats" \
+  'test("^[a-z]{2}$")' 'test(".")'
+breaks "a missing program is taken for a server that is not healthy" local-environment.sh "$tests/local-environment.bats" \
+  'if ! command -v "$tool" > /dev/null; then' 'if false; then'
+breaks "the data of a developer moves to another name" docker-compose.yml "$tests/compose-file.bats" \
+  'name: ilp' 'name: ilp-backend'
+breaks "the port of the settings is not used" docker-compose.yml "$tests/compose-file.bats" \
+  '${ILP_SERVER_PORT:-8080}' '8080'
+breaks "the server asks for HTTPS on the computer of a developer" docker-compose.yml "$tests/compose-file.bats" \
+  'SPRING_PROFILES_ACTIVE: local,json-logs' 'SPRING_PROFILES_ACTIVE: json-logs'
+breaks "the summary calls a cancelled check a wrong answer" RunSummary.java "$tests/run-summary.bats" \
+  'return "cancelled".equals(System.getenv("CHECK")) ? "cancelled" : "not the' 'return false ? "cancelled" : "not the'
 # The end of the list.
 
 wait

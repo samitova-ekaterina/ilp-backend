@@ -39,6 +39,7 @@ local_rows() { java "$RUN_SUMMARY" local-environment 2> /dev/null | tail -n +3 |
   assert_equal "$(BUILD=success CHECK=failure WAITED=27 LANGUAGES=2 REMOVED='' local_rows)" $'passed\nhealthy after 27 s\n2 languages\nnot confirmed: the log says why'
   assert_equal "$(BUILD=failure CHECK=skipped local_rows)" $'failed\nnot run\nnot asked\nnot run'
   assert_equal "$(BUILD=success CHECK=cancelled local_rows)" $'passed\ncancelled\nnot asked\ncancelled'
+  assert_equal "$(BUILD=success CHECK=cancelled WAITED=27 local_rows)" $'passed\nhealthy after 27 s\ncancelled\ncancelled'
 }
 
 @test "the broken copies: of one part, without parts, not checked, no report" {

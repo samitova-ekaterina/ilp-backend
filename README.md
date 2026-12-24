@@ -105,9 +105,10 @@ In about half a minute [`http://localhost:8080/actuator/health`](http://localhos
 | Run the server built from the code of this folder | `./gradlew bootJar`, then `docker build --tag ilp-backend:mine .`, then `ILP_SERVER_IMAGE=ilp-backend:mine` in `.env` and `docker compose up -d` |
 
 - **Examples.** The set starts without users. With `ILP_LIQUIBASE_CONTEXTS=test` in `.env` the first start also adds the invented users, materials and lessons of the test data. This is chosen before the first start: the examples cannot be added to a database that was created without them, the server then stops with an error, and they are removed only together with all the data.
-- **Passwords.** They are set at the first start. After a change in `.env` the server cannot enter the old database and stops, so the data is erased first.
+- **Passwords.** They are set at the first start. After a change of `LIQUIBASE_COMMAND_PASSWORD` or `ILP_APP_PASSWORD` in `.env` the server cannot enter the old database and stops, and a new `ILP_DB_ADMIN_PASSWORD` has no effect on it, so the data is erased first.
+- **An interrupted first start.** When the first start was broken off before the accounts were created, Compose says that the database is unhealthy. Erase the data and start again.
 - **Settings of the computer.** A variable with the same name that is set in the system, for example `ILP_APP_PASSWORD`, is used instead of the line in `.env`.
-- **Port.** The server answers only on this computer. When the port 8080 is taken, `ILP_SERVER_PORT` in `.env` names another one. The database has no port outside the set; `docker compose exec database psql -U postgres -d ilp` opens it.
+- **Port.** The server answers only on this computer. When the port 8080 is taken, `ILP_SERVER_PORT` in `.env` names another one; before the next start run `docker compose down`, otherwise Docker may start the server without its network. The database has no port outside the set; `docker compose exec database psql -U postgres -d ilp` opens it.
 - **Letters** are not sent: the set has no key of the mail service. Instead of a letter the server writes a warning to its log.
 - **The front end** is not in this set; it is started by its own command, see [its repository](https://github.com/samitova-ekaterina/ilp-frontend).
 

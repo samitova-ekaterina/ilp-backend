@@ -8,10 +8,18 @@ wait_seconds=180
 pause=3
 ask_seconds=10
 
-# A name of its own: the last step erases the data, and the data of a developer lies under the name ilp.
-export COMPOSE_PROJECT_NAME="${COMPOSE_PROJECT_NAME:-ilp-check}"
+# Always this name: the last step erases the data, and the data of a developer lies under the name ilp.
+export COMPOSE_PROJECT_NAME=ilp-check
 export ILP_SERVER_PORT="${ILP_SERVER_PORT:-8080}"
 address="http://127.0.0.1:$ILP_SERVER_PORT"
+# On the computer of a developer there is no step output.
+GITHUB_OUTPUT="${GITHUB_OUTPUT:-/dev/null}"
+for tool in curl jq openssl; do
+  if ! command -v "$tool" > /dev/null; then
+    echo "The program $tool is needed for this check; nothing is started."
+    exit 1
+  fi
+done
 
 # finish: shows the logs after a failure and removes the set with its data, however the script ends.
 finish() {
@@ -45,7 +53,7 @@ ask() {
   printf '%s\n' "${out%$'\n'*}"
 }
 
-# healthy: the general health counts the database and the folder of the files, the readiness alone does not count the folder.
+# healthy: the general health counts the database and the folder of the files, the readiness counts neither.
 healthy() {
   local body
   body=$(ask /actuator/health 2> /dev/null) || return 1

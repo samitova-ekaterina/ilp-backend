@@ -52,7 +52,8 @@ all_calls() { cat "$FAKE_DOCKER/calls"; }
   assert_equal "$(grep -h PASSWORD "$FAKE_DOCKER/compose-up.env" - <<< "$first" | sed 's/^[^=]*=//' | sort -u | wc -l)" 6
 }
 
-@test "the set has a name of its own, so the data of a developer is not erased, and the image is the one of the job" {
+@test "the set has a name of its own, whatever name is set, so the data of a developer is not erased, and the image is the one of the job" {
+  export COMPOSE_PROJECT_NAME=ilp
   run bash "$LOCAL_ENVIRONMENT"
   assert_success
   for call in up down; do
@@ -104,10 +105,33 @@ all_calls() { cat "$FAKE_DOCKER/calls"; }
   assert_equal "$(pauses)" 7
 }
 
+@test "a server that takes a question and does not answer is not waited for longer than the limit of one question" {
+  service_takes health 11
+  run bash "$LOCAL_ENVIRONMENT"
+  assert_failure
+  assert_line "No whole answer from /actuator/health."
+  # With the pauses the 15th question is the first to end after 180 seconds; one more reads the last answer.
+  assert_equal "$(curl_calls /actuator/health)" 16
+}
+
+@test "on a computer without a step output the check works, and without a program that it needs it starts nothing" {
+  local tools="$BATS_TEST_TMPDIR/tools" tool
+  run env -u GITHUB_OUTPUT bash "$LOCAL_ENVIRONMENT"
+  assert_success
+  assert_line "/api/v1/languages names 2 languages."
+  : > "$FAKE_DOCKER/calls"
+  mkdir "$tools"
+  for tool in bash env docker curl openssl; do ln -s "$(command -v "$tool")" "$tools/$tool"; done
+  run env PATH="$tools" bash "$LOCAL_ENVIRONMENT"
+  assert_failure
+  assert_output "The program jq is needed for this check; nothing is started."
+  assert_equal "$(all_calls)" ""
+}
+
 @test "a wrong answer about the languages fails the step with the answer and the logs" {
   local wrong
   for wrong in '' '[]' '{}' '[{"code":"ru","name":"Russian"}]' '[{"code":"en","name":""}]' '[{"code":"en"}]' '[{"code":"en","name":"English"},{"code":"","name":"X"}]' \
-    '[{"code":"en","name":"English"},null]' '<html>en</html>' "$TWO$TWO" "$TWO oops"; do
+    '[{"code":"en","name":"English"},{"code":"rus","name":"Russian"}]' '[{"code":"en","name":"English"},null]' '<html>en</html>' "$TWO$TWO" "$TWO oops"; do
     : > "$GITHUB_OUTPUT"
     : > "$FAKE_DOCKER/calls"
     service_says languages 1 "$wrong"

@@ -34,7 +34,13 @@ value() { compose "$sample" config --format json | jq -c "$1"; }
   done
 }
 
-@test "only this computer reaches the server, and nothing outside the set reaches the database" {
+@test "the data of a developer stays under one name, and the server gets both profiles" {
+  assert_equal "$(value .name)" '"ilp"'
+  assert_equal "$(value .services.server.environment.SPRING_PROFILES_ACTIVE)" '"local,json-logs"'
+}
+
+@test "only this computer reaches the server, at the port of the settings, and nothing outside the set reaches the database" {
+  assert_equal "$(ILP_SERVER_PORT=9000 value '[.services.server.ports[] | [.host_ip, .published]]')" '[["127.0.0.1","9000"]]'
   assert_equal "$(value '[.services[] | .ports[]? | [.host_ip, .published, .target]]')" '[["127.0.0.1","8080",8080]]'
   assert_equal "$(value '.services.database.ports')" null
 }
@@ -46,9 +52,9 @@ value() { compose "$sample" config --format json | jq -c "$1"; }
   assert_equal "$(value '[.services[].volumes[] | select(.type == "volume") | [.source, .target]] | sort')" "[[\"database\",\"/var/lib/postgresql/data\"],[\"files\",\"$folder\"]]"
 }
 
-@test "the server waits until the database answers at its address, as at the first start it answers without one too early" {
+@test "the server waits until the account of the application enters the database at its address" {
   assert_equal "$(value .services.server.depends_on.database.condition)" '"service_healthy"'
-  assert_equal "$(value .services.database.healthcheck.test)" '["CMD","pg_isready","-h","127.0.0.1","-U","ilp_app","-d","ilp"]'
+  assert_equal "$(value .services.database.healthcheck.test)" '["CMD","psql","-h","127.0.0.1","-U","ilp_app","-d","ilp","-c","SELECT 1"]'
 }
 
 @test "the examples are left out unless the settings ask for them" {
@@ -74,6 +80,17 @@ value() { compose "$sample" config --format json | jq -c "$1"; }
   run bash -c "sed -n 's/^\\\\getenv [a-z_]* //p' '$accounts' | sort"
   assert_output $'ILP_APP_PASSWORD\nLIQUIBASE_COMMAND_PASSWORD'
   assert_equal "$(grep -c PASSWORD\  "$accounts")" "$(grep -c -E "PASSWORD :'(owner|app)_password';\$" "$accounts")"
+}
+
+@test "the accounts have the rights that README names and no more" {
+  assert_equal "$(grep -E '^[A-Z]' "$root/local/database-accounts.sql")" "$(cat << 'SQL'
+CREATE ROLE ilp_owner LOGIN CREATEROLE PASSWORD :'owner_password';
+CREATE DATABASE ilp OWNER ilp_owner ENCODING 'UTF8' TEMPLATE template0;
+CREATE ROLE ilp_write NOLOGIN;
+CREATE ROLE ilp_app LOGIN PASSWORD :'app_password';
+GRANT ilp_write TO ilp_app;
+SQL
+  )"
 }
 
 @test "the server is the image of develop unless another one is set" {
