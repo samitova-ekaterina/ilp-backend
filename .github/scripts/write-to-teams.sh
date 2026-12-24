@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
 # Writes about a finished run to Teams: about a red run of any branch, and about every run of develop and main after a push or a start by hand.
 # A pull request from develop to main is a run of its own kind and not a run of develop.
-# A message can come twice when Teams took it but its answer was lost. Tested by the job Pipeline steps: .github/tests/teams-message.bats.
+# A message can come twice when Teams took it but its answer was lost: a try without an answer is repeated. Tested by the job Pipeline steps: .github/tests/teams-message.bats.
 set -euo pipefail
+# shellcheck source-path=SCRIPTDIR source=job-list.sh
+source "$(dirname "$0")/job-list.sh"
 
 # RUN, ATTEMPT, EVENT, BRANCH, COMMIT, CONCLUSION and RUN_URL: the finished run; GITHUB_KEY: the key of this run, which only reads.
 # TEAMS_WEBHOOK_URL: the address that takes the messages. It is a secret and is never printed, also not in an error of curl.
@@ -37,12 +39,12 @@ if [[ "$main_branch" = true ]]; then
   if code=$(curl --proto '=https' --silent --show-error --fail --max-time 20 --retry 3 --retry-delay 5 --retry-max-time 60 \
     --header "Authorization: Bearer $GITHUB_KEY" --write-out '%{http_code}' --output "$work/jobs.json" \
     "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/runs/$RUN/attempts/$ATTEMPT/jobs?per_page=100") && [[ "$code" = 200 ]]; then
-    deployment=$(jq -r -s --arg run "$RUN" --arg conclusion "$CONCLUSION" 'if length == 1 and (.[0].jobs | type) == "array" and .[0].total_count == (.[0].jobs | length)
-        and all(.[0].jobs[]; (.run_id | tostring) == $run)
-      then .[0].jobs else [null] end
-      | if . == [] and $conclusion == "startup_failure" then ["skipped"] else map(select(.name == "Deploy to Render") | .conclusion) end
-      | if length == 1 and (.[0] | IN("success", "failure", "cancelled", "skipped", "timed_out")) then .[0]
-        else "unknown" end' "$work/jobs.json") || deployment=unknown
+    if is_list_of_the_run "$work/jobs.json"; then
+      deployment=$(jq -r --arg conclusion "$CONCLUSION" '
+        (if .jobs == [] and $conclusion == "startup_failure" then ["skipped"]
+          else [.jobs[] | select(.name == "Deploy to Render") | if .status == "completed" then .conclusion else null end] end)
+        | if length == 1 and (.[0] | IN("success", "failure", "cancelled", "skipped", "timed_out")) then .[0] else "unknown" end' "$work/jobs.json")
+    fi
   fi
   if [[ "$deployment" = skipped ]]; then deployment="no deployment"; fi
 fi
@@ -61,18 +63,45 @@ jq -n --arg repository "$GITHUB_REPOSITORY" --arg branch "$BRANCH" --arg commit 
           + if $deployment == "" then [] else [{title: "Deployment", value: ($deployment | gsub("_"; " "))}] end)}],
       actions: [{type: "Action.OpenUrl", title: "Open the run", url: $url}]}}]}' > "$work/message"
 
-# 200 and 202 mean that the message is taken, not that it is shown; the rest of such an answer is not needed. curl tries again after 408, 429,
-# 500, 502, 503, 504, a timeout and a refused connection. 000 is the code of curl for no answer.
-code=$(curl --proto '=https' --globoff --silent --max-time 30 --retry 4 --retry-delay 15 --retry-max-time 120 --retry-connrefused \
-  --output "$work/answer" --write-out '%{http_code}' --header 'Content-Type: application/json' --data-binary "@$work/message" "$TEAMS_WEBHOOK_URL") || true
-case "$code" in
-  200 | 202) echo "Teams took the message about the run $RUN." ;;
-  000 | '')
-    echo "Teams did not answer. The message may have come all the same."
-    exit 1
-    ;;
-  *)
-    echo "Teams did not take the message. The code of the answer: $code"
-    exit 1
-    ;;
-esac
+# 200 and 202 mean that the message is taken, not that it is shown, also when the rest of such an answer breaks off. curl itself does not try
+# again: it would tell only the last answer, and a message that was taken would be sent once more and then called refused.
+send_seconds=120
+try_seconds=30
+pause=15
+deadline=$(($(date +%s) + send_seconds))
+answers=""
+# reached: Teams may have got one of the tries.
+reached=false
+for ((try = 1; ; try++)); do
+  failure=0
+  code=$(curl --proto '=https' --globoff --silent --max-time "$try_seconds" --output "$work/answer" --write-out '%{http_code}' \
+    --header 'Content-Type: application/json' --data-binary "@$work/message" "$TEAMS_WEBHOOK_URL") || failure=$?
+  answer="$code"
+  # 000 is the code of curl for no answer; its own number says why.
+  if [[ -z "$code" || "$code" = 000 ]]; then answer="none (curl $failure)"; fi
+  answers="$answers${answers:+, }$answer"
+  case "$code" in
+    200 | 202)
+      echo "Teams took the message about the run $RUN."
+      exit 0
+      ;;
+    408 | 429 | 500 | 502 | 503 | 504) reached=true ;;
+    000 | '')
+      # An unknown address and a refused connection: the message has not left. After a timeout it is not known. Anything else is not tried again.
+      case "$failure" in
+        6 | 7) ;;
+        28) reached=true ;;
+        *) reached=true; break ;;
+      esac
+      ;;
+    *) reached=true; break ;;
+  esac
+  if ((try >= 5 || $(date +%s) + pause > deadline)); then break; fi
+  sleep "$pause"
+done
+if [[ "$reached" = true ]]; then
+  echo "Teams did not confirm that it took the message, but the message may have come. Its answers: $answers"
+else
+  echo "Teams could not be reached, and the message has not come. Its answers: $answers"
+fi
+exit 1

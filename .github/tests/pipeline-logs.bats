@@ -9,7 +9,7 @@ setup() {
   mkdir "$FAKE_DOCKER/github"
   touch "$FAKE_DOCKER/storage"
   export GITHUB_REPOSITORY=samitova-ekaterina/ilp-backend GITHUB_KEY=key-of-github
-  export RUN=77 ATTEMPT=2 WORKFLOW_NAME=Checks BRANCH='feature/a "b"' FOLDER="$BATS_TEST_TMPDIR/logs"
+  export RUN=77 ATTEMPT=2 COMMIT=0123456789abcdef0123456789abcdef01234567 WORKFLOW_NAME=Checks BRANCH='feature/a "b"' FOLDER="$BATS_TEST_TMPDIR/logs"
   export LOGS_URL=https://logs-prod-1.grafana.net LOGS_USER=123 LOGS_KEY=key-of-the-storage
 }
 
@@ -19,7 +19,7 @@ teardown() { check_fake_commands; }
 run_has() { (IFS=,; printf '{"total_count":%s,"jobs":[%s]}' "$#" "$*") > "$FAKE_DOCKER/github/runs_77_attempts_2_jobs"; }
 
 # job <number> <name> <conclusion> [<steps>]: one job of the list, with one step unless given.
-job() { printf '{"id":%s,"name":"%s","conclusion":"%s","steps":%s}' "$1" "$2" "$3" "${4:-[{\"number\":1\}]}"; }
+job() { printf '{"id":%s,"run_id":77,"run_attempt":2,"head_sha":"%s","name":"%s","conclusion":"%s","steps":%s}' "$1" "$COMMIT" "$2" "$3" "${4:-[{\"number\":1\}]}"; }
 
 # log_of <job> <text>: the log that GitHub keeps of the job.
 log_of() { printf '%b' "$2" > "$FAKE_DOCKER/github/jobs_$1_logs"; }
@@ -53,14 +53,17 @@ stored() { jq -s -r "$1" "$FAKE_DOCKER/storage"; }
   assert_equal "$(cat "$FOLDER/1.txt" "$FOLDER/2.txt")" onetwo
   assert_equal "$(curl_calls 'GET https://api.github.com/')" 3
   # Every question carries the key and stays on HTTPS, also after GitHub sends it on to the address of the log.
-  assert_equal "$(grep -c -e '--proto =https --proto-redir =https .*--fail --location --max-time 120 --header Authorization: Bearer key-of-github ' "$FAKE_DOCKER/curl-arguments")" 3
+  assert_equal "$(grep -c -e '--proto =https --proto-redir =https .*--fail --location --max-time 120 --header Authorization: Bearer key-of-github --write-out %{http_code} ' "$FAKE_DOCKER/curl-arguments")" 3
 }
 
 @test "a job of the list that cannot be read stops both steps, and no job is lost without a word" {
-  run_has "$(job 1 Build success)" "$(job 2 'Code style' success true)" "$(job 3 Tests success)"
-  run bash "$TAKE_LOGS"
-  assert_failure
-  refute_output --partial "Logs taken"
+  local steps
+  for steps in true '{}' '""' 0 null '[]'; do
+    run_has "$(job 1 Build success)" "$(job 2 'Code style' success "$steps")" "$(job 3 Tests success)"
+    run bash "$TAKE_LOGS"
+    assert_failure
+    assert_output "GitHub did not give the whole list of the jobs of the run 77; no log is taken."
+  done
   taken 1 Build '2026-12-23T00:00:01.0000000Z one\n'
   jq -c '.jobs += [{id: 2, name: {}, conclusion: "success"}]' "$FOLDER/jobs.json" > "$FOLDER/new.json"
   mv "$FOLDER/new.json" "$FOLDER/jobs.json"
@@ -125,6 +128,64 @@ stored() { jq -s -r "$1" "$FAKE_DOCKER/storage"; }
   assert_equal "$(cat "$FOLDER/2.txt")" two
 }
 
+@test "a list or a log with another code than 200 is not taken, also when curl calls it a success" {
+  local code
+  run_has "$(job 1 Build success)" "$(job 2 'Code style' success)"
+  log_of 1 'a part of the log'
+  log_of 2 two
+  for code in 206 302; do
+    echo "$code" > "$FAKE_DOCKER/github/jobs_1_logs.http"
+    run bash "$TAKE_LOGS"
+    assert_failure
+    assert_line "GitHub did not give the log of the job Build."
+    assert_line "Logs taken: 1; not given by GitHub: 1."
+    assert [ ! -e "$FOLDER/1.txt" ]
+  done
+  echo 302 > "$FAKE_DOCKER/github/runs_77_attempts_2_jobs.http"
+  run bash "$TAKE_LOGS"
+  assert_failure
+  assert_output --partial "GitHub did not give the whole list of the jobs of the run 77; no log is taken."
+}
+
+@test "a list of the jobs of another run, a later attempt or another commit is refused, and no log of it is asked for or sent" {
+  local right wrong
+  right=$(job 1 Build success)
+  log_of 1 '2026-12-23T00:00:01.0000000Z one\n'
+  for wrong in "${right/'"run_id":77'/'"run_id":99'}" "${right/'"run_attempt":2'/'"run_attempt":3'}" "${right/"$COMMIT"/"${COMMIT//0/f}"}"; do
+    for jobs in "$wrong" "$right,${wrong/'"id":1'/'"id":2'}"; do
+      run_has "$jobs"
+      jq -c '.total_count = (.jobs | length)' "$FAKE_DOCKER/github/runs_77_attempts_2_jobs" > "$BATS_TEST_TMPDIR/list"
+      cp "$BATS_TEST_TMPDIR/list" "$FAKE_DOCKER/github/runs_77_attempts_2_jobs"
+      : > "$FAKE_DOCKER/curl-calls"
+      run bash "$TAKE_LOGS"
+      assert_failure
+      assert_output "GitHub did not give the whole list of the jobs of the run 77; no log is taken."
+      assert_equal "$(curl_calls /logs)" 0
+      # The next step runs also after a failure of this one.
+      run bash "$SEND_LOGS"
+      assert_failure
+      assert_output "There are no logs to send."
+    done
+  done
+  # A job that a rerun did not repeat keeps the number of its first attempt.
+  run_has "${right/'"run_attempt":2'/'"run_attempt":1'}"
+  run bash "$TAKE_LOGS"
+  assert_success
+}
+
+@test "two jobs with one number are refused, because one log would get two names; two jobs with one name are taken" {
+  run_has "$(job 1 Build success)" "$(job 2 Build success)"
+  log_of 1 one
+  log_of 2 two
+  run bash "$TAKE_LOGS"
+  assert_success
+  assert_output "Logs taken: 2; not given by GitHub: 0."
+  run_has "$(job 1 Build success)" "$(job 1 'Code style' success)"
+  run bash "$TAKE_LOGS"
+  assert_failure
+  assert_output "GitHub did not give the whole list of the jobs of the run 77; no log is taken."
+}
+
 @test "an empty log is not taken for a log" {
   run_has "$(job 1 Build success)"
   log_of 1 ''
@@ -150,12 +211,14 @@ stored() { jq -s -r "$1" "$FAKE_DOCKER/storage"; }
   assert_output "Logs taken: 0; not given by GitHub: 0."
 }
 
-@test "without the number of the run or of the attempt GitHub is not asked" {
+@test "without the number of the run or of the attempt or the commit GitHub is not asked" {
   RUN='77/../78' run bash "$TAKE_LOGS"
   assert_failure
-  ATTEMPT='' run bash "$TAKE_LOGS"
-  assert_failure
-  assert_output "The number of the run or of its attempt is missing; no log is taken."
+  for wrong in ATTEMPT= ATTEMPT=0 COMMIT= COMMIT=0123456; do
+    run env "$wrong" bash "$TAKE_LOGS"
+    assert_failure
+    assert_output "The number of the run or of its attempt or its commit is missing; no log is taken."
+  done
   assert_equal "$(curl_calls .)" 0
 }
 
@@ -280,7 +343,7 @@ stored() { jq -s -r "$1" "$FAKE_DOCKER/storage"; }
   echo 2 > "$FAKE_DOCKER/storage.fails-from"
   run bash "$SEND_LOGS"
   assert_failure
-  assert_line --regexp '^The storage did not take the logs; lines sent before that: (3[0-9]) of 50\. Its code: 400\. Its answer: entry too far behind$'
+  assert_line --regexp '^The storage did not confirm that it took the logs; lines confirmed before that: (3[0-9]) of 50, the next ones may have come\. Its last code: 400\. Its answer: entry too far behind$'
   refute_output --partial key-of-the-storage
 }
 
@@ -292,7 +355,7 @@ stored() { jq -s -r "$1" "$FAKE_DOCKER/storage"; }
     echo "$code" > "$FAKE_DOCKER/storage.code"
     run bash "$SEND_LOGS"
     assert_failure
-    assert_line --regexp "^The storage did not take the logs; lines sent before that: (3[0-9]) of 50\\. Its code: $code\\. "
+    assert_line --regexp "^The storage did not confirm that it took the logs; lines confirmed before that: (3[0-9]) of 50, the next ones may have come\\. Its last code: $code\\. "
     refute_output --partial "Lines sent to Grafana Cloud Logs"
   done
 }
@@ -310,7 +373,7 @@ stored() { jq -s -r "$1" "$FAKE_DOCKER/storage"; }
   echo 541 > "$FAKE_DOCKER/storage.takes"
   run bash "$SEND_LOGS"
   assert_failure
-  assert_line --partial "Its code: none, the time is over."
+  assert_line --regexp '^The time is over; lines that the storage has taken: (3[0-9]) of 50, the others are not sent\.$'
   assert_equal "$(curl_calls 'POST https://logs-prod-1.grafana.net/')" 1
 }
 

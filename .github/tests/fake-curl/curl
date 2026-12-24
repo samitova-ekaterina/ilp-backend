@@ -21,10 +21,13 @@ for argument in "$@"; do
     --max-time) max_time="$argument" ;;
     --write-out) write_out="$argument" ;;
     --output) output="$argument" ;;
-    --data-binary) body="${argument#@}" ;;
+    --data-binary) body="$argument" ;;
   esac
   previous="$argument"
 done
+
+# sent_body: what the request carries. Like the real curl: only a text that begins with @ names a file, any other text is sent as it stands.
+sent_body() { if [[ "$body" = @* ]]; then cat "${body#@}"; else printf '%s' "$body"; fi; }
 
 # move_clock <seconds>: the time that the call takes moves the fake clock.
 move_clock() { echo $(($(cat "$dir/clock") + $1)) > "$dir/clock"; }
@@ -128,6 +131,8 @@ case "$method $url" in
     if [[ "$name" = jobs/* && " $* " != *" --location "* ]]; then file=/dev/null; fi
     cat "$file" > "$output"
     code_out "$(cat "$file.http" 2> /dev/null || echo 200)"
+    # The file <name>.exit: the transfer breaks off after this text and the code, and curl ends with this number.
+    if [[ -f "$file.exit" ]]; then exit "$(cat "$file.exit")"; fi
     ;;
   # The storage of the logs keeps every body it takes; the file storage.fails-from says from which request on it refuses, and
   # storage.code with which HTTP code; storage.takes holds how many seconds a request takes.
@@ -143,21 +148,26 @@ case "$method $url" in
       echo "curl: (22) The requested URL returned error: $code" >&2
       exit 22
     fi
-    cat "$body" >> "$dir/storage"
+    sent_body >> "$dir/storage"
     echo >> "$dir/storage"
     code_out 204
     ;;
-  # Teams keeps the last message; the file teams.code holds the code of its answer, 000: no answer.
+  # Teams keeps the last message. The file teams.answers holds one line per try, the last one repeats: the code of the answer and how curl
+  # ends, 0 unless given; 000: no answer. A try without an answer in time takes the whole limit of --max-time.
   "POST https://teams.example.test/workflows/1?sp=%2Ftriggers&sig=secret-part")
-    code=$(cat "$dir/teams.code" 2> /dev/null || echo 200)
-    cat "$body" > "$dir/teams"
-    code_out "$code"
-    # The file teams.cut: the answer breaks off after its code.
-    if [[ -f "$dir/teams.cut" ]]; then exit 18; fi
-    if [[ "$code" = 000 ]]; then
-      if [[ " $* " = *" --show-error "* ]]; then echo "curl: (28) no answer from $url" >&2; fi
-      exit 28
+    n=$(grep -c 'teams.example.test' "$dir/curl-calls")
+    mapfile -t answers < <(cat "$dir/teams.answers" 2> /dev/null || echo 200)
+    read -r code ends <<< "${answers[$((n < ${#answers[@]} ? n : ${#answers[@]})) - 1]}"
+    sent_body > "$dir/teams"
+    if [[ "${ends:-0}" -eq 28 ]]; then move_clock "$max_time"; fi
+    if [[ "$code" != 000 ]]; then
+      # The text of the answer goes where --output says, and without it into the output of curl, before the code.
+      printf 'the text of the answer' > "${output:-/dev/stdout}"
+    elif [[ " $* " = *" --show-error "* ]]; then
+      echo "curl: (${ends:-28}) no answer from $url" >&2
     fi
+    code_out "$code"
+    exit "${ends:-0}"
     ;;
   "GET ${SERVICE:-}/actuator/info") answer_from info '/actuator/info$' ;;
   "GET ${SERVICE:-}/actuator/health/readiness") answer_from readiness '/actuator/health/readiness$' ;;

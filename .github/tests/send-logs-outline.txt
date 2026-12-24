@@ -25,6 +25,7 @@ jobs:
       - name: Take the logs of the run from GitHub
         id: take
         env:
+          COMMIT: ${{ github.event.workflow_run.head_sha }}
           GITHUB_KEY: ${{ secrets.GITHUB_TOKEN }}
           FOLDER: ${{ runner.temp }}/logs
         run: bash .github/scripts/take-logs.sh
