@@ -13,11 +13,14 @@ import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.context.TestPropertySource;
 
 /** The parent of every test that needs the assembled application and a real PostgreSQL. */
 @Tag("integration")
 @SpringBootTest
 @AutoConfigureMockMvc
+// The limits of an upload are named here: a developer may have others in the variables of the computer.
+@TestPropertySource(properties = {"ilp.materials.upload.max-file-size=50MB", "ilp.materials.upload.max-pages=30"})
 @Import({TestMailConfiguration.class, TestLeakedPasswordConfiguration.class})
 public abstract class IntegrationTestBase {
 

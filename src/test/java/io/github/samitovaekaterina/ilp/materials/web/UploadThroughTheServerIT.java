@@ -10,6 +10,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import io.github.samitovaekaterina.ilp.AntiForgery;
 import io.github.samitovaekaterina.ilp.IntegrationTestBase;
 import io.github.samitovaekaterina.ilp.TestUsers;
+import io.github.samitovaekaterina.ilp.materials.StoredTestFiles;
 import io.github.samitovaekaterina.ilp.storage.StorageSettings;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -23,7 +24,6 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.util.Arrays;
 import java.util.List;
-import java.util.stream.Stream;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -36,12 +36,12 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 
 // MockMvc reads no form from the network, so the limits of the server work only here.
-@SpringBootTest(
-        webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
-        properties = "ilp.materials.upload.max-file-size=100KB")
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+@TestPropertySource(properties = "ilp.materials.upload.max-file-size=100KB")
 @ExtendWith(OutputCaptureExtension.class)
 class UploadThroughTheServerIT extends IntegrationTestBase {
 
@@ -73,7 +73,7 @@ class UploadThroughTheServerIT extends IntegrationTestBase {
     void aLearnerIsSignedIn() throws Exception {
         users = new TestUsers(mockMvc, "upload-through-the-server.test");
         session = users.learner("anna").getValue();
-        filesBefore = storedFiles();
+        filesBefore = stored().all();
     }
 
     @AfterEach
@@ -84,9 +84,7 @@ class UploadThroughTheServerIT extends IntegrationTestBase {
                         String.class,
                         users.idOf("anna"));
         users.removeAll();
-        for (String file : files) {
-            Files.delete(Path.of(storage.disk().folder()).resolve(file));
-        }
+        stored().deleteByKeys(files);
     }
 
     @Test
@@ -161,6 +159,19 @@ class UploadThroughTheServerIT extends IntegrationTestBase {
         assertWrittenToTheLog("common.bad-request", output);
     }
 
+    // The level is unknown both times: with a file over the limit the server does not come to the fields.
+    @Test
+    void theSizeOfTheFileIsCheckedBeforeTheFieldsOfTheForm() throws Exception {
+        HttpResponse<String> within = send(form("Unit 5.pdf", "B7", lessonOf(LARGEST)));
+        HttpResponse<String> over = send(form("Unit 5.pdf", "B7", lessonOf(LARGEST + 1)));
+
+        assertThat(within.statusCode()).isEqualTo(400);
+        assertThat(JSON.readTree(within.body()).path("errors"))
+                .isEqualTo(JSON.readTree("[{\"field\": \"level\", \"code\": \"unknown\"}]"));
+        assertRefusedAsTooLarge(over);
+        assertThat(JSON.readTree(over.body()).has("errors")).isFalse();
+    }
+
     @Test
     void aFileSentAsATextIsAnsweredAsAFieldOfAnotherKind() throws Exception {
         ByteArrayOutputStream body = new ByteArrayOutputStream();
@@ -192,17 +203,7 @@ class UploadThroughTheServerIT extends IntegrationTestBase {
 
     private void assertNothingIsKept() throws IOException {
         assertThat(materialsOfAnna()).isZero();
-        assertThat(storedFiles()).isEqualTo(filesBefore);
-    }
-
-    private List<Path> storedFiles() throws IOException {
-        Path stored = Path.of(storage.disk().folder());
-        if (!Files.exists(stored)) {
-            return List.of();
-        }
-        try (Stream<Path> files = Files.walk(stored)) {
-            return files.filter(Files::isRegularFile).sorted().toList();
-        }
+        assertThat(stored().all()).isEqualTo(filesBefore);
     }
 
     // The line is written after the answer has gone, so the test may come first; the wait has an end.
@@ -229,8 +230,12 @@ class UploadThroughTheServerIT extends IntegrationTestBase {
     }
 
     private static byte[] form(String fileName, byte[] content) throws IOException {
+        return form(fileName, "B1", content);
+    }
+
+    private static byte[] form(String fileName, String level, byte[] content) throws IOException {
         ByteArrayOutputStream body = new ByteArrayOutputStream();
-        body.write(field("level", "B1"));
+        body.write(field("level", level));
         body.write(field("studyLanguage", "en"));
         body.write(field("rightsConfirmed", "true"));
         body.write(("--" + BOUNDARY + "\r\nContent-Disposition: form-data; name=\"file\"; filename=\"" + fileName
@@ -262,5 +267,9 @@ class UploadThroughTheServerIT extends IntegrationTestBase {
             }
             return client.send(request.build(), HttpResponse.BodyHandlers.ofString());
         }
+    }
+
+    private StoredTestFiles stored() {
+        return new StoredTestFiles(storage.disk().folder());
     }
 }

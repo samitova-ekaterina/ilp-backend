@@ -27,7 +27,7 @@ The texts of the policy are drafts written for the project. Version 1.0 uses a p
 
 ## Test data
 
-Test data are added by seven migrations, `0026`-`0029`, `0039`, `0040` and `0050`, and by one changeset of migration `0052`, which gives the learner aged 14 to 17 the month from which she is an adult. Their changesets carry the Liquibase context `test`, so they are applied when the database is deployed for review and skipped with `--context-filter="!test"`. Each of these migrations has a rollback that removes exactly what it added.
+Test data are added by seven migrations, `0026`-`0029`, `0039`, `0040` and `0050`, and by one changeset of migration `0052`, which gives the learner aged 14 to 17 the month from which she is an adult. Their changesets carry the Liquibase context `test`, so they are applied when the database is deployed for review and skipped with `--context-filter='!test'`. Each of these migrations has a rollback that removes exactly what it added.
 
 Everything in the test data is invented. No sentence comes from a textbook, the users do not exist and their addresses are in the domain `example.com`, which is reserved for examples. All five users have the password `TestPassword1`, of which the database stores only the Argon2id hash.
 

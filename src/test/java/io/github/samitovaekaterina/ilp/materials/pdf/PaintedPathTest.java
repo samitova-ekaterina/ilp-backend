@@ -1,0 +1,303 @@
+package io.github.samitovaekaterina.ilp.materials.pdf;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import java.awt.geom.Path2D;
+import java.awt.geom.Point2D;
+import java.awt.geom.Rectangle2D;
+import java.util.List;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
+
+// The numbers are halves of a point, and a rounding is one of them: the borders of every rule can be named exactly.
+class PaintedPathTest {
+
+    private static final Rectangle2D EVERYTHING = seen(-10_000_000, -10_000_000, 30_000_000, 30_000_000);
+
+    private final PaintedPath path = new PaintedPath(0.5);
+
+    @ParameterizedTest
+    @CsvSource({
+        // The hole is as large as the whole but for a rounding on each side, so it is the same place drawn twice.
+        "1, 1, 98, 98, 0",
+        "0, 0, 98, 100, 1",
+        // By one more on one side it is a smaller one inside.
+        "2, 0, 98, 100, 1",
+        "0, 2, 100, 98, 1",
+        "3, 0, 97, 100, 1",
+        "0, 3, 100, 97, 1",
+        "0, 0, 97, 100, 1",
+        "0, 0, 100, 97, 1"
+    })
+    void aHoleLeavesTheWholeUnlessTheyAreOnePlace(double x, double y, double width, double height, int filled) {
+        rectangle(0, 0, 100, 100);
+        rectangle(x, y, width, height);
+
+        assertThat(filled(EVERYTHING)).hasSize(filled);
+    }
+
+    @ParameterizedTest
+    @CsvSource({"99, 0, 0", "98, 0, 1", "0, 99, 0", "0, 98, 1", "-99, 0, 0", "-98, 0, 1", "0, -99, 0", "0, -98, 1"})
+    void aPartNoWiderThanARoundingIsNotSeen(double x, double y, int filled) {
+        rectangle(0, 0, 100, 100);
+
+        assertThat(filled(seen(x, y, 100, 100))).hasSize(filled);
+    }
+
+    // Drawn twice in one place, with a gap that both have: they are both told, and neither counts as inside the other.
+    @ParameterizedTest
+    @CsvSource({"0, 0, 100, 100", "1, 0, 99, 100", "0, 1, 100, 99", "0, 0, 99, 100", "0, 0, 100, 99", "-1, -1, 102, 102"
+    })
+    void twoRectanglesInOnePlaceAreBothTold(double x, double y, double width, double height) {
+        rectangle(0, 0, 100, 100);
+        rectangle(x, y, width, height);
+        rectangle(80, 20, -60, 60);
+        rectangle(80, 20, -60, 60);
+
+        assertThat(path.filledRectangles(Path2D.WIND_NON_ZERO, EVERYTHING)).hasSize(2);
+    }
+
+    // The gap of the outer rectangle holds a painted one, which goes over the border of the gap by a rounding.
+    @ParameterizedTest
+    @CsvSource({
+        "49, 60, 30, 30, 2",
+        "60, 49, 30, 30, 2",
+        "121, 60, 30, 30, 2",
+        "60, 121, 30, 30, 2",
+        // By more than a rounding it is no part of the gap, and the gap has paint of its own.
+        "47, 60, 30, 30, 3",
+        "60, 47, 30, 30, 3",
+        "123, 60, 30, 30, 3",
+        "60, 123, 30, 30, 3"
+    })
+    void aRectangleInsideTheGapMayGoOverItsBorderByARounding(
+            double x, double y, double width, double height, int filled) {
+        rectangle(0, 0, 200, 200);
+        rectangle(50, 50, 100, 100);
+        rectangle(x, y, width, height);
+
+        assertThat(filled(EVERYTHING)).hasSize(filled);
+    }
+
+    @Test
+    void aStripNoWiderThanARoundingIsNoPaint() {
+        // The hole is moved by one against the seen part: a strip of one is painted beside it.
+        rectangle(0, 0, 100, 100);
+        rectangle(20, 20, 60, 60);
+
+        assertThat(filled(seen(19, 19, 62, 62))).isEmpty();
+        path.clear();
+        rectangle(0, 0, 100, 100);
+        rectangle(20, 20, 60, 60);
+        assertThat(filled(seen(18, 19, 62, 62))).hasSize(1);
+    }
+
+    @ParameterizedTest
+    @CsvSource({"0", "30", "45", "60"})
+    void aThinTurnedFrameIsFound(double angle) {
+        turnedRectangle(0, 60_000, angle);
+        turnedRectangle(3, 59_994, angle);
+
+        List<List<Point2D>> filled = filled(EVERYTHING);
+
+        assertThat(filled).hasSize(1);
+        assertThat(filled.getFirst().getFirst()).isEqualTo(point(3_000_000, 5_000_000));
+    }
+
+    @Test
+    void thePaintIsLookedForInTheTurnedRectangleAndNotInTheFrameAroundIt() {
+        // The other rectangle lies in the corner of that frame, outside the turned one.
+        turnedRectangle(0, 100, 45);
+        turnedRectangle(0, 100, 45);
+        rectangle(2_999_930, 5_000_000, 20, 20);
+
+        assertThat(filled(EVERYTHING)).hasSize(1);
+    }
+
+    @Test
+    void paintBetweenRoundHolesIsFoundInsideTheBorder() {
+        // Two triangles take the whole border away and leave a slanting strip of paint across the middle.
+        rectangle(0, 0, 160, 160);
+        lines(0, 0, 0, 140, 140, 0);
+        lines(160, 160, 160, 20, 20, 160);
+
+        assertThat(filled(EVERYTHING)).hasSize(1);
+    }
+
+    @Test
+    void aRectangleIsToldWithoutALookWhenTheMeasureIsUsedUpInTheMiddleOfIt() {
+        // Nothing is left of the first one; to see it, 160,000 places would be compared with 1,608 points each.
+        rectangle(0, 0, 4000, 4000);
+        rectangle(0, 0, 4000, 4000);
+        for (int number = 0; number < 400; number++) {
+            rectangle(number * 10, number * 10, 5, 5);
+        }
+
+        assertThat(filled(seen(-1000, -1000, 9000, 9000))).hasSize(402);
+    }
+
+    // Nothing is left of the first two; to see it, each figure would be compared with all the others.
+    @ParameterizedTest
+    @CsvSource({"20000, 30", "5001, 0"})
+    void aRectangleIsToldWithoutALookWhenTheMeasureIsUsedUpByTheOthers(int count, double angle) {
+        for (int number = 0; number < count; number++) {
+            turnedRectangle(number * 4, 2, angle);
+        }
+        turnedRectangle(-100, 50, angle);
+        turnedRectangle(-100, 50, angle);
+
+        assertThat(filled(EVERYTHING)).hasSize(count + 2);
+    }
+
+    @Test
+    void aLineAfterAClosedFigureStartsWhereThatOneBegan() {
+        path.close();
+        assertThat(path.current()).isNull();
+        path.moveTo(10, 10);
+        path.lineTo(20, 10);
+        path.close();
+
+        assertThat(path.current()).isEqualTo(new Point2D.Double(10, 10));
+
+        // A round line, closed, and a rectangle drawn from its corner on.
+        path.curveTo(0, 0, 10, 40, 30, 10);
+        path.close();
+        path.lineTo(110, 10);
+        path.lineTo(110, 110);
+        path.lineTo(10, 110);
+        assertThat(filled(EVERYTHING))
+                .singleElement()
+                .satisfies(corners -> assertThat(corners)
+                        .containsExactly(
+                                new Point2D.Double(10, 10),
+                                new Point2D.Double(110, 10),
+                                new Point2D.Double(110, 110),
+                                new Point2D.Double(10, 110)));
+    }
+
+    @Test
+    void paintInTheMiddleIsFoundByTheGridBesideAFigureOfLeaningLines() {
+        // Takes away everything but a place of 2 by 2, which it goes around through a cut from its own border.
+        rectangle(100, 200, 160, 160);
+        lines(
+                100, 200, 260, 200, 260, 360, 100, 360, 100, 225, 144, 225, 144, 226, 146, 226, 146, 224, 144, 224, 144,
+                225, 100, 225);
+
+        assertThat(filled(EVERYTHING)).hasSize(1);
+    }
+
+    // Nothing is left of the whole, and the paint of a figure inside belongs to it; one that reaches out is not inside.
+    @ParameterizedTest
+    @CsvSource({
+        "50, 50, 60, 50, 60, 70, 50, 70, 0",
+        "170, 50, 60, 50, 60, 70, 50, 70, 1",
+        // The points that bend the curve lie outside, and the curve does not.
+        "50, 50, 170, 50, 60, 70, 50, 70, 0",
+        "50, 50, 60, 50, 170, 70, 50, 70, 0",
+        "50, 50, 60, 170, 70, 60, 50, 60, 0",
+        "100, 50, 20, 50, 20, 70, 100, 70, 0",
+        // Here the bend itself is outside.
+        "150, 50, 200, 50, 200, 70, 150, 70, 1",
+        "10, 50, -60, 50, -60, 70, 10, 70, 1",
+        "50, 50, 60, 50, 60, 70, 50, 170, 1"
+    })
+    void aRoundFigureReachesAsFarAsItsCurve(
+            double x, double y, double x1, double y1, double x2, double y2, double x3, double y3, int filled) {
+        rectangle(0, 0, 160, 160);
+        lines(0, 0, 80, 0, 160, 0, 160, 160, 0, 160);
+        path.moveTo(x / 2, y / 2);
+        path.curveTo(x1 / 2, y1 / 2, x2 / 2, y2 / 2, x3 / 2, y3 / 2);
+
+        assertThat(filled(EVERYTHING)).hasSize(filled);
+    }
+
+    @ParameterizedTest
+    @CsvSource({"120, 0", "170, 1"})
+    void aFigureOfLinesReachesAsFarAsItsFirstPoint(double x, int filled) {
+        rectangle(0, 0, 160, 160);
+        lines(0, 0, 80, 0, 160, 0, 160, 160, 0, 160);
+        lines(x, 50, 50, 50, 50, 70);
+
+        assertThat(filled(EVERYTHING)).hasSize(filled);
+    }
+
+    // All the paint that is left lies in a small place at the middle of one side, too thin for the grid.
+    @ParameterizedTest
+    @ValueSource(ints = {0, 1, 2, 3})
+    void paintAtTheMiddleOfOneSideOfATurnedRectangleIsFound(int side) {
+        turnedRectangle(0, 60_000, 30);
+        double[][] places = {
+            {0, 0}, {29_990, 0}, {29_990, 3}, {30_010, 3}, {30_010, 0}, {60_000, 0}, {60_000, 60_000}, {0, 60_000}
+        };
+        for (int number = 0; number < places.length; number++) {
+            // The same figure turned around the middle, side after side.
+            double x = places[number][0];
+            double y = places[number][1];
+            for (int turn = 0; turn < side; turn++) {
+                double before = x;
+                x = 60_000 - y;
+                y = before;
+            }
+            Point2D point = turned(x, y, 30);
+            if (number == 0) {
+                path.moveTo(point.getX(), point.getY());
+            } else {
+                path.lineTo(point.getX(), point.getY());
+            }
+        }
+
+        assertThat(filled(EVERYTHING)).hasSize(1);
+    }
+
+    @Test
+    void noMoreThanTwoHundredThousandFiguresAreKept() {
+        for (int number = 0; number < 200_000; number++) {
+            path.moveTo(number, 0);
+        }
+
+        assertThatThrownBy(() -> path.moveTo(0, 0)).isInstanceOf(UnreadablePdfException.class);
+        path.clear();
+        path.moveTo(0, 0);
+        assertThat(path.current()).isEqualTo(new Point2D.Double(0, 0));
+    }
+
+    private static Rectangle2D seen(double x, double y, double width, double height) {
+        return new Rectangle2D.Double(x / 2, y / 2, width / 2, height / 2);
+    }
+
+    private List<List<Point2D>> filled(Rectangle2D seen) {
+        return path.filledRectangles(Path2D.WIND_EVEN_ODD, seen);
+    }
+
+    private void rectangle(double x, double y, double width, double height) {
+        path.rectangle(point(x, y), point(x + width, y), point(x + width, y + height), point(x, y + height));
+    }
+
+    // Lies as far from the first corner of the whole along both sides, and is turned around it.
+    private void turnedRectangle(double from, double size, double angle) {
+        double to = from + size;
+        path.rectangle(
+                turned(from, from, angle), turned(to, from, angle), turned(to, to, angle), turned(from, to, angle));
+    }
+
+    private static Point2D turned(double x, double y, double angle) {
+        double sine = Math.sin(Math.toRadians(angle));
+        double cosine = Math.cos(Math.toRadians(angle));
+        return point(3_000_000 + x * cosine - y * sine, 5_000_000 + x * sine + y * cosine);
+    }
+
+    private void lines(double... numbers) {
+        path.moveTo(numbers[0] / 2, numbers[1] / 2);
+        for (int number = 2; number < numbers.length; number += 2) {
+            path.lineTo(numbers[number] / 2, numbers[number + 1] / 2);
+        }
+        path.close();
+    }
+
+    private static Point2D point(double x, double y) {
+        return new Point2D.Double(x / 2, y / 2);
+    }
+}

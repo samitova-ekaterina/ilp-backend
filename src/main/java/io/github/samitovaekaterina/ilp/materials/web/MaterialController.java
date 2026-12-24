@@ -64,7 +64,7 @@ public class MaterialController {
     @Operation(
             summary = "Upload a material",
             description = "Saves a PDF as a material of the signed-in user. Its name is the name of the file without "
-                    + "the path and the extension, cut to 100 characters. The answer comes before the material is "
+                    + "the path and the ending .pdf, cut to 100 characters. The answer comes before the material is "
                     + "parsed. Only teachers may upload for students, only learners for themselves. The first own "
                     + "material in a language opens an own course.")
     public ResponseEntity<MaterialResponse> upload(

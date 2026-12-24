@@ -331,6 +331,15 @@ class PdfBoxReaderDrawingsTest extends PdfReadingTestBase {
         "10 10 90 90 re 10 10 9 9 re 91 10 9 9 re 10 91 9 9 re 91 91 9 9 re f*, 10",
         // Only the middles of the sides are cut out of the whole.
         "10 10 90 90 re 50 10 10 5 re 50 95 10 5 re 10 50 5 10 re 95 50 5 10 re f*, 10",
+        // The corners and the middles of the sides are cut out at once, and then the whole border.
+        "10 10 90 90 re 10 10 9 9 re 91 10 9 9 re 10 91 9 9 re 91 91 9 9 re"
+                + " 50 10 10 5 re 50 95 10 5 re 10 50 5 10 re 95 50 5 10 re f*, 10",
+        "10 10 90 90 re 10 10 90 9 re 10 91 90 9 re 10 19 9 72 re 91 19 9 72 re f*, 10",
+        // The whole is covered with smaller rectangles, and each of them is painted.
+        "10 10 20 10 re 10 10 10 10 re 20 10 10 10 re f, '10 10 20'",
+        // The same with a turned part, a round part and a triangle in the middle.
+        "10 10 90 90 re 55 20 m 90 55 l 55 90 l 20 55 l h f*, 10",
+        "10 10 90 90 re 30 30 m 30 80 80 80 80 30 c h f*, 10",
         // The same place twice leaves nothing by the second rule.
         "10 10 20 20 re 10 10 20 20 re f*, ''",
         // A figure of lines after a rectangle begins at its corner.
@@ -341,6 +350,94 @@ class PdfBoxReaderDrawingsTest extends PdfReadingTestBase {
                         .map(filled -> String.valueOf(Math.round(filled.place().left())))
                         .collect(Collectors.joining(" ")))
                 .isEqualTo(lefts);
+    }
+
+    // Each way draws two squares that touch at a corner.
+    @ParameterizedTest
+    @ValueSource(
+            strings = {
+                "100 100 20 20 re",
+                "100 100 m 120 100 l 120 120 l 100 120 l h",
+                "100 100 m 120 100 l 120 120 l 100 120 l h h",
+                "100 100 m 120 100 l 120 120 l 100 120 l h 100 100 m",
+                "100 100 m 120 100 l 120 120 l 100 120 l 100 100 l h"
+            })
+    void aLineAfterAClosedFigureStartsANewOneFromItsCorner(String first) {
+        PdfPage page = onlyPageOf(orders(first + " 80 100 l 80 80 l 100 80 l h f"));
+
+        assertThat(page.filledRectangles())
+                .extracting(filled -> Math.round(filled.place().left()))
+                .containsExactly(100, 80);
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+        // The seen part lies in what the filling leaves empty, then reaches the paint, then holds a smaller rectangle.
+        "30 30 20 20, f*, 0",
+        "30 30 20 20, f, 2",
+        "30 30 60 60, f*, 1",
+        "15 15 20 20, f*, 1"
+    })
+    void onlyThePaintOnTheSeenPartCounts(String seen, String filling, int told) {
+        String size = seen.startsWith("30 30 60") ? "20 20 60 60" : "20 20 80 80";
+        PdfPage page =
+                onlyPageOf(orders("q " + seen + " re W n 1 1 0 rg 10 10 100 100 re " + size + " re " + filling + " Q"));
+
+        assertThat(page.filledRectangles()).hasSize(told);
+    }
+
+    @Test
+    void aRectangleTurnedByHalfARightAngleIsSeenByItsOwnShapeAndNotByTheFrameAroundIt() {
+        // The seen part is the empty corner of the frame around it.
+        String turned = "0.70710678 0.70710678 -0.70710678 0.70710678 200 200 cm 0 0 100 100 re f";
+
+        assertThat(onlyPageOf(orders("130 201 20 20 re W n " + turned)).filledRectangles())
+                .isEmpty();
+        assertThat(onlyPageOf(orders("190 260 20 20 re W n " + turned)).filledRectangles())
+                .hasSize(1);
+    }
+
+    @ParameterizedTest
+    @ValueSource(floats = {1, 2, 100, 1000})
+    void theUnitOfThePageDoesNotChangeWhatIsSeen(float unit) {
+        String orders = "100 200 80 10 re f 100 250 80 1 re f 100 300 m 180 300 l 180 301 l 100 301 l h f"
+                + " q 80 0 0 10 100 400 cm /Im Do Q q 80 0 0 1 100 450 cm /Im Do Q";
+        Path file = changedPdf(
+                folder,
+                document -> {
+                    document.getPage(0).setMediaBox(new PDRectangle(400 / unit, 600 / unit));
+                    document.getPage(0).setUserUnit(unit);
+                },
+                (document, sheet, content) -> {
+                    sheet.getResources().put(COSName.getPDFName("Im"), TestPdfs.picture(document));
+                    content.transform(Matrix.getScaleInstance(1 / unit, 1 / unit));
+                    orders(orders).on(document, sheet, content);
+                });
+
+        PdfPage page = read(file).pages().getFirst();
+
+        assertThat(page.filledRectangles()).hasSize(3);
+        assertThat(page.images()).hasSize(2);
+        assertPlace(page.filledRectangles().get(1).place(), 100, 349, 80, 1);
+        assertPlace(page.images().get(1), 100, 149, 80, 1);
+    }
+
+    @Test
+    void anEmptyPartIsStillFoundWhenTheMeasureIsUsedUpExactly() {
+        // Every square that is seen costs one look: 2,495 figures and their 9,980 points, in all 24,950,000.
+        StringBuilder squares = new StringBuilder();
+        for (int number = 0; number < 2_000; number++) {
+            squares.append("%d %d 5 5 re ".formatted(number % 50 * 7, number / 50 * 7));
+        }
+        String outside = "900 900 5 5 re ";
+        squares.append(outside.repeat(495));
+        // A figure and its hole: twice 5,000 figures and their 20,000 points.
+        String last = outside.repeat(4_998) + "10 410 100 100 re 20 420 80 80 re f*";
+
+        PdfPage page = onlyPageOf(orders(squares + "f " + last));
+
+        assertThat(page.filledRectangles()).hasSize(2_001);
+        assertPlace(page.filledRectangles().getLast().place(), 10, 90, 100, 100);
     }
 
     @Test
@@ -531,16 +628,10 @@ class PdfBoxReaderDrawingsTest extends PdfReadingTestBase {
         assertThat(read(file).pages().getFirst().links()).isEmpty();
     }
 
+    // How they are joined is checked by LinkAddressTest.
     @ParameterizedTest
     @CsvSource({
-        "https://example.org/books/, unit1.pdf, https://example.org/books/unit1.pdf",
-        "https://example.org/books/, /unit1.pdf?a=b#c, https://example.org/unit1.pdf?a=b#c",
-        "https://example.org/books/, ../unit 1.pdf, https://example.org/unit%201.pdf",
-        "https://example.org/books/, https://other.org/a, https://other.org/a",
-        "https://example.org/books/, mailto:anna@example.org, mailto:anna@example.org",
-        "https://example.org/books/, a%zz, a%zz",
-        "https://example.org/watch?a=b#c, ?v=d, https://example.org/watch?v=d",
-        "https://example.org/my books/, unit1.pdf, https://example.org/my%20books/unit1.pdf",
+        "https://example.org/books/, ../unit1.pdf, https://example.org/unit1.pdf",
         "'https://example.org/\0books/', 'unit\0001.pdf', https://example.org/books/unit1.pdf",
         ", unit1.pdf, unit1.pdf",
         ", https://example.org/a b, https://example.org/a b"

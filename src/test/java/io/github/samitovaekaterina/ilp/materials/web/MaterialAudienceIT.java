@@ -17,6 +17,7 @@ import io.github.samitovaekaterina.ilp.TestLocks;
 import io.github.samitovaekaterina.ilp.TestUsers;
 import io.github.samitovaekaterina.ilp.common.security.Role;
 import io.github.samitovaekaterina.ilp.common.security.SignedInUser;
+import io.github.samitovaekaterina.ilp.materials.StoredTestFiles;
 import io.github.samitovaekaterina.ilp.materials.service.MaterialUpload;
 import io.github.samitovaekaterina.ilp.materials.service.NewMaterial;
 import io.github.samitovaekaterina.ilp.materials.service.UploadedFile;
@@ -31,7 +32,6 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
-import java.util.stream.Stream;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -83,9 +83,7 @@ class MaterialAudienceIT extends IntegrationTestBase {
                                 + " WHERE u.email LIKE '%@material-audience.test'",
                         String.class);
         users.removeAll();
-        for (String file : files) {
-            Files.delete(Path.of(storage.disk().folder()).resolve(file));
-        }
+        stored().deleteByKeys(files);
     }
 
     @Test
@@ -273,7 +271,7 @@ class MaterialAudienceIT extends IntegrationTestBase {
     }
 
     private void assertForbiddenAndNothingIsKept(String user, Cookie session, String audience) throws Exception {
-        List<Path> filesBefore = storedFiles();
+        List<Path> filesBefore = stored().all();
 
         upload(session, audience)
                 .andExpect(status().isForbidden())
@@ -287,17 +285,7 @@ class MaterialAudienceIT extends IntegrationTestBase {
                 .isZero();
         assertThat(coursesOf(user)).isZero();
         assertThat(linksOf(user)).isZero();
-        assertThat(storedFiles()).isEqualTo(filesBefore);
-    }
-
-    private List<Path> storedFiles() throws IOException {
-        Path stored = Path.of(storage.disk().folder());
-        if (!Files.exists(stored)) {
-            return List.of();
-        }
-        try (Stream<Path> files = Files.walk(stored)) {
-            return files.filter(Files::isRegularFile).sorted().toList();
-        }
+        assertThat(stored().all()).isEqualTo(filesBefore);
     }
 
     private Integer coursesOf(String user) {
@@ -322,5 +310,9 @@ class MaterialAudienceIT extends IntegrationTestBase {
             form.param("audience", audience);
         }
         return mockMvc.perform(form.cookie(session).with(AntiForgery.token()));
+    }
+
+    private StoredTestFiles stored() {
+        return new StoredTestFiles(storage.disk().folder());
     }
 }

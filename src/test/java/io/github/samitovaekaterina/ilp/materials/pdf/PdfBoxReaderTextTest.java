@@ -214,6 +214,24 @@ class PdfBoxReaderTextTest extends PdfReadingTestBase {
         "Lato-Italic, false, true",
         "DejaVuSans-Oblique, false, true",
         "Academic, false, false",
+        "Humboldt-Regular, false, false",
+        "Humboldt-Bold, true, false",
+        "ArialBoldMT, true, false",
+        "arialbold, true, false",
+        "arial-bolditalicmt, true, true",
+        "opensans-boldital, true, true",
+        "SourceSans-Boldit, true, true",
+        "alegreya-boldsc, true, false",
+        "helvetica-boldobl, true, true",
+        "ptsans-boldwebfont, true, false",
+        "gill-boldextracond, true, false",
+        "Boldface, true, false",
+        "Italics, false, true",
+        "digital-regular, false, false",
+        "Italica-Regular, false, false",
+        "Italica-Italic, false, true",
+        "Obliques-Regular, false, false",
+        "Obliques-Oblique, false, true",
         "BOLDAB+Lato-Regular, false, false"
     })
     void theWordsOfTheNameOfAFontAreTold(String name, boolean bold, boolean italic) {
@@ -270,6 +288,36 @@ class PdfBoxReaderTextTest extends PdfReadingTestBase {
         });
 
         assertThat(word.text()).isEqualTo("cafe \u0301teria");
+    }
+
+    @Test
+    @Timeout(30)
+    void aNameOfAFontAsLongAsAFileIsLookedAtOnceThoughItsPartIsDrawnManyTimes() {
+        Path file = changedPdf(
+                folder,
+                document -> {
+                    PDFormXObject form = new PDFormXObject(document);
+                    form.setBBox(new PDRectangle(0, 0, 400, 600));
+                    form.setResources(new PDResources());
+                    PDType1Font font = font(FontName.HELVETICA);
+                    font.getCOSObject().setName(COSName.BASE_FONT, "aB".repeat(20_000));
+                    form.getResources().put(COSName.getPDFName("F"), font);
+                    try (OutputStream bytes = form.getStream().createOutputStream()) {
+                        bytes.write("BT /F 12 Tf 50 500 Td (n) Tj ET".getBytes(StandardCharsets.US_ASCII));
+                    }
+                    document.getPage(0).getResources().put(COSName.getPDFName("Form"), form);
+                },
+                orders("/Form Do ".repeat(10_000)));
+
+        assertThat(reader.inspect(file, 30).hasText()).isTrue();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"mt", "bold", "Bold", "italic", "-", "B"})
+    void aNameThatRepeatsItselfDoesNotStopTheReading(String part) {
+        assertThat(onlyWordOf(textInAFont("bold" + part.repeat(50_000) + "q", descriptor -> {}))
+                        .text())
+                .isEqualTo("word");
     }
 
     @Test
@@ -342,6 +390,191 @@ class PdfBoxReaderTextTest extends PdfReadingTestBase {
         assertThat(words).extracting(PdfWord::text).containsExactly("one", "two");
         assertPlace(words.get(0).place(), 88, 550 - 3 * seventh, 12, 3 * seventh);
         assertPlace(words.get(1).place(), 88, 550 - 7 * seventh, 12, 3 * seventh);
+    }
+
+    // The share of a character is no exact number: the end of the last one once went over the last sign.
+    @Test
+    void aTextOfAnyLengthIsSpreadOverAnyNumberOfSigns() {
+        String text = "Write a line about Paris and send it to a friend of yours today.";
+        // One page for each number of signs, one line for each length: a file for each of them would take seconds.
+        Drawing[] pages = new Drawing[20];
+        for (int page = 0; page < pages.length; page++) {
+            int signs = page + 1;
+            pages[page] = (document, sheet, content) -> {
+                for (int length = signs; length <= text.length(); length++) {
+                    content.beginMarkedContent(COSName.getPDFName("Span"), actualText(text.substring(0, length)));
+                    write(
+                            content,
+                            font(FontName.HELVETICA),
+                            6,
+                            Matrix.getTranslateInstance(50, 590 - 9 * length),
+                            "n".repeat(signs));
+                    content.endMarkedContent();
+                }
+            };
+        }
+
+        List<PdfPage> read = read(pdf(folder, pages)).pages();
+
+        for (int signs = 1; signs <= pages.length; signs++) {
+            List<PdfLine> lines = read.get(signs - 1).lines();
+            assertThat(lines).hasSize(text.length() - signs + 1);
+            for (int number = 0; number < lines.size(); number++) {
+                String given = text.substring(0, signs + number);
+                PdfRect last = lines.get(number).words().getLast().place();
+                assertThat(lines.get(number).text()).isEqualTo(given.strip());
+                if (!given.endsWith(" ")) {
+                    assertThat(last.left() + last.width()).isCloseTo(50 + signs * 0.556f * 6, within(CLOSE));
+                }
+            }
+        }
+    }
+
+    // A letter with an accent, one that takes two places in a text and a smile of several signs count as one.
+    @ParameterizedTest
+    @ValueSource(strings = {"\u00E1", "a\u0301", "\uD835\uDC00", "\uD83D\uDC69\u200D\uD83D\uDCBB"})
+    void howACharacterIsWrittenDoesNotMoveTheNextWord(String first) {
+        List<PdfWord> words = onlyPageOf(actualTextOver(first + " B", "n n"))
+                .lines()
+                .getFirst()
+                .words();
+
+        assertThat(words).extracting(PdfWord::text).containsExactly(first, "B");
+        assertPlace(words.get(1).place(), 60.008f, 88, 6.672f, 12);
+    }
+
+    @ParameterizedTest
+    @CsvSource({"Z, A", "Zno, A no"})
+    void aSignWithoutATextDoesNotReachBackToTheWordBeforeIt(String second, String text) {
+        PdfLine line = onlyPageOf((document, sheet, content) -> {
+                    PDType1Font zero = TestPdfs.fontWhereZMeans(document, "\u0000");
+                    write(content, zero, 12, Matrix.getTranslateInstance(50, 500), "A");
+                    write(content, zero, 12, Matrix.getTranslateInstance(200, 500), second);
+                })
+                .lines()
+                .getFirst();
+
+        assertThat(line.text()).isEqualTo(text);
+        assertPlace(line.words().getFirst().place(), 50, 88, 8.004f, 12);
+        // The place of the sign itself stays: something may be painted there.
+        assertThat(line.words().getLast().place().left()).isCloseTo(second.equals("Z") ? 50 : 200, within(CLOSE));
+    }
+
+    // The text goes over a gap at the end of a line, then over two lines, then up and down as an index does.
+    @ParameterizedTest
+    @CsvSource({"94, 500, 94, 88", "50, 480, 50, 108", "70.016, 504, 70.016, 84"})
+    void aWordGivenInsteadOfSignsStandsWhereItsSignsArePainted(float x, float y, float left, float top) {
+        List<PdfWord> words = onlyPageOf((document, sheet, content) -> {
+                    content.beginMarkedContent(COSName.getPDFName("Span"), actualText("abc def"));
+                    // Seven signs for seven characters: the space has a sign of its own.
+                    write(content, font(FontName.HELVETICA), 12, Matrix.getTranslateInstance(50, 500), "nnn ");
+                    write(content, font(FontName.HELVETICA), 12, Matrix.getTranslateInstance(x, y), "nnn");
+                    content.endMarkedContent();
+                })
+                .lines()
+                .getFirst()
+                .words();
+
+        assertThat(words).extracting(PdfWord::text).containsExactly("abc", "def");
+        assertPlace(words.get(0).place(), 50, 88, 20.016f, 12);
+        assertPlace(words.get(1).place(), left, top, 20.016f, 12);
+    }
+
+    @Test
+    void aWordGivenInsteadOfSignsOfTwoLinesIsToldWhereItBegins() {
+        PdfWord word = onlyWordOf((document, sheet, content) -> {
+            content.beginMarkedContent(COSName.getPDFName("Span"), actualText("example"));
+            write(content, font(FontName.HELVETICA), 12, Matrix.getTranslateInstance(350, 500), "exam");
+            write(content, font(FontName.HELVETICA), 12, Matrix.getTranslateInstance(50, 480), "ple");
+            content.endMarkedContent();
+        });
+
+        assertThat(word.text()).isEqualTo("example");
+        assertThat(word.place().left()).isCloseTo(350, within(CLOSE));
+        assertThat(word.place().top()).isCloseTo(88, within(CLOSE));
+        assertThat(word.place().height()).isCloseTo(12, within(CLOSE));
+    }
+
+    // By half the size of the letters the second part is on another line, unless it goes on as an index does.
+    @ParameterizedTest
+    @CsvSource({
+        "1, 0, 51.5, 494, 50, 88, 26.688, 12",
+        "1, 0, 51.5, 506, 50, 88, 26.688, 12",
+        "1, 0, 51.75, 494, 50, 88, 26.688, 18",
+        "1, 0, 51.5, 494.5, 50, 88, 26.688, 17.5",
+        "1, 0, 80, 506, 50, 82, 50.016, 18",
+        "1, 0, 80, 494.5, 50, 88, 50.016, 17.5",
+        "1, 0, 80, 505.5, 50, 82.5, 50.016, 17.5",
+        "0, 1, 56, 501.5, 38, 73.312, 12, 26.688",
+        "0, 1, 56, 530, 38, 49.984, 18, 50.016",
+        "0.70710678, 0.70710678, 78.284271, 528.284271, 41.515, 49.078, 50.923, 50.923",
+        "0.70710678, 0.70710678, 34, 484, 25.515, 72.643, 43.357, 43.357",
+        "0, 1, 55.5, 530, 38, 49.984, 17.5, 50.016"
+    })
+    void howFarASignMayStandFromTheLineOfItsWord(
+            float cosine, float sine, float x, float y, float left, float top, float width, float height) {
+        PdfWord word = onlyWordOf((document, sheet, content) -> {
+            content.beginMarkedContent(COSName.getPDFName("Span"), actualText("example"));
+            write(content, font(FontName.HELVETICA), 12, new Matrix(cosine, sine, -sine, cosine, 50, 500), "nnnn");
+            write(content, font(FontName.HELVETICA), 12, new Matrix(cosine, sine, -sine, cosine, x, y), "nnn");
+            content.endMarkedContent();
+        });
+
+        assertPlace(word.place(), left, top, width, height);
+    }
+
+    @Test
+    void theTextOfOneSignOfAFontIsMeasuredToo() {
+        Path most = pdf(folder, signsOfTwoHundredLetters(500));
+        Path tooMany = pdf(folder, signsOfTwoHundredLetters(501));
+
+        assertThat(reader.inspect(most, 30).hasText()).isTrue();
+        assertRefused(tooMany, UnreadablePdfException.class);
+    }
+
+    private static Drawing signsOfTwoHundredLetters(int count) {
+        return (document, sheet, content) -> write(
+                content,
+                TestPdfs.fontWhereZMeans(document, "a".repeat(200)),
+                12,
+                Matrix.getTranslateInstance(50, 500),
+                "Z".repeat(count));
+    }
+
+    @Test
+    void signsHiddenByAnEmptyTextBelongToNoWord() {
+        PdfWord word = onlyWordOf((document, sheet, content) -> {
+            write(content, font(FontName.HELVETICA), 12, Matrix.getTranslateInstance(50, 500), "A");
+            content.beginMarkedContent(COSName.getPDFName("Span"), actualText(""));
+            write(content, font(FontName.HELVETICA), 12, Matrix.getTranslateInstance(200, 500), "hidden");
+            content.endMarkedContent();
+        });
+
+        assertThat(word.text()).isEqualTo("A");
+        assertPlace(word.place(), 50, 88, 8.004f, 12);
+    }
+
+    @Test
+    void twoTextsGivenInsteadOfSignsKeepTheirOwnSigns() {
+        List<PdfWord> words = onlyPageOf((document, sheet, content) -> {
+                    float left = 50;
+                    for (String text : List.of("one", "two")) {
+                        content.beginMarkedContent(COSName.getPDFName("Span"), actualText(text));
+                        write(content, font(FontName.HELVETICA), 12, Matrix.getTranslateInstance(left, 500), "nnn");
+                        content.endMarkedContent();
+                        left += 100;
+                    }
+                    // More ends than beginnings, and a part without such a text.
+                    orders("EMC EMC /Em BMC").on(document, sheet, content);
+                    write(content, font(FontName.HELVETICA), 12, Matrix.getTranslateInstance(250, 500), "after");
+                })
+                .lines()
+                .getFirst()
+                .words();
+
+        assertThat(words).extracting(PdfWord::text).containsExactly("one", "two", "after");
+        assertPlace(words.get(0).place(), 50, 88, 20.016f, 12);
+        assertPlace(words.get(1).place(), 150, 88, 20.016f, 12);
     }
 
     private static Drawing actualTextOver(String text, String signs) {

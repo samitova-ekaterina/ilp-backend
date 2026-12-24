@@ -13,6 +13,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import io.github.samitovaekaterina.ilp.materials.StoredTestFiles;
 import io.github.samitovaekaterina.ilp.storage.StorageSettings;
 import jakarta.servlet.http.Cookie;
 import java.io.IOException;
@@ -33,15 +34,12 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.mock.web.MockMultipartFile;
-import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.MockMultipartHttpServletRequestBuilder;
 
 // A file over the limit is refused by a started server only: UploadThroughTheServerIT looks at that line.
 @ExtendWith(OutputCaptureExtension.class)
-// The limit is named here: a developer may have another one in the variables of the computer.
-@TestPropertySource(properties = "ilp.materials.upload.max-pages=30")
 class MaterialEventsInTheLogIT extends IntegrationTestBase {
 
     private static final String MATERIALS = "/api/v1/materials";
@@ -70,9 +68,7 @@ class MaterialEventsInTheLogIT extends IntegrationTestBase {
     void removeTheUsersWithTheirMaterialsAndFiles() throws IOException {
         List<String> files = keysOfTheFiles();
         users.removeAll();
-        for (String file : files) {
-            Files.delete(Path.of(storage.disk().folder()).resolve(file));
-        }
+        stored().deleteByKeys(files);
     }
 
     @Test
@@ -182,5 +178,9 @@ class MaterialEventsInTheLogIT extends IntegrationTestBase {
                         "SELECT m.file_location FROM core.material m JOIN core.app_user u ON u.id = m.owner_user_id"
                                 + " WHERE u.email LIKE '%@material-events-in-the-log.test'",
                         String.class);
+    }
+
+    private StoredTestFiles stored() {
+        return new StoredTestFiles(storage.disk().folder());
     }
 }

@@ -1,7 +1,6 @@
 package io.github.samitovaekaterina.ilp.materials.pdf;
 
 import java.awt.geom.GeneralPath;
-import java.awt.geom.Path2D;
 import java.awt.geom.Point2D;
 import java.awt.geom.Rectangle2D;
 import java.io.ByteArrayInputStream;
@@ -11,14 +10,12 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.io.UncheckedIOException;
 import java.io.Writer;
-import java.net.URI;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.text.Normalizer;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
-import java.util.DoubleSummaryStatistics;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -60,7 +57,6 @@ import org.apache.pdfbox.text.TextPosition;
 import org.apache.pdfbox.util.Matrix;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
-import org.springframework.web.util.UriUtils;
 
 /** Reads PDF files with the library PDFBox and is the only class that knows it. */
 @Component
@@ -70,25 +66,28 @@ public class PdfBoxReader implements PdfReader {
     // A space before an accent belongs to the accent: some files name an accent of its own this way.
     private static final Pattern BETWEEN_WORDS = Pattern.compile("[\\p{IsWhite_Space}\\p{Cc}]+(?!\\p{M})");
 
+    private static final Pattern ONE_CHARACTER = Pattern.compile("\\X");
+
     private static final Pattern INVISIBLE = Pattern.compile("[\\p{IsWhite_Space}\\p{Cf}\\p{Cc}]*");
 
     // One sign for two or three letters, such as "fi"; other signs keep the form the file gives them.
     private static final Pattern LIGATURE = Pattern.compile("[\\uFB00-\\uFB06]");
 
-    private static final Pattern WITH_A_SCHEME = Pattern.compile("[A-Za-z][A-Za-z0-9+.-]*:");
-
-    private static final Pattern QUERY = Pattern.compile("[?#].*", Pattern.DOTALL);
-
-    private static final Pattern FORBIDDEN_IN_AN_ADDRESS =
-            Pattern.compile("[^A-Za-z0-9\\-._~:/?#\\[\\]@!$&'()*+,;=%]+");
-
     private static final Pattern MARK_OF_A_PART_OF_THE_FONT = Pattern.compile("^[A-Z]{6}\\+");
 
-    private static final Pattern BOLD_NAME = Pattern.compile("(?i)bold");
+    // The standard allows 127; the rest of a longer name is not looked at.
+    private static final int LONGEST_NAME_OF_A_FONT = 200;
+
+    // What may stand after a weight in one word of a name.
+    private static final String REST_OF_A_WORD =
+            "(?:italics|italic|ital|oblique|obl|condensed|cond|extended|extra|ext|narrow|face|webfont|mt|ps|lt|std|sc|it)*";
+
+    // At the end of a word: "arialbold" and "semibold" are such words, "Humboldt" is not.
+    private static final Pattern BOLD_WORD = Pattern.compile("(?i).*bold" + REST_OF_A_WORD);
 
     // Weights that are whole words of the name, whatever their case: "Academic" and "Blackadder" are not such names.
     private static final Pattern HEAVY_WORD =
-            Pattern.compile("(?i)(?:extra|ultra|semi)?(?:black|heavy|demi)(?:italic|oblique|cond|condensed)?");
+            Pattern.compile("(?i)(?:extra|ultra|semi)?(?:black|heavy|demi)" + REST_OF_A_WORD);
 
     // Lighter than the usual weight, though the name holds a word of a heavy one.
     private static final Pattern LIGHT_NAME = Pattern.compile("(?i)demi[ -]?light");
@@ -97,7 +96,13 @@ public class PdfBoxReader implements PdfReader {
     private static final Pattern BETWEEN_WORDS_OF_A_NAME =
             Pattern.compile("[^\\p{L}]+|(?<=\\p{Ll})(?=\\p{Lu})|(?<=\\p{Lu})(?=\\p{Lu}\\p{Ll})");
 
-    private static final Pattern ITALIC_NAME = Pattern.compile("(?i)italic|oblique");
+    private static final Pattern ITALIC_WORD =
+            Pattern.compile("(?i).*(?:italics?|oblique|bold(?:it|ital|obl))" + REST_OF_A_WORD);
+
+    private static final double HALF_A_LINE = 0.5;
+
+    // In sizes of a letter: narrower than any letter, so an index after a letter stands farther.
+    private static final double START_OF_A_WORD = 0.125;
 
     private static final float BOLD_WEIGHT = 600;
 
@@ -106,8 +111,6 @@ public class PdfBoxReader implements PdfReader {
 
     // One sixty-fourth of a point: programs round the corners of a rectangle in different ways.
     private static final double SAME_POINT = 0.015625;
-
-    private static final int CORNERS = 4;
 
     // A page of a textbook has thousands of them; a file made to hang the server repeats itself without end.
     private static final int MOST_ORDERS_OF_A_PAGE = 1_000_000;
@@ -118,14 +121,8 @@ public class PdfBoxReader implements PdfReader {
     // A page in the smallest print has a tenth of them; one order may write millions and fill the memory.
     private static final int MOST_LETTERS_OF_A_PAGE = 100_000;
 
-    // Beyond them a gap is told as a filled rectangle: a page of a textbook needs a thousandth of them.
-    private static final long MOST_POINTS_IN_SEARCH_OF_GAPS = 25_000_000;
-
     // A program puts a few tens of them into each other; what is cut deeper is told as if it were seen.
     private static final int MOST_STATES_THAT_CUT = 1_000;
-
-    // The figures of one path with the rectangles told already: each takes a place in the memory.
-    private static final int MOST_FIGURES_AT_ONCE = 200_000;
 
     // A page full of links has a tenth of them; one long address may be named by a thousand links.
     private static final int MOST_CHARACTERS_OF_ADDRESSES = 1_000_000;
@@ -161,7 +158,8 @@ public class PdfBoxReader implements PdfReader {
             // A file with more pages is refused for their number: what stands on them is not even looked at.
             boolean isSearched = pages.size() <= mostPages;
             for (int number = 1; isSearched && number <= pages.size() && !hasText; number++) {
-                hasText = !linesOf(document, pages.get(number - 1), number).isEmpty();
+                hasText = !linesOf(document, pages.get(number - 1), number, () -> true)
+                        .isEmpty();
             }
             return new PdfInspection(pages.size(), hasText);
         });
@@ -172,13 +170,17 @@ public class PdfBoxReader implements PdfReader {
         return withDocument(file, (document, pages) -> {
             List<PdfPage> read = new ArrayList<>();
             for (int number = 1; number <= pages.size(); number++) {
-                read.add(pageOf(document, pages.get(number - 1), number));
-                if (!timeIsLeft.getAsBoolean()) {
-                    throw new ReadingTimeExceededException();
-                }
+                read.add(pageOf(document, pages.get(number - 1), number, timeIsLeft));
+                requireTime(timeIsLeft);
             }
             return new PdfDocument(read);
         });
+    }
+
+    private static void requireTime(BooleanSupplier timeIsLeft) {
+        if (!timeIsLeft.getAsBoolean()) {
+            throw new ReadingTimeExceededException();
+        }
     }
 
     private <T> T withDocument(Path file, Reading<T> reading) {
@@ -235,11 +237,12 @@ public class PdfBoxReader implements PdfReader {
         }
     }
 
-    private static PdfPage pageOf(PDDocument document, PDPage page, int number) throws IOException {
+    private static PdfPage pageOf(PDDocument document, PDPage page, int number, BooleanSupplier timeIsLeft)
+            throws IOException {
         // First of all: the reading of the text refuses a page without an end.
-        List<PdfLine> lines = linesOf(document, page, number);
+        List<PdfLine> lines = linesOf(document, page, number, timeIsLeft);
         PageFrame frame = new PageFrame(page);
-        PageDrawings drawings = new PageDrawings(page, frame);
+        PageDrawings drawings = new PageDrawings(page, frame, new PageWork(timeIsLeft));
         drawings.processPage(page);
         return new PdfPage(
                 number,
@@ -247,12 +250,13 @@ public class PdfBoxReader implements PdfReader {
                 frame.height(),
                 lines,
                 drawings.images,
-                linksOf(document, page, frame),
+                linksOf(document, page, frame, drawings.work),
                 drawings.filledRectangles);
     }
 
-    private static List<PdfLine> linesOf(PDDocument document, PDPage page, int number) throws IOException {
-        PageText text = new PageText(new PageFrame(page));
+    private static List<PdfLine> linesOf(PDDocument document, PDPage page, int number, BooleanSupplier timeIsLeft)
+            throws IOException {
+        PageText text = new PageText(new PageFrame(page), new PageWork(timeIsLeft));
         for (COSStream part : contentsOf(page)) {
             text.work.unpack(part);
         }
@@ -278,10 +282,10 @@ public class PdfBoxReader implements PdfReader {
         return parts;
     }
 
-    private static List<PdfLink> linksOf(PDDocument document, PDPage page, PageFrame frame) throws IOException {
+    private static List<PdfLink> linksOf(PDDocument document, PDPage page, PageFrame frame, PageWork work)
+            throws IOException {
         PDURIDictionary common = document.getDocumentCatalog().getURI();
         String base = common == null || common.getBase() == null ? "" : withoutZeroCharacters(common.getBase());
-        PageWork work = new PageWork();
         List<PdfLink> links = new ArrayList<>();
         for (PDAnnotation annotation : page.getAnnotations()) {
             PDRectangle place = annotation.getRectangle();
@@ -291,7 +295,7 @@ public class PdfBoxReader implements PdfReader {
                     && action.getURI() != null) {
                 String named = withoutZeroCharacters(action.getURI());
                 work.address(base.length() + named.length());
-                String address = wholeAddress(base, named);
+                String address = LinkAddress.joined(base, named);
                 if (isVisible(address)) {
                     links.add(new PdfLink(
                             address,
@@ -304,33 +308,6 @@ public class PdfBoxReader implements PdfReader {
             }
         }
         return links;
-    }
-
-    // A file may name the common beginning of its addresses once; an address with a scheme of its own is whole already.
-    private static String wholeAddress(String base, String address) {
-        if (base.isEmpty()
-                || !isVisible(address)
-                || WITH_A_SCHEME.matcher(address).lookingAt()) {
-            return address;
-        }
-        if (address.startsWith("?")) {
-            // The library of Java would leave out the last part of the beginning here, against the rule of addresses.
-            return withoutForbiddenCharacters(QUERY.matcher(base).replaceFirst("") + address);
-        }
-        try {
-            return URI.create(withoutForbiddenCharacters(base))
-                    .resolve(withoutForbiddenCharacters(address))
-                    .toString();
-        } catch (IllegalArgumentException e) {
-            return address;
-        }
-    }
-
-    // A space or a letter of another alphabet written as it is: an address has codes for them.
-    private static String withoutForbiddenCharacters(String address) {
-        return FORBIDDEN_IN_AN_ADDRESS
-                .matcher(address)
-                .replaceAll(found -> UriUtils.encode(found.group(), StandardCharsets.UTF_8));
     }
 
     // The database accepts this character neither in a text nor in JSON.
@@ -443,6 +420,12 @@ public class PdfBoxReader implements PdfReader {
 
         private long addresses;
 
+        private final BooleanSupplier timeIsLeft;
+
+        PageWork(BooleanSupplier timeIsLeft) {
+            this.timeIsLeft = timeIsLeft;
+        }
+
         void unpack(COSStream part) throws IOException {
             Long size = sizes.get(part);
             if (size == null) {
@@ -455,6 +438,8 @@ public class PdfBoxReader implements PdfReader {
 
         void order() {
             requireWithin(++orders, MOST_ORDERS_OF_A_PAGE);
+            // Asked here too: one order may take long, as a colour that is counted by a program of the file.
+            requireTime(timeIsLeft);
         }
 
         void letter(String text) {
@@ -567,13 +552,20 @@ public class PdfBoxReader implements PdfReader {
 
         private final List<Piece> pieces = new ArrayList<>();
 
-        // Looked at once for a font: a name may be as long as the whole file.
-        private final Map<PDFont, NamedStyle> styles = new IdentityHashMap<>();
+        // The signs painted under the text the file gives instead of them; null when there is no such text now.
+        private List<TextPosition> replaced;
 
-        private final PageWork work = new PageWork();
+        private final Map<TextPosition, List<TextPosition>> replacedWith = new IdentityHashMap<>();
 
-        PageText(PageFrame frame) {
+        // Looked at once for a font: a name may be as long as the whole file. By what the file says of the font: the
+        // library makes the font itself anew each time a part with it is drawn.
+        private final Map<COSDictionary, NamedStyle> styles = new IdentityHashMap<>();
+
+        private final PageWork work;
+
+        PageText(PageFrame frame, PageWork work) {
             this.frame = frame;
+            this.work = work;
             setSortByPosition(true);
             // Lines go down the whole page, also when the file names an order of its own for its columns.
             setShouldSeparateByBeads(false);
@@ -608,56 +600,92 @@ public class PdfBoxReader implements PdfReader {
             if (text != null) {
                 work.textInsteadOfSigns(text);
             }
+            // The library forgets such a text at the beginning of the next part and at the end of its own.
+            replaced = text == null ? null : new ArrayList<>();
             super.beginMarkedContentSequence(kind, properties);
+        }
+
+        @Override
+        public void endMarkedContentSequence() {
+            replaced = null;
+            super.endMarkedContentSequence();
         }
 
         @Override
         protected void processTextPosition(TextPosition letter) {
             work.letter(letter.getUnicode());
             fonts.put(letter, fontOf(letter));
+            if (replaced != null) {
+                replaced.add(letter);
+                replacedWith.put(letter, replaced);
+            }
             super.processTextPosition(letter);
         }
 
-        // A text the file gives instead of its signs comes whole with the first of them, and the others bring none,
-        // also when the library sees a gap between them. So the words are made when the whole line is there.
+        // A text the file gives instead of its signs comes whole with the first of them, and the others bring none.
         @Override
         protected void writeString(String text, List<TextPosition> letters) {
-            for (int number = 0; number < letters.size(); number++) {
-                TextPosition letter = letters.get(number);
-                String written = withoutZeroCharacters(letter.getUnicode());
-                if (written.isEmpty() && !pieces.isEmpty()) {
-                    pieces.getLast().signs().add(letter);
-                } else {
-                    pieces.add(new Piece(written, number == 0, new ArrayList<>(List.of(letter))));
+            boolean startsAWord = true;
+            for (TextPosition letter : letters) {
+                List<TextPosition> signs = replacedWith.getOrDefault(letter, List.of(letter));
+                if (letter.getUnicode().isEmpty() && replacedWith.containsKey(letter)) {
+                    continue;
                 }
+                pieces.add(new Piece(withoutZeroCharacters(letter.getUnicode()), startsAWord, signs));
+                startsAWord = false;
             }
         }
 
         private void addWordsOf(Piece piece, List<Sign> word) {
+            int[] characters = charactersBefore(piece.text());
             Matcher space = BETWEEN_WORDS.matcher(piece.text());
             int start = 0;
             while (space.find()) {
-                addPart(word, piece, start, space.start());
+                addPart(word, piece, characters, start, space.start());
                 endWord(word);
                 start = space.end();
             }
-            addPart(word, piece, start, piece.text().length());
+            addPart(word, piece, characters, start, piece.text().length());
+        }
+
+        // As a user counts them: a letter with its accent is one, however many places it takes in the text.
+        private static int[] charactersBefore(String text) {
+            int[] before = new int[text.length() + 1];
+            Matcher character = ONE_CHARACTER.matcher(text);
+            int count = 0;
+            while (character.find()) {
+                Arrays.fill(before, character.start() + 1, character.end() + 1, ++count);
+            }
+            return before;
         }
 
         // The characters are spread over the signs evenly: which sign stands for which of them the file does not say.
-        private void addPart(List<Sign> word, Piece piece, int start, int end) {
+        private void addPart(List<Sign> word, Piece piece, int[] characters, int start, int end) {
             List<TextPosition> signs = piece.signs();
-            double signsOfACharacter =
-                    (double) signs.size() / Math.max(1, piece.text().length());
-            double from = start * signsOfACharacter;
-            double to = piece.text().isEmpty() ? signs.size() : end * signsOfACharacter;
             String left = piece.text().substring(start, end);
+            int all = characters[characters.length - 1];
+            // Multiplied first: the end of the last character is then exactly the end of the last sign.
+            double from = all > 0 ? (double) characters[start] * signs.size() / all : 0;
+            double to = all > 0 ? (double) characters[end] * signs.size() / all : signs.size();
             for (int number = (int) from; number < to; number++) {
                 TextPosition letter = signs.get(number);
+                // A text may stand instead of signs of two lines: a word is told where it begins.
+                if (!isOnTheLineOf(signs.get((int) from), letter)) {
+                    break;
+                }
                 PdfRect place = placeOf(letter, Math.max(0, from - number), Math.min(1, to - number));
                 word.add(new Sign(left, place, fonts.get(letter)));
                 left = "";
             }
+        }
+
+        // The next line goes back to its beginning, and an index raised over the line goes on.
+        private static boolean isOnTheLineOf(TextPosition first, TextPosition letter) {
+            Matrix start = first.getTextMatrix();
+            double x = letter.getTextMatrix().getTranslateX() - start.getTranslateX();
+            double y = letter.getTextMatrix().getTranslateY() - start.getTranslateY();
+            Baseline line = new Baseline(start);
+            return line.above(x, y) < HALF_A_LINE || line.along(x, y) > START_OF_A_WORD;
         }
 
         @Override
@@ -727,7 +755,7 @@ public class PdfBoxReader implements PdfReader {
         private PdfFont fontOf(TextPosition letter) {
             PDFont font = letter.getFont();
             PDFontDescriptor told = font.getFontDescriptor();
-            NamedStyle named = styles.computeIfAbsent(font, NamedStyle::of);
+            NamedStyle named = styles.computeIfAbsent(font.getCOSObject(), said -> NamedStyle.of(font));
             RenderingMode mode = getGraphicsState().getTextState().getRenderingMode();
             Baseline baseline = new Baseline(letter.getTextMatrix());
             boolean bold = named.bold()
@@ -747,16 +775,18 @@ public class PdfBoxReader implements PdfReader {
     private record NamedStyle(boolean bold, boolean italic) {
 
         static NamedStyle of(PDFont font) {
-            String name = font.getName() == null
-                    ? ""
-                    : MARK_OF_A_PART_OF_THE_FONT.matcher(font.getName()).replaceFirst("");
+            String told = font.getName() == null ? "" : font.getName();
+            String name = MARK_OF_A_PART_OF_THE_FONT
+                    .matcher(told.substring(0, Math.min(told.length(), LONGEST_NAME_OF_A_FONT)))
+                    .replaceFirst("");
+            List<String> words = BETWEEN_WORDS_OF_A_NAME.splitAsStream(name).toList();
             boolean heavy = !LIGHT_NAME.matcher(name).find()
-                    && BETWEEN_WORDS_OF_A_NAME
-                            .splitAsStream(name)
-                            .anyMatch(word -> HEAVY_WORD.matcher(word).matches());
+                    && words.stream().anyMatch(word -> HEAVY_WORD.matcher(word).matches());
             return new NamedStyle(
-                    heavy || BOLD_NAME.matcher(name).find(),
-                    ITALIC_NAME.matcher(name).find());
+                    heavy
+                            || words.stream()
+                                    .anyMatch(word -> BOLD_WORD.matcher(word).matches()),
+                    words.stream().anyMatch(word -> ITALIC_WORD.matcher(word).matches()));
         }
     }
 
@@ -777,6 +807,11 @@ public class PdfBoxReader implements PdfReader {
         // How many times the direction of the line fits into the way; a letter raised over its line ends lower.
         double along(double x, double y) {
             return length() == 0 ? 0 : (x * alongX + y * alongY) / (length() * length());
+        }
+
+        // How far the way leads from the line, up or down, in sizes of a letter.
+        double above(double x, double y) {
+            return size() == 0 ? 0 : Math.abs(x * upX() + y * upY()) / (size() * size());
         }
 
         double upX() {
@@ -800,61 +835,6 @@ public class PdfBoxReader implements PdfReader {
         }
     }
 
-    /** One figure of a path: its points in the order they are drawn. */
-    private static final class Figure {
-
-        private final List<Point2D> points = new ArrayList<>();
-
-        // Drawn with the order for a rectangle: it stays one also when it is turned.
-        private final boolean namedARectangle;
-
-        private boolean straight = true;
-
-        Figure(boolean namedARectangle, Point2D... points) {
-            this.namedARectangle = namedARectangle;
-            this.points.addAll(List.of(points));
-        }
-
-        /** Gives the four corners when the figure is a rectangle, and otherwise nothing. */
-        List<Point2D> cornersOfARectangle() {
-            List<Point2D> corners = new ArrayList<>();
-            for (Point2D point : points) {
-                if (corners.isEmpty() || corners.getLast().distance(point) > SAME_POINT) {
-                    corners.add(point);
-                }
-            }
-            if (corners.size() == CORNERS + 1 && corners.getFirst().distance(corners.getLast()) <= SAME_POINT) {
-                corners.removeLast();
-            }
-            boolean isRectangle = straight
-                    && corners.size() == CORNERS
-                    && (namedARectangle || goesAcrossFirst(corners) || goesUpFirst(corners));
-            return isRectangle ? corners : List.of();
-        }
-
-        private static boolean goesAcrossFirst(List<Point2D> corners) {
-            return isAcross(corners.get(0), corners.get(1))
-                    && isUp(corners.get(1), corners.get(2))
-                    && isAcross(corners.get(2), corners.get(3))
-                    && isUp(corners.get(3), corners.get(0));
-        }
-
-        private static boolean goesUpFirst(List<Point2D> corners) {
-            return isUp(corners.get(0), corners.get(1))
-                    && isAcross(corners.get(1), corners.get(2))
-                    && isUp(corners.get(2), corners.get(3))
-                    && isAcross(corners.get(3), corners.get(0));
-        }
-
-        private static boolean isAcross(Point2D from, Point2D to) {
-            return Math.abs(from.getY() - to.getY()) <= SAME_POINT;
-        }
-
-        private static boolean isUp(Point2D from, Point2D to) {
-            return Math.abs(from.getX() - to.getX()) <= SAME_POINT;
-        }
-    }
-
     /** Finds the pictures and the filled rectangles of one page that are seen on it. */
     private static final class PageDrawings extends PDFGraphicsStreamEngine {
 
@@ -864,17 +844,27 @@ public class PdfBoxReader implements PdfReader {
 
         private final List<PdfFilledRectangle> filledRectangles = new ArrayList<>();
 
-        private final Path2D.Double path = new Path2D.Double();
+        private final PaintedPath path;
 
-        private final List<Figure> figures = new ArrayList<>();
+        // One sixty-fourth of a point in the units of the page.
+        private final double near;
+
+        private final PageWork work;
 
         private boolean cutsOff;
 
-        private long pointsLeftToCompare = MOST_POINTS_IN_SEARCH_OF_GAPS;
-
-        PageDrawings(PDPage page, PageFrame frame) {
+        PageDrawings(PDPage page, PageFrame frame, PageWork work) {
             super(page);
             this.frame = frame;
+            this.work = work;
+            this.near = SAME_POINT / frame.points(1);
+            this.path = new PaintedPath(near);
+        }
+
+        @Override
+        protected void processOperator(Operator order, List<COSBase> operands) throws IOException {
+            work.order();
+            super.processOperator(order, operands);
         }
 
         @Override
@@ -900,76 +890,51 @@ public class PdfBoxReader implements PdfReader {
                     place.transformPoint(1, 0),
                     place.transformPoint(1, 1),
                     place.transformPoint(0, 1));
-            if (isOpaque() && isOnTheSeenPart(corners)) {
+            if (isOpaque() && PaintedPath.meet(boundsOf(corners), seen(), near)) {
                 images.add(placeOf(corners));
             }
         }
 
         @Override
         public void appendRectangle(Point2D p0, Point2D p1, Point2D p2, Point2D p3) {
-            add(new Figure(true, p0, p1, p2, p3));
-            path.moveTo(p0.getX(), p0.getY());
-            path.lineTo(p1.getX(), p1.getY());
-            path.lineTo(p2.getX(), p2.getY());
-            path.lineTo(p3.getX(), p3.getY());
-            path.closePath();
+            path.rectangle(p0, p1, p2, p3);
         }
 
         @Override
         public void moveTo(float x, float y) {
-            add(new Figure(false, new Point2D.Double(x, y)));
             path.moveTo(x, y);
         }
 
         @Override
         public void lineTo(float x, float y) {
-            continuedFigure().points.add(new Point2D.Double(x, y));
             path.lineTo(x, y);
         }
 
         @Override
         public void curveTo(float x1, float y1, float x2, float y2, float x3, float y3) {
-            Figure figure = continuedFigure();
-            figure.straight = false;
-            figure.points.add(new Point2D.Double(x3, y3));
             path.curveTo(x1, y1, x2, y2, x3, y3);
-        }
-
-        private void add(Figure figure) {
-            figures.add(figure);
-            // A figure that is not told is forgotten with its path: a map may have any number of them.
-            PageWork.requireWithin(figures.size() + filledRectangles.size(), MOST_FIGURES_AT_ONCE);
-        }
-
-        // A line after a whole rectangle starts a new figure from the corner where the rectangle began.
-        private Figure continuedFigure() {
-            if (figures.getLast().namedARectangle) {
-                add(new Figure(false, path.getCurrentPoint()));
-            }
-            return figures.getLast();
         }
 
         @Override
         public Point2D getCurrentPoint() {
-            return path.getCurrentPoint();
+            return path.current();
         }
 
         @Override
         public void closePath() {
-            // The filling closes every figure itself.
+            path.close();
         }
 
         @Override
         public void endPath() {
             // A path may cut off what is drawn after it, but not itself.
-            if (cutsOff && path.getCurrentPoint() != null && getGraphicsStackSize() <= MOST_STATES_THAT_CUT) {
-                getGraphicsState().intersectClippingPath(new GeneralPath(path.getBounds2D()));
+            if (cutsOff && path.current() != null && getGraphicsStackSize() <= MOST_STATES_THAT_CUT) {
+                getGraphicsState().intersectClippingPath(new GeneralPath(path.bounds()));
                 // Asked for at once: until then the library keeps every path that cuts, one list for each state.
                 getGraphicsState().getCurrentClippingPath();
             }
             cutsOff = false;
-            path.reset();
-            figures.clear();
+            path.clear();
         }
 
         @Override
@@ -979,15 +944,12 @@ public class PdfBoxReader implements PdfReader {
 
         @Override
         public void fillPath(int windingRule) {
-            path.setWindingRule(windingRule);
             if (isOpaque()) {
-                int points = figures.stream()
-                        .mapToInt(figure -> figure.points.size())
-                        .sum();
-                figures.stream()
-                        .map(Figure::cornersOfARectangle)
-                        .filter(corners -> !corners.isEmpty() && isOnTheSeenPart(corners) && !isAGap(corners, points))
-                        .forEach(corners -> filledRectangles.add(new PdfFilledRectangle(placeOf(corners), colour())));
+                List<List<Point2D>> filled = path.filledRectangles(windingRule, seen());
+                PdfColour colour = filled.isEmpty() ? null : colour();
+                for (List<Point2D> corners : filled) {
+                    filledRectangles.add(new PdfFilledRectangle(placeOf(corners), colour));
+                }
             }
             endPath();
         }
@@ -1017,41 +979,15 @@ public class PdfBoxReader implements PdfReader {
         }
 
         // By the frame of what is left of the page: a place is told whole when any part of it may be seen.
-        private boolean isOnTheSeenPart(List<Point2D> corners) {
-            Rectangle2D seen = getGraphicsState().getCurrentClippingPath().getBounds2D();
-            DoubleSummaryStatistics across =
-                    corners.stream().mapToDouble(Point2D::getX).summaryStatistics();
-            DoubleSummaryStatistics up =
-                    corners.stream().mapToDouble(Point2D::getY).summaryStatistics();
-            return Math.min(across.getMax(), seen.getMaxX()) - Math.max(across.getMin(), seen.getMinX()) > SAME_POINT
-                    && Math.min(up.getMax(), seen.getMaxY()) - Math.max(up.getMin(), seen.getMinY()) > SAME_POINT;
+        private Rectangle2D seen() {
+            return getGraphicsState().getCurrentClippingPath().getBounds2D();
         }
 
-        // A rectangle inside another one may be what the filling leaves empty. Looked for just inside its border, at
-        // the corners and the middles of the sides: in its middle there may be a third one.
-        private boolean isAGap(List<Point2D> corners, int points) {
-            if (figures.size() == 1 || pointsLeftToCompare < 0) {
-                return false;
-            }
-            pointsLeftToCompare -= points;
-            Point2D middle = between(corners.get(0), corners.get(2), 0.5);
-            for (int number = 0; number < CORNERS; number++) {
-                Point2D corner = corners.get(number);
-                Point2D middleOfASide = between(corner, corners.get((number + 1) % CORNERS), 0.5);
-                if (isFilledBeside(corner, middle) || isFilledBeside(middleOfASide, middle)) {
-                    return false;
-                }
-            }
-            return true;
-        }
-
-        private boolean isFilledBeside(Point2D point, Point2D middle) {
-            return path.contains(between(point, middle, Math.min(1, SAME_POINT / point.distance(middle))));
-        }
-
-        private static Point2D between(Point2D from, Point2D to, double share) {
-            return new Point2D.Double(
-                    from.getX() + (to.getX() - from.getX()) * share, from.getY() + (to.getY() - from.getY()) * share);
+        private static Rectangle2D boundsOf(List<Point2D> corners) {
+            Rectangle2D bounds = new Rectangle2D.Double(
+                    corners.getFirst().getX(), corners.getFirst().getY(), 0, 0);
+            corners.forEach(bounds::add);
+            return bounds;
         }
 
         private PdfRect placeOf(List<Point2D> corners) {

@@ -559,26 +559,29 @@ class PdfBoxReaderFilesTest extends PdfReadingTestBase {
     // The end of the time and what is left behind.
 
     @Test
-    void theTimeIsAskedAfterEveryPage() {
+    void theTimeIsAskedAtEveryOrderAndAfterEveryPage() {
         AtomicInteger asked = new AtomicInteger();
 
-        reader.read(pdf(folder, pagesWithText(3)), () -> {
+        reader.read(pdf(folder, orders("0 0 5 5 re f"), orders("n")), () -> {
             asked.incrementAndGet();
             return true;
         });
 
-        assertThat(asked).hasValue(3);
+        // The orders of a page are gone through twice, for its text and for its drawings.
+        assertThat(asked).hasValue(2 * 2 + 1 + 2 + 1);
     }
 
-    @Test
-    void theReadingStopsAtThePageAfterWhichTheTimeIsOver() {
+    // In the text of the first page, in its drawings, after it, on the second page and after the last one.
+    @ParameterizedTest
+    @ValueSource(ints = {1, 3, 5, 6, 8})
+    void theReadingStopsWhereTheTimeIsOver(int answers) {
         AtomicInteger asked = new AtomicInteger();
-        Path file = pdf(folder, pagesWithText(3));
+        Path file = pdf(folder, orders("0 0 5 5 re f"), orders("n"));
 
-        assertThatThrownBy(() -> reader.read(file, () -> asked.incrementAndGet() < 2))
+        assertThatThrownBy(() -> reader.read(file, () -> asked.incrementAndGet() < answers))
                 .isInstanceOf(ReadingTimeExceededException.class);
 
-        assertThat(asked).hasValue(2);
+        assertThat(asked).hasValue(answers);
     }
 
     @Test

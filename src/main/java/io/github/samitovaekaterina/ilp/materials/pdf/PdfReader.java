@@ -14,7 +14,7 @@ public interface PdfReader {
     PdfInspection inspect(Path file, int mostPages);
 
     /**
-     * Reads the whole document. Asks {@code timeIsLeft} after every page and stops with
+     * Reads the whole document. Asks {@code timeIsLeft} at every order of a page and after the page, and stops with
      * {@link ReadingTimeExceededException} when it is not. Refuses the same files as the inspection. Refuses
      * also a fault on a page that the inspection did not reach.
      */

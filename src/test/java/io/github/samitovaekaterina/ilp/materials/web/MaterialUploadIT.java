@@ -21,6 +21,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import io.github.samitovaekaterina.ilp.AntiForgery;
 import io.github.samitovaekaterina.ilp.IntegrationTestBase;
 import io.github.samitovaekaterina.ilp.TestUsers;
+import io.github.samitovaekaterina.ilp.materials.StoredTestFiles;
 import io.github.samitovaekaterina.ilp.materials.repository.MaterialRepository;
 import io.github.samitovaekaterina.ilp.materials.service.MaterialUploaded;
 import io.github.samitovaekaterina.ilp.storage.StorageSettings;
@@ -34,7 +35,6 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CopyOnWriteArrayList;
-import java.util.stream.Stream;
 import org.apache.pdfbox.pdmodel.encryption.AccessPermission;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -46,7 +46,6 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Import;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.mock.web.MockMultipartFile;
-import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
@@ -54,8 +53,6 @@ import org.springframework.test.web.servlet.request.MockMultipartHttpServletRequ
 import org.springframework.transaction.event.TransactionPhase;
 import org.springframework.transaction.event.TransactionalEventListener;
 
-// The limits are named here: a developer may have others in the variables of the computer.
-@TestPropertySource(properties = {"ilp.materials.upload.max-file-size=50MB", "ilp.materials.upload.max-pages=30"})
 @Import(MaterialUploadIT.WhatIsToldAfterTheEnd.class)
 class MaterialUploadIT extends IntegrationTestBase {
 
@@ -88,16 +85,14 @@ class MaterialUploadIT extends IntegrationTestBase {
     void aLearnerIsSignedIn() throws Exception {
         users = new TestUsers(mockMvc, "material-upload.test");
         anna = users.learner("anna");
-        filesBefore = storedFiles();
+        filesBefore = stored().all();
         told.materials.clear();
     }
 
     @AfterEach
     void removeTheUsersWithTheirMaterialsAndTheFiles() throws IOException {
         users.removeAll();
-        for (Path file : newFiles()) {
-            Files.delete(file);
-        }
+        stored().delete(newFiles());
     }
 
     @Test
@@ -224,7 +219,7 @@ class MaterialUploadIT extends IntegrationTestBase {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"", "false"})
+    @ValueSource(strings = {"", "false", "true\0"})
     void onlyTheMissingConfirmationIsNamedWhenTheRestIsRight(String word) throws Exception {
         MockMultipartHttpServletRequestBuilder form =
                 multipart(MATERIALS).file(file("Unit 5.pdf", Files.readAllBytes(pdf(folder, text("Lesson")))));
@@ -342,18 +337,12 @@ class MaterialUploadIT extends IntegrationTestBase {
     }
 
     private List<Path> newFiles() throws IOException {
-        return storedFiles().stream()
+        return stored().all().stream()
                 .filter(file -> !filesBefore.contains(file))
                 .toList();
     }
 
-    private List<Path> storedFiles() throws IOException {
-        Path stored = Path.of(storage.disk().folder());
-        if (!Files.exists(stored)) {
-            return List.of();
-        }
-        try (Stream<Path> files = Files.walk(stored)) {
-            return files.filter(Files::isRegularFile).toList();
-        }
+    private StoredTestFiles stored() {
+        return new StoredTestFiles(storage.disk().folder());
     }
 }

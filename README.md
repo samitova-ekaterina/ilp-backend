@@ -46,7 +46,9 @@ The steps assume PostgreSQL 17 and Liquibase 5 are installed. Neither the addres
    CREATE DATABASE ilp OWNER ilp_owner ENCODING 'UTF8' TEMPLATE template0;
    ```
 
-2. Set `LIQUIBASE_COMMAND_URL` to the JDBC address of the database, in the form `jdbc:postgresql://<host>:<port>/ilp`, and `LIQUIBASE_COMMAND_PASSWORD` to the password of `ilp_owner`, then run in the root of the repository:
+2. Set `LIQUIBASE_COMMAND_URL` to the JDBC address of the database, in the form `jdbc:postgresql://<host>:<port>/ilp`, and `LIQUIBASE_COMMAND_PASSWORD` to the password of `ilp_owner`. Then run one of the two commands in the root of the repository. Choose before the first run: the second command does not remove test data that is already in the database.
+
+   With the test data:
 
    ```
    liquibase update
@@ -54,15 +56,15 @@ The steps assume PostgreSQL 17 and Liquibase 5 are installed. Neither the addres
 
    On an empty database the expected summary is `Run: 167, Previously run: 0`.
 
-3. To deploy without the test data, exclude the changesets marked with the context `test`:
+   Without the test data, that is without the changesets marked with the context `test`:
 
    ```
-   liquibase update --context-filter="!test"
+   liquibase update --context-filter='!test'
    ```
 
-   The expected summary is `Run: 159` and `Filtered out: 8`.
+   On an empty database the expected summary is `Run: 159` and `Filtered out: 8`. The single quotes work in Bash and in PowerShell; in double quotes Bash takes `!test` for a command of its history.
 
-4. Create the account of the application outside the repository and give it the writing role only:
+3. Create the account of the application outside the repository and give it the writing role only:
 
    ```sql
    CREATE ROLE ilp_app LOGIN PASSWORD '...';
@@ -153,7 +155,6 @@ At start-up the application applies the migrations as `ilp_owner` and then conne
 | Changes that only an integration test would notice | The mutation tests run the fast tests only, so the report counts such a change as not noticed |
 | One change of the mutation tests in `TeacherGroups.java` | For an empty code of a language the method `languageOf` gives `0` instead of `null`. The empty code is already among the mistakes of the form, and the group is refused before the value is read, so no test can tell them apart |
 | Two changes of the mutation tests in `PdfBoxReader.java` | The orders of a page are unpacked to be counted. Either change also keeps in memory the bytes of the last step, which nobody reads again. The count and the answer stay the same |
-| One more change of the mutation tests in `PdfBoxReader.java` | It moves by one point the place where the search of the parts a filling leaves empty stops on a page made to hold the server. The limit only has to exist: its exact place changes nothing on a page of a book |
 | The diagrams of the schema and the data dictionary | No test fails when they fall behind the migrations, and the program in `tools/database-docs` has no tests of its own. After a migration that changes the structure, `./gradlew databaseDocs` builds them anew and Git shows what changed, see [After a migration](tools/database-docs/README.md#after-a-migration) |
 | The full list of refusals of an address | A test checks only that every address has `@Refuses` and names no common refusal in it. Whether the list holds every refusal that the code of the address can give is checked by reading the code, in the review before a pull request |
 | What a text of the API description says | A test counts the limits and checks the words of every text, but not its meaning. The meaning is checked by reading, in the review before a pull request |
