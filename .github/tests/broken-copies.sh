@@ -476,7 +476,7 @@ breaks "All checks does not wait for the local environment" checks.yml "$tests/w
 breaks "the local environment is checked with the image of develop" checks.yml "$tests/workflow.bats" \
   '          ILP_SERVER_IMAGE: ilp-backend:local-check' '          ILP_SERVER_IMAGE: ghcr.io/samitova-ekaterina/ilp-backend:develop'
 breaks "the summary calls a wrong answer about the languages not asked" RunSummary.java "$tests/run-summary.bats" \
-  '"not asked" : "not the expected one: the log says why"' '"not asked" : "not asked"'
+  ': "not the expected one: the log says why"' ': "not asked"'
 breaks "a server that never answers a question is waited for without a limit" local-environment.sh "$tests/local-environment.bats" \
   ' --max-time "$ask_seconds"' ''
 breaks "a code of a language may have any form" local-environment.sh "$tests/local-environment.bats" \
