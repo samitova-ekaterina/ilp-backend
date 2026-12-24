@@ -221,7 +221,14 @@ issue() { jq -n -c --arg message "$1" '{severity: "MAJOR", rule: "java:S106", co
     '[{"metric":"new_violations","period":{"index":1},"value":"0"}]' \
     '[{"value":"1"},{"metric":"new_violations","value":"0"}]' \
     '[{"metric":["new_violations"],"value":"1"},{"metric":"new_violations","value":"0"}]' \
-    '[["new_violations","1"],{"metric":"new_violations","value":"0"}]'; do
+    '[["new_violations","1"],{"metric":"new_violations","value":"0"}]' \
+    '[{"metric":"","value":"1"},{"metric":"new_violations","value":"0"}]' \
+    '[{"metric":"new_violations","value":"0"},{"metric":" ","value":"1"}]' \
+    '[{"metric":"new_violations ","value":"1"},{"metric":"new_violations","value":"0"}]' \
+    '[{"metric":"new_violations\\n","value":"1"},{"metric":"new_violations","value":"0"}]' \
+    '[{"metric":"new_violations"},{"metric":"new_violations","value":"0"}]' \
+    '[{"metric":"new_violations","value":"0"},{"metric":"new_violations","periods":[]}]' \
+    '[{"metric":"new_violations","value":"0"},{"metric":"new_violations","value":null,"period":null,"periods":null}]'; do
     echo "{\"component\":{\"key\":\"the_project\",\"measures\":$measures,\"pullRequest\":\"7\"}}" > "$FAKE_DOCKER/sonar-measures"
     run bash "$NEW_ISSUES"
     assert_failure
@@ -230,6 +237,8 @@ issue() { jq -n -c --arg message "$1" '{severity: "MAJOR", rule: "java:S106", co
   for measures in \
     '[{"metric":"new_violations","value":"0"}]' \
     '[{"metric":"new_violations","period":{"index":1,"value":"0"}}]' \
+    '[{"metric":"coverage"},{"metric":"new_violations","value":"0"}]' \
+    '[{"metric":"new_violations","value":"0","periods":[]}]' \
     '[{"metric":"new_violations","periods":[{"index":1,"value":"0"}]}]'; do
     echo "{\"component\":{\"key\":\"the_project\",\"measures\":$measures,\"pullRequest\":\"7\"}}" > "$FAKE_DOCKER/sonar-measures"
     run bash "$NEW_ISSUES"
@@ -241,7 +250,14 @@ issue() { jq -n -c --arg message "$1" '{severity: "MAJOR", rule: "java:S106", co
     assert_failure
     assert_line "SonarQube Cloud did not give the pages of the list in their usual form."
   done
+  echo '{"total":null,"paging":{"total":0},"issues":[]}' > "$FAKE_DOCKER/sonar-issues"
+  run bash "$NEW_ISSUES"
+  assert_failure
+  assert_line "SonarQube Cloud did not give the pages of the list in their usual form."
   echo '{"total":0,"issues":[]}' > "$FAKE_DOCKER/sonar-issues"
+  run bash "$NEW_ISSUES"
+  assert_success
+  echo '{"paging":{"total":0},"issues":[]}' > "$FAKE_DOCKER/sonar-issues"
   run bash "$NEW_ISSUES"
   assert_success
 }

@@ -1,6 +1,8 @@
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.UncheckedIOException;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Locale;
@@ -20,10 +22,11 @@ public class RunSummary {
     private static final String SUCCESS = "success";
     private static final String NO_RESULT = "the result is missing";
     private static final String DAMAGED = "the report is damaged";
+    private static final Path COVERAGE_REPORT = Path.of("build/reports/jacoco/test/jacocoTestReport.xml");
     private static final String PROJECT_PAGE =
             "https://sonarcloud.io/project/overview?id=samitova-ekaterina_ilp-backend";
 
-    public static void main(String[] args) throws IOException {
+    public static void main(String[] args) {
         List<Row> rows =
                 switch (args.length == 1 ? args[0] : "") {
                     case "changes" -> List.of(new Row("Changed files", changes()));
@@ -33,7 +36,7 @@ public class RunSummary {
                             new Row(
                                     "Tests with a real PostgreSQL",
                                     required("INTEGRATION_TESTS", tests(Path.of("build/test-results/integrationTest")))),
-                            new Row("Coverage of lines", required("COVERAGE", coverage(Path.of("build/reports/jacoco")))),
+                            new Row("Coverage of lines", required("COVERAGE", coverage(COVERAGE_REPORT))),
                             new Row("Code analysis: SonarQube Cloud", analysis()),
                             new Row("New issues in the pull request: SonarQube Cloud", newIssues()));
                     case "mutation" -> List.of(new Row(
@@ -366,7 +369,7 @@ public class RunSummary {
     }
 
     /** These tests need WireMock: when it was not downloaded, they do not run, and the row says why. */
-    private static String lookupTests() throws IOException {
+    private static String lookupTests() {
         String jar = System.getenv("WIREMOCK_JAR");
         return (jar == null || jar.isBlank()) && !SUCCESS.equals(System.getenv("FAKE_REGISTRY"))
                 ? "not run: WireMock was not downloaded"
@@ -379,22 +382,28 @@ public class RunSummary {
     }
 
     /** The numbers stand in each element testsuite: Gradle writes one per test class, bats one per test file. */
-    private static String tests(Path folder) throws IOException {
-        List<Path> reports = reports(folder);
+    private static String tests(Path folder) {
+        List<Path> reports;
+        try {
+            reports = reports(folder);
+        } catch (IOException e) {
+            return damaged(folder, e);
+        }
         if (reports.isEmpty()) {
             return NO_REPORT;
         }
-        int all = 0;
-        int failed = 0;
-        int skipped = 0;
+        // The sums are long: numbers that are too large together must not turn into another sum.
+        long all = 0;
+        long failed = 0;
+        long skipped = 0;
         // Each file and each group in it is judged on its own: the numbers of the others must not hide one that is empty or cut.
         for (Path report : reports) {
-            int[] numbers = new int[3];
+            long[] numbers = new long[3];
             try {
                 read(report, (xml, depth) -> {
                     if (xml.getLocalName().equals("testsuite")) {
-                        int bad = number(xml, "failures") + number(xml, "errors");
-                        int left = number(xml, "skipped");
+                        long bad = (long) number(xml, "failures") + number(xml, "errors");
+                        long left = number(xml, "skipped");
                         if (number(xml, "tests") == 0 || bad + left > number(xml, "tests")) {
                             throw new XMLStreamException("No test, or more failed and skipped tests than tests.");
                         }
@@ -403,7 +412,7 @@ public class RunSummary {
                         numbers[2] += left;
                     }
                 });
-            } catch (XMLStreamException | NumberFormatException e) {
+            } catch (IOException | XMLStreamException | NumberFormatException e) {
                 return damaged(report, e);
             }
             if (numbers[0] == 0) {
@@ -417,29 +426,32 @@ public class RunSummary {
     }
 
     /** The report repeats the counters for every class and package; the totals are the ones directly under the root. */
-    private static String coverage(Path folder) throws IOException {
-        List<Path> reports = reports(folder);
-        if (reports.isEmpty()) {
+    private static String coverage(Path report) {
+        if (absent(report)) {
             return NO_REPORT;
         }
-        int[] lines = new int[2];
+        // Covered, all, and how many totals the report has.
+        long[] lines = new long[3];
         try {
-            read(reports.get(0), (xml, depth) -> {
+            read(report, (xml, depth) -> {
                 if (depth == 2
                         && xml.getLocalName().equals("counter")
                         && "LINE".equals(xml.getAttributeValue(null, "type"))) {
                     lines[0] = number(xml, "covered");
                     lines[1] = lines[0] + number(xml, "missed");
+                    if (++lines[2] > 1) {
+                        throw new XMLStreamException("Two totals of the lines.");
+                    }
                 }
             });
-        } catch (XMLStreamException | NumberFormatException e) {
-            return damaged(reports.get(0), e);
+        } catch (IOException | XMLStreamException | NumberFormatException e) {
+            return damaged(report, e);
         }
         return lines[1] == 0 ? NO_REPORT : String.format(Locale.ROOT, "%.1f %%", 100.0 * lines[0] / lines[1]);
     }
 
-    private static String mutants(Path report) throws IOException {
-        if (!Files.isRegularFile(report)) {
+    private static String mutants(Path report) {
+        if (absent(report)) {
             return NO_REPORT;
         }
         int[] numbers = new int[2];
@@ -454,20 +466,28 @@ public class RunSummary {
                     numbers[1] += detected.equals("true") ? 1 : 0;
                 }
             });
-        } catch (XMLStreamException e) {
+        } catch (IOException | XMLStreamException e) {
             return damaged(report, e);
         }
         return numbers[0] == 0 ? NO_REPORT : numbers[1] + " of " + numbers[0];
     }
 
+    /** A link to a file that is gone is there all the same: it is a report that cannot be read, not one that was never written. */
+    private static boolean absent(Path path) {
+        return Files.notExists(path, LinkOption.NOFOLLOW_LINKS);
+    }
+
+    /** The reports of one run lie in its folder itself; a copy in a folder inside it would be counted once more. */
     private static List<Path> reports(Path folder) throws IOException {
-        if (!Files.isDirectory(folder)) {
+        if (absent(folder)) {
             return List.of();
         }
-        try (Stream<Path> files = Files.walk(folder)) {
+        try (Stream<Path> files = Files.list(folder)) {
             return files.filter(file -> file.getFileName().toString().endsWith(".xml"))
                     .sorted()
                     .toList();
+        } catch (UncheckedIOException e) {
+            throw e.getCause();
         }
     }
 

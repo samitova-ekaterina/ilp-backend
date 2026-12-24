@@ -61,6 +61,22 @@ value() { compose "$sample" config --format json | jq -c "$1"; }
   done
 }
 
+@test "the commands of README name the set themselves, so the settings of another project do not choose what is erased" {
+  local begin='docker compose --file docker-compose.yml --project-name ilp --env-file .env ' commands line
+  commands=$(sed -n '/^## How to start the application on a computer$/,/^## How the application is deployed$/p' "$root/README.md" | grep -o 'docker compose [^`]*')
+  assert_regex "$commands" 'down --volumes'
+  while IFS= read -r line; do assert_equal "${line:0:${#begin}}" "$begin"; done <<< "$commands"
+  # The same beginning with the settings of another project, in the window and in the file .env.
+  mkdir "$BATS_TEST_TMPDIR/here"
+  cp "$COMPOSE" "$BATS_TEST_TMPDIR/here/docker-compose.yml"
+  cd "$BATS_TEST_TMPDIR/here"
+  printf 'services: {other: {image: "other:1", volumes: ["records:/records"]}}\nvolumes: {records: {}}\n' > other.yml
+  { cat "$sample"; echo 'COMPOSE_PROJECT_NAME=third'; echo 'COMPOSE_FILE=other.yml'; } > .env
+  export COMPOSE_FILE=other.yml COMPOSE_PROJECT_NAME=other COMPOSE_DISABLE_ENV_FILE=true COMPOSE_ENV_FILES=none
+  # shellcheck disable=SC2086 # the words of the command
+  assert_equal "$($begin config --format json | jq -c '[.name, (.volumes[] | .name)]')" '["ilp","ilp_database","ilp_files"]'
+}
+
 @test "nothing else is mounted, and each service has these fields and variables only: another folder would keep the data outside the volume" {
   assert_equal "$(value '[.services | to_entries[] | .key as $service | .value.volumes[] | [$service, .type, (.source // "" | split("/")[-2:] | join("/")), .target, .read_only // false, .volume // {}]] | sort')" \
     '[["database","bind","local/database-accounts.sql","/docker-entrypoint-initdb.d/database-accounts.sql",true,{}],["database","volume","database","/var/lib/postgresql/data",false,{}],["server","volume","files","/home/ilp/files",false,{}]]'
@@ -84,8 +100,11 @@ value() { compose "$sample" config --format json | jq -c "$1"; }
 }
 
 @test "the server waits until the account of the application enters the database at its address" {
-  assert_equal "$(value .services.server.depends_on.database.condition)" '"service_healthy"'
-  assert_equal "$(value .services.database.healthcheck.test)" '["CMD","psql","-h","127.0.0.1","-U","ilp_app","-d","ilp","-c","SELECT 1"]'
+  # The whole entry: a database that is not required lets the server start without it.
+  assert_equal "$(value .services.server.depends_on)" '{"database":{"condition":"service_healthy","required":true}}'
+  # The whole check too: a check that is turned off keeps its command.
+  assert_equal "$(value '.services.database.healthcheck | to_entries | sort_by(.key) | from_entries')" \
+    '{"interval":"2s","retries":30,"start_period":"1m0s","test":["CMD","psql","-h","127.0.0.1","-U","ilp_app","-d","ilp","-c","SELECT 1"],"timeout":"5s"}'
 }
 
 @test "the examples are left out unless the settings ask for them" {

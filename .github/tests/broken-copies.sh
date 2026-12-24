@@ -633,7 +633,7 @@ breaks "a part of a log counts as the log" take-logs.sh "$tests/pipeline-logs.ba
 breaks "the measures are read in any form" new-issues.sh "$tests/new-issues.bats" \
   $'if ! has_form \'.component.measures' $'if false && ! has_form \'.component.measures'
 breaks "the pages of the list are read in any form" new-issues.sh "$tests/new-issues.bats" \
-  $'if ! has_form \'.paging' $'if false && ! has_form \'.paging'
+  $'if ! has_form \'(.paging' $'if false && ! has_form \'(.paging'
 breaks "a folder in memory lies inside the volume of the files" docker-compose.yml "$tests/compose-file.bats" \
   $'      - files:/home/ilp/files\n' $'      - files:/home/ilp/files\n      - type: tmpfs\n        target: /home/ilp/files/materials\n'
 breaks "a folder of the computer lies inside the volume of the files" docker-compose.yml "$tests/compose-file.bats" \
@@ -661,15 +661,45 @@ breaks "a coverage without lines counts" RunSummary.java "$tests/run-summary.bat
 breaks "a cut answer of Render counts as a confirmation" deploy.sh "$tests/deploy.bats" \
   'if [[ "$status" -ne 0 || ' 'if [[ '
 breaks "a measure without a name is passed over" new-issues.sh "$tests/new-issues.bats" \
-  ' and (.metric | type == "string")' ''
+  '(.metric | type == "string" and test("\\A[a-z][a-z0-9_]*\\z"))' 'true'
 breaks "a passed step with failed tests counts" RunSummary.java "$tests/run-summary.bats" \
   ' && !contradicts;' ';'
 breaks "a group without tests hides behind the others" RunSummary.java "$tests/run-summary.bats" \
   'number(xml, "tests") == 0 || ' ''
 breaks "a deployment stopped while it waited is called not checked" RunSummary.java "$tests/run-summary.bats" \
   'return "cancelled".equals(System.getenv("DEPLOY")) &&' 'return false &&'
+breaks "an empty number of the list is passed over" new-issues.sh "$tests/new-issues.bats" \
+  ' and ((has("total") | not) or .total != null)' ''
 breaks "the volume of the files cannot be written to" docker-compose.yml "$tests/compose-file.bats" \
   $'      - files:/home/ilp/files\n' $'      - files:/home/ilp/files:ro\n'
+breaks "the server starts also without the database" docker-compose.yml "$tests/compose-file.bats" \
+  '        condition: service_healthy' $'        condition: service_healthy\n        required: false'
+breaks "the check of the database is turned off" docker-compose.yml "$tests/compose-file.bats" \
+  '      interval: 2s' $'      disable: true\n      interval: 2s'
+breaks "a measure with an empty name is passed over" new-issues.sh "$tests/new-issues.bats" \
+  ' and test("\\A[a-z][a-z0-9_]*\\z")' ''
+breaks "a count without a value hides behind another one" new-issues.sh "$tests/new-issues.bats" \
+  '(.metric != "new_violations" or .value != null or .period != null or (.periods | . != null and . != []))' 'true'
+breaks "a copy of the reports in a folder inside is counted" RunSummary.java "$tests/run-summary.bats" \
+  'Files.list(folder)' 'Files.walk(folder)'
+breaks "a report of the tests that cannot be opened stops the summary" RunSummary.java "$tests/run-summary.bats" \
+  $'} catch (IOException | XMLStreamException | NumberFormatException e) {\n                return damaged(report, e);' $'} catch (IOException e) {\n                throw new UncheckedIOException(e);\n            } catch (XMLStreamException | NumberFormatException e) {\n                return damaged(report, e);'
+breaks "a folder of reports that cannot be read stops the summary" RunSummary.java "$tests/run-summary.bats" \
+  'return damaged(folder, e);' 'throw new UncheckedIOException(e);'
+breaks "a coverage that cannot be opened stops the summary" RunSummary.java "$tests/run-summary.bats" \
+  $'} catch (IOException | XMLStreamException | NumberFormatException e) {\n            return damaged(report, e);' $'} catch (IOException e) {\n            throw new UncheckedIOException(e);\n        } catch (XMLStreamException | NumberFormatException e) {\n            return damaged(report, e);'
+breaks "a report of the mutants that cannot be opened stops the summary" RunSummary.java "$tests/run-summary.bats" \
+  $'} catch (IOException | XMLStreamException e) {\n            return damaged(report, e);' $'} catch (IOException e) {\n            throw new UncheckedIOException(e);\n        } catch (XMLStreamException e) {\n            return damaged(report, e);'
+breaks "a report that is a broken link counts as no report" RunSummary.java "$tests/run-summary.bats" \
+  'Files.notExists(path, LinkOption.NOFOLLOW_LINKS)' 'Files.notExists(path)'
+breaks "the last of two totals of the coverage counts" RunSummary.java "$tests/run-summary.bats" \
+  'if (++lines[2] > 1) {' 'if (false) {'
+breaks "the sum of the tests runs over" RunSummary.java "$tests/run-summary.bats" \
+  $'        long all = 0;' $'        int all = 0;'
+breaks "the sum of the failed tests runs over" RunSummary.java "$tests/run-summary.bats" \
+  '(long) number(xml, "failures")' 'number(xml, "failures")'
+breaks "the sum of the lines runs over" RunSummary.java "$tests/run-summary.bats" \
+  'long[] lines = new long[3];' 'int[] lines = new int[3];'
 # The end of the list.
 
 wait

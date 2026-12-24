@@ -56,10 +56,13 @@ take_numbers() {
 # has_form <jq condition> <answer>: succeeds when the fields that hold the numbers have the form in which they are read below; in
 # another form a number would be passed over without a word.
 has_form() { jq -e "$1" <<< "$2" > /dev/null; }
-# The value of a measure stands in one of three fields; every one that is there counts.
-if ! has_form '.component.measures | type == "array" and all(.[]; type == "object" and (.metric | type == "string")
+# The value of a measure stands in one of three fields; every one that is there counts. Each count of the new issues has a value of
+# its own: next to a whole one, a count without a value would be passed over.
+if ! has_form '.component.measures | type == "array" and all(.[]; type == "object"
+    and (.metric | type == "string" and test("\\A[a-z][a-z0-9_]*\\z"))
     and (.periods | . == null or (type == "array" and all(.[]; type == "object" and .value != null)))
-    and (.period | . == null or (type == "object" and .value != null)))' "$measures"; then
+    and (.period | . == null or (type == "object" and .value != null))
+    and (.metric != "new_violations" or .value != null or .period != null or (.periods | . != null and . != [])))' "$measures"; then
   missing+=("the measures in their usual form")
 fi
 take_numbers "the count of the new issues" \
@@ -67,7 +70,7 @@ take_numbers "the count of the new issues" \
 found=0
 if list=$(json_of "/api/issues/search?componentKeys=$PROJECT&pullRequest=$PULL_REQUEST&resolved=false&ps=100"); then
   # The number of the list stands in two fields; each one that is there counts.
-  if ! has_form '.paging | . == null or (type == "object" and .total != null)' "$list"; then
+  if ! has_form '(.paging | . == null or (type == "object" and .total != null)) and ((has("total") | not) or .total != null)' "$list"; then
     missing+=("the pages of the list in their usual form")
   fi
   take_numbers "the number of the issues in the list" '.paging?.total?, .total?' "$list"

@@ -159,7 +159,7 @@ needs_report() {
   export WIREMOCK_JAR=wiremock.jar
   needs_report tests "Fast tests" TESTS build/test-results/test a.xml "$none" "$one" "$nine"
   needs_report tests "Tests with a real PostgreSQL" INTEGRATION_TESTS build/test-results/integrationTest a.xml "$none" "$one" "$nine"
-  needs_report tests "Coverage of lines" COVERAGE build/reports/jacoco a.xml '<report/>' '<report><counter type="LINE" missed="1" covered="4"/></report>' "80.0 %"
+  needs_report tests "Coverage of lines" COVERAGE build/reports/jacoco/test jacocoTestReport.xml '<report/>' '<report><counter type="LINE" missed="1" covered="4"/></report>' "80.0 %"
   needs_report mutation "Mutants detected by the tests" MUTATION build/reports/pitest mutations.xml '<mutations/>' '<mutations><mutation detected="true"/></mutations>' "1 of 1"
   needs_report pipeline-steps "Tests of the steps with fake docker, git and curl commands" FAKE_COMMANDS build/pipeline-tests/fake-commands a.xml "$none" "$one" "$nine"
   needs_report pipeline-steps "Tests with the real docker buildx and a fake registry" FAKE_REGISTRY build/pipeline-tests/fake-registry a.xml "$none" "$one" "$nine"
@@ -188,7 +188,7 @@ damaged() {
   local whole='<testsuite tests="9" failures="0" errors="0" skipped="0"/>' name
   local bad=('' '<testsuites/>' '<testsuites><testsuite tests="1" failures="0" errors="0" skipped="0"/>' '<testsuite failures="0" errors="0" skipped="0"/>'
     '<testsuite tests="1" errors="0" skipped="0"/>' '<testsuite tests="1" failures="0" skipped="0"/>' '<testsuite tests="1" failures="0" errors="0"/>'
-    '<testsuite tests="1" failures="2" errors="0" skipped="0"/>' '<testsuite tests="1" failures="0" errors="0" skipped="-1"/>' '<testsuite tests="many" failures="0" errors="0" skipped="0"/>'
+    '<testsuite tests="1" failures="2" errors="0" skipped="0"/>' '<testsuite tests="1" failures="2147483647" errors="1" skipped="0"/>' '<testsuite tests="1" failures="0" errors="0" skipped="-1"/>' '<testsuite tests="many" failures="0" errors="0" skipped="0"/>'
     "<testsuites>$whole<testsuite tests=\"0\" failures=\"0\" errors=\"0\" skipped=\"0\"/></testsuites>")
   # The whole report stands before the damaged one and after it.
   for name in a.xml z.xml; do
@@ -197,11 +197,71 @@ damaged() {
     DAMAGED_FILE="build/test-results/test/$name"
     damaged tests "Fast tests" TESTS "${bad[@]}"
   done
-  mkdir -p build/reports/jacoco build/reports/pitest
-  DAMAGED_FILE=build/reports/jacoco/a.xml
-  damaged tests "Coverage of lines" COVERAGE '' '<report><counter type="LINE" missed="1" covered="4"/>' '<report><counter type="LINE" covered="4"/></report>' '<report><counter type="LINE" missed="1"/></report>'
+  mkdir -p build/reports/jacoco/test build/reports/pitest
+  DAMAGED_FILE=build/reports/jacoco/test/jacocoTestReport.xml
+  damaged tests "Coverage of lines" COVERAGE '' '<report><counter type="LINE" missed="1" covered="4"/>' '<report><counter type="LINE" covered="4"/></report>' '<report><counter type="LINE" missed="1"/></report>' \
+    '<report><counter type="LINE" missed="1" covered="4"/><counter type="LINE" missed="0" covered="10"/></report>' \
+    '<report><counter type="LINE" missed="0" covered="10"/><counter type="LINE" missed="1" covered="4"/></report>'
   DAMAGED_FILE=build/reports/pitest/mutations.xml
   damaged mutation "Mutants detected by the tests" MUTATION '' '<mutations><mutation detected="true"/>' '<mutations><mutation detected="true"/><mutation/></mutations>' '<mutations><mutation detected="broken"/></mutations>'
+}
+
+@test "a report that cannot be opened is a damaged one, and the other rows stay" {
+  local one='<testsuite tests="9" failures="0" errors="0" skipped="0"/>' folder state words
+  # A link to a file that is gone: it is in the list of the folder, and opening it fails.
+  report build/test-results/test a.xml "$one"
+  report build/test-results/integrationTest a.xml "$one"
+  mkdir -p build/reports/jacoco/test build/reports/pitest
+  ln -s "$PWD/none" build/test-results/test/b.xml
+  ln -s "$PWD/none" build/reports/jacoco/test/jacocoTestReport.xml
+  ln -s "$PWD/none" build/reports/pitest/mutations.xml
+  for state in success failure; do
+    words=$([[ "$state" = success ]] && echo "the result is missing" || echo "the report is damaged")
+    run env TESTS=$state COVERAGE=$state INTEGRATION_TESTS=success "${SUMMARY[@]}" tests
+    if [[ "$state" = success ]]; then assert_failure 1; else assert_success; fi
+    assert_line "| Fast tests | $words |"
+    assert_line "| Coverage of lines | $words |"
+    assert_line "| Tests with a real PostgreSQL | 9 passed, 0 failed, 0 skipped |"
+    run env MUTATION=$state "${SUMMARY[@]}" mutation
+    assert_line "| Mutants detected by the tests | $words |"
+  done
+  # The folder itself cannot be read either.
+  export WIREMOCK_JAR=wiremock.jar
+  mkdir -p build/pipeline-tests
+  report build/pipeline-tests/run-rules a.xml "$one"
+  for folder in fake-commands fake-registry; do ln -s "$PWD/none" "build/pipeline-tests/$folder"; done
+  run env FAKE_COMMANDS=success FAKE_REGISTRY=failure RUN_RULES=success "${SUMMARY[@]}" pipeline-steps
+  assert_failure 1
+  assert_line "| Tests of the steps with fake docker, git and curl commands | the result is missing |"
+  assert_line "| Tests with the real docker buildx and a fake registry | the report is damaged |"
+  assert_line --partial "of the parts and of the Compose file | 9 passed, 0 failed, 0 skipped |"
+}
+
+@test "only the reports of the step itself are read: a copy in a folder inside and a strange file next to the coverage change nothing" {
+  local one='<testsuite tests="9" failures="0" errors="0" skipped="0"/>' strange name
+  report build/test-results/test a.xml "$one"
+  report build/reports/jacoco/test jacocoTestReport.xml '<report><counter type="LINE" missed="1" covered="4"/></report>'
+  for strange in "$one" '<testsuite' '<report><counter type="LINE" missed="0" covered="1"/></report>'; do
+    report build/test-results/test/old a.xml "$strange"
+    for name in a.xml z.xml; do
+      report build/reports/jacoco "$name" "$strange"
+      report build/reports/jacoco/test "$name" "$strange"
+    done
+    run env TESTS=success COVERAGE=success "${SUMMARY[@]}" tests
+    assert_success
+    assert_line "| Fast tests | 9 passed, 0 failed, 0 skipped |"
+    assert_line "| Coverage of lines | 80.0 % |"
+  done
+}
+
+@test "numbers that are too large together keep their sum" {
+  report build/test-results/test a.xml '<testsuite tests="2147483647" failures="0" errors="0" skipped="0"/>'
+  report build/test-results/test b.xml '<testsuite tests="2" failures="0" errors="0" skipped="0"/>'
+  report build/reports/jacoco/test jacocoTestReport.xml '<report><counter type="LINE" missed="2147483647" covered="2147483647"/></report>'
+  run env TESTS=success COVERAGE=success "${SUMMARY[@]}" tests
+  assert_success
+  assert_line "| Fast tests | 2147483649 passed, 0 failed, 0 skipped |"
+  assert_line "| Coverage of lines | 50.0 % |"
 }
 
 @test "failed tests in the report of a step that has passed are a contradiction, in the one of a failed step they are its result" {
