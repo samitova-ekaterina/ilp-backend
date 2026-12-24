@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Writes about a finished run to Teams: about a red run of any branch, and about every run of develop and main after a push or a start by hand.
 # A pull request from develop to main is a run of its own kind and not a run of develop.
-# A message can come twice when Teams took it but its answer was lost: a try without an answer is repeated. Tested by the job Pipeline steps: .github/tests/teams-message.bats.
+# A message can come twice when Teams took it but its answer was lost: a try that was not answered in time is repeated. Tested by the job Pipeline steps: .github/tests/teams-message.bats.
 set -euo pipefail
 # shellcheck source-path=SCRIPTDIR source=job-list.sh
 source "$(dirname "$0")/job-list.sh"
@@ -42,8 +42,8 @@ if [[ "$main_branch" = true ]]; then
     if is_list_of_the_run "$work/jobs.json"; then
       deployment=$(jq -r --arg conclusion "$CONCLUSION" '
         (if .jobs == [] and $conclusion == "startup_failure" then ["skipped"]
-          else [.jobs[] | select(.name == "Deploy to Render") | if .status == "completed" then .conclusion else null end] end)
-        | if length == 1 and (.[0] | IN("success", "failure", "cancelled", "skipped", "timed_out")) then .[0] else "unknown" end' "$work/jobs.json")
+          else [.jobs[] | select(.name == "Deploy to Render") | .conclusion] end)
+        | if length == 1 and (.[0] | IN("success", "failure", "cancelled", "skipped", "timed_out")) then .[0] else "unknown" end' "$work/jobs.json") || deployment=unknown
     fi
   fi
   if [[ "$deployment" = skipped ]]; then deployment="no deployment"; fi
@@ -87,9 +87,11 @@ for ((try = 1; ; try++)); do
       ;;
     408 | 429 | 500 | 502 | 503 | 504) reached=true ;;
     000 | '')
-      # An unknown address and a refused connection: the message has not left. After a timeout it is not known. Anything else is not tried again.
+      # The message has not left: no address found, no connection, no agreement on HTTPS (tried again), or an address that curl does not take, a
+      # certificate that is not trusted (of no use to try again). After a timeout it is not known, and after anything else it may have come.
       case "$failure" in
-        6 | 7) ;;
+        5 | 6 | 7 | 35) ;;
+        1 | 3 | 60 | 77) break ;;
         28) reached=true ;;
         *) reached=true; break ;;
       esac

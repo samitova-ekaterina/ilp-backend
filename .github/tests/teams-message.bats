@@ -7,7 +7,9 @@ setup() {
   use_fake_curl
   mkdir "$FAKE_DOCKER/github"
   export GITHUB_REPOSITORY=samitova-ekaterina/ilp-backend GITHUB_KEY=key-of-github
-  export RUN=77 ATTEMPT=2 EVENT=push BRANCH=develop COMMIT=0123456789abcdef0123456789abcdef01234567 CONCLUSION=success
+  export RUN=77 ATTEMPT=2 EVENT=push BRANCH=develop CONCLUSION=success
+  # The commit of the finished run; GITHUB_SHA is the last commit of develop, as in a real run of the workflow.
+  export COMMIT=5e0c1b79a2d4f6835e0c1b79a2d4f6835e0c1b79
   export RUN_URL=https://github.com/samitova-ekaterina/ilp-backend/actions/runs/77
   export TEAMS_WEBHOOK_URL='https://teams.example.test/workflows/1?sp=%2Ftriggers&sig=secret-part'
   jobs_are '{"name":"Build","conclusion":"success"},{"name":"Deploy to Render","conclusion":"success"}'
@@ -33,6 +35,13 @@ write_to_teams() {
   assert_equal "$(curl_calls 'POST https://teams.example.test/')" 1
 }
 
+# card_says: the colour, the heading, the facts and the button of the card that Teams got, one per line.
+card_says() {
+  jq -r '.attachments[0].content.body[0] | .color, .text' "$FAKE_DOCKER/teams"
+  facts
+  jq -c '.attachments[0].content.actions' "$FAKE_DOCKER/teams"
+}
+
 # deployment: what the card of the last run says of the deployment, empty when it does not name it.
 deployment() { facts | sed -n 's/^Deployment: //p'; }
 
@@ -41,14 +50,14 @@ facts() { jq -r '.attachments[0].content.body[1].facts[] | "\(.title): \(.value)
 
 @test "a green run of develop gives one card with the repository, the branch, the commit, the outcome, the deployment and the link" {
   write_to_teams
-  assert_equal "$(facts)" "$(printf '%s\n' 'Repository: samitova-ekaterina/ilp-backend' 'Branch: develop' 'Commit: 0123456' 'Outcome: success' 'Deployment: success')"
+  assert_equal "$(facts)" "$(printf '%s\n' 'Repository: samitova-ekaterina/ilp-backend' 'Branch: develop' 'Commit: 5e0c1b7' 'Outcome: success' 'Deployment: success')"
   assert_equal "$(jq -c '[.type, (.attachments | length), .attachments[0].contentType] + (.attachments[0].content | [.type, .version, (.body | length), .body[0].type, .body[0].text, .body[1].type])' "$FAKE_DOCKER/teams")" \
     '["message",1,"application/vnd.microsoft.card.adaptive","AdaptiveCard","1.4",2,"TextBlock","Pipeline: success","FactSet"]'
   assert_equal "$(jq -c '.attachments[0].content.actions' "$FAKE_DOCKER/teams")" "[{\"type\":\"Action.OpenUrl\",\"title\":\"Open the run\",\"url\":\"$RUN_URL\"}]"
 }
 
 @test "a message comes about a red run of any branch and about every run of develop and main, and names the deployment only for these runs" {
-  local event branch conclusion messages questions named
+  local event branch conclusion messages questions named colour
   while read -r event branch conclusion messages questions; do
     rm -f "$FAKE_DOCKER/teams"
     : > "$FAKE_DOCKER/curl-calls"
@@ -58,6 +67,13 @@ facts() { jq -r '.attachments[0].content.body[1].facts[] | "\(.title): \(.value)
     if [[ -f "$FAKE_DOCKER/teams" ]]; then named=$(facts | grep -c '^Deployment: ' || true); fi
     # The number of the messages, of the questions to GitHub and of the lines about the deployment.
     assert_equal "$event $branch $conclusion $(curl_calls 'POST ') $(curl_calls 'GET ') $named" "$event $branch $conclusion $messages $questions $questions"
+    if [[ "$messages" -eq 1 ]]; then
+      case "$conclusion" in success) colour=Good ;; failure | timed_out | startup_failure) colour=Attention ;; *) colour=Warning ;; esac
+      assert_equal "$(card_says)" "$(printf '%s\n' "$colour" "Pipeline: ${conclusion/_/ }" 'Repository: samitova-ekaterina/ilp-backend' "Branch: $branch" \
+        'Commit: 5e0c1b7' "Outcome: ${conclusion/_/ }"
+        if [[ "$questions" -eq 1 ]]; then echo 'Deployment: success'; fi
+        echo "[{\"type\":\"Action.OpenUrl\",\"title\":\"Open the run\",\"url\":\"$RUN_URL\"}]")"
+    fi
   done << 'EOT'
 pull_request feature/a failure 1 0
 pull_request feature/a timed_out 1 0
@@ -127,6 +143,11 @@ EOT
 {"name":"Build","conclusion":"success"},{"name":"Deploy to Render","conclusion":"success"}|success
 {"name":"Build","conclusion":"success","run_attempt":1},{"name":"Deploy to Render","conclusion":"success"}|success
 {"name":"Deploy to Render","conclusion":"success","run_attempt":1}|success
+{"name":"Build","conclusion":"success"},{"name":"Deploy to Render","conclusion":"skipped","steps":[]}|no deployment
+{"name":"Build","conclusion":"skipped","steps":[]},{"name":"Deploy to Render","conclusion":"success"}|success
+{"name":"Build","conclusion":"cancelled","steps":[]},{"name":"Deploy to Render","conclusion":"success"}|success
+{"name":"Build","conclusion":"failure","steps":[]},{"name":"Deploy to Render","conclusion":"success"}|success
+{"name":"Build","conclusion":null,"status":"in_progress"},{"name":"Deploy to Render","conclusion":"success"}|success
 EOT
   # A run that could not start has no jobs, so it deployed nothing.
   jobs_are ''
@@ -147,7 +168,11 @@ EOT
 {"name":"Deploy to Render","conclusion":null}
 {"name":"Deploy to Render","conclusion":{"a":1}}
 {"name":"Deploy to Render","conclusion":"success\n"}
+{"name":"Deploy to Render","conclusion":null,"status":"in_progress"}
 {"name":"Deploy to Render","conclusion":"success","status":"in_progress"}
+{"name":"Deploy to Render","conclusion":"skipped","status":"in_progress"}
+{"name":"Deploy to Render","conclusion":"success","run_attempt":1.5}
+{"name":"Deploy to Render","conclusion":"success","id":1.5}
 {"name":"Deploy to Render","conclusion":"success"},{"name":"Deploy to Render","conclusion":"failure"}
 {"name":"Build","conclusion":"failure"}
 
@@ -161,6 +186,8 @@ EOT
       echo "$jobs" > "$FAKE_DOCKER/github/runs_77_attempts_2_jobs"
       write_to_teams CONCLUSION="$conclusion"
       assert_equal "$conclusion $jobs: $(deployment)" "$conclusion $jobs: unknown"
+      # The log of the job says why the outcome is not known.
+      assert_line --regexp '^The list of the jobs is refused: it (is not one list of jobs|does not hold as many jobs as it says|cannot be read)\.$'
     done
   done
 }
@@ -171,16 +198,27 @@ EOT
     jobs_are "{\"name\":\"Deploy to Render\",\"conclusion\":\"success\"},$other"
     write_to_teams
     assert_equal "$other: $(deployment)" "$other: unknown"
+    assert_line --partial "The list of the jobs is refused: the job in place 2 has a wrong "
   done << 'EOT'
 {"name":"Build","conclusion":"success","run_id":99}
 {"name":"Build","conclusion":"success","run_id":null}
 {"name":"Build","conclusion":"success","head_sha":"fffffffffffffffffffffffffffffffffffffff0"}
+{"name":"Build","conclusion":"success","head_sha":"5e0c1b7fffffffffffffffffffffffffffffffff"}
+{"name":"Build","conclusion":"success","head_sha":"0123456789abcdef0123456789abcdef01234567"}
 {"name":"Build","conclusion":"success","head_sha":null}
 {"name":"Build","conclusion":"success","run_attempt":3}
 {"name":"Build","conclusion":"success","run_attempt":0}
+{"name":"Build","conclusion":"success","run_attempt":1.5}
 {"name":"Build","conclusion":"success","run_attempt":null}
 {"name":"Build","conclusion":"success","run_attempt":"2"}
 {"name":"Build","conclusion":"success","id":null}
+{"name":"Build","conclusion":"success","id":2.5}
+{"name":"Build","conclusion":"success","id":0}
+{"name":"Build","conclusion":"success","id":-1}
+{"name":"Build","conclusion":"success","id":"2"}
+{"name":"Build","conclusion":"success","status":"in_progress"}
+{"name":"Build","conclusion":"success","status":null}
+{"name":"Build","conclusion":null,"status":null}
 {"name":"Build","conclusion":"success","steps":{}}
 {"name":"Build","conclusion":"failure","steps":null}
 {"name":"Build","conclusion":"success","steps":[]}
@@ -223,6 +261,19 @@ EOT
   assert_equal "$(deployment)" success
 }
 
+@test "the message goes also when the right list fails to be read again; without the card itself the step is red and sends nothing" {
+  # The fake jq fails for the program that holds this text, and passes everything else on to the real one.
+  # shellcheck disable=SC2016 # the lines of the fake command keep their $ signs
+  printf '%s\n' '#!/usr/bin/env bash' 'if [[ "$*" = *"$JQ_FAILS_FOR"* ]]; then exit 2; fi' "exec $(command -v jq) \"\$@\"" > "$FAKE_DOCKER/bin/jq"
+  chmod +x "$FAKE_DOCKER/bin/jq"
+  write_to_teams JQ_FAILS_FOR='"Deploy to Render"'
+  assert_equal "$(JQ_FAILS_FOR=nothing deployment)" unknown
+  : > "$FAKE_DOCKER/curl-calls"
+  JQ_FAILS_FOR=AdaptiveCard run bash "$WRITE_TO_TEAMS"
+  assert_failure
+  assert_equal "$(curl_calls 'POST ')" 0
+}
+
 # shellcheck disable=SC2016 # the name keeps its $ sign and its backquotes
 @test "the name of a branch stays one text of the card, whatever it holds" {
   write_to_teams BRANCH='feature/"},{"a":"$(id)`id`\n' EVENT=pull_request CONCLUSION=failure
@@ -243,15 +294,22 @@ EOT
   assert_equal "$(curl_calls .)" 0
 }
 
+# same_card <number>: Teams got this many messages, and each of them was the whole card of the file card.
+same_card() { assert_equal "$(jq -s -c --slurpfile card "$BATS_TEST_TMPDIR/card" 'map(. == $card[0])' "$FAKE_DOCKER/teams.all")" "$(jq -n -c "[range($1) | true]")"; }
+
 @test "the message counts as taken when any try was answered with 200 or 202, and it is not sent again after that" {
   local answers tries
+  write_to_teams
+  cp "$FAKE_DOCKER/teams" "$BATS_TEST_TMPDIR/card"
   while IFS='|' read -r answers tries; do
     tr ',' '\n' <<< "$answers" > "$FAKE_DOCKER/teams.answers"
     : > "$FAKE_DOCKER/curl-calls"
+    : > "$FAKE_DOCKER/teams.all"
     run bash "$WRITE_TO_TEAMS"
     assert_success
     assert_output "Teams took the message about the run 77."
     assert_equal "$answers: $(curl_calls 'POST ')" "$answers: $tries"
+    same_card "$tries"
   done << 'EOT'
 200|1
 202|1
@@ -267,15 +325,19 @@ EOT
 
 @test "without 200 or 202 the step is red, names every answer, and shows neither the address nor the text of the answer" {
   local answers tries came said words
+  write_to_teams
+  cp "$FAKE_DOCKER/teams" "$BATS_TEST_TMPDIR/card"
   while IFS='|' read -r answers tries came said; do
     tr ',' '\n' <<< "$answers" > "$FAKE_DOCKER/teams.answers"
     : > "$FAKE_DOCKER/curl-calls"
+    : > "$FAKE_DOCKER/teams.all"
     run bash "$WRITE_TO_TEAMS"
     assert_failure
     words="Teams did not confirm that it took the message, but the message may have come."
     if [[ "$came" = no ]]; then words="Teams could not be reached, and the message has not come."; fi
     assert_output "$words Its answers: $said"
     assert_equal "$answers: $(curl_calls 'POST ')" "$answers: $tries"
+    same_card "$tries"
   done << 'EOT'
 400|1|maybe|400
 401|1|maybe|401
@@ -288,29 +350,50 @@ EOT
 408,500,400|3|maybe|408, 500, 400
 000 28|3|maybe|none (curl 28), none (curl 28), none (curl 28)
 000 52|1|maybe|none (curl 52)
-000 60|1|maybe|none (curl 60)
+none 2|1|maybe|none (curl 2)
+000 55|1|maybe|none (curl 55)
+000 56|1|maybe|none (curl 56)
+000 1|1|no|none (curl 1)
+000 3|1|no|none (curl 3)
+000 60|1|no|none (curl 60)
+000 77|1|no|none (curl 77)
+000 6,000 3|2|no|none (curl 6), none (curl 3)
+000 7,000 60|2|no|none (curl 7), none (curl 60)
+000 28,000 3|2|maybe|none (curl 28), none (curl 3)
+503,000 60|2|maybe|503, none (curl 60)
+000 7,400|2|maybe|none (curl 7), 400
 400 18|1|maybe|400
 400 28|1|maybe|400
 000 6|5|no|none (curl 6), none (curl 6), none (curl 6), none (curl 6), none (curl 6)
 000 7|5|no|none (curl 7), none (curl 7), none (curl 7), none (curl 7), none (curl 7)
+000 5,000 35|5|no|none (curl 5), none (curl 35), none (curl 35), none (curl 35), none (curl 35)
 000 28,000 7|5|maybe|none (curl 28), none (curl 7), none (curl 7), none (curl 7), none (curl 7)
 EOT
 }
 
 @test "the time limit of the job holds the question to GitHub, the message with its last try, and five minutes more" {
-  local limit asking sending try started
+  local limit asking sending try started answers tries seconds
   limit=$(sed -n '/^  write:$/,$ s/^    timeout-minutes: \([0-9][0-9]*\)$/\1/p' "$LOGS_WORKFLOW")
   asking=$(grep -o -E -e '--(retry-)?max-time [0-9]+' "$WRITE_TO_TEAMS" | awk '{ sum += $2 } END { print sum }')
   sending=$(sed -n 's/^send_seconds=\([0-9][0-9]*\)$/\1/p' "$WRITE_TO_TEAMS")
   try=$(sed -n 's/^try_seconds=\([0-9][0-9]*\)$/\1/p' "$WRITE_TO_TEAMS")
   assert_regex "$limit $asking $sending $try" '^[0-9]+ [0-9]+ [0-9]+ [0-9]+$'
   assert [ $((limit * 60)) -ge $((asking + sending + try + 300)) ]
-  # The longest sending: no try is answered in its time.
-  echo '000 28' > "$FAKE_DOCKER/teams.answers"
-  started=$(cat "$FAKE_DOCKER/clock")
-  run bash "$WRITE_TO_TEAMS"
-  assert_failure
-  assert [ $(($(cat "$FAKE_DOCKER/clock") - started)) -le $((sending + try)) ]
+  # A try begins 120 seconds after the first one at the latest, the pause before it included, so the sending takes 150 seconds at most.
+  while IFS='|' read -r answers tries seconds; do
+    tr ',' '\n' <<< "$answers" > "$FAKE_DOCKER/teams.answers"
+    : > "$FAKE_DOCKER/curl-calls"
+    started=$(cat "$FAKE_DOCKER/clock")
+    run bash "$WRITE_TO_TEAMS"
+    assert_failure
+    assert_equal "$answers: $(curl_calls 'POST ') $(($(cat "$FAKE_DOCKER/clock") - started))" "$answers: $tries $seconds"
+    assert [ "$seconds" -le $((sending + try)) ]
+  done << 'EOT'
+000 28|3|120
+000 28,000 28,503,503,000 28|5|150
+000 28,000 28,503 0 1,503,000 28|4|106
+000 28,000 28,503 0 14,503,000 28|4|119
+EOT
 }
 
 @test "the questions to GitHub and to Teams have a limit and stay on HTTPS, and the key of GitHub goes to GitHub only" {

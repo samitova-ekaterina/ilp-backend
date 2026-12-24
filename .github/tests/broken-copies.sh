@@ -352,43 +352,83 @@ breaks "a run without a single log passes" take-logs.sh "$tests/pipeline-logs.ba
   'if [[ "${#wanted[@]}" -gt 0 || "$taken" -eq 0 ]]; then exit 1; fi' 'if [[ "${#wanted[@]}" -gt 0 ]]; then exit 1; fi'
 # The check of the list of the jobs, once with the tests of the logs and once with those of the messages.
 breaks "a list of the jobs that is cut is taken as whole for the logs" job-list.sh "$tests/pipeline-logs.bats" \
-  ' and .[0].total_count == (.[0].jobs | length)' ''
+  'elif .[0].total_count != (.[0].jobs | length) then' 'elif false then'
 breaks "the jobs of another run are taken for the logs" job-list.sh "$tests/pipeline-logs.bats" \
-  '(.run_id | tostring) == $run and ' ''
+  '.run_id != ($run | tonumber)' 'false'
 breaks "the jobs of another commit are taken for the logs" job-list.sh "$tests/pipeline-logs.bats" \
-  ' and .head_sha == $commit' ''
+  '.head_sha != $commit' 'false'
+breaks "only the beginning of the commit is compared for the logs" job-list.sh "$tests/pipeline-logs.bats" \
+  '.head_sha != $commit' '(.head_sha | tostring)[0:7] != $commit[0:7]'
+breaks "the commit of develop is taken for the one of the run for the logs" job-list.sh "$tests/pipeline-logs.bats" \
+  '--arg commit "$COMMIT"' '--arg commit "$GITHUB_SHA"'
 breaks "the jobs of a later attempt are taken for the logs" job-list.sh "$tests/pipeline-logs.bats" \
-  ' and .run_attempt <= $attempt' ''
+  ' or .run_attempt > $attempt' ''
 breaks "a job that was not repeated stops the list for the logs" job-list.sh "$tests/pipeline-logs.bats" \
-  '.run_attempt <= $attempt' '.run_attempt == $attempt'
+  '.run_attempt > $attempt' '.run_attempt != $attempt'
 breaks "only the first job is checked for the logs" job-list.sh "$tests/pipeline-logs.bats" \
-  'all(.[0].jobs[]; type' 'all(.[0].jobs[0:1][]; type'
+  'to_entries[])' 'to_entries[0:1][])'
 breaks "two jobs may have one number for the logs" job-list.sh "$tests/pipeline-logs.bats" \
-  '(map(.id) | unique | length) == length' 'true'
+  ' or ($ids | index($value.id)) < $key' ''
+breaks "numbers with a part after the point are taken for the logs" job-list.sh "$tests/pipeline-logs.bats" \
+  ' and . == floor' ''
+breaks "a number below one is taken for the logs" job-list.sh "$tests/pipeline-logs.bats" \
+  ' and . >= 1' ''
+breaks "a job that has not ended is taken with an outcome for the logs" job-list.sh "$tests/pipeline-logs.bats" \
+  ' or (.conclusion != null and .status != "completed")' ''
+breaks "a job without its state is taken for the logs" job-list.sh "$tests/pipeline-logs.bats" \
+  '(.status | type) != "string"' 'false'
 breaks "a job whose steps cannot be read is taken for the logs" job-list.sh "$tests/pipeline-logs.bats" \
-  ' and (.steps | type) == "array"' ''
+  '(.steps | type) != "array" or ' ''
+breaks "a job that succeeded without a step is taken for the logs" job-list.sh "$tests/pipeline-logs.bats" \
+  ' or (.steps == [] and .conclusion == "success")' ''
+breaks "a skipped job without steps stops the list for the logs" job-list.sh "$tests/pipeline-logs.bats" \
+  '.conclusion == "success") then "steps"' '(.conclusion == "success" or .conclusion == "skipped")) then "steps"'
+breaks "two lists of the jobs are taken for one for the logs" job-list.sh "$tests/pipeline-logs.bats" \
+  'length != 1 or ' ''
+breaks "a job without a name is taken for the logs" job-list.sh "$tests/pipeline-logs.bats" \
+  '(.name | type) != "string" or .name == ""' 'false'
 breaks "a list of the jobs that is cut is taken as whole for the message" job-list.sh "$tests/teams-message.bats" \
-  ' and .[0].total_count == (.[0].jobs | length)' ''
+  'elif .[0].total_count != (.[0].jobs | length) then' 'elif false then'
 breaks "the jobs of another run are taken for the message" job-list.sh "$tests/teams-message.bats" \
-  '(.run_id | tostring) == $run and ' ''
+  '.run_id != ($run | tonumber)' 'false'
 breaks "the jobs of another commit are taken for the message" job-list.sh "$tests/teams-message.bats" \
-  ' and .head_sha == $commit' ''
+  '.head_sha != $commit' 'false'
+breaks "only the beginning of the commit is compared for the message" job-list.sh "$tests/teams-message.bats" \
+  '.head_sha != $commit' '(.head_sha | tostring)[0:7] != $commit[0:7]'
+breaks "the commit of develop is taken for the one of the run for the message" job-list.sh "$tests/teams-message.bats" \
+  '--arg commit "$COMMIT"' '--arg commit "$GITHUB_SHA"'
 breaks "the jobs of a later attempt are taken for the message" job-list.sh "$tests/teams-message.bats" \
-  ' and .run_attempt <= $attempt' ''
+  ' or .run_attempt > $attempt' ''
 breaks "a job that was not repeated stops the list for the message" job-list.sh "$tests/teams-message.bats" \
-  '.run_attempt <= $attempt' '.run_attempt == $attempt'
+  '.run_attempt > $attempt' '.run_attempt != $attempt'
 breaks "only the first job is checked for the message" job-list.sh "$tests/teams-message.bats" \
-  'all(.[0].jobs[]; type' 'all(.[0].jobs[0:1][]; type'
+  'to_entries[])' 'to_entries[0:1][])'
 breaks "two jobs may have one number for the message" job-list.sh "$tests/teams-message.bats" \
-  '(map(.id) | unique | length) == length' 'true'
+  ' or ($ids | index($value.id)) < $key' ''
+breaks "numbers with a part after the point are taken for the message" job-list.sh "$tests/teams-message.bats" \
+  ' and . == floor' ''
+breaks "a number below one is taken for the message" job-list.sh "$tests/teams-message.bats" \
+  ' and . >= 1' ''
+breaks "a job that has not ended is taken with an outcome for the message" job-list.sh "$tests/teams-message.bats" \
+  ' or (.conclusion != null and .status != "completed")' ''
+breaks "a job without its state is taken for the message" job-list.sh "$tests/teams-message.bats" \
+  '(.status | type) != "string"' 'false'
 breaks "a job whose steps cannot be read is taken for the message" job-list.sh "$tests/teams-message.bats" \
-  ' and (.steps | type) == "array"' ''
-breaks "a job that succeeded without a step loses its log without a word" job-list.sh "$tests/pipeline-logs.bats" \
-  ' and (.steps != [] or .conclusion != "success")' ''
-breaks "two lists of the jobs are taken for one" job-list.sh "$tests/teams-message.bats" \
-  'length == 1 and (.[0] | type)' '(.[0] | type)'
-breaks "a job without a name is taken" job-list.sh "$tests/teams-message.bats" \
-  '(.name | type) == "string" and .name != ""' 'true'
+  '(.steps | type) != "array" or ' ''
+breaks "a job that succeeded without a step is taken for the message" job-list.sh "$tests/teams-message.bats" \
+  ' or (.steps == [] and .conclusion == "success")' ''
+breaks "a skipped job without steps stops the list for the message" job-list.sh "$tests/teams-message.bats" \
+  '.conclusion == "success") then "steps"' '(.conclusion == "success" or .conclusion == "skipped")) then "steps"'
+breaks "two lists of the jobs are taken for one for the message" job-list.sh "$tests/teams-message.bats" \
+  'length != 1 or ' ''
+breaks "a job without a name is taken for the message" job-list.sh "$tests/teams-message.bats" \
+  '(.name | type) != "string" or .name == ""' 'false'
+breaks "a refused list does not say which job is wrong" job-list.sh "$tests/pipeline-logs.bats" \
+  'in place \($key + 1)' 'in place \($key)'
+breaks "a log whose transfer broke off is taken" take-logs.sh "$tests/pipeline-logs.bats" \
+  '--output "$2" "$1")' '--output "$2" "$1" || true)'
+breaks "only ten jobs are asked for the logs" take-logs.sh "$tests/pipeline-logs.bats" \
+  'per_page=100' 'per_page=10'
 breaks "a list that is refused is left to the next step" take-logs.sh "$tests/pipeline-logs.bats" \
   '  rm -f "$FOLDER/jobs.json"' '  :'
 breaks "the time that is over is called a refusal of the storage" send-logs.sh "$tests/pipeline-logs.bats" \
@@ -400,9 +440,15 @@ breaks "the storage gets the name of a file and not the logs" send-logs.sh "$tes
 breaks "the beginning of a log that was not given stays" take-logs.sh "$tests/pipeline-logs.bats" \
   '  rm -f "$2"' '  :'
 breaks "a skipped job is asked for its log" take-logs.sh "$tests/pipeline-logs.bats" \
-  '.conclusion != "skipped" and' 'true and'
+  'select(.conclusion != "skipped" and (.steps' 'select(true and (.steps'
 breaks "a job that never started is asked for its log" take-logs.sh "$tests/pipeline-logs.bats" \
-  '(.steps | length) > 0' 'true'
+  '(.steps != [] or .conclusion == null)' 'true'
+breaks "a job that has not ended is left out without a word" take-logs.sh "$tests/pipeline-logs.bats" \
+  '(.steps != [] or .conclusion == null)' '.steps != []'
+breaks "a job that has not ended is said to have ended" take-logs.sh "$tests/pipeline-logs.bats" \
+  ' and .conclusion != null)' ')'
+breaks "the name of a job can begin a line of the log" take-logs.sh "$tests/pipeline-logs.bats" \
+  ' | gsub("[[:cntrl:]]"; " ")' ''
 breaks "a job that ended before its first step is not named" take-logs.sh "$tests/pipeline-logs.bats" \
   'select(.steps == [] and' 'select(false and'
 breaks "a late log is asked for only once" take-logs.sh "$tests/pipeline-logs.bats" \
@@ -499,13 +545,43 @@ breaks "an unknown outcome of the deployment is called none" write-to-teams.sh "
 breaks "a list of the jobs that cannot be read holds back the message" write-to-teams.sh "$tests/teams-message.bats" \
   '    if is_list_of_the_run "$work/jobs.json"; then' '    is_list_of_the_run "$work/jobs.json" || exit 1; if true; then'
 breaks "a list of the jobs that was not given holds back the message" write-to-teams.sh "$tests/teams-message.bats" \
-  $'"$work/jobs.json")\n    fi\n  fi' $'"$work/jobs.json")\n    fi\n  else exit 0\n  fi'
+  $'|| deployment=unknown\n    fi\n  fi' $'|| deployment=unknown\n    fi\n  else exit 0\n  fi'
 breaks "the list of the jobs is not checked before the message" write-to-teams.sh "$tests/teams-message.bats" \
   'if is_list_of_the_run "$work/jobs.json"; then' 'if true; then'
 breaks "a list whose transfer broke off is believed" write-to-teams.sh "$tests/teams-message.bats" \
   'jobs?per_page=100") && [[' 'jobs?per_page=100" || true) && [['
-breaks "a deployment that still runs is told as ended" write-to-teams.sh "$tests/teams-message.bats" \
-  'if .status == "completed" then .conclusion else null end' '.conclusion'
+breaks "only ten jobs are asked for the message" write-to-teams.sh "$tests/teams-message.bats" \
+  'per_page=100' 'per_page=10'
+breaks "the second page of the jobs is asked for the message" write-to-teams.sh "$tests/teams-message.bats" \
+  '--output "$work/jobs.json" ' '--output "$work/jobs.json" --url-query page=2 '
+breaks "a list that fails to be read again holds back the message" write-to-teams.sh "$tests/teams-message.bats" \
+  '"$work/jobs.json") || deployment=unknown' '"$work/jobs.json")'
+breaks "a red run without a deployment looks like a green one" write-to-teams.sh "$tests/teams-message.bats" \
+  $'then deployment="no deployment"; fi\nfi\n' $'then deployment="no deployment"; fi\nfi\nif [[ -z "$deployment" ]]; then CONCLUSION=success; fi\n'
+breaks "the card about main names develop" write-to-teams.sh "$tests/teams-message.bats" \
+  $'then deployment="no deployment"; fi\nfi\n' $'then deployment="no deployment"; fi\nBRANCH=develop\nfi\n'
+breaks "the button of a red pull request opens another page" write-to-teams.sh "$tests/teams-message.bats" \
+  $'then deployment="no deployment"; fi\nfi\n' $'then deployment="no deployment"; fi\nelse RUN_URL=https://github.com\nfi\n'
+breaks "the reason of a refused list is not shown" write-to-teams.sh "$tests/teams-message.bats" \
+  'if is_list_of_the_run "$work/jobs.json"; then' 'if is_list_of_the_run "$work/jobs.json" > /dev/null; then'
+breaks "a list that cannot be read counts as right for the message" job-list.sh "$tests/teams-message.bats" \
+  '|| wrong="it cannot be read"' '|| wrong=""'
+breaks "a list that cannot be read counts as right for the logs" job-list.sh "$tests/pipeline-logs.bats" \
+  '|| wrong="it cannot be read"' '|| wrong=""'
+breaks "a try without a code is taken for an answer" write-to-teams.sh "$tests/teams-message.bats" \
+  '-z "$code" || "$code" = 000' '"$code" = 000'
+breaks "the card names the commit of develop and not that of the run" write-to-teams.sh "$tests/teams-message.bats" \
+  '${COMMIT:0:7}' '${GITHUB_SHA:0:7}'
+breaks "the second try sends an empty message" write-to-teams.sh "$tests/teams-message.bats" \
+  '  sleep "$pause"' '  : > "$work/message"; sleep "$pause"'
+breaks "the time of the pause before a try is not counted" write-to-teams.sh "$tests/teams-message.bats" \
+  '$(date +%s) + pause > deadline' '$(date +%s) >= deadline'
+breaks "the sending to Teams ends some seconds too late" write-to-teams.sh "$tests/teams-message.bats" \
+  '+ send_seconds))' '+ send_seconds + 14))'
+breaks "an address that curl does not take is said to have been reached perhaps" write-to-teams.sh "$tests/teams-message.bats" \
+  '1 | 3 | 60 | 77) break ;;' ''
+breaks "a failed agreement on HTTPS is not tried again" write-to-teams.sh "$tests/teams-message.bats" \
+  '5 | 6 | 7 | 35) ;;' '5 | 6 | 7) ;;'
 breaks "a red pull request from develop names a deployment" write-to-teams.sh "$tests/teams-message.bats" \
   'if [[ "$main_branch" = true ]]; then' 'if [[ "$BRANCH" = develop || "$BRANCH" = main ]]; then'
 breaks "the card has no version" write-to-teams.sh "$tests/teams-message.bats" \
@@ -523,7 +599,7 @@ breaks "a message that was taken is sent again when its answer breaks off" write
 breaks "only the last answer of Teams is told" write-to-teams.sh "$tests/teams-message.bats" \
   'answers="$answers${answers:+, }$answer"' 'answers="$answer"'
 breaks "a refused connection is not tried again" write-to-teams.sh "$tests/teams-message.bats" \
-  '6 | 7) ;;' '6) ;;'
+  '5 | 6 | 7 | 35) ;;' '5 | 6 | 35) ;;'
 breaks "a connection that was closed without an answer is tried again" write-to-teams.sh "$tests/teams-message.bats" \
   $'        *) reached=true; break ;;' $'        *) reached=true ;;'
 breaks "a refusal of Teams is sent again" write-to-teams.sh "$tests/teams-message.bats" \
@@ -565,7 +641,7 @@ breaks "a red run looks like a green one" write-to-teams.sh "$tests/teams-messag
 breaks "a redirect of GitHub counts as the list of the jobs" write-to-teams.sh "$tests/teams-message.bats" \
   ' && [[ "$code" = 200 ]]' ''
 breaks "a list without the deployment is told as no deployment" write-to-teams.sh "$tests/teams-message.bats" \
-  'else null end] end)' 'else null end] | if . == [] then ["skipped"] else . end end)'
+  '| .conclusion] end)' '| .conclusion] | if . == [] then ["skipped"] else . end end)'
 breaks "an empty list of the jobs is told as no deployment in every run" write-to-teams.sh "$tests/teams-message.bats" \
   '.jobs == [] and $conclusion == "startup_failure"' '.jobs == []'
 breaks "the job of the deployment gets another name than in the message" checks.yml "$tests/teams-message.bats" \

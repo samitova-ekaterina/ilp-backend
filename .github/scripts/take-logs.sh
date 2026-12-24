@@ -51,9 +51,10 @@ if [[ ! -f "$FOLDER/jobs.json" ]] || ! is_list_of_the_run "$FOLDER/jobs.json"; t
 fi
 
 # Every log is asked for once before any of them is asked for again, so one that hangs does not take the time of the others.
-list=$(jq -r '.jobs[] | select(.conclusion != "skipped" and (.steps | length) > 0) | [.id, .name] | @tsv' "$FOLDER/jobs.json")
+# So is the log of a job that GitHub does not show as ended yet: without it the logs of the run are not whole.
+list=$(jq -r '.jobs[] | select(.conclusion != "skipped" and (.steps != [] or .conclusion == null)) | [.id, .name] | @tsv' "$FOLDER/jobs.json")
 mapfile -t wanted < <(printf '%s' "$list")
-jq -r '.jobs[] | select(.steps == [] and .conclusion != "skipped") | "The job \(.name) ended before its first step (\(.conclusion)), so it has no log."' "$FOLDER/jobs.json"
+jq -r '.jobs[] | select(.steps == [] and .conclusion != "skipped" and .conclusion != null) | "The job \(.name | gsub("[[:cntrl:]]"; " ")) ended before its first step (\(.conclusion)), so it has no log."' "$FOLDER/jobs.json"
 all=${#wanted[@]}
 try=1
 while true; do

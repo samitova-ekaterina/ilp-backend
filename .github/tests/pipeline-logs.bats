@@ -9,7 +9,9 @@ setup() {
   mkdir "$FAKE_DOCKER/github"
   touch "$FAKE_DOCKER/storage"
   export GITHUB_REPOSITORY=samitova-ekaterina/ilp-backend GITHUB_KEY=key-of-github
-  export RUN=77 ATTEMPT=2 COMMIT=0123456789abcdef0123456789abcdef01234567 WORKFLOW_NAME=Checks BRANCH='feature/a "b"' FOLDER="$BATS_TEST_TMPDIR/logs"
+  export RUN=77 ATTEMPT=2 WORKFLOW_NAME=Checks BRANCH='feature/a "b"' FOLDER="$BATS_TEST_TMPDIR/logs"
+  # The commit of the finished run; GITHUB_SHA is the last commit of develop, as in a real run of the workflow.
+  export COMMIT=5e0c1b79a2d4f6835e0c1b79a2d4f6835e0c1b79
   export LOGS_URL=https://logs-prod-1.grafana.net LOGS_USER=123 LOGS_KEY=key-of-the-storage
 }
 
@@ -19,7 +21,7 @@ teardown() { check_fake_commands; }
 run_has() { (IFS=,; printf '{"total_count":%s,"jobs":[%s]}' "$#" "$*") > "$FAKE_DOCKER/github/runs_77_attempts_2_jobs"; }
 
 # job <number> <name> <conclusion> [<steps>]: one job of the list, with one step unless given.
-job() { printf '{"id":%s,"run_id":77,"run_attempt":2,"head_sha":"%s","name":"%s","conclusion":"%s","steps":%s}' "$1" "$COMMIT" "$2" "$3" "${4:-[{\"number\":1\}]}"; }
+job() { printf '{"id":%s,"run_id":77,"run_attempt":2,"head_sha":"%s","name":"%s","status":"completed","conclusion":"%s","steps":%s}' "$1" "$COMMIT" "$2" "$3" "${4:-[{\"number\":1\}]}"; }
 
 # log_of <job> <text>: the log that GitHub keeps of the job.
 log_of() { printf '%b' "$2" > "$FAKE_DOCKER/github/jobs_$1_logs"; }
@@ -39,11 +41,14 @@ taken() {
 # job_of <job>: the lines of that job of the workflow.
 job_of() { sed -n "/^  $1:\$/,/^  [a-z-]*:\$/p" "$LOGS_WORKFLOW"; }
 
+# refused <reason>: what the taking says of a list of the jobs that it does not believe.
+refused() { printf '%s\n' "The list of the jobs is refused: $1." "GitHub did not give the whole list of the jobs of the run 77; no log is taken."; }
+
 # stored <jq filter>: what the storage got, all requests together.
 stored() { jq -s -r "$1" "$FAKE_DOCKER/storage"; }
 
 @test "the logs of all jobs of the attempt are taken, without the skipped ones and those that never started" {
-  run_has "$(job 1 Build success)" "$(job 2 'Code style' failure)" "$(job 3 Publish skipped)" "$(job 4 Deploy cancelled '[]')" "$(job 5 Tests failure '[]')"
+  run_has "$(job 1 Build success)" "$(job 2 'Code style' failure)" "$(job 3 Publish skipped)" "$(job 4 Deploy cancelled '[]')" "$(job 5 Tests failure '[]')" "$(job 6 Render skipped '[]')"
   log_of 1 one
   log_of 2 two
   run bash "$TAKE_LOGS"
@@ -62,7 +67,8 @@ stored() { jq -s -r "$1" "$FAKE_DOCKER/storage"; }
     run_has "$(job 1 Build success)" "$(job 2 'Code style' success "$steps")" "$(job 3 Tests success)"
     run bash "$TAKE_LOGS"
     assert_failure
-    assert_output "GitHub did not give the whole list of the jobs of the run 77; no log is taken."
+    assert_output "$(refused 'the job in place 2 has a wrong steps')"
+    assert_equal "$(curl_calls /logs)" 0
   done
   taken 1 Build '2026-12-23T00:00:01.0000000Z one\n'
   jq -c '.jobs += [{id: 2, name: {}, conclusion: "success"}]' "$FOLDER/jobs.json" > "$FOLDER/new.json"
@@ -147,28 +153,91 @@ stored() { jq -s -r "$1" "$FAKE_DOCKER/storage"; }
   assert_output --partial "GitHub did not give the whole list of the jobs of the run 77; no log is taken."
 }
 
-@test "a list of the jobs of another run, a later attempt or another commit is refused, and no log of it is asked for or sent" {
-  local right wrong
+@test "a list or a log whose transfer breaks off after the code 200 is not taken, and what comes whole at a later try is" {
+  local ends jobs="$FAKE_DOCKER/github/runs_77_attempts_2_jobs" log="$FAKE_DOCKER/github/jobs_1_logs"
+  run_has "$(job 1 Build success)" "$(job 2 'Code style' success)"
+  log_of 1 '2026-12-23T00:00:01.0000000Z the beginning\n'
+  log_of 2 '2026-12-23T00:00:02.0000000Z two\n'
+  for ends in 18 28; do
+    echo "$ends" > "$jobs.exit"
+    : > "$FAKE_DOCKER/curl-calls"
+    run bash "$TAKE_LOGS"
+    assert_failure
+    assert_output "GitHub did not give the whole list of the jobs of the run 77; no log is taken."
+    assert_equal "$(curl_calls /logs)" 0
+    run bash "$SEND_LOGS"
+    assert_failure
+    assert_output "There are no logs to send."
+    rm "$jobs.exit"
+    echo "$ends" > "$log.exit"
+    : > "$FAKE_DOCKER/storage"
+    run bash "$TAKE_LOGS"
+    assert_failure
+    assert_line "GitHub did not give the log of the job Build."
+    assert_line "Logs taken: 1; not given by GitHub: 1."
+    run bash "$SEND_LOGS"
+    assert_success
+    assert_equal "$(stored '.[].streams[].values[][1]')" two
+    rm -r "$log.exit" "$FOLDER"
+  done
+  # Both come whole after the first pause.
+  echo 18 | tee "$jobs.exit" > "$log.exit"
+  # shellcheck disable=SC2016 # the line of the hook keeps its $ signs
+  echo 'if [[ -f "$FAKE_DOCKER/github/runs_77_attempts_2_jobs.exit" ]]; then rm "$FAKE_DOCKER/github/runs_77_attempts_2_jobs.exit"; else rm -f "$FAKE_DOCKER/github/jobs_1_logs.exit"; fi' >> "$FAKE_DOCKER/sleep-hook"
+  run bash "$TAKE_LOGS"
+  assert_success
+  assert_output "Logs taken: 2; not given by GitHub: 0."
+}
+
+@test "a list with a job that is not of this run, its attempt and its commit or contradicts itself is refused by its place, and no log of it is asked for or sent" {
+  local right wrong name value said place
   right=$(job 1 Build success)
   log_of 1 '2026-12-23T00:00:01.0000000Z one\n'
-  for wrong in "${right/'"run_id":77'/'"run_id":99'}" "${right/'"run_attempt":2'/'"run_attempt":3'}" "${right/"$COMMIT"/"${COMMIT//0/f}"}"; do
-    for jobs in "$wrong" "$right,${wrong/'"id":1'/'"id":2'}"; do
-      run_has "$jobs"
-      jq -c '.total_count = (.jobs | length)' "$FAKE_DOCKER/github/runs_77_attempts_2_jobs" > "$BATS_TEST_TMPDIR/list"
-      cp "$BATS_TEST_TMPDIR/list" "$FAKE_DOCKER/github/runs_77_attempts_2_jobs"
+  # The value that is changed, and the one that the refusal names when it is another.
+  while read -r name value said; do
+    for place in 1 2 3; do
+      # The two right jobs and the wrong one, which stands first, in the middle or last.
+      wrong=$(jq -c --arg name "$name" --argjson value "$value" '.id = 5 | .[$name] = $value' <<< "$right")
+      jq -c -n --argjson right "$right" --argjson wrong "$wrong" --argjson place "$place" '
+        [$right, ($right | .id = 2)] | .[:$place - 1] + [$wrong] + .[$place - 1:] | {total_count: length, jobs: .}' > "$FAKE_DOCKER/github/runs_77_attempts_2_jobs"
       : > "$FAKE_DOCKER/curl-calls"
       run bash "$TAKE_LOGS"
       assert_failure
-      assert_output "GitHub did not give the whole list of the jobs of the run 77; no log is taken."
+      assert_output "$(refused "the job in place $place has a wrong ${said:-$name}")"
       assert_equal "$(curl_calls /logs)" 0
       # The next step runs also after a failure of this one.
       run bash "$SEND_LOGS"
       assert_failure
       assert_output "There are no logs to send."
     done
-  done
+  done << EOT
+run_id 99
+run_id "77"
+run_id null
+run_attempt 3
+run_attempt 0
+run_attempt 1.5
+run_attempt "2"
+head_sha "${COMMIT//0/f}"
+head_sha "${COMMIT:0:7}fffffffffffffffffffffffffffffffff"
+head_sha "$GITHUB_SHA"
+id 1.5
+id 0
+id -1
+id "5"
+id null
+name ""
+name {}
+status "in_progress" conclusion
+status null
+conclusion 7
+EOT
   # A job that a rerun did not repeat keeps the number of its first attempt.
   run_has "${right/'"run_attempt":2'/'"run_attempt":1'}"
+  run bash "$TAKE_LOGS"
+  assert_success
+  # A job that GitHub does not show as ended yet has no outcome; its log is taken as that of an unknown one.
+  run_has "$(jq -c '.status = "in_progress" | .conclusion = null' <<< "$right")"
   run bash "$TAKE_LOGS"
   assert_success
 }
@@ -183,7 +252,7 @@ stored() { jq -s -r "$1" "$FAKE_DOCKER/storage"; }
   run_has "$(job 1 Build success)" "$(job 1 'Code style' success)"
   run bash "$TAKE_LOGS"
   assert_failure
-  assert_output "GitHub did not give the whole list of the jobs of the run 77; no log is taken."
+  assert_output "$(refused 'the job in place 2 has a wrong id')"
 }
 
 @test "an empty log is not taken for a log" {
@@ -196,12 +265,52 @@ stored() { jq -s -r "$1" "$FAKE_DOCKER/storage"; }
 }
 
 @test "a list of the jobs that is cut, broken or not given stops the step" {
-  for list in '{"total_count":101,"jobs":[]}' '{"message":"Not Found"}' 'a page' ''; do
+  local one list reason
+  one="{\"total_count\":1,\"jobs\":[$(job 1 Build success)]}"
+  while IFS='|' read -r list reason; do
     echo "$list" > "$FAKE_DOCKER/github/runs_77_attempts_2_jobs"
     run bash "$TAKE_LOGS"
     assert_failure
-    assert_line "GitHub did not give the whole list of the jobs of the run 77; no log is taken."
+    assert_output "$(refused "$reason")"
+  done << EOT
+$one $one|it is not one list of jobs
+[$one]|it is not one list of jobs
+{"message":"Not Found"}|it is not one list of jobs
+{"total_count":0,"jobs":{}}|it is not one list of jobs
+{"total_count":101,"jobs":[]}|it does not hold as many jobs as it says
+{"jobs":[]}|it does not hold as many jobs as it says
+$one x|it cannot be read
+a page|it cannot be read
+{"total_count":1,"jobs":["Build"]}|the job in place 1 has a wrong form
+{"total_count":1,"jobs":[null]}|the job in place 1 has a wrong form
+EOT
+  # A file with nothing in it was not given at all.
+  : > "$FAKE_DOCKER/github/runs_77_attempts_2_jobs"
+  run bash "$TAKE_LOGS"
+  assert_failure
+  assert_output "GitHub did not give the whole list of the jobs of the run 77; no log is taken."
+}
+
+@test "a job that has not ended is not said to have ended: its log is asked for, and without it the step fails" {
+  local status
+  log_of 1 one
+  for status in queued waiting in_progress; do
+    run_has "$(job 1 Build success)" "$(job 2 Deploy success '[]' | jq -c --arg status "$status" '.status = $status | .conclusion = null')"
+    echo 9 > "$FAKE_DOCKER/github/jobs_2_logs.fails"
+    run bash "$TAKE_LOGS"
+    assert_failure
+    assert_line "GitHub did not give the log of the job Deploy."
+    assert_line "Logs taken: 1; not given by GitHub: 1."
+    refute_output --partial "ended before its first step"
   done
+}
+
+@test "the name of a job cannot begin a line of its own in the log" {
+  run_has "$(job 1 Build success)" "$(job 2 'a\n::error::b' failure '[]')"
+  log_of 1 one
+  run bash "$TAKE_LOGS"
+  assert_success
+  assert_line "The job a ::error::b ended before its first step (failure), so it has no log."
 }
 
 @test "a run without a single log fails the step" {
