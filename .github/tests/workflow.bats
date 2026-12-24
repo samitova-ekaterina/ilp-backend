@@ -5,6 +5,7 @@ setup() {
   load helpers
   prepare_step
   use_fake_docker
+  forget_compose_settings
 }
 
 teardown() { check_fake_commands; }

@@ -166,6 +166,99 @@ needs_report() {
   needs_report pipeline-steps "Tests of the jobs to run, of All checks, of the vulnerabilities, of the summary, of the parts and of the Compose file" RUN_RULES build/pipeline-tests/run-rules a.xml "$none" "$one" "$nine"
 }
 
+# damaged <part> <row> <variable of the step> <text of a damaged report>...: next to a whole report each of them is noticed, the table
+# stays whole, and a step that has not passed keeps its own end.
+damaged() {
+  local part="$1" row="$2" step="$3" text rows
+  shift 3
+  rows=$("${SUMMARY[@]}" "$part" 2> /dev/null | wc -l)
+  for text in "$@"; do
+    printf '%s' "$text" > "$DAMAGED_FILE"
+    run env "$step=success" "${SUMMARY[@]}" "$part"
+    assert_failure 1
+    assert_line "| $row | the result is missing |"
+    assert_equal "$(grep -c '^|' <<< "$output")" "$rows"
+    run env "$step=failure" "${SUMMARY[@]}" "$part"
+    assert_success
+    assert_line "| $row | the report is damaged |"
+  done
+}
+
+@test "one damaged report among whole ones is noticed: cut, empty, without a number or with impossible ones" {
+  local whole='<testsuite tests="9" failures="0" errors="0" skipped="0"/>' name
+  local bad=('' '<testsuites/>' '<testsuites><testsuite tests="1" failures="0" errors="0" skipped="0"/>' '<testsuite failures="0" errors="0" skipped="0"/>'
+    '<testsuite tests="1" errors="0" skipped="0"/>' '<testsuite tests="1" failures="0" skipped="0"/>' '<testsuite tests="1" failures="0" errors="0"/>'
+    '<testsuite tests="1" failures="2" errors="0" skipped="0"/>' '<testsuite tests="1" failures="0" errors="0" skipped="-1"/>' '<testsuite tests="many" failures="0" errors="0" skipped="0"/>'
+    "<testsuites>$whole<testsuite tests=\"0\" failures=\"0\" errors=\"0\" skipped=\"0\"/></testsuites>")
+  # The whole report stands before the damaged one and after it.
+  for name in a.xml z.xml; do
+    rm -rf build
+    report build/test-results/test m.xml "$whole"
+    DAMAGED_FILE="build/test-results/test/$name"
+    damaged tests "Fast tests" TESTS "${bad[@]}"
+  done
+  mkdir -p build/reports/jacoco build/reports/pitest
+  DAMAGED_FILE=build/reports/jacoco/a.xml
+  damaged tests "Coverage of lines" COVERAGE '' '<report><counter type="LINE" missed="1" covered="4"/>' '<report><counter type="LINE" covered="4"/></report>' '<report><counter type="LINE" missed="1"/></report>'
+  DAMAGED_FILE=build/reports/pitest/mutations.xml
+  damaged mutation "Mutants detected by the tests" MUTATION '' '<mutations><mutation detected="true"/>' '<mutations><mutation detected="true"/><mutation/></mutations>' '<mutations><mutation detected="broken"/></mutations>'
+}
+
+@test "failed tests in the report of a step that has passed are a contradiction, in the one of a failed step they are its result" {
+  report build/test-results/test a.xml '<testsuite tests="9" failures="1" errors="1" skipped="3"/>'
+  run env TESTS=success "${SUMMARY[@]}" tests
+  assert_failure 1
+  assert_line "| Fast tests | the result is missing |"
+  run env TESTS=failure "${SUMMARY[@]}" tests
+  assert_success
+  assert_line "| Fast tests | 4 passed, 2 failed, 3 skipped |"
+}
+
+@test "a deployment that did not end: not confirmed by Render, stopped while it waited, too late" {
+  run env DEPLOY=failure REQUEST=unconfirmed "${SUMMARY[@]}" deploy
+  assert_success
+  assert_line "| Deployment on Render | not confirmed: Render did not confirm the request; whether a deployment started is not known |"
+  assert_line "| New version answers | not checked |"
+  run env DEPLOY=cancelled REQUEST=requested "${SUMMARY[@]}" deploy
+  assert_success
+  assert_line "| New version answers | cancelled: the step was stopped while it waited |"
+  run env DEPLOY=cancelled REQUEST=already "${SUMMARY[@]}" deploy
+  assert_line "| New version answers | cancelled: the step was stopped while it waited |"
+  run env DEPLOY=cancelled REQUEST= "${SUMMARY[@]}" deploy
+  assert_line "| Deployment on Render | cancelled |"
+  assert_line "| New version answers | not checked |"
+  run env DEPLOY=failure REQUEST=requested "${SUMMARY[@]}" deploy
+  assert_line --partial "| New version answers | not within 20 minutes;"
+}
+
+@test "the lost answer of the lookup is named also when nothing was published" {
+  local row="Image in the registry" state
+  for state in failure cancelled skipped; do
+    run env LOOKUP=success FOUND= TAKE=skipped PUBLISH=$state "${SUMMARY[@]}" publish
+    assert_failure 1
+    assert_line "| $row | the result is missing: the lookup did not say whether the image is in the registry |"
+  done
+  run env LOOKUP=success FOUND= PUBLISH=failure ATTEMPT=1 "${SUMMARY[@]}" publish
+  assert_failure 1
+  assert_line --partial "| $row | not confirmed: the step stopped after it began to push the image of the commit"
+  assert_line --partial "; of the lookup the result is missing |"
+  run env LOOKUP=success FOUND=false PUBLISH=failure "${SUMMARY[@]}" publish
+  assert_success
+  assert_line "| $row | failed |"
+  run env LOOKUP=failure FOUND= PUBLISH=skipped "${SUMMARY[@]}" publish
+  assert_success
+  assert_line "| $row | not published: the registry did not say whether the image of this commit exists |"
+}
+
+@test "tests with a fake registry that have passed left a report, whatever is known about WireMock" {
+  run env FAKE_REGISTRY=success WIREMOCK_JAR= "${SUMMARY[@]}" pipeline-steps
+  assert_failure 1
+  assert_line "| Tests with the real docker buildx and a fake registry | the result is missing |"
+  run env FAKE_REGISTRY=skipped WIREMOCK_JAR= "${SUMMARY[@]}" pipeline-steps
+  assert_success
+  assert_line "| Tests with the real docker buildx and a fake registry | not run: WireMock was not downloaded |"
+}
+
 @test "a job that stopped or did not run has no missing results" {
   local part state
   for state in failure cancelled skipped; do

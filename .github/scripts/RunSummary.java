@@ -19,10 +19,11 @@ public class RunSummary {
     private static final String NO_REPORT = "no report";
     private static final String SUCCESS = "success";
     private static final String NO_RESULT = "the result is missing";
+    private static final String DAMAGED = "the report is damaged";
     private static final String PROJECT_PAGE =
             "https://sonarcloud.io/project/overview?id=samitova-ekaterina_ilp-backend";
 
-    public static void main(String[] args) throws IOException, XMLStreamException {
+    public static void main(String[] args) throws IOException {
         List<Row> rows =
                 switch (args.length == 1 ? args[0] : "") {
                     case "changes" -> List.of(new Row("Changed files", changes()));
@@ -74,7 +75,7 @@ public class RunSummary {
         System.out.println("| --- | --- |");
         rows.forEach(row -> System.out.println("| " + row.check() + " | " + row.result() + " |"));
         // A result that got lost on its way here must not look like a check that has passed.
-        if (rows.stream().anyMatch(row -> NO_RESULT.equals(row.result()))) {
+        if (rows.stream().anyMatch(row -> row.result().contains(NO_RESULT))) {
             System.exit(1);
         }
     }
@@ -189,7 +190,9 @@ public class RunSummary {
 
     /** A step that has passed leaves its report, and a report without a single result is not one. */
     private static String required(String step, String result) {
-        return SUCCESS.equals(System.getenv(step)) && NO_REPORT.equals(result) ? NO_RESULT : result;
+        // A step of tests that has passed has no failed test, so a report with one is not the report of that step.
+        boolean whole = !NO_REPORT.equals(result) && !DAMAGED.equals(result) && !result.matches(".* passed, [1-9]\\d* failed, .*");
+        return whole || !SUCCESS.equals(System.getenv(step)) ? result : NO_RESULT;
     }
 
     /** A check that has passed writes all its results. */
@@ -200,7 +203,14 @@ public class RunSummary {
     /** The address with the checksum names exactly one image; a version is added to the image of its commit. */
     private static String publish() {
         if (!SUCCESS.equals(System.getenv("PUBLISH"))) {
-            return notPublished();
+            if (!lost("LOOKUP", "FOUND")) {
+                return notPublished();
+            }
+            // Without the answer of the lookup nothing is published, unless it got lost only on its way to the summary.
+            String attempt = System.getenv("ATTEMPT");
+            return attempt == null || attempt.isBlank()
+                    ? NO_RESULT + ": the lookup did not say whether the image is in the registry"
+                    : notPublished() + "; of the lookup " + NO_RESULT;
         }
         // The answer of the lookup says whether the step had to write that the image was there already.
         if (lost("PUBLISH", "ADDRESS")
@@ -231,7 +241,7 @@ public class RunSummary {
         return "`" + address + "`, the image of " + which + " `" + commit + "`";
     }
 
-    /** A service that already runs the chosen commit is not deployed again; a request without an answer is not confirmed. */
+    /** A service that already runs the chosen commit is not deployed again; a request that Render did not confirm is named. */
     private static String deployment() {
         if (lost("DEPLOY", "REQUEST")) {
             return NO_RESULT;
@@ -240,7 +250,7 @@ public class RunSummary {
         return switch (String.valueOf(System.getenv("REQUEST"))) {
             case "already" -> "not asked: the service already runs this commit";
             case "requested" -> "requested" + (id == null || id.isBlank() ? "" : " as `" + id + "`");
-            case "unconfirmed" -> "not confirmed: Render did not answer the request; whether a deployment started is not known";
+            case "unconfirmed" -> "not confirmed: Render did not confirm the request; whether a deployment started is not known";
             default -> "failure".equals(System.getenv("DEPLOY")) ? "not requested: the log says why" : outcome("DEPLOY");
         };
     }
@@ -258,7 +268,9 @@ public class RunSummary {
         if ("failure".equals(System.getenv("DEPLOY")) && ("requested".equals(request) || "already".equals(request))) {
             return "not within 20 minutes; when the new version does not start, Render keeps the version before";
         }
-        return "not checked";
+        return "cancelled".equals(System.getenv("DEPLOY")) && ("requested".equals(request) || "already".equals(request))
+                ? "cancelled: the step was stopped while it waited"
+                : "not checked";
     }
 
     /** The overall health is reported and not judged: from step 4 on it holds the check of the file storage. */
@@ -353,9 +365,9 @@ public class RunSummary {
     }
 
     /** These tests need WireMock: when it was not downloaded, they do not run, and the row says why. */
-    private static String lookupTests() throws IOException, XMLStreamException {
+    private static String lookupTests() throws IOException {
         String jar = System.getenv("WIREMOCK_JAR");
-        return jar == null || jar.isBlank()
+        return (jar == null || jar.isBlank()) && !SUCCESS.equals(System.getenv("FAKE_REGISTRY"))
                 ? "not run: WireMock was not downloaded"
                 : tests(Path.of("build/pipeline-tests/fake-registry"));
     }
@@ -366,108 +378,136 @@ public class RunSummary {
     }
 
     /** The numbers stand in each element testsuite: Gradle writes one per test class, bats one per test file. */
-    private static String tests(Path folder) throws IOException, XMLStreamException {
-        if (!Files.isDirectory(folder)) {
-            return NO_REPORT;
-        }
-        List<Path> reports;
-        try (Stream<Path> files = Files.list(folder)) {
-            reports = files.filter(file -> file.getFileName().toString().endsWith(".xml"))
-                    .toList();
-        }
+    private static String tests(Path folder) throws IOException {
+        List<Path> reports = reports(folder);
         if (reports.isEmpty()) {
             return NO_REPORT;
         }
         int all = 0;
         int failed = 0;
         int skipped = 0;
+        // Each file and each group in it is judged on its own: the numbers of the others must not hide one that is empty or cut.
         for (Path report : reports) {
-            try (InputStream input = Files.newInputStream(report)) {
-                XMLStreamReader xml = reader(input);
-                while (xml.hasNext()) {
-                    if (xml.next() == XMLStreamConstants.START_ELEMENT
-                            && xml.getLocalName().equals("testsuite")) {
-                        all += attribute(xml, "tests");
-                        failed += attribute(xml, "failures") + attribute(xml, "errors");
-                        skipped += attribute(xml, "skipped");
+            int[] numbers = new int[3];
+            try {
+                read(report, (xml, depth) -> {
+                    if (xml.getLocalName().equals("testsuite")) {
+                        int bad = number(xml, "failures") + number(xml, "errors");
+                        int left = number(xml, "skipped");
+                        if (number(xml, "tests") == 0 || bad + left > number(xml, "tests")) {
+                            throw new XMLStreamException("No test, or more failed and skipped tests than tests.");
+                        }
+                        numbers[0] += number(xml, "tests");
+                        numbers[1] += bad;
+                        numbers[2] += left;
                     }
-                }
+                });
+            } catch (XMLStreamException | NumberFormatException e) {
+                return damaged(report, e);
             }
-        }
-        if (all == 0) {
-            return NO_REPORT;
+            if (numbers[0] == 0) {
+                return damaged(report, new XMLStreamException("No test is in it."));
+            }
+            all += numbers[0];
+            failed += numbers[1];
+            skipped += numbers[2];
         }
         return (all - failed - skipped) + " passed, " + failed + " failed, " + skipped + " skipped";
     }
 
     /** The report repeats the counters for every class and package; the totals are the ones directly under the root. */
-    private static String coverage(Path folder) throws IOException, XMLStreamException {
-        if (!Files.isDirectory(folder)) {
-            return NO_REPORT;
-        }
-        List<Path> reports;
-        try (Stream<Path> files = Files.walk(folder)) {
-            reports = files.filter(file -> file.getFileName().toString().endsWith(".xml"))
-                    .toList();
-        }
+    private static String coverage(Path folder) throws IOException {
+        List<Path> reports = reports(folder);
         if (reports.isEmpty()) {
             return NO_REPORT;
         }
-        try (InputStream input = Files.newInputStream(reports.get(0))) {
-            XMLStreamReader xml = reader(input);
+        int[] lines = new int[2];
+        try {
+            read(reports.get(0), (xml, depth) -> {
+                if (depth == 2
+                        && xml.getLocalName().equals("counter")
+                        && "LINE".equals(xml.getAttributeValue(null, "type"))) {
+                    lines[0] = number(xml, "covered");
+                    lines[1] = lines[0] + number(xml, "missed");
+                }
+            });
+        } catch (XMLStreamException | NumberFormatException e) {
+            return damaged(reports.get(0), e);
+        }
+        return lines[1] == 0 ? NO_REPORT : String.format(Locale.ROOT, "%.1f %%", 100.0 * lines[0] / lines[1]);
+    }
+
+    private static String mutants(Path report) throws IOException {
+        if (!Files.isRegularFile(report)) {
+            return NO_REPORT;
+        }
+        int[] numbers = new int[2];
+        try {
+            read(report, (xml, depth) -> {
+                if (xml.getLocalName().equals("mutation")) {
+                    String detected = String.valueOf(xml.getAttributeValue(null, "detected"));
+                    if (!detected.equals("true") && !detected.equals("false")) {
+                        throw new XMLStreamException("A mutant without a result.");
+                    }
+                    numbers[0]++;
+                    numbers[1] += detected.equals("true") ? 1 : 0;
+                }
+            });
+        } catch (XMLStreamException e) {
+            return damaged(report, e);
+        }
+        return numbers[0] == 0 ? NO_REPORT : numbers[1] + " of " + numbers[0];
+    }
+
+    private static List<Path> reports(Path folder) throws IOException {
+        if (!Files.isDirectory(folder)) {
+            return List.of();
+        }
+        try (Stream<Path> files = Files.walk(folder)) {
+            return files.filter(file -> file.getFileName().toString().endsWith(".xml"))
+                    .sorted()
+                    .toList();
+        }
+    }
+
+    /** What to do with the start of an element; the root of the report has the depth 1. */
+    private interface Element {
+        void read(XMLStreamReader xml, int depth) throws XMLStreamException;
+    }
+
+    /** Reads the report to its end, so a cut one is noticed also when the numbers stand before the cut. */
+    private static void read(Path report, Element element) throws IOException, XMLStreamException {
+        XMLInputFactory factory = XMLInputFactory.newFactory();
+        // The coverage report names a description file that is not saved next to it; it is not needed for reading.
+        factory.setProperty(XMLInputFactory.SUPPORT_DTD, false);
+        factory.setProperty(XMLInputFactory.IS_SUPPORTING_EXTERNAL_ENTITIES, false);
+        try (InputStream input = Files.newInputStream(report)) {
+            XMLStreamReader xml = factory.createXMLStreamReader(input);
             int depth = 0;
             while (xml.hasNext()) {
                 int event = xml.next();
                 if (event == XMLStreamConstants.START_ELEMENT) {
                     depth++;
-                    if (depth == 2
-                            && xml.getLocalName().equals("counter")
-                            && "LINE".equals(xml.getAttributeValue(null, "type"))) {
-                        int covered = attribute(xml, "covered");
-                        int lines = covered + attribute(xml, "missed");
-                        return lines == 0
-                                ? NO_REPORT
-                                : String.format(Locale.ROOT, "%.1f %%", 100.0 * covered / lines);
-                    }
+                    element.read(xml, depth);
                 } else if (event == XMLStreamConstants.END_ELEMENT) {
                     depth--;
                 }
             }
         }
-        return NO_REPORT;
     }
 
-    private static String mutants(Path report) throws IOException, XMLStreamException {
-        if (!Files.isRegularFile(report)) {
-            return NO_REPORT;
+    /** The error output goes to the log of the job only; the other rows of the table stay. */
+    private static String damaged(Path report, Exception reason) {
+        System.err.println(report + ": " + reason.getMessage());
+        return DAMAGED;
+    }
+
+    /** A number that is not there, not whole or below zero makes the report a damaged one. */
+    private static int number(XMLStreamReader xml, String name) {
+        int value = Integer.parseInt(String.valueOf(xml.getAttributeValue(null, name)));
+        if (value < 0) {
+            throw new NumberFormatException(name + " is below zero.");
         }
-        int all = 0;
-        int detected = 0;
-        try (InputStream input = Files.newInputStream(report)) {
-            XMLStreamReader xml = reader(input);
-            while (xml.hasNext()) {
-                if (xml.next() == XMLStreamConstants.START_ELEMENT
-                        && xml.getLocalName().equals("mutation")) {
-                    all++;
-                    if ("true".equals(xml.getAttributeValue(null, "detected"))) {
-                        detected++;
-                    }
-                }
-            }
-        }
-        return all == 0 ? NO_REPORT : detected + " of " + all;
-    }
-
-    private static XMLStreamReader reader(InputStream input) throws XMLStreamException {
-        XMLInputFactory factory = XMLInputFactory.newFactory();
-        // The coverage report names a description file that is not saved next to it; it is not needed for reading.
-        factory.setProperty(XMLInputFactory.SUPPORT_DTD, false);
-        factory.setProperty(XMLInputFactory.IS_SUPPORTING_EXTERNAL_ENTITIES, false);
-        return factory.createXMLStreamReader(input);
-    }
-
-    private static int attribute(XMLStreamReader xml, String name) {
-        String value = xml.getAttributeValue(null, name);
-        return value == null ? 0 : Integer.parseInt(value);
+        return value;
     }
 }

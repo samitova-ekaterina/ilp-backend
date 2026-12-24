@@ -113,6 +113,12 @@ render_takes() { echo "$1" > "$FAKE_DOCKER/render.delay"; }
 # refuses <image>: the fake docker gives a refusal of the registry for this image.
 refuses() { touch "$FAKE_DOCKER/refuses-$(tr '/:' '__' <<< "$1")"; }
 
+# forget_compose_settings: a variable of the computer is stronger than the file of the settings and names what Compose reads.
+forget_compose_settings() {
+  unset ILP_DB_ADMIN_PASSWORD LIQUIBASE_COMMAND_PASSWORD ILP_APP_PASSWORD ILP_LIQUIBASE_CONTEXTS ILP_SERVER_PORT ILP_SERVER_IMAGE
+  unset COMPOSE_PROJECT_NAME COMPOSE_FILE COMPOSE_PROFILES COMPOSE_ENV_FILES COMPOSE_DISABLE_ENV_FILE
+}
+
 curl_calls() { grep -c -e "$1" "$FAKE_DOCKER/curl-calls" || true; }
 pauses() { grep -c . "$FAKE_DOCKER/sleeps" || true; }
 

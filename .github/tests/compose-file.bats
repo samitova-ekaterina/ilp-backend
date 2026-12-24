@@ -5,9 +5,7 @@ setup() {
   load helpers
   root="$BATS_TEST_DIRNAME/../.."
   sample="$root/.env.example"
-  # A variable of the computer is stronger than the file of the settings.
-  unset ILP_DB_ADMIN_PASSWORD LIQUIBASE_COMMAND_PASSWORD ILP_APP_PASSWORD ILP_LIQUIBASE_CONTEXTS ILP_SERVER_PORT ILP_SERVER_IMAGE
-  unset COMPOSE_PROJECT_NAME COMPOSE_FILE COMPOSE_PROFILES
+  forget_compose_settings
 }
 
 # compose <file of the settings> <argument>...: the real docker compose with the file under test.
@@ -63,10 +61,13 @@ value() { compose "$sample" config --format json | jq -c "$1"; }
   done
 }
 
-@test "each service gets these variables and no command of its own: another folder would keep the data outside the volume" {
+@test "nothing else is mounted, and each service has these fields and variables only: another folder would keep the data outside the volume" {
+  assert_equal "$(value '[.services | to_entries[] | .key as $service | .value.volumes[] | [$service, .type, (.source // "" | split("/")[-2:] | join("/")), .target, .read_only // false, .volume // {}]] | sort')" \
+    '[["database","bind","local/database-accounts.sql","/docker-entrypoint-initdb.d/database-accounts.sql",true,{}],["database","volume","database","/var/lib/postgresql/data",false,{}],["server","volume","files","/home/ilp/files",false,{}]]'
+  assert_equal "$(value '.services.database | [to_entries[] | select(.value != null) | .key] | sort')" '["environment","healthcheck","image","networks","volumes"]'
+  assert_equal "$(value '.services.server | [to_entries[] | select(.value != null) | .key] | sort')" '["depends_on","environment","image","networks","ports","volumes"]'
   assert_equal "$(value '.services.database.environment | keys')" '["ILP_APP_PASSWORD","LIQUIBASE_COMMAND_PASSWORD","POSTGRES_PASSWORD"]'
   assert_equal "$(value '.services.server.environment | keys')" '["ILP_APP_PASSWORD","ILP_DB_URL","LIQUIBASE_COMMAND_PASSWORD","SPRING_LIQUIBASE_CONTEXTS","SPRING_PROFILES_ACTIVE"]'
-  assert_equal "$(value '[.services[] | .command, .entrypoint, .tmpfs, .working_dir, .user | select(. != null)]')" '[]'
 }
 
 @test "the port, the image and the examples have a usual value when their setting is left out or empty" {

@@ -193,7 +193,7 @@ breaks "the deploy address is not checked by its form" deploy.sh "$tests/deploy.
 breaks "the image is named by its tag instead of its checksum" deploy.sh "$tests/deploy.bats" \
   '--arg value "$address"' '--arg value "$IMAGE:develop"'
 breaks "a refusal of Render is passed over" deploy.sh "$tests/deploy.bats" \
-  'if [[ "$status" -ne 0 ]]; then' 'if false; then'
+  'if [[ "$status" -ne 0 || ! "$code" =~ ^2[0-9][0-9]$ ]]; then' 'if false; then'
 breaks "the step waits 10 minutes instead of 20" deploy.sh "$tests/deploy.bats" \
   'wait_seconds=1200' 'wait_seconds=600'
 breaks "the wait grows to 30 minutes and the time limit of the job stays" deploy.sh "$tests/deploy.bats" \
@@ -259,7 +259,7 @@ breaks "new issues do not fail the pull request" new-issues.sh "$tests/new-issue
 breaks "a pull request that the service does not know passes" new-issues.sh "$tests/new-issues.bats" \
   '.pullRequest == $number and' ''
 breaks "the failure of a request is passed over" new-issues.sh "$tests/new-issues.bats" \
-  $'--fail --max-time 30 "$service$1" | tr \'\\000\' \'\\001\')' $'--max-time 30 "$service$1" | tr \'\\000\' \'\\001\' || true)'
+  $'"$service$1" | tr \'\\000\' \'\\001\')' $'"$service$1" | tr \'\\000\' \'\\001\' || true)'
 breaks "two JSON objects count as one answer" new-issues.sh "$tests/new-issues.bats" \
   "'length == 1 and" "'length >= 1 and"
 breaks "a refusal is not asked for again" new-issues.sh "$tests/new-issues.bats" \
@@ -382,7 +382,7 @@ breaks "a log without any time is lost without a word" send-logs.sh "$tests/pipe
 breaks "a log without any text is lost without a word" send-logs.sh "$tests/pipeline-logs.bats" \
   'if [[ ! -s "$work/one" ]]; then' 'if false; then'
 breaks "a try has no end when the time is over" take-logs.sh "$tests/pipeline-logs.bats" \
-  'if ((left > 0)) && curl' 'if curl'
+  'if ((left > 0)) && code=' 'if code='
 breaks "the last try of the sending takes more than the time left" send-logs.sh "$tests/pipeline-logs.bats" \
   '--max-time $((left < try_seconds ? left : try_seconds))' '--max-time "$try_seconds"'
 breaks "the first lines without a time are lost" send-logs.sh "$tests/pipeline-logs.bats" \
@@ -404,7 +404,7 @@ breaks "GitHub gets no key" take-logs.sh "$tests/pipeline-logs.bats" \
 breaks "the address of the log itself is not followed" take-logs.sh "$tests/pipeline-logs.bats" \
   ' --location' ''
 breaks "an empty log is taken for a log" take-logs.sh "$tests/pipeline-logs.bats" \
-  ' && [[ -s "$2" ]]' ''
+  '"$code" = 200 && -s "$2" ]]' '"$code" = 200 ]]'
 breaks "every job is said to have succeeded" send-logs.sh "$tests/pipeline-logs.bats" \
   'about: {job_name: $name, conclusion: $conclusion' 'about: {job_name: $name, conclusion: "success"'
 breaks "the scripts of the finished run stand next to the key" send-logs.yml "$tests/pipeline-logs.bats" \
@@ -581,11 +581,9 @@ breaks "an empty choice of the examples is not replaced by the usual one" docker
 breaks "the image of the database is read as text" checks.yml "$tests/workflow.bats" \
   $'docker compose --file docker-compose.yml --env-file .env.example config --format json | jq -r \'.services.database.image // empty\'' $'sed -n \'s/^ *image: \\(postgres[^ ]*\\)$/\\1/p\' docker-compose.yml'
 breaks "a passed step without its report counts" RunSummary.java "$tests/run-summary.bats" \
-  '&& NO_REPORT.equals(result)' '&& false'
-breaks "a report without tests counts" RunSummary.java "$tests/run-summary.bats" \
-  'if (all == 0) {' 'if (false) {'
+  '!NO_REPORT.equals(result) && ' ''
 breaks "a report without mutants counts" RunSummary.java "$tests/run-summary.bats" \
-  'all == 0 ? NO_REPORT :' 'false ? NO_REPORT :'
+  'numbers[0] == 0 ? NO_REPORT' 'false ? NO_REPORT'
 breaks "the summary does not ask how the step of the tests ended" RunSummary.java "$tests/run-summary.bats" \
   'required("TESTS",' 'required("NOBODY",'
 breaks "the summary does not ask how the step of the tests with a real database ended" RunSummary.java "$tests/run-summary.bats" \
@@ -626,6 +624,52 @@ breaks "the names stand without the lost number of the vulnerabilities" RunSumma
   'NO_REPORT.equals(critical) || names' 'names'
 breaks "the log does not say which image is tried" local-environment.sh "$tests/local-environment.bats" \
   'echo "The image of the server: ' ': "The image of the server: '
+breaks "a redirect of Render counts as a confirmation" deploy.sh "$tests/deploy.bats" \
+  ' || ! "$code" =~ ^2[0-9][0-9]$ ]]' ' ]]'
+breaks "a redirect counts as an answer of the analysis" new-issues.sh "$tests/new-issues.bats" \
+  $'&& [[ "${out##*$\'\\n\'}" = 200 ]] ' ''
+breaks "a part of a log counts as the log" take-logs.sh "$tests/pipeline-logs.bats" \
+  '"$code" = 200 && ' ''
+breaks "the measures are read in any form" new-issues.sh "$tests/new-issues.bats" \
+  $'if ! has_form \'.component.measures' $'if false && ! has_form \'.component.measures'
+breaks "the pages of the list are read in any form" new-issues.sh "$tests/new-issues.bats" \
+  $'if ! has_form \'.paging' $'if false && ! has_form \'.paging'
+breaks "a folder in memory lies inside the volume of the files" docker-compose.yml "$tests/compose-file.bats" \
+  $'      - files:/home/ilp/files\n' $'      - files:/home/ilp/files\n      - type: tmpfs\n        target: /home/ilp/files/materials\n'
+breaks "a folder of the computer lies inside the volume of the files" docker-compose.yml "$tests/compose-file.bats" \
+  $'      - files:/home/ilp/files\n' $'      - files:/home/ilp/files\n      - ./local:/home/ilp/files/materials\n'
+breaks "a damaged report of a passed step counts" RunSummary.java "$tests/run-summary.bats" \
+  ' && !DAMAGED.equals(result)' ''
+breaks "one report without tests hides behind the others" RunSummary.java "$tests/run-summary.bats" \
+  'if (numbers[0] == 0) {' 'if (false) {'
+breaks "more failed tests than tests count" RunSummary.java "$tests/run-summary.bats" \
+  ' || bad + left > number(xml, "tests")' ''
+breaks "a number below zero counts" RunSummary.java "$tests/run-summary.bats" \
+  'if (value < 0) {' 'if (false) {'
+breaks "a missing number counts as zero" RunSummary.java "$tests/run-summary.bats" \
+  'String.valueOf(xml.getAttributeValue(null, name))' 'xml.getAttributeValue(null, name) == null ? "0" : xml.getAttributeValue(null, name)'
+breaks "a mutant without a result counts as one that was not noticed" RunSummary.java "$tests/run-summary.bats" \
+  'if (!detected.equals("true") && !detected.equals("false")) {' 'if (false) {'
+breaks "a report is not read to its end" RunSummary.java "$tests/run-summary.bats" \
+  $'while (xml.hasNext()) {\n                int event' $'for (int step = 0; step < 3 && xml.hasNext(); step++) {\n                int event'
+breaks "the summary does not name the lost answer of the lookup when nothing was published" RunSummary.java "$tests/run-summary.bats" \
+  '!lost("LOOKUP", "FOUND")' 'true'
+breaks "tests with a fake registry that have passed count as not run" RunSummary.java "$tests/run-summary.bats" \
+  ' && !SUCCESS.equals(System.getenv("FAKE_REGISTRY"))' ''
+breaks "a coverage without lines counts" RunSummary.java "$tests/run-summary.bats" \
+  'lines[1] == 0 ? NO_REPORT' 'false ? NO_REPORT'
+breaks "a cut answer of Render counts as a confirmation" deploy.sh "$tests/deploy.bats" \
+  'if [[ "$status" -ne 0 || ' 'if [[ '
+breaks "a measure without a name is passed over" new-issues.sh "$tests/new-issues.bats" \
+  ' and (.metric | type == "string")' ''
+breaks "a passed step with failed tests counts" RunSummary.java "$tests/run-summary.bats" \
+  ' && !result.matches(".* passed, [1-9]\\d* failed, .*")' ''
+breaks "a group without tests hides behind the others" RunSummary.java "$tests/run-summary.bats" \
+  'number(xml, "tests") == 0 || ' ''
+breaks "a deployment stopped while it waited is called not checked" RunSummary.java "$tests/run-summary.bats" \
+  'return "cancelled".equals(System.getenv("DEPLOY")) &&' 'return false &&'
+breaks "the volume of the files cannot be written to" docker-compose.yml "$tests/compose-file.bats" \
+  $'      - files:/home/ilp/files\n' $'      - files:/home/ilp/files:ro\n'
 # The end of the list.
 
 wait

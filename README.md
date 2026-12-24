@@ -75,7 +75,7 @@ The test users all have the password `TestPassword1`; the database holds only it
 
 ## How to start the application on a computer
 
-The file [`docker-compose.yml`](docker-compose.yml) starts the database and the server with one command. Only Docker with Docker Compose is needed, for example Docker Desktop; neither Java nor PostgreSQL has to be installed. The commands are run in the root of the repository.
+The file [`docker-compose.yml`](docker-compose.yml) starts the database and the server with one command. Only Docker with Docker Compose is needed, for example Docker Desktop; neither Java nor PostgreSQL has to be installed for the ready image. The commands are run in the root of the repository.
 
 1. Only before the first start, copy the sample of the settings and write passwords of your own, of letters and digits, into the new file `.env`. Git ignores this file. The commands leave a file `.env` that is there already as it is: without its passwords the server cannot enter the old database. After an update of the repository compare it with `.env.example` and add the lines that it does not have.
 
@@ -111,7 +111,7 @@ In about half a minute [`http://localhost:8080/actuator/health`](http://localhos
 | Read the log of the server | `docker compose logs server` |
 | Stop the set and keep the data | `docker compose down` |
 | Stop the set and erase the database and the uploaded files | `docker compose down --volumes` |
-| Run the server built from the code of this folder | `./gradlew bootJar`, then `docker build --tag ilp-backend:mine .`, then `ILP_SERVER_IMAGE=ilp-backend:mine` in `.env` and `docker compose up -d` |
+| Run the server built from the code of this folder; the build needs a JDK 25 | `./gradlew bootJar`, then `docker build --tag ilp-backend:mine .`, then `ILP_SERVER_IMAGE=ilp-backend:mine` in `.env` and `docker compose up -d` |
 
 - **Examples.** The set starts without users. With `ILP_LIQUIBASE_CONTEXTS=test` in `.env` the first start also adds the invented users, materials and lessons of the test data. This is chosen before the first start: the examples cannot be added to a database that was created without them, the server then stops with an error, and they are removed only together with all the data.
 - **Data.** The database lies in the volume `ilp_database` and the uploaded files in the volume `ilp_files`; both stay when the containers are removed or replaced.

@@ -222,12 +222,42 @@ ENCODED="ghcr.io%2Fsamitova-ekaterina%2Filp-backend%40sha256%3A$(printf 'a%.0s' 
 
 @test "a refusal of Render fails the step and says that the deployment is not confirmed" {
   render_says 22 ''
+  echo 503 > "$FAKE_DOCKER/render.http"
   run bash "$DEPLOY"
   assert_failure
-  assert_output --partial "Render did not confirm the deployment (curl exit code 22); whether a deployment started is not known."
+  assert_output --partial "Render did not confirm the deployment (curl exit code 22, HTTP code 503); whether a deployment started is not known."
   assert_equal "$(curl_calls '/actuator/info$')" 1
   assert_equal "$(pauses)" 0
   assert_equal "$(step_output)" "deploy=unconfirmed"
+}
+
+@test "Render confirms with a code of success only: a redirect with the same answer is not one" {
+  local code
+  for code in 302 199 300; do
+    : > "$GITHUB_OUTPUT"
+    echo "$code" > "$FAKE_DOCKER/render.http"
+    run bash "$DEPLOY"
+    assert_failure
+    assert_output --partial "Render did not confirm the deployment (curl exit code 0, HTTP code $code); whether a deployment started is not known."
+    assert_equal "$(step_output)" "deploy=unconfirmed"
+  done
+  # An answer that was cut is no confirmation, whatever its code.
+  render_says 18 ''
+  echo 200 > "$FAKE_DOCKER/render.http"
+  run bash "$DEPLOY"
+  assert_failure
+  assert_output --partial "Render did not confirm the deployment (curl exit code 18, HTTP code 200)"
+  render_says 0 '{"deploy":{"id":"dep-test1"}}'
+  service_says info 2 "$(info_naming "$GITHUB_SHA")"
+  for code in 200 202; do
+    : > "$GITHUB_OUTPUT"
+    # The first question finds the older commit again.
+    : > "$FAKE_DOCKER/curl-calls"
+    echo "$code" > "$FAKE_DOCKER/render.http"
+    run bash "$DEPLOY"
+    assert_success
+    assert_line "Render accepted the deployment of $ADDRESS as dep-test1."
+  done
 }
 
 @test "the call to Render is a POST that fails on an error status and is tried again on overload and lost connections, no try after 5 minutes" {
@@ -235,7 +265,7 @@ ENCODED="ghcr.io%2Fsamitova-ekaterina%2Filp-backend%40sha256%3A$(printf 'a%.0s' 
   run bash "$DEPLOY"
   assert_success
   assert_equal "$(grep -c -e ' --data ' "$FAKE_DOCKER/curl-arguments")" 1
-  assert_equal "$(grep -c -e '--fail --max-time 60 --retry 3 --retry-delay 30 --retry-max-time 300 --retry-connrefused --data ' "$FAKE_DOCKER/curl-arguments")" 1
+  assert_equal "$(grep -c -e '--fail --max-time 60 --retry 3 --retry-delay 30 --retry-max-time 300 --retry-connrefused --write-out .n%{http_code} --data ' "$FAKE_DOCKER/curl-arguments")" 1
 }
 
 @test "the time limit of the job Deploy to Render holds the request with its retries, the 20 minutes and ten minutes more" {

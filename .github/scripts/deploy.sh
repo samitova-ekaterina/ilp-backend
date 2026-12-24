@@ -76,9 +76,12 @@ else
   # curl retries 408, 429, 500, 502, 503, 504, a timeout and a refused connection, no try after 5 minutes: a repeat does no harm.
   status=0
   answer=$(set -o pipefail; curl --silent --show-error --fail --max-time "$try_seconds" --retry 3 --retry-delay 30 \
-    --retry-max-time "$retry_seconds" --retry-connrefused --data '' "$DEPLOY_HOOK&imgURL=$encoded" | tr '\000' '\001') || status=$?
-  if [[ "$status" -ne 0 ]]; then
-    echo "Render did not confirm the deployment (curl exit code $status); whether a deployment started is not known."
+    --retry-max-time "$retry_seconds" --retry-connrefused --write-out '\n%{http_code}' --data '' "$DEPLOY_HOOK&imgURL=$encoded" | tr '\000' '\001') || status=$?
+  # curl calls an answer below 400 a success, also a redirect, which it does not follow here.
+  code=${answer##*$'\n'}
+  answer=${answer%$'\n'*}
+  if [[ "$status" -ne 0 || ! "$code" =~ ^2[0-9][0-9]$ ]]; then
+    echo "Render did not confirm the deployment (curl exit code $status, HTTP code ${code:-unknown}); whether a deployment started is not known."
     echo "deploy=unconfirmed" >> "$GITHUB_OUTPUT"
     exit 1
   fi
