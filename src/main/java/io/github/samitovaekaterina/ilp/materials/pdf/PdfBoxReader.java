@@ -19,11 +19,14 @@ import java.util.Collections;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.function.BooleanSupplier;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.Stream;
 import org.apache.pdfbox.Loader;
 import org.apache.pdfbox.contentstream.PDFGraphicsStreamEngine;
 import org.apache.pdfbox.contentstream.operator.Operator;
@@ -78,16 +81,33 @@ public class PdfBoxReader implements PdfReader {
     // The standard allows 127; the rest of a longer name is not looked at.
     private static final int LONGEST_NAME_OF_A_FONT = 200;
 
-    // What may stand after a weight in one word of a name.
-    private static final String REST_OF_A_WORD =
-            "(?:italics|italic|ital|oblique|obl|condensed|cond|extended|extra|ext|narrow|face|webfont|mt|ps|lt|std|sc|it)*";
+    // What may stand after a weight in one word of a name. None of them is the end of another.
+    private static final List<String> ENDINGS_AFTER_A_WEIGHT = List.of(
+            "italics",
+            "italic",
+            "ital",
+            "it",
+            "oblique",
+            "obl",
+            "condensed",
+            "cond",
+            "extended",
+            "extra",
+            "ext",
+            "narrow",
+            "face",
+            "webfont",
+            "mt",
+            "ps",
+            "lt",
+            "std",
+            "sc");
 
-    // At the end of a word: "arialbold" and "semibold" are such words, "Humboldt" is not.
-    private static final Pattern BOLD_WORD = Pattern.compile("(?i).*bold" + REST_OF_A_WORD);
+    private static final List<String> ENDS_OF_AN_ITALIC_WORD =
+            List.of("italics", "italic", "oblique", "boldit", "boldital", "boldobl");
 
-    // Weights that are whole words of the name, whatever their case: "Academic" and "Blackadder" are not such names.
-    private static final Pattern HEAVY_WORD =
-            Pattern.compile("(?i)(?:extra|ultra|semi)?(?:black|heavy|demi)" + REST_OF_A_WORD);
+    // Weights that are whole words of the name: "Academic" and "Blackadder" are not such names.
+    private static final Pattern HEAVY_WORD = Pattern.compile("(?:extra|ultra|semi)?(?:black|heavy|demi)");
 
     // Lighter than the usual weight, though the name holds a word of a heavy one.
     private static final Pattern LIGHT_NAME = Pattern.compile("(?i)demi[ -]?light");
@@ -95,9 +115,6 @@ public class PdfBoxReader implements PdfReader {
     // Between the words of a name: signs, digits and a capital letter after a small one or before the next word.
     private static final Pattern BETWEEN_WORDS_OF_A_NAME =
             Pattern.compile("[^\\p{L}]+|(?<=\\p{Ll})(?=\\p{Lu})|(?<=\\p{Lu})(?=\\p{Lu}\\p{Ll})");
-
-    private static final Pattern ITALIC_WORD =
-            Pattern.compile("(?i).*(?:italics?|oblique|bold(?:it|ital|obl))" + REST_OF_A_WORD);
 
     private static final double HALF_A_LINE = 0.5;
 
@@ -779,14 +796,31 @@ public class PdfBoxReader implements PdfReader {
             String name = MARK_OF_A_PART_OF_THE_FONT
                     .matcher(told.substring(0, Math.min(told.length(), LONGEST_NAME_OF_A_FONT)))
                     .replaceFirst("");
-            List<String> words = BETWEEN_WORDS_OF_A_NAME.splitAsStream(name).toList();
+            List<String> words = BETWEEN_WORDS_OF_A_NAME
+                    .splitAsStream(name)
+                    .map(word -> word.toLowerCase(Locale.ROOT))
+                    .flatMap(NamedStyle::endingByEnding)
+                    .toList();
             boolean heavy = !LIGHT_NAME.matcher(name).find()
                     && words.stream().anyMatch(word -> HEAVY_WORD.matcher(word).matches());
+            // At the end of a word: "arialbold" and "semibold" are such words, "Humboldt" is not.
             return new NamedStyle(
-                    heavy
-                            || words.stream()
-                                    .anyMatch(word -> BOLD_WORD.matcher(word).matches()),
-                    words.stream().anyMatch(word -> ITALIC_WORD.matcher(word).matches()));
+                    heavy || words.stream().anyMatch(word -> word.endsWith("bold")),
+                    words.stream()
+                            .anyMatch(word -> ENDS_OF_AN_ITALIC_WORD.stream().anyMatch(word::endsWith)));
+        }
+
+        // The word, then what is left of it without the last ending, and so on: "bolditalicmt", "bolditalic", "bold".
+        private static Stream<String> endingByEnding(String word) {
+            return Stream.iterate(word, Objects::nonNull, NamedStyle::withoutTheLastEnding);
+        }
+
+        private static String withoutTheLastEnding(String word) {
+            return ENDINGS_AFTER_A_WEIGHT.stream()
+                    .filter(word::endsWith)
+                    .findFirst()
+                    .map(ending -> word.substring(0, word.length() - ending.length()))
+                    .orElse(null);
         }
     }
 
