@@ -1,13 +1,10 @@
 package io.github.samitovaekaterina.ilp.materials.pdf;
 
+import io.github.samitovaekaterina.ilp.materials.pdf.MeasuringParser.Limits;
 import java.awt.geom.GeneralPath;
 import java.awt.geom.Point2D;
 import java.awt.geom.Rectangle2D;
-import java.io.ByteArrayInputStream;
-import java.io.ByteArrayOutputStream;
 import java.io.IOException;
-import java.io.InputStream;
-import java.io.OutputStream;
 import java.io.UncheckedIOException;
 import java.io.Writer;
 import java.nio.file.Files;
@@ -31,7 +28,6 @@ import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
-import org.apache.pdfbox.Loader;
 import org.apache.pdfbox.contentstream.PDFGraphicsStreamEngine;
 import org.apache.pdfbox.contentstream.operator.Operator;
 import org.apache.pdfbox.cos.COSArray;
@@ -40,7 +36,6 @@ import org.apache.pdfbox.cos.COSDictionary;
 import org.apache.pdfbox.cos.COSName;
 import org.apache.pdfbox.cos.COSNumber;
 import org.apache.pdfbox.cos.COSStream;
-import org.apache.pdfbox.filter.FilterFactory;
 import org.apache.pdfbox.io.MemoryUsageSetting;
 import org.apache.pdfbox.io.RandomAccessRead;
 import org.apache.pdfbox.io.RandomAccessReadBufferedFile;
@@ -69,10 +64,11 @@ import org.apache.pdfbox.text.PDFTextStripper;
 import org.apache.pdfbox.text.TextPosition;
 import org.apache.pdfbox.util.Matrix;
 import org.apache.pdfbox.util.Vector;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
-/** Reads PDF files with the library PDFBox and is the only class that knows it. */
+/** Reads PDF files with the library PDFBox. */
 @Component
 public class PdfBoxReader implements PdfReader {
 
@@ -174,9 +170,6 @@ public class PdfBoxReader implements PdfReader {
     // A page of a textbook has thousands of them; a file made to hang the server repeats itself without end.
     private static final int MOST_ORDERS_OF_A_PAGE = 1_000_000;
 
-    // A small file may unpack into gigabytes: reading them would hold the server for minutes.
-    private static final int MOST_BYTES_OF_A_PAGE = 50_000_000;
-
     // A page in the smallest print has a tenth of them; one order may write millions and fill the memory.
     private static final int MOST_LETTERS_OF_A_PAGE = 100_000;
 
@@ -189,25 +182,19 @@ public class PdfBoxReader implements PdfReader {
     // A sheet of a kilometre; a larger unit is a mistake of the file.
     private static final float LARGEST_UNIT = 1_000;
 
-    // The packings of orders; the others are for pictures.
-    private static final Set<COSName> PACKINGS = Set.of(
-            COSName.FLATE_DECODE,
-            COSName.FLATE_DECODE_ABBREVIATION,
-            COSName.LZW_DECODE,
-            COSName.LZW_DECODE_ABBREVIATION,
-            COSName.ASCII85_DECODE,
-            COSName.ASCII85_DECODE_ABBREVIATION,
-            COSName.ASCII_HEX_DECODE,
-            COSName.ASCII_HEX_DECODE_ABBREVIATION,
-            COSName.RUN_LENGTH_DECODE,
-            COSName.RUN_LENGTH_DECODE_ABBREVIATION,
-            COSName.CRYPT);
-
     private final Path workingFolder;
 
+    private final Limits limits;
+
     /** Keeps the working data of the library in the given folder. The data may hold whole pages of a file. */
+    @Autowired
     public PdfBoxReader(@Value("${ilp.materials.upload.working-folder}") String workingFolder) {
+        this(workingFolder, Limits.USUAL);
+    }
+
+    PdfBoxReader(String workingFolder, Limits limits) {
         this.workingFolder = Path.of(workingFolder);
+        this.limits = limits;
     }
 
     @Override
@@ -249,6 +236,8 @@ public class PdfBoxReader implements PdfReader {
             return withDocument(source, reading);
         } catch (IOException e) {
             throw new UncheckedIOException("The PDF cannot be closed", e);
+        } finally {
+            MeasuringParser.forgetNames();
         }
     }
 
@@ -275,7 +264,7 @@ public class PdfBoxReader implements PdfReader {
     }
 
     private <T> T withDocument(RandomAccessRead source, Reading<T> reading) {
-        try (PDDocument document = Loader.loadPDF(source, this::workingData)) {
+        try (PDDocument document = new MeasuringParser(source, this::workingData, limits).parse()) {
             if (!document.getCurrentAccessPermission().canExtractContent()) {
                 throw new ExtractionForbiddenException();
             }
@@ -304,6 +293,7 @@ public class PdfBoxReader implements PdfReader {
         List<PdfLine> lines = linesOf(document, page, number, timeIsLeft);
         PageFrame frame = new PageFrame(page);
         PageDrawings drawings = new PageDrawings(page, frame, layers, new PageWork(timeIsLeft));
+        MeasuringParser.startPage(document, contentsOf(page));
         drawings.processPage(page);
         return new PdfPage(
                 number,
@@ -325,13 +315,20 @@ public class PdfBoxReader implements PdfReader {
     }
 
     private static PageText textOf(PDDocument document, PDPage page, int number, PageText text) throws IOException {
-        for (COSStream part : contentsOf(page)) {
-            text.work.unpack(part);
-        }
+        MeasuringParser.startPage(document, contentsOf(page));
         text.setStartPage(number);
         text.setEndPage(number);
         text.writeText(document, Writer.nullWriter());
         return text;
+    }
+
+    private static void drawn(COSStream part, Drawing drawing) throws IOException {
+        MeasuringParser.startOrders(part);
+        try {
+            drawing.draw();
+        } finally {
+            MeasuringParser.endOrders(part);
+        }
     }
 
     // An entry that is no part of the contents, such as one the file names and does not have, is passed over.
@@ -493,11 +490,6 @@ public class PdfBoxReader implements PdfReader {
     /** Counts the work a page asks for and refuses a page that would hold the server or fill its memory. */
     private static final class PageWork {
 
-        // The same part may be drawn many times, and each time it is unpacked and read anew.
-        private final Map<COSStream, Long> sizes = new IdentityHashMap<>();
-
-        private long bytes;
-
         private int orders;
 
         private long letters;
@@ -510,16 +502,6 @@ public class PdfBoxReader implements PdfReader {
 
         PageWork(BooleanSupplier timeIsLeft) {
             this.timeIsLeft = timeIsLeft;
-        }
-
-        void unpack(COSStream part) throws IOException {
-            Long size = sizes.get(part);
-            if (size == null) {
-                size = unpackedSizeOf(part);
-                sizes.put(part, size);
-            }
-            bytes += size;
-            requireWithin(bytes, MOST_BYTES_OF_A_PAGE);
         }
 
         void order() {
@@ -557,76 +539,6 @@ public class PdfBoxReader implements PdfReader {
         private static void requireWithin(long amount, int most) {
             if (amount > most) {
                 throw new UnreadablePdfException("a page is too large");
-            }
-        }
-
-        // Unpacked here and not by the library: it keeps the whole of a part packed twice in memory.
-        private static long unpackedSizeOf(COSStream part) throws IOException {
-            if (!isPackedAsOrders(part)) {
-                throw new UnreadablePdfException("the orders of a page are not packed as orders");
-            }
-            List<COSName> packings = packingsOf(part);
-            if (packings.isEmpty()) {
-                return part.getLength();
-            }
-            // Every step counts, not only the last: the library goes through all of them each time.
-            long size = 0;
-            byte[] left = {};
-            for (int step = 0; step < packings.size(); step++) {
-                try (InputStream packed = step == 0 ? part.createRawInputStream() : new ByteArrayInputStream(left);
-                        LimitedBytes unpacked = new LimitedBytes(size, step < packings.size() - 1)) {
-                    FilterFactory.INSTANCE.getFilter(packings.get(step)).decode(packed, unpacked, part, step);
-                    size = unpacked.size;
-                    left = unpacked.kept.toByteArray();
-                }
-            }
-            return size;
-        }
-
-        private static List<COSName> packingsOf(COSStream part) {
-            List<COSName> packings = new ArrayList<>();
-            COSBase named = part.getFilters();
-            if (named instanceof COSName one) {
-                packings.add(one);
-            } else if (named instanceof COSArray several) {
-                for (int step = 0; step < several.size(); step++) {
-                    packings.add(several.getObject(step) instanceof COSName one ? one : null);
-                }
-            }
-            return packings;
-        }
-
-        // A part packed as a picture holds no orders: it is not drawn, and the rest of the page is read.
-        static boolean isPackedAsOrders(COSStream part) {
-            return packingsOf(part).stream().allMatch(packing -> packing != null && PACKINGS.contains(packing));
-        }
-    }
-
-    /** Counts unpacked bytes, those of the earlier steps too, and keeps them for the next step. */
-    private static final class LimitedBytes extends OutputStream {
-
-        private final ByteArrayOutputStream kept = new ByteArrayOutputStream();
-
-        private final boolean keeps;
-
-        private long size;
-
-        LimitedBytes(long sizeOfTheEarlierSteps, boolean keeps) {
-            this.size = sizeOfTheEarlierSteps;
-            this.keeps = keeps;
-        }
-
-        @Override
-        public void write(int next) {
-            write(new byte[] {(byte) next}, 0, 1);
-        }
-
-        @Override
-        public void write(byte[] part, int from, int length) {
-            size += length;
-            PageWork.requireWithin(size, MOST_BYTES_OF_A_PAGE);
-            if (keeps) {
-                kept.write(part, from, length);
             }
         }
     }
@@ -684,17 +596,15 @@ public class PdfBoxReader implements PdfReader {
 
         @Override
         public void showForm(PDFormXObject form) throws IOException {
-            if (PageWork.isPackedAsOrders(form.getCOSObject())) {
-                work.unpack(form.getCOSObject());
-                inside(() -> super.showForm(form));
+            if (MeasuringParser.isPackedAsOrders(form.getCOSObject())) {
+                inside(form.getCOSObject(), () -> super.showForm(form));
             }
         }
 
         @Override
         public void showTransparencyGroup(PDTransparencyGroup group) throws IOException {
-            if (PageWork.isPackedAsOrders(group.getCOSObject())) {
-                work.unpack(group.getCOSObject());
-                inside(() -> super.showTransparencyGroup(group));
+            if (MeasuringParser.isPackedAsOrders(group.getCOSObject())) {
+                inside(group.getCOSObject(), () -> super.showTransparencyGroup(group));
             }
         }
 
@@ -739,10 +649,10 @@ public class PdfBoxReader implements PdfReader {
         }
 
         // A drawn part ends what it began: a mistake in it does not reach the rest of the page.
-        private void inside(Drawing part) throws IOException {
+        private void inside(COSStream part, Drawing drawing) throws IOException {
             int before = depthAround;
             depthAround = depth;
-            part.draw();
+            drawn(part, drawing);
             endPartsInside(depthAround);
             depthAround = before;
         }
@@ -1474,20 +1384,20 @@ public class PdfBoxReader implements PdfReader {
         public void showTransparencyGroup(PDTransparencyGroup group) throws IOException {
             // Inside a group the opacity is counted anew: what the whole group has is known only here.
             if (isOpaque() && isShown(group)) {
-                inside(() -> super.showTransparencyGroup(group));
+                inside(group.getCOSObject(), () -> super.showTransparencyGroup(group));
             }
         }
 
         @Override
         public void showForm(PDFormXObject form) throws IOException {
             if (isShown(form)) {
-                inside(() -> super.showForm(form));
+                inside(form.getCOSObject(), () -> super.showForm(form));
             }
         }
 
         private boolean isShown(PDFormXObject form) {
             return isShown(form.getCOSObject().getCOSDictionary(COSName.OC))
-                    && PageWork.isPackedAsOrders(form.getCOSObject());
+                    && MeasuringParser.isPackedAsOrders(form.getCOSObject());
         }
 
         // A part of the page on a layer of its own; everything around it must be seen as well.
@@ -1511,10 +1421,10 @@ public class PdfBoxReader implements PdfReader {
             }
         }
 
-        private void inside(Drawing part) throws IOException {
+        private void inside(COSStream part, Drawing drawing) throws IOException {
             int before = depthAround;
             depthAround = depth;
-            part.draw();
+            drawn(part, drawing);
             endPartsInside(depthAround);
             depthAround = before;
         }

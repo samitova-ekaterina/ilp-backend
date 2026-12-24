@@ -182,6 +182,10 @@ class ArchitectureTest {
             CreatedDate.class,
             LastModifiedDate.class);
 
+    // The parser is seen only in its package, and the classes inside it belong to it.
+    private static final String NAME_OF_THE_PARSER_OF_PDF =
+            PdfBoxReader.class.getPackageName().replace(".", "\\.") + "\\.MeasuringParser(\\$.*)?";
+
     private static final Set<String> NAMES_OF_THE_PRESENT = Set.of("now", "dateNow");
 
     @Test
@@ -309,13 +313,13 @@ class ArchitectureTest {
     }
 
     @Test
-    void onlyThePdfBoxReaderKnowsTheLibraryOfPdf() {
-        onlyThePdfBoxReaderCallsTheLibraryOfPdf().check(CODE);
+    void onlyTheReaderOfPdfKnowsItsLibrary() {
+        onlyTheReaderOfPdfCallsItsLibrary().check(CODE);
     }
 
     @Test
     void theRuleOfTheLibraryOfPdfNamesAnotherClassThatCallsEitherPartOfIt() {
-        ArchRule rule = onlyThePdfBoxReaderCallsTheLibraryOfPdf();
+        ArchRule rule = onlyTheReaderOfPdfCallsItsLibrary();
 
         assertThatThrownBy(() -> rule.check(MODULE_EXAMPLE))
                 .isInstanceOf(AssertionError.class)
@@ -656,11 +660,13 @@ class ArchitectureTest {
                 .resideInAPackage("com.networknt..");
     }
 
-    // The classes inside the reader belong to it: they are what the library calls back.
-    private static ArchRule onlyThePdfBoxReaderCallsTheLibraryOfPdf() {
+    // The classes inside the reader and the parser belong to them: they are what the library calls back.
+    private static ArchRule onlyTheReaderOfPdfCallsItsLibrary() {
         return noClasses()
                 .that()
                 .doNotBelongToAnyOf(PdfBoxReader.class)
+                .and()
+                .haveNameNotMatching(NAME_OF_THE_PARSER_OF_PDF)
                 .should()
                 .dependOnClassesThat()
                 .resideInAnyPackage("org.apache.pdfbox..", "org.apache.fontbox..");
