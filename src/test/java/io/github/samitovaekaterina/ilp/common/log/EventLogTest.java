@@ -35,6 +35,18 @@ class EventLogTest {
     }
 
     @Test
+    void aFailureOfTheServerIsWrittenAtTheErrorLevelWithTheNamedValueAndTheCause() {
+        try (CapturedLog log = CapturedLog.of(EventLogTest.class)) {
+            events.failure("orphan-file", "file.path", "materials/1.pdf", new IllegalStateException("no answer"));
+
+            assertThat(log.lines()).containsExactly("ERROR orphan-file failed: file.path materials/1.pdf");
+            assertThat(log.fieldsOf(0))
+                    .containsExactly("event.action=orphan-file", "event.outcome=failure", "file.path=materials/1.pdf");
+            assertThat(log.causes()).containsExactly("no answer");
+        }
+    }
+
+    @Test
     void aRefusalThatConcernsNoAccountHasNoUserAtAll() {
         try (CapturedLog log = CapturedLog.of(EventLogTest.class)) {
             events.refusal("sign-in", ErrorCode.TOO_MANY_ATTEMPTS, null);

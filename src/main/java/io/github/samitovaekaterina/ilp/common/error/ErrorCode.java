@@ -6,6 +6,16 @@ import org.springframework.http.HttpStatusCode;
 /** The errors and refusals of the API: status, permanent name for the front end and text for the user. */
 public enum ErrorCode {
     BAD_REQUEST(HttpStatus.BAD_REQUEST, "common.bad-request", "The request cannot be processed as it was sent."),
+    PASSWORD_PROTECTED(
+            HttpStatus.BAD_REQUEST,
+            "material.password-protected",
+            "The file opens only with a password or a certificate."),
+    EXTRACTION_NOT_ALLOWED(
+            HttpStatus.BAD_REQUEST,
+            "material.extraction-not-allowed",
+            "The owner of the file does not allow taking its text."),
+    TOO_MANY_PAGES(HttpStatus.BAD_REQUEST, "material.too-many-pages", "The file has more pages than allowed."),
+    NO_TEXT_LAYER(HttpStatus.BAD_REQUEST, "material.no-text-layer", "The file has no text that can be read."),
     UNAUTHENTICATED(HttpStatus.UNAUTHORIZED, "auth.unauthenticated", "Sign in to continue."),
     INVALID_CREDENTIALS(
             HttpStatus.UNAUTHORIZED, "auth.invalid-credentials", "The e-mail address or the password is wrong."),
@@ -28,10 +38,18 @@ public enum ErrorCode {
     INVITATION_EXPIRED(HttpStatus.CONFLICT, "invitation.expired", "The time of the invitation has passed."),
     INVITATION_REVOKED(HttpStatus.CONFLICT, "invitation.revoked", "The teacher has revoked the invitation."),
     OWN_GROUP(HttpStatus.CONFLICT, "invitation.own-group", "The teacher of the group cannot join it."),
+    FILE_TOO_LARGE(
+            HttpStatus.CONTENT_TOO_LARGE,
+            "material.file-too-large",
+            "The file, or the form it is sent in, is larger than allowed."),
     UNSUPPORTED_MEDIA_TYPE(
             HttpStatus.UNSUPPORTED_MEDIA_TYPE,
             "common.unsupported-media-type",
             "The type of the sent data is not supported."),
+    UNREADABLE_FILE(
+            HttpStatus.UNSUPPORTED_MEDIA_TYPE,
+            "material.unreadable-file",
+            "The file is not a PDF, is damaged or is too complex to read."),
     TOO_MANY_ATTEMPTS(
             HttpStatus.TOO_MANY_REQUESTS, "auth.too-many-attempts", "Too many attempts. Try again after a pause."),
     INTERNAL_ERROR(

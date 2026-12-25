@@ -49,7 +49,8 @@ public class SecurityConfig {
                     }
                     requests.anyRequest().authenticated();
                 })
-                .csrf(csrf -> csrf.spa().csrfTokenRepository(antiForgeryTokens))
+                .csrf(csrf ->
+                        csrf.csrfTokenRepository(antiForgeryTokens).csrfTokenRequestHandler(new AntiForgeryHeader()))
                 .addFilterBefore(
                         new SessionLifetimeFilter(session.sessionLifetime(), clock), SecurityContextHolderFilter.class)
                 // Right after the filter that makes the signed-in user known: a session of old sign-in data ends here.

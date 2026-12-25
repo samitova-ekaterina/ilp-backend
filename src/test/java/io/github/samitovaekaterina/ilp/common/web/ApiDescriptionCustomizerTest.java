@@ -23,6 +23,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.security.web.csrf.CookieCsrfTokenRepository;
+import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.method.HandlerMethod;
 
 class ApiDescriptionCustomizerTest {
@@ -203,6 +204,25 @@ class ApiDescriptionCustomizerTest {
     }
 
     @Test
+    void anAddressThatNamesTheTypeOfItsAnswerRefusesAClientThatDoesNotTakeIt() throws Exception {
+        OpenAPI description = describing(OPEN, PathItem.HttpMethod.POST);
+        Operation operation = operation(description, OPEN, PathItem.HttpMethod.POST);
+
+        customizer.customize(operation, address("withoutAType"));
+        assertThat(operation.getResponses()).containsOnlyKeys("200");
+
+        customizer.customize(operation, address("answersWithJson"));
+        customizer.customise(description);
+
+        ApiResponse answer = operation.getResponses().get("406");
+        assertThat(answer.getDescription())
+                .isEqualTo("The client does not take JSON."
+                        + " common.bad-request: The request cannot be processed as it was sent.");
+        assertThatItHasTheErrorBody(answer);
+        assertThat(answer.getHeaders()).containsOnlyKeys("X-Request-Id");
+    }
+
+    @Test
     void anOwnRefusalOfAClosedAddressJoinsTheCommonAnswerOfItsStatus() throws Exception {
         OpenAPI description = describing(CLOSED, PathItem.HttpMethod.POST);
         Operation operation = operation(description, CLOSED, PathItem.HttpMethod.POST);
@@ -336,6 +356,18 @@ class ApiDescriptionCustomizerTest {
                 .isEqualTo("#/components/schemas/Problem");
     }
 
+    @Test
+    void theBodyOfARequestIsRequiredUnlessTheAddressSaysOtherwise() throws NoSuchMethodException {
+        Operation form = new Operation().requestBody(new RequestBody());
+        Operation mayBeEmpty = new Operation().requestBody(new RequestBody().required(false));
+
+        customizer.customize(form, address("notMarked"));
+        customizer.customize(mayBeEmpty, address("notMarked"));
+
+        assertThat(form.getRequestBody().getRequired()).isTrue();
+        assertThat(mayBeEmpty.getRequestBody().getRequired()).isFalse();
+    }
+
     private static HandlerMethod address(String name) throws NoSuchMethodException {
         return new HandlerMethod(new Addresses(), name);
     }
@@ -390,5 +422,11 @@ class ApiDescriptionCustomizerTest {
 
         @Refuses({ErrorCode.INVALID_CREDENTIALS})
         public void wrongPassword() {}
+
+        @PostMapping("/example")
+        public void withoutAType() {}
+
+        @PostMapping(path = "/example", produces = "application/json")
+        public void answersWithJson() {}
     }
 }

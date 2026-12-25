@@ -3,11 +3,16 @@ package io.github.samitovaekaterina.ilp.common.web;
 import io.github.samitovaekaterina.ilp.common.error.ErrorCode;
 import io.github.samitovaekaterina.ilp.common.error.InvalidInputException;
 import io.github.samitovaekaterina.ilp.common.error.RefusalException;
+import java.io.FileNotFoundException;
+import java.io.IOException;
+import java.nio.file.FileSystemException;
 import java.time.Duration;
 import java.util.List;
+import org.apache.coyote.BadRequestException;
 import org.slf4j.MDC;
 import org.springframework.context.MessageSourceResolvable;
 import org.springframework.core.MethodParameter;
+import org.springframework.core.NestedExceptionUtils;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatusCode;
 import org.springframework.http.ProblemDetail;
@@ -23,14 +28,19 @@ import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.context.request.RequestAttributes;
 import org.springframework.web.context.request.WebRequest;
 import org.springframework.web.method.annotation.HandlerMethodValidationException;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
+import org.springframework.web.multipart.MultipartException;
 import org.springframework.web.servlet.mvc.method.annotation.ResponseEntityExceptionHandler;
 
 /** Gives every error and every refusal the same body of the answer. */
 @RestControllerAdvice
 public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
+
+    /** The attribute of a request that keeps the reason its answer names, for the log after the answer. */
+    public static final String REASON_ATTRIBUTE = "ilp.reason-of-the-answer";
 
     // Every standard Spring MVC error passes through here and gets the same body.
     @Override
@@ -49,6 +59,35 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
     @ExceptionHandler(InvalidInputException.class)
     public ResponseEntity<Object> handleInvalidInput(InvalidInputException ex, WebRequest request) {
         return respond(ex, ErrorCode.BAD_REQUEST, request);
+    }
+
+    // A form with a file that was cut off on its way or cannot be read; a file over the limit has its own answer.
+    @ExceptionHandler(MultipartException.class)
+    public ResponseEntity<Object> handleUnreadableForm(MultipartException ex, WebRequest request) {
+        // Only the kind of the cause: its message may name a file.
+        String kind = NestedExceptionUtils.getMostSpecificCause(ex).getClass().getName();
+        if (isAFailureOfTheDisk(ex)) {
+            return respond(
+                    new IllegalStateException("A form with a file could not be kept on the disk: " + kind),
+                    ErrorCode.INTERNAL_ERROR,
+                    request);
+        }
+        logger.warn("A form with a file could not be read: " + kind);
+        return respond(ex, ErrorCode.BAD_REQUEST, request);
+    }
+
+    // The server names a broken form and a lost connection by kinds of their own; a full disk has the general one.
+    private static boolean isAFailureOfTheDisk(MultipartException ex) {
+        boolean ofTheDisk = false;
+        for (Throwable cause = ex.getCause(); cause != null; cause = cause.getCause()) {
+            if (cause instanceof BadRequestException) {
+                return false;
+            }
+            ofTheDisk = cause.getClass() == IOException.class
+                    || cause instanceof FileSystemException
+                    || cause instanceof FileNotFoundException;
+        }
+        return ofTheDisk;
     }
 
     /**
@@ -84,6 +123,7 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
         if (statusCode.is5xxServerError()) {
             logger.error("Server error", ex);
         }
+        request.setAttribute(REASON_ATTRIBUTE, errorCode, RequestAttributes.SCOPE_REQUEST);
         ProblemDetail problem = ProblemDetail.forStatusAndDetail(statusCode, errorCode.getDetail());
         problem.setProperty("code", errorCode.getCode());
         String requestId = MDC.get(RequestIdFilter.MDC_KEY);

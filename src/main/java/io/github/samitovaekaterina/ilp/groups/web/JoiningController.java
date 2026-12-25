@@ -15,6 +15,7 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.net.URI;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -46,7 +47,7 @@ public class JoiningController {
     }
 
     // A POST, though it only reads: the code must not stand in an address, which logs and browsers keep.
-    @PostMapping(PREVIEWS)
+    @PostMapping(path = PREVIEWS, produces = MediaType.APPLICATION_JSON_VALUE)
     @ApiResponse(responseCode = "200", description = "The group of the invitation with its teacher and language.")
     @Refuses({
         ErrorCode.BAD_REQUEST,
@@ -64,7 +65,7 @@ public class JoiningController {
         return InvitationPreviewResponse.from(groupJoining.preview(SignedInUser.from(authentication), body.code()));
     }
 
-    @PostMapping(MEMBERSHIPS)
+    @PostMapping(path = MEMBERSHIPS, produces = MediaType.APPLICATION_JSON_VALUE)
     @ApiResponse(responseCode = "201", description = "The user has joined the group.")
     @ApiResponse(responseCode = "200", description = "The user is in the group already.")
     @Refuses({

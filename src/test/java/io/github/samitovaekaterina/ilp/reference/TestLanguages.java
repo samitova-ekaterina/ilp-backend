@@ -40,6 +40,13 @@ public final class TestLanguages {
                 return List.of(languages);
             }
 
+            // Every language of a fast test has recognition words; which ones have them, the database tells.
+            @Override
+            public List<Language> findAllWithRecognitionWords() {
+                readings.accept("findAllWithRecognitionWords");
+                return List.of(languages);
+            }
+
             @Override
             public Optional<Language> findByCode(String code) {
                 readings.accept("findByCode");

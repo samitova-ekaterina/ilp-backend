@@ -30,6 +30,16 @@ public interface LearningLinkRepository extends Repository<LearningLink, Long> {
             @Param("teacherId") Long teacherId,
             @Param("languageId") Long languageId);
 
+    // The database lets a learner have one open link of this kind in a language at most.
+    @Query("""
+            select l.courseId from LearningLink l
+             where l.learnerUserId = :learnerId
+               and l.studyLanguageId = :languageId
+               and l.kind = LinkKind.SELF_DIRECTED
+               and l.endedAt is null
+            """)
+    Optional<Long> findIdOfTheOpenOwnCourse(@Param("learnerId") Long learnerId, @Param("languageId") Long languageId);
+
     @Query("select l.id from LearningLink l where l.publicCode = :publicCode")
     Optional<Long> findIdByPublicCode(@Param("publicCode") String publicCode);
 

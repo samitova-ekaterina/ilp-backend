@@ -32,6 +32,16 @@ class LanguageServiceTest {
     }
 
     @Test
+    void theLanguagesOfMaterialsAreReadInOneReadingWithTheirRowNumbers() {
+        List<String> readings = new ArrayList<>();
+        LanguageService counted = new LanguageService(repositoryOf(readings::add, english, russian));
+
+        assertThat(counted.findStudyLanguages())
+                .containsExactly(new StudyLanguage(1L, "en", "English"), new StudyLanguage(2L, "ru", "Russian"));
+        assertThat(readings).containsExactly("findAllWithRecognitionWords");
+    }
+
+    @Test
     void aCodeOfNoLanguageGivesNothing() {
         assertThat(service.findIdByCode("xx")).isEmpty();
     }

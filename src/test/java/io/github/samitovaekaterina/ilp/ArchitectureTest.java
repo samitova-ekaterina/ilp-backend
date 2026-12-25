@@ -33,6 +33,8 @@ import io.github.samitovaekaterina.ilp.groups.model.LearningLink;
 import io.github.samitovaekaterina.ilp.groups.repository.LearningLinkRepository;
 import io.github.samitovaekaterina.ilp.groups.repository.StudyGroupRepository;
 import io.github.samitovaekaterina.ilp.groups.service.LearningLinks;
+import io.github.samitovaekaterina.ilp.materials.pdf.PdfBoxReader;
+import io.github.samitovaekaterina.ilp.materials.pdf.TestPdfs;
 import io.github.samitovaekaterina.ilp.moduleexample.WideRepository;
 import io.github.samitovaekaterina.ilp.moduleexample.model.ExampleMaterial;
 import io.github.samitovaekaterina.ilp.moduleexample.persistence.MarkedRepository;
@@ -62,7 +64,9 @@ import jakarta.persistence.Embeddable;
 import jakarta.persistence.Entity;
 import jakarta.persistence.MappedSuperclass;
 import java.lang.annotation.Annotation;
+import java.lang.reflect.Method;
 import java.time.Clock;
+import java.time.Instant;
 import java.time.InstantSource;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -72,6 +76,8 @@ import java.util.GregorianCalendar;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
@@ -79,6 +85,7 @@ import org.hibernate.annotations.CreationTimestamp;
 import org.hibernate.annotations.CurrentTimestamp;
 import org.hibernate.annotations.UpdateTimestamp;
 import org.junit.jupiter.api.Test;
+import org.springframework.core.annotation.AnnotatedElementUtils;
 import org.springframework.data.annotation.CreatedDate;
 import org.springframework.data.annotation.LastModifiedDate;
 import org.springframework.data.jpa.repository.Modifying;
@@ -87,12 +94,15 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.jpa.repository.query.Procedure;
 import org.springframework.data.repository.Repository;
 import org.springframework.data.repository.RepositoryDefinition;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestMethod;
 import org.springframework.web.bind.annotation.RestController;
 
 class ArchitectureTest {
@@ -108,6 +118,8 @@ class ArchitectureTest {
 
     private static final String LOCK = "lockById";
 
+    private static final Set<List<String>> NUMBER_OF_A_ROW = Set.of(List.of("long"), List.of("java.lang.Long"));
+
     // A row class, its one place and a class that breaks the rule on purpose; they lie with the tests.
     private static final JavaClasses EXAMPLE =
             new ClassFileImporter().importPackages(ExampleRow.class.getPackageName());
@@ -121,6 +133,9 @@ class ArchitectureTest {
             new ClassFileImporter().importPackages(TimePastTheClock.class.getPackageName());
 
     private static final String MATERIALS = ROOT + ".materials";
+
+    private static final Set<String> WITHOUT_A_BODY =
+            Set.of("void", ResponseEntity.class.getName() + "<" + Void.class.getName() + ">");
 
     private static final String MODULE_EXAMPLE_PACKAGE = ROOT + ".moduleexample";
 
@@ -169,6 +184,10 @@ class ArchitectureTest {
             CurrentTimestamp.class,
             CreatedDate.class,
             LastModifiedDate.class);
+
+    // The parser is seen only in its package, and the classes inside it belong to it.
+    private static final String NAME_OF_THE_PARSER_OF_PDF =
+            PdfBoxReader.class.getPackageName().replace(".", "\\.") + "\\.MeasuringParser(\\$.*)?";
 
     private static final Set<String> NAMES_OF_THE_PRESENT = Set.of("now", "dateNow");
 
@@ -297,6 +316,27 @@ class ArchitectureTest {
     }
 
     @Test
+    void onlyTheReaderOfPdfKnowsItsLibrary() {
+        onlyTheReaderOfPdfCallsItsLibrary().check(CODE);
+    }
+
+    @Test
+    void theRuleOfTheLibraryOfPdfNamesAnotherClassThatCallsEitherPartOfIt() {
+        ArchRule rule = onlyTheReaderOfPdfCallsItsLibrary();
+
+        assertThatThrownBy(() -> rule.check(MODULE_EXAMPLE))
+                .isInstanceOf(AssertionError.class)
+                .hasMessageContaining("countsThePagesByTheLibraryItself")
+                .hasMessageContaining("asksAFontOfTheLibrary")
+                .hasMessageNotContaining("<" + PdfBoxReader.class.getName());
+        // A neighbour of the reader in the same package gets no leave either.
+        JavaClasses neighbour = new ClassFileImporter().importClasses(TestPdfs.class);
+        assertThatThrownBy(() -> rule.check(neighbour))
+                .isInstanceOf(AssertionError.class)
+                .hasMessageContaining(TestPdfs.class.getSimpleName());
+    }
+
+    @Test
     void controllersDoNotReturnTableClasses() {
         methods()
                 .that()
@@ -352,6 +392,17 @@ class ArchitectureTest {
         assertThatThrownBy(() -> rule.check(EXAMPLE))
                 .isInstanceOf(AssertionError.class)
                 .hasMessageContaining("changeWithoutTheLock")
+                .hasMessageContaining("changeByItsOwnAnswerWithoutTheLock")
+                .hasMessageContaining("changeByAStaticMethodWithoutTheLock")
+                .hasMessageContaining("changeSeveralByAStaticMethodWithoutTheLock")
+                .hasMessageContaining("changeByAMethodOfTheParentWithoutTheLock")
+                .hasMessageContaining("changeAnythingByAStaticMethodWithoutTheLock")
+                .hasMessageContaining("changeAfterTheSearchOfTheSameNameAsTheLocking")
+                .hasMessageContaining("changeAfterASearchOfTheStoreByTheNameOfTheLock")
+                .hasMessageContaining("changeAfterAReferenceToThatSearch")
+                .hasMessageNotContaining("createByTheNameOfAChangeWithoutALock")
+                .hasMessageNotContaining("createWithEveryPlainValueWithoutALock")
+                .hasMessageNotContaining("createWithoutALock")
                 .hasMessageNotContaining("changeUnderTheLock");
     }
 
@@ -377,6 +428,28 @@ class ArchitectureTest {
     @Test
     void noAddressNamesARefusalThatEveryAddressGetsAnyway() {
         addressesNameNoCommonRefusal().check(CODE);
+    }
+
+    @Test
+    void anAddressThatChangesSomethingNamesTheTypeOfItsAnswer() {
+        changesNameTheTypeOfTheirAnswer().check(CODE);
+    }
+
+    @Test
+    void theRuleOfTheTypeNamesEveryAddressThatHidesIt() {
+        assertThatThrownBy(() -> changesNameTheTypeOfTheirAnswer().check(ADDRESSES_EXAMPLE))
+                .isInstanceOf(AssertionError.class)
+                .hasMessageContaining("hidesTheTypeOfAPost")
+                .hasMessageContaining("hidesTheTypeOfAPut")
+                .hasMessageContaining("hidesTheTypeOfAPatch")
+                .hasMessageContaining("hidesTheTypeOfADelete")
+                .hasMessageContaining("hidesTheTypeOfAnyRequest")
+                .hasMessageContaining("namesAnyType")
+                .hasMessageContaining("namesATextToo")
+                .hasMessageNotContaining("namesItsType")
+                .hasMessageNotContaining("answersWithoutABody")
+                .hasMessageNotContaining("answersNothing")
+                .hasMessageNotContaining("onlyReads");
     }
 
     @Test
@@ -594,6 +667,18 @@ class ArchitectureTest {
                 .resideInAPackage("com.networknt..");
     }
 
+    // The classes inside the reader and the parser belong to them: they are what the library calls back.
+    private static ArchRule onlyTheReaderOfPdfCallsItsLibrary() {
+        return noClasses()
+                .that()
+                .doNotBelongToAnyOf(PdfBoxReader.class)
+                .and()
+                .haveNameNotMatching(NAME_OF_THE_PARSER_OF_PDF)
+                .should()
+                .dependOnClassesThat()
+                .resideInAnyPackage("org.apache.pdfbox..", "org.apache.fontbox..");
+    }
+
     private static ArchRule timeComesFromTheCommonClock() {
         return classes()
                 .that()
@@ -659,6 +744,31 @@ class ArchitectureTest {
                 .beAnnotatedWith(Refuses.class);
     }
 
+    // Otherwise Spring learns that the client does not take the answer only after the change is made.
+    private static ArchRule changesNameTheTypeOfTheirAnswer() {
+        return methods().that().areMetaAnnotatedWith(RequestMapping.class).should(nameTheTypeOfTheAnswer());
+    }
+
+    private static ArchCondition<JavaMethod> nameTheTypeOfTheAnswer() {
+        return new ArchCondition<>("name JSON as the type of an answer that has a body") {
+            @Override
+            public void check(JavaMethod method, ConditionEvents events) {
+                Method address = method.reflect();
+                RequestMapping mapping = Objects.requireNonNull(
+                        AnnotatedElementUtils.findMergedAnnotation(address, RequestMapping.class));
+                // Without a named method the address takes all of them.
+                boolean changes = !List.of(mapping.method()).equals(List.of(RequestMethod.GET));
+                String answer = address.getGenericReturnType().getTypeName();
+                // Any type, or JSON among others, says no more to Spring than no type at all.
+                boolean namesJson = List.of(mapping.produces()).equals(List.of(MediaType.APPLICATION_JSON_VALUE));
+                if (changes && !WITHOUT_A_BODY.contains(answer) && !namesJson) {
+                    events.add(SimpleConditionEvent.violated(
+                            method, method.getFullName() + " does not name JSON as the type of its answer"));
+                }
+            }
+        };
+    }
+
     private static ArchRule addressesNameNoCommonRefusal() {
         return methods().that().areAnnotatedWith(Refuses.class).should(nameNoCommonRefusal());
     }
@@ -715,12 +825,12 @@ class ArchitectureTest {
             public void check(JavaMethod method, ConditionEvents events) {
                 boolean changes = usesOf(method).stream()
                         .anyMatch(use ->
-                                use.owner().isEquivalentTo(row) && !use.name().matches(READING));
+                                use.owner().isEquivalentTo(row) && !use.name().matches(READING) && !creates(use));
                 if (!changes) {
                     return;
                 }
                 Set<String> locked = new HashSet<>();
-                collectLocks(method, new HashSet<>(), locked);
+                collectLocks(method, stores, new HashSet<>(), locked);
                 for (Class<?> store : stores) {
                     if (!locked.contains(store.getName())) {
                         events.add(SimpleConditionEvent.violated(
@@ -733,20 +843,46 @@ class ArchitectureTest {
         };
     }
 
+    // A new row has no lock to take: a static method of the row that is given only plain values can but create one.
+    private static boolean creates(Use use) {
+        // None is found when the method comes from a parent of the row: whatever it does, it does to a row that exists.
+        return methodOf(use)
+                .filter(method -> method.getModifiers().contains(JavaModifier.STATIC)
+                        && method.getRawParameterTypes().stream().allMatch(ArchitectureTest::isAPlainValue))
+                .isPresent();
+    }
+
+    // By the types too: a class may have several methods of one name.
+    private static Optional<JavaMethod> methodOf(Use use) {
+        return use.owner().tryGetMethod(use.name(), use.parameterTypes());
+    }
+
+    private static boolean isAPlainValue(JavaClass type) {
+        return type.isPrimitive()
+                || type.isEnum()
+                || type.isAssignableTo(Number.class)
+                || type.isEquivalentTo(String.class)
+                || type.isEquivalentTo(Instant.class);
+    }
+
+    // By its store and by the number it is given: any class may have a method of this name.
+    private static boolean isTheLock(Use use, List<Class<?>> stores) {
+        return use.name().equals(LOCK)
+                && NUMBER_OF_A_ROW.contains(List.of(use.parameterTypes()))
+                && stores.stream().anyMatch(use.owner()::isEquivalentTo);
+    }
+
     // Which row is locked the rule cannot see: that is checked by the tests with the database.
-    private static void collectLocks(JavaMethod method, Set<JavaMethod> seen, Set<String> locked) {
+    private static void collectLocks(
+            JavaMethod method, List<Class<?>> stores, Set<JavaMethod> seen, Set<String> locked) {
         if (!seen.add(method)) {
             return;
         }
         for (Use use : usesOf(method)) {
-            if (use.name().equals(LOCK)) {
+            if (isTheLock(use, stores)) {
                 locked.add(use.owner().getName());
             } else if (use.owner().equals(method.getOwner())) {
-                for (JavaMethod own : method.getOwner().getMethods()) {
-                    if (own.getName().equals(use.name())) {
-                        collectLocks(own, seen, locked);
-                    }
-                }
+                methodOf(use).ifPresent(own -> collectLocks(own, stores, seen, locked));
             }
         }
     }
@@ -754,14 +890,20 @@ class ArchitectureTest {
     // A reference to a method, such as links::lockById, counts as a call: the method runs all the same.
     private static List<Use> usesOf(JavaMethod method) {
         List<Use> uses = new ArrayList<>();
-        method.getMethodCallsFromSelf()
-                .forEach(call -> uses.add(new Use(call.getTarget().getName(), call.getTargetOwner())));
-        method.getMethodReferencesFromSelf()
-                .forEach(reference -> uses.add(new Use(reference.getTarget().getName(), reference.getTargetOwner())));
+        method.getMethodCallsFromSelf().forEach(call -> uses.add(useOf(call.getTarget())));
+        method.getMethodReferencesFromSelf().forEach(reference -> uses.add(useOf(reference.getTarget())));
         return uses;
     }
 
-    private record Use(String name, JavaClass owner) {}
+    private static Use useOf(CodeUnitAccessTarget target) {
+        return new Use(target.getName(), target.getOwner(), namesOf(target.getRawParameterTypes()));
+    }
+
+    private static String[] namesOf(List<JavaClass> types) {
+        return types.stream().map(JavaClass::getName).toArray(String[]::new);
+    }
+
+    private record Use(String name, JavaClass owner, String... parameterTypes) {}
 
     private static String moduleOf(JavaClass javaClass) {
         String name = javaClass.getPackageName();

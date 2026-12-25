@@ -27,6 +27,19 @@ public final class EventLog {
     }
 
     /**
+     * Writes a failed action of the server to the event log, with the cause. The named value is what is needed to finish
+     * the action by hand.
+     */
+    public void failure(String action, String name, String value, Exception cause) {
+        log.atError()
+                .addKeyValue("event.action", action)
+                .addKeyValue("event.outcome", "failure")
+                .addKeyValue(name, value)
+                .setCause(cause)
+                .log("{} failed: {} {}", action, name, value);
+    }
+
+    /**
      * Writes the refusal of an action to the event log, with the reason. The number of the user is null when the user
      * is not known.
      */
