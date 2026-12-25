@@ -541,7 +541,7 @@ breaks "the set takes an image from the registry instead of the one of this run"
 breaks "the data of a developer is erased by the check" local-environment.sh "$tests/local-environment.bats" \
   'COMPOSE_PROJECT_NAME="ilp-check-$(openssl rand -hex 6)"' 'COMPOSE_PROJECT_NAME="${COMPOSE_PROJECT_NAME:-ilp-check}"'
 breaks "a set that did not start passes" local-environment.sh "$tests/local-environment.bats" \
-  'if ! set_of_services up --detach --pull never; then' 'if ! set_of_services up --detach --pull never && false; then'
+  'if ! set_of_services up --detach --pull never database server; then' 'if ! set_of_services up --detach --pull never database server && false; then'
 breaks "the readiness is asked instead of the general health" local-environment.sh "$tests/local-environment.bats" \
   'body=$(ask /actuator/health $((' 'body=$(ask /actuator/health/readiness $(('
 breaks "any status of the general health counts as UP" local-environment.sh "$tests/local-environment.bats" \
@@ -580,7 +580,7 @@ breaks "a missing password of the administrator gets a value" docker-compose.yml
 breaks "the database is called ready before its accounts are there" docker-compose.yml "$tests/compose-file.bats" \
   '"-h", "127.0.0.1", ' ''
 breaks "the server does not wait for the database" docker-compose.yml "$tests/compose-file.bats" \
-  'condition: service_healthy' 'condition: service_started'
+  $'database:\n        condition: service_healthy' $'database:\n        condition: service_started'
 breaks "the examples are added without being asked for" docker-compose.yml "$tests/compose-file.bats" \
   '${ILP_LIQUIBASE_CONTEXTS:-!test}' '${ILP_LIQUIBASE_CONTEXTS:-test}'
 breaks "the uploaded files are lost with the container" docker-compose.yml "$tests/compose-file.bats" \
@@ -591,8 +591,8 @@ breaks "All checks does not wait for the local environment" checks.yml "$tests/w
   'image, local-environment, pipeline-steps]' 'image, pipeline-steps]'
 breaks "the local environment is checked with the image of develop" checks.yml "$tests/workflow.bats" \
   '          ILP_SERVER_IMAGE: ilp-backend:local-check' '          ILP_SERVER_IMAGE: ghcr.io/samitova-ekaterina/ilp-backend:develop'
-breaks "the summary calls a wrong answer about the languages not asked" RunSummary.java "$tests/run-summary.bats" \
-  ': "not the expected one: the log says why"' ': "not asked"'
+breaks "the summary says that a failed check asked nothing" RunSummary.java "$tests/run-summary.bats" \
+  '? "no right answer"' '? "not asked"'
 breaks "a server that never answers a question is waited for without a limit" local-environment.sh "$tests/local-environment.bats" \
   ' --max-time "$2"' ''
 breaks "a missing program is taken for a server that is not healthy" local-environment.sh "$tests/local-environment.bats" \
@@ -604,7 +604,7 @@ breaks "the port of the settings is not used" docker-compose.yml "$tests/compose
 breaks "the server asks for HTTPS on the computer of a developer" docker-compose.yml "$tests/compose-file.bats" \
   'SPRING_PROFILES_ACTIVE: local,json-logs' 'SPRING_PROFILES_ACTIVE: json-logs'
 breaks "the summary calls a cancelled check a wrong answer" RunSummary.java "$tests/run-summary.bats" \
-  'return "cancelled".equals(System.getenv("CHECK")) ? "cancelled" : "not the' 'return false ? "cancelled" : "not the'
+  'return "failure".equals(System.getenv("CHECK")) ? "no right' 'return !SUCCESS.equals(System.getenv("CHECK")) ? "no right'
 breaks "two runs share one set" local-environment.sh "$tests/local-environment.bats" \
   'ilp-check-$(openssl rand -hex 6)' 'ilp-check'
 breaks "the passwords of a run are printed in a terminal" local-environment.sh "$tests/local-environment.bats" \
@@ -663,7 +663,9 @@ breaks "the local check takes the Compose file that the computer names" local-en
 breaks "the local check takes the settings of a developer" local-environment.sh "$tests/local-environment.bats" \
   $'export COMPOSE_DISABLE_ENV_FILE=true\n' ''
 breaks "the local check takes another file of settings" local-environment.sh "$tests/local-environment.bats" \
-  $'unset COMPOSE_ENV_FILES\n' ''
+  'unset COMPOSE_ENV_FILES COMPOSE_PROFILES' 'unset COMPOSE_PROFILES'
+breaks "the local check takes the profile of another project" local-environment.sh "$tests/local-environment.bats" \
+  'unset COMPOSE_ENV_FILES COMPOSE_PROFILES' 'unset COMPOSE_ENV_FILES'
 breaks "Bash judges the commit of the service" deploy.sh "$tests/deploy.bats" \
   $'jq -e --arg commit "$commit" \'.build | objects | .commit == $commit\' <<< "$body" > /dev/null' $'[[ "$(jq -r \'.build | objects | .commit | strings\' <<< "$body")" = "$commit" ]]'
 breaks "Bash judges the readiness" deploy.sh "$tests/deploy.bats" \
@@ -805,7 +807,7 @@ breaks "Docker with a capital letter is not noticed" check-readme.sh "$tests/com
 breaks "the volume of the files cannot be written to" docker-compose.yml "$tests/compose-file.bats" \
   $'      - files:/home/ilp/files\n' $'      - files:/home/ilp/files:ro\n'
 breaks "the server starts also without the database" docker-compose.yml "$tests/compose-file.bats" \
-  '        condition: service_healthy' $'        condition: service_healthy\n        required: false'
+  $'database:\n        condition: service_healthy' $'database:\n        condition: service_healthy\n        required: false'
 breaks "the check of the database is turned off" docker-compose.yml "$tests/compose-file.bats" \
   '      interval: 2s' $'      disable: true\n      interval: 2s'
 breaks "a measure with an empty name is passed over" new-issues.sh "$tests/new-issues.bats" \
@@ -1003,6 +1005,94 @@ breaks "the message carries a second text" write-to-teams.sh "$tests/teams-messa
   '--data-binary "@$work/message"' '--data-binary junk --data-binary "@$work/message"'
 breaks "the logs carry a second text" send-logs.sh "$tests/pipeline-logs.bats" \
   '--data-binary "@$work/body"' '--data-binary junk --data-binary "@$work/body"'
+breaks "the site is open to the whole network" docker-compose.yml "$tests/compose-file.bats" \
+  '"127.0.0.1:${ILP_SITE_PORT:-8081}:80"' '"${ILP_SITE_PORT:-8081}:80"'
+breaks "the port of the site in the settings is not used" docker-compose.yml "$tests/compose-file.bats" \
+  '${ILP_SITE_PORT:-8081}' '8081'
+breaks "an empty port of the site is not replaced by the usual one" docker-compose.yml "$tests/compose-file.bats" \
+  '${ILP_SITE_PORT:-8081}' '${ILP_SITE_PORT-8081}'
+breaks "the folder of the front end in the settings is not used" docker-compose.yml "$tests/compose-file.bats" \
+  '${ILP_FRONTEND_FOLDER:-../ilp-frontend}' '../ilp-frontend'
+breaks "an empty folder of the front end is not replaced by the usual one" docker-compose.yml "$tests/compose-file.bats" \
+  '${ILP_FRONTEND_FOLDER:-../ilp-frontend}' '${ILP_FRONTEND_FOLDER-../ilp-frontend}'
+breaks "the site sends the requests to another place" docker-compose.yml "$tests/compose-file.bats" \
+  'http://server:8080' 'http://localhost:8080'
+breaks "the image of the site is looked for in a registry" docker-compose.yml "$tests/compose-file.bats" \
+  '    build: ${ILP_FRONTEND_FOLDER' '    image: ilp-frontend:local
+    build: ${ILP_FRONTEND_FOLDER'
+breaks "the site starts without the server" docker-compose.yml "$tests/compose-file.bats" \
+  '    depends_on:
+      # Not until the server is healthy: the site opens also without it.
+      - server
+' ''
+breaks "the check of the local environment starts the site too" local-environment.sh "$tests/local-environment.bats" \
+  '--pull never database server; then' '--pull never; then'
+breaks "a server that writes no log for the search is not noticed" local-environment.sh "$tests/local-environment.bats" \
+  'if [[ "$log" = missing ]]; then' 'if [[ "$log" = nothing ]]; then'
+breaks "an empty log is taken for a written one" local-environment.sh "$tests/local-environment.bats" \
+  'if test -s logs/server.log; then' 'if test -e logs/server.log; then'
+breaks "a question about the log that failed is called a missing log" local-environment.sh "$tests/local-environment.bats" \
+  '|| log=""' '|| log=missing'
+breaks "Git Bash rewrites the path to the log" local-environment.sh "$tests/local-environment.bats" \
+  "sh -c 'if test -s logs/server.log; then echo written; else echo missing; fi'" "test -s /home/ilp/logs/server.log && echo written"
+breaks "the reason of a failure does not reach the summary" local-environment.sh "$tests/local-environment.bats" \
+  '  echo "why=$1" >> "$GITHUB_OUTPUT"
+' ''
+breaks "a failure of the check names no reason" local-environment.sh "$tests/local-environment.bats" \
+  '|| stop "The server gave no right answer to /api/v1/languages."' '|| exit 1'
+breaks "a removal that failed is not told to the summary" local-environment.sh "$tests/local-environment.bats" \
+  '    echo "removed=false" >> "$GITHUB_OUTPUT"
+' ''
+breaks "a set that was not started is called not removed" RunSummary.java "$tests/run-summary.bats" \
+  '? "not reached" : passedOnly' '? "not confirmed: the log says why" : passedOnly'
+breaks "a set that is not removed hides the reason of the failure before it" local-environment.sh "$tests/local-environment.bats" \
+  'if [[ "$status" -eq 0 ]]; then echo "why=The removal' 'if true; then echo "why=The removal'
+breaks "the summary does not get the reason of the failure of the local environment" checks.yml "$tests/workflow.bats" \
+  '          WHY: ${{ steps.check.outputs.why }}
+' ''
+breaks "the summary leaves out why the local environment failed" RunSummary.java "$tests/run-summary.bats" \
+  'if (!"failure".equals(System.getenv("CHECK"))) {
+            return rows;' 'if (true) {
+            return rows;'
+breaks "a reason that is not named is passed over" RunSummary.java "$tests/run-summary.bats" \
+  '"not named: the log says what happened"' '"none"'
+breaks "the search in the log starts without being asked for" docker-compose.yml "$tests/compose-file.bats" \
+  $'elasticsearch:9.6.0\n    profiles: [log-search]\n' $'elasticsearch:9.6.0\n'
+breaks "the site speaks another protocol than the browser" docker-compose.yml "$tests/compose-file.bats" \
+  '"127.0.0.1:${ILP_SITE_PORT:-8081}:80"' '"127.0.0.1:${ILP_SITE_PORT:-8081}:80/udp"'
+breaks "the site takes the name of the server in the network of the set" docker-compose.yml "$tests/compose-file.bats" \
+  '    environment:
+      ILP_SERVER_ADDRESS:' '    networks: {default: {aliases: [server]}}
+    environment:
+      ILP_SERVER_ADDRESS:'
+breaks "Kibana gets any port when its setting is empty" docker-compose.yml "$tests/compose-file.bats" \
+  '${ILP_KIBANA_PORT:-5601}' '${ILP_KIBANA_PORT-5601}'
+breaks "Kibana is open to the whole network" docker-compose.yml "$tests/compose-file.bats" \
+  '"127.0.0.1:${ILP_KIBANA_PORT:-5601}:5601"' '"${ILP_KIBANA_PORT:-5601}:5601"'
+breaks "Elasticsearch is open outside the set" docker-compose.yml "$tests/compose-file.bats" \
+  '    environment:
+      discovery.type: single-node' '    ports: ["127.0.0.1:9200:9200"]
+    environment:
+      discovery.type: single-node'
+breaks "Filebeat has no limit of memory" docker-compose.yml "$tests/compose-file.bats" \
+  '    mem_limit: 256m
+' ''
+breaks "Kibana is of another version" docker-compose.yml "$tests/compose-file.bats" \
+  $'kibana/kibana:9.6.0\n    profiles: [log-search]\n    depends_on:\n      elasticsearch:' $'kibana/kibana:9.5.9\n    profiles: [log-search]\n    depends_on:\n      elasticsearch:'
+breaks "the saved search is sent before Kibana answers" docker-compose.yml "$tests/compose-file.bats" \
+  $'      kibana:\n        condition: service_healthy' $'      kibana:\n        condition: service_started'
+breaks "a refusal of Kibana to take the saved search is not said" docker-compose.yml "$tests/compose-file.bats" \
+  '"--show-error", "--fail-with-body"]' '"--show-error"]'
+breaks "a start whose saved search was refused looks like a good one" docker-compose.yml "$tests/compose-file.bats" \
+  'condition: service_completed_successfully' 'condition: service_started'
+breaks "the saved search is put at another address than the documents name" docker-compose.yml "$tests/compose-file.bats" \
+  'discover_sessions/request-by-number' 'discover_sessions/request'
+breaks "Filebeat reads the logs of all containers" docker-compose.yml "$tests/compose-file.bats" \
+  '- logs:/logs:ro' '- /var/lib/docker/containers:/logs:ro'
+breaks "the server writes its log where Filebeat does not look" docker-compose.yml "$tests/compose-file.bats" \
+  '/home/ilp/logs/server.log' '/home/ilp/logs/ilp.log'
+breaks "the log for the search is not JSON" docker-compose.yml "$tests/compose-file.bats" \
+  'LOGGING_STRUCTURED_FORMAT_FILE: ecs' 'LOGGING_STRUCTURED_FORMAT_FILE: ""'
 # The end of the list.
 
 wait

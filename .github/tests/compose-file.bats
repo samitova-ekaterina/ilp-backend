@@ -4,7 +4,14 @@
 setup() {
   load helpers
   root="$BATS_TEST_DIRNAME/../.."
-  sample="$root/.env.example"
+  # Copies with the ends of lines of Linux: Git on Windows gives these files its own ones.
+  for file in .env.example local/database-accounts.sql .github/tests/readme-docker.txt .github/tests/compose.json; do
+    tr -d '\r' < "$root/$file" > "$BATS_TEST_TMPDIR/$(basename "$file")"
+  done
+  sample="$BATS_TEST_TMPDIR/.env.example"
+  accounts="$BATS_TEST_TMPDIR/database-accounts.sql"
+  # What README says about Docker: check-readme.sh compares this text with README itself, word for word.
+  readme="$BATS_TEST_TMPDIR/readme-docker.txt"
   forget_compose_settings
 }
 
@@ -19,8 +26,11 @@ compose() {
 value() { compose "$sample" config --format json | jq -c "$1"; }
 
 @test "a password that is missing or empty stops Compose, which names it" {
-  local name settings="$BATS_TEST_TMPDIR/settings"
-  for name in ILP_DB_ADMIN_PASSWORD LIQUIBASE_COMMAND_PASSWORD ILP_APP_PASSWORD; do
+  local name names settings="$BATS_TEST_TMPDIR/settings"
+  # Every password that the Compose file has, so a new one is tried too.
+  names=$(compose "$sample" --profile log-search config --variables --format json | jq -r 'keys[] | select(endswith("_PASSWORD"))')
+  assert [ "$(wc -l <<< "$names")" -ge 3 ]
+  for name in $names; do
     grep -v "^$name=" "$sample" > "$settings"
     run compose "$settings" config
     assert_failure
@@ -37,11 +47,12 @@ value() { compose "$sample" config --format json | jq -c "$1"; }
   assert_equal "$(value .services.server.environment.SPRING_PROFILES_ACTIVE)" '"local,json-logs"'
 }
 
-@test "only this computer reaches the server, at the port of the settings, and nothing outside the set reaches the database" {
+@test "only this computer reaches the server and the site, at the ports of the settings, and nothing outside the set reaches the database" {
   assert_equal "$(ILP_SERVER_PORT=9000 value '[.services.server.ports[] | [.host_ip, .published, .target]]')" '[["127.0.0.1","9000",8080]]'
   # The setting is for the computer: the server itself stays at 8080.
   assert_equal "$(ILP_SERVER_PORT=9000 value '[.services.server.environment | keys[] | select(test("PORT"))]')" '[]'
-  assert_equal "$(value '[.services[] | .ports[]? | [.host_ip, .published, .target]]')" '[["127.0.0.1","8080",8080]]'
+  assert_equal "$(ILP_SITE_PORT=9001 value '[.services.site.ports[] | [.host_ip, .published, .target]]')" '[["127.0.0.1","9001",80]]'
+  assert_equal "$(value '[.services[] | .ports[]? | [.host_ip, .published, .target]] | sort')" '[["127.0.0.1","8080",8080],["127.0.0.1","8081",80]]'
   assert_equal "$(value '.services.database.ports')" null
 }
 
@@ -49,15 +60,77 @@ value() { compose "$sample" config --format json | jq -c "$1"; }
   local folder
   folder=$(sed -n 's/^ENV ILP_STORAGE_FOLDER=//p' "$root/Dockerfile")
   assert_regex "$folder" '^/home/ilp/.'
-  assert_equal "$(value '[.services | to_entries[] | .key as $service | .value.volumes[] | select(.type == "volume") | [$service, .source, .target]] | sort')" \
-    "[[\"database\",\"database\",\"/var/lib/postgresql/data\"],[\"server\",\"files\",\"$folder\"]]"
+  assert_equal "$(value '[.services | to_entries[] | .key as $service | .value.volumes[]? | select(.type == "volume") | [$service, .source, .target]] | sort')" \
+    "[[\"database\",\"database\",\"/var/lib/postgresql/data\"],[\"server\",\"files\",\"$folder\"],[\"server\",\"logs\",\"/home/ilp/logs\"]]"
+}
+
+# searched <jq filter>: a value of the set with the services of the search in the log.
+searched() { compose "$sample" --profile log-search config --format json | jq -c "$1"; }
+
+# whole <file of the settings>: every field of all services, volumes and networks, with the paths as the Compose file has them.
+# Compose 2 names the usual create_host_path: true, and Compose 5 leaves it out.
+whole() {
+  compose "$1" --profile log-search config --format json --no-path-resolution \
+    | jq -S '{services, volumes, networks} | del(.services[].volumes[]?.bind.create_host_path | select(. == true))'
+}
+
+@test "the services, the volumes and the networks are what their list says, field by field" {
+  whole "$sample" > "$BATS_TEST_TMPDIR/now.json"
+  run diff -u --label compose.json "$BATS_TEST_TMPDIR/compose.json" --label docker-compose.yml "$BATS_TEST_TMPDIR/now.json"
+  if [[ "$status" -ne 0 ]]; then
+    fail "docker-compose.yml differs from its list. After an intended change put the lines with + into .github/tests/compose.json:
+$output"
+  fi
+}
+
+@test "the search in the log starts only when it is asked for, in one version, with a limit of memory" {
+  assert_equal "$(value '.services | keys')" '["database","server","site"]'
+  assert_equal "$(searched '.services | keys')" '["database","elasticsearch","filebeat","kibana","saved-search","server","site"]'
+  assert_equal "$(searched '[.services | .elasticsearch, .kibana, .filebeat, .["saved-search"] | .image | split(":")[1]] | unique | length')" 1
+  assert_equal "$(searched '[.services | .elasticsearch, .kibana, .filebeat, .["saved-search"] | .mem_limit]')" '["1610612736","1610612736","268435456","67108864"]'
+  # The heap takes half of the memory of Elasticsearch, as its documentation asks.
+  assert_equal "$(searched .services.elasticsearch.environment.ES_JAVA_OPTS)" '"-Xms768m -Xmx768m"'
+}
+
+@test "without a sign-in only this computer reaches Kibana, and nothing outside the set reaches Elasticsearch" {
+  assert_equal "$(ILP_KIBANA_PORT=9002 searched '[.services | .elasticsearch, .kibana, .filebeat, .["saved-search"] | .ports[]? | [.host_ip, .published, .target]]')" '[["127.0.0.1","9002",5601]]'
+}
+
+@test "only the log of the server is read, from the file that the server writes, and it is read only" {
+  local file folder
+  file=$(value .services.server.environment.LOGGING_FILE_NAME | tr -d '"')
+  folder=$(searched '.services.filebeat.volumes[] | select(.source == "logs") | [.target, .read_only]')
+  assert_equal "$file" /home/ilp/logs/server.log
+  assert_equal "$folder" '["/logs",true]'
+  # All settings of Filebeat, as Compose reads YAML: one input, and one place where the lines go.
+  assert_equal "$({ echo 'x-filebeat:'; sed 's/^/  /' "$root/local/filebeat.yml"; } | docker compose --file "$COMPOSE" --file - --env-file "$sample" config --format json | jq -c '."x-filebeat"')" \
+    '{"filebeat.inputs":[{"id":"ilp-server","parsers":[{"ndjson":{"add_error_key":true,"overwrite_keys":true,"target":""}}],"paths":["/logs/'"$(basename "$file")"'"],"type":"filestream"}],"output.elasticsearch":{"hosts":["http://elasticsearch:9200"]}}'
+  assert_equal "$(value .services.server.environment.LOGGING_STRUCTURED_FORMAT_FILE)" '"ecs"'
+  # The containers of the search see nothing else of the computer: neither Docker nor the files of the application.
+  assert_equal "$(searched '[.services | .elasticsearch, .kibana, .filebeat, .["saved-search"] | .volumes[]? | [.type, (.source | split("/")[-2:] | join("/"))]] | sort')" \
+    '[["bind","local/filebeat.yml"],["bind","local/request-by-number.json"],["volume","log-position"],["volume","log-search"],["volume","logs"]]'
+}
+
+@test "the stand opens with the saved search of the file, and it looks for the number of a request where the server writes it" {
+  local key address
+  key=$(sed -n 's/.*MDC_KEY = "\(.*\)";.*/\1/p' "$root/src/main/java/io/github/samitovaekaterina/ilp/common/web/RequestIdFilter.java")
+  # Every field but two texts: Kibana refuses a file with an unknown one, and nothing tells of it before the start of the stand.
+  assert_equal "$(jq -cS 'del(.description, .tabs[].label)' "$root/local/request-by-number.json")" "$(jq -cnS --arg key "$key" '{title: "A request by its number", tabs: [{
+    id: "request", data_source: {type: "data_view_spec", name: "The log of the server", index_pattern: "filebeat-*", time_field: "@timestamp"},
+    time_range: {from: "now-7d", to: "now"}, query: {language: "kql", expression: "\($key) : *"}, hide_chart: true,
+    column_order: ["log.level", $key, "message"], column_settings: {"log.level": {width: 90}, ($key): {width: 330}},
+    sort: [{name: "@timestamp", direction: "asc"}]}]}')"
+  # The documents open it at the address where the stand puts it, at the port of the sample.
+  address=$(searched '.services["saved-search"].command[-1]' | tr -d '"')
+  address="http://localhost:$(sed -n 's/^ILP_KIBANA_PORT=//p' "$sample")/app/discover#/view/${address#http://kibana:5601/api/discover_sessions/}"
+  assert_equal "$(grep -c -F "($address)" "$root/README.md" "$root/docs/pipeline.md" | cut -d : -f 2 | sort -u)" 1
 }
 
 @test "each set has volumes of its own, so removing one leaves the data of the others" {
   local name
   for name in ilp ilp-check-121212121212; do
-    assert_equal "$(COMPOSE_PROJECT_NAME="$name" value '[.volumes.database.name, .volumes.files.name]')" "[\"${name}_database\",\"${name}_files\"]"
-    assert_equal "$(COMPOSE_PROJECT_NAME="$name" value '[.volumes[] | .external, .driver, .driver_opts]')" '[null,null,null,null,null,null]'
+    assert_equal "$(COMPOSE_PROJECT_NAME="$name" searched '[.volumes[].name] | sort | join(" ")')" "\"${name}_database ${name}_files ${name}_log-position ${name}_log-search ${name}_logs\""
+    assert_equal "$(COMPOSE_PROJECT_NAME="$name" searched '[.volumes[] | .external, .driver, .driver_opts] | unique')" '[null]'
   done
 }
 
@@ -97,42 +170,86 @@ value() { compose "$sample" config --format json | jq -c "$1"; }
   assert_output 'README has no section with the title that check-readme.sh names.'
 }
 
-@test "the settings of another project do not choose what the commands of README act on" {
-  # The command that starts the set, as README gives it. The other commands of Compose begin with the same words, as the checked text shows.
-  local start
-  start=$(tr -d '\r' < "$root/README.md" | sed -n 's/^   \(docker compose .*\) up -d$/\1/p')
-  assert_equal "$start" 'docker compose --file docker-compose.yml --project-name ilp --env-file .env'
-  # The settings of the other project stand in the window and in the file .env.
+@test "every command of README names the file, the set, the settings and the profile, and another project does not choose what it acts on" {
+  local start='docker compose --file docker-compose.yml --project-name ilp --env-file .env --profile' usual search profile command
+  # foreign <text>: its commands of Compose that do not begin with these words and one of the two profiles.
+  foreign() {
+    local line
+    sed 's/`/\n/g; s/docker[ -]compose /\n&/g' <<< "$1" | grep '^docker[ -]compose ' | while IFS= read -r line; do
+      if [[ "$line" != "$start none "* && "$line" != "$start log-search "* || "$line" = *--profile*--profile* ]]; then echo "$line"; fi
+    done
+  }
+  assert_equal "$(foreign "$(cat "$readme")")" ''
+  for command in 'docker compose up -d' 'docker-compose down --volumes' "${start% --profile} down --volumes" "${start/name ilp/name other} none up -d" \
+    "$start other up -d" "$start none --profile log-search down --volumes"; do
+    assert_equal "$(foreign "$start none pull, then \`$command\`.")" "$command"
+  done
+  # README starts and erases both sets.
+  for command in "$start none up -d" "$start log-search up -d" "$start none down --volumes" "$start log-search down --volumes"; do
+    grep -q -F -e "$command" "$readme" || fail "README does not have the command: $command"
+  done
+  usual='["ilp",["database","server","site"],["ilp_database","ilp_files","ilp_logs"]]'
+  search='["ilp",["database","elasticsearch","filebeat","kibana","saved-search","server","site"],["ilp_database","ilp_files","ilp_log-position","ilp_log-search","ilp_logs"]]'
+  # chosen <profile>: the set, the services and the volumes of a command of README with this profile.
+  # shellcheck disable=SC2086 # the words of the command
+  chosen() { $start "$1" config --format json | jq -c '[.name, (.services | keys), ([.volumes[].name] | sort)]'; }
+  # The settings of the other project stand in the file .env, and then in the window too.
   mkdir "$BATS_TEST_TMPDIR/here"
   cp "$COMPOSE" "$BATS_TEST_TMPDIR/here/docker-compose.yml"
   cd "$BATS_TEST_TMPDIR/here"
   printf 'services: {other: {image: "other:1", volumes: ["records:/records"]}}\nvolumes: {records: {}}\n' > other.yml
-  { cat "$sample"; echo 'COMPOSE_PROJECT_NAME=third'; echo 'COMPOSE_FILE=other.yml'; } > .env
-  export COMPOSE_FILE=other.yml COMPOSE_PROJECT_NAME=other COMPOSE_DISABLE_ENV_FILE=true COMPOSE_ENV_FILES=none
-  # shellcheck disable=SC2086 # the words of the command
-  assert_equal "$($start config --format json | jq -c '[.name, (.volumes[] | .name)]')" '["ilp","ilp_database","ilp_files"]'
+  for profile in log-search '*' other; do
+    { cat "$sample"; echo 'COMPOSE_PROJECT_NAME=third'; echo 'COMPOSE_FILE=other.yml'; echo "COMPOSE_PROFILES=$profile"; } > .env
+    forget_compose_settings
+    assert_equal "$(chosen none)" "$usual"
+    assert_equal "$(chosen log-search)" "$search"
+    export COMPOSE_FILE=other.yml COMPOSE_PROJECT_NAME=other COMPOSE_PROFILES="$profile" COMPOSE_DISABLE_ENV_FILE=true COMPOSE_ENV_FILES=none
+    assert_equal "$(chosen none)" "$usual"
+    assert_equal "$(chosen log-search)" "$search"
+  done
 }
 
-@test "nothing else is mounted, and each service has these fields and variables only: another folder would keep the data outside the volume" {
-  assert_equal "$(value '[.services | to_entries[] | .key as $service | .value.volumes[] | [$service, .type, (.source // "" | split("/")[-2:] | join("/")), .target, .read_only // false, .volume // {}]] | sort')" \
-    '[["database","bind","local/database-accounts.sql","/docker-entrypoint-initdb.d/database-accounts.sql",true,{}],["database","volume","database","/var/lib/postgresql/data",false,{}],["server","volume","files","/home/ilp/files",false,{}]]'
-  assert_equal "$(value '.services.database | [to_entries[] | select(.value != null) | .key] | sort')" '["environment","healthcheck","image","networks","volumes"]'
-  assert_equal "$(value '.services.server | [to_entries[] | select(.value != null) | .key] | sort')" '["depends_on","environment","image","networks","ports","volumes"]'
-  assert_equal "$(value '.services.database.environment | keys')" '["ILP_APP_PASSWORD","LIQUIBASE_COMMAND_PASSWORD","POSTGRES_PASSWORD"]'
-  assert_equal "$(value '.services.server.environment | keys')" '["ILP_APP_PASSWORD","ILP_DB_URL","LIQUIBASE_COMMAND_PASSWORD","SPRING_LIQUIBASE_CONTEXTS","SPRING_PROFILES_ACTIVE"]'
+@test "every setting but the passwords has a usual value, the one of the sample, also when it is left out or empty" {
+  local settings="$BATS_TEST_TMPDIR/settings"
+  whole "$sample" > "$BATS_TEST_TMPDIR/usual.json"
+  grep PASSWORD= "$sample" > "$settings"
+  run diff "$BATS_TEST_TMPDIR/usual.json" <(whole "$settings")
+  assert_output ''
+  # Every setting that the Compose file has, so a new one is tried too.
+  compose "$sample" --profile log-search config --variables --format json | jq -r 'keys[] | select(endswith("_PASSWORD") | not) + "="' >> "$settings"
+  assert_equal "$(sed -n 's/=$//p' "$settings" | sort)" "$( { echo ILP_SERVER_IMAGE; sed -n '/PASSWORD/d; s/^\([A-Z_]*\)=.*/\1/p' "$sample"; } | sort)"
+  run diff "$BATS_TEST_TMPDIR/usual.json" <(whole "$settings")
+  assert_output ''
 }
 
-@test "the port, the image and the examples have a usual value when their setting is left out or empty" {
-  local settings="$BATS_TEST_TMPDIR/settings" filter usual
-  filter='[.services.server | .ports[0].published, .image, .environment.SPRING_LIQUIBASE_CONTEXTS]'
-  usual='["8080","ghcr.io/samitova-ekaterina/ilp-backend:develop","!test"]'
+@test "a setting with another value reaches its place" {
+  local settings="$BATS_TEST_TMPDIR/settings"
   grep PASSWORD= "$sample" > "$settings"
-  assert_equal "$(compose "$settings" config --format json | jq -c "$filter")" "$usual"
-  printf 'ILP_SERVER_PORT=\nILP_SERVER_IMAGE=\nILP_LIQUIBASE_CONTEXTS=\n' >> "$settings"
-  assert_equal "$(compose "$settings" config --format json | jq -c "$filter")" "$usual"
-  grep PASSWORD= "$sample" > "$settings"
-  printf 'ILP_SERVER_PORT=9000\nILP_SERVER_IMAGE=a:1\nILP_LIQUIBASE_CONTEXTS=test\n' >> "$settings"
-  assert_equal "$(compose "$settings" config --format json | jq -c "$filter")" '["9000","a:1","test"]'
+  printf 'ILP_SERVER_PORT=9000\nILP_SERVER_IMAGE=a:1\nILP_LIQUIBASE_CONTEXTS=test\nILP_SITE_PORT=9001\nILP_FRONTEND_FOLDER=/a folder\n' >> "$settings"
+  assert_equal "$(compose "$settings" config --format json \
+    | jq -c '[(.services.server | .ports[0].published, .image, .environment.SPRING_LIQUIBASE_CONTEXTS), (.services.site | .ports[0].published, .build.context)]')" \
+    '["9000","a:1","test","9001","/a folder"]'
+}
+
+@test "the site is built from the folder of the front end and sends the requests to the server of the set" {
+  local name address
+  # No name of an image: the command pull would look for it in a registry and fail.
+  assert_equal "$(ILP_FRONTEND_FOLDER=/front value '.services.site | [.build, .image, .environment]')" \
+    '[{"context":"/front","dockerfile":"Dockerfile"},null,{"ILP_SERVER_ADDRESS":"http://server:8080"}]'
+  # Every example of README puts the front end into the folder of the sample; README opens Kibana and the site at the ports of the sample.
+  assert_equal "$(grep -F 'ilp-frontend.git' "$readme" | sed 's/^ *//' | sort -u)" \
+    "git clone https://github.com/samitova-ekaterina/ilp-frontend.git $(sed -n 's/^ILP_FRONTEND_FOLDER=//p' "$sample")"
+  for name in ILP_SITE_PORT ILP_KIBANA_PORT; do
+    address="http://localhost:$(sed -n "s/^$name=//p" "$sample")"
+    grep -q -F -e "[\`$address\`]($address)" "$readme" || fail "README does not open $address."
+  done
+  # The site starts after the server and does not wait for it to be healthy.
+  assert_equal "$(value .services.site.depends_on)" '{"server":{"condition":"service_started","required":true}}'
+}
+
+@test "the sample names every setting of the Compose file but the image of the server" {
+  assert_equal "$(compose "$sample" --profile log-search config --variables --format json | jq -r 'keys[] | select(. != "ILP_SERVER_IMAGE")' | sort)" \
+    "$(sed -n 's/^\([A-Z_]*\)=.*/\1/p' "$sample" | sort)"
 }
 
 @test "the server waits until the account of the application enters the database at its address" {
@@ -161,7 +278,6 @@ value() { compose "$sample" config --format json | jq -c "$1"; }
 }
 
 @test "the file of the accounts reads its passwords from the variables that the database gets, and holds none itself" {
-  local accounts="$root/local/database-accounts.sql"
   assert_equal "$(value '[.services.database.volumes[] | select(.type == "bind") | [(.source | split("/")[-2:] | join("/")), .target, .read_only]]')" '[["local/database-accounts.sql","/docker-entrypoint-initdb.d/database-accounts.sql",true]]'
   # Every variable that the file reads is one that the database gets, and every PASSWORD is one of those values.
   assert_equal "$(sed -n 's/^\\getenv [a-z_]* //p' "$accounts" | sort)" $'ILP_APP_PASSWORD\nLIQUIBASE_COMMAND_PASSWORD'
@@ -170,7 +286,7 @@ value() { compose "$sample" config --format json | jq -c "$1"; }
 
 @test "the accounts have the rights that README names and no more" {
   # Every line but the empty ones and the comments. The rights come in one piece: a start that is broken off leaves no account without them.
-  assert_equal "$(grep -v -E '^[[:space:]]*(--.*)?$' "$root/local/database-accounts.sql")" "$(cat << 'SQL'
+  assert_equal "$(grep -v -E '^[[:space:]]*(--.*)?$' "$accounts")" "$(cat << 'SQL'
 \getenv owner_password LIQUIBASE_COMMAND_PASSWORD
 \getenv app_password ILP_APP_PASSWORD
 CREATE ROLE ilp_owner LOGIN CREATEROLE PASSWORD :'owner_password';

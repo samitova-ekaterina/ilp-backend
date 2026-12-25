@@ -1,0 +1,22 @@
+{
+  "title": "A request by its number",
+  "description": "The lines that the server wrote about its requests, in the order of time. For one request put its number in quotes in place of the star.",
+  "tabs": [
+    {
+      "id": "request",
+      "label": "A request by its number",
+      "data_source": {
+        "type": "data_view_spec",
+        "name": "The log of the server",
+        "index_pattern": "filebeat-*",
+        "time_field": "@timestamp"
+      },
+      "time_range": { "from": "now-7d", "to": "now" },
+      "query": { "language": "kql", "expression": "http.request.id : *" },
+      "hide_chart": true,
+      "column_order": ["log.level", "http.request.id", "message"],
+      "column_settings": { "log.level": { "width": 90 }, "http.request.id": { "width": 330 } },
+      "sort": [{ "name": "@timestamp", "direction": "asc" }]
+    }
+  ]
+}

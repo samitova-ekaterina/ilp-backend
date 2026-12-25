@@ -16,7 +16,7 @@ permissions:
 jobs:
   changes:
     name: Changed files
-    # The first job: when only .md files changed, the jobs that check the code are skipped; anything unclear runs all of them.
+    # The first job: when only .md files changed, the jobs that check the code are skipped; anything unclear needs all of them. They start only after it has passed.
     runs-on: ubuntu-latest
     outputs:
       markdown-only: ${{ steps.read.outputs.markdown-only }}
@@ -418,6 +418,7 @@ jobs:
           WAITED: ${{ steps.check.outputs.waited }}
           LANGUAGES: ${{ steps.check.outputs.languages }}
           REMOVED: ${{ steps.check.outputs.removed }}
+          WHY: ${{ steps.check.outputs.why }}
         run: java .github/scripts/RunSummary.java local-environment | tee -a "$GITHUB_STEP_SUMMARY"
 
   pipeline-steps:

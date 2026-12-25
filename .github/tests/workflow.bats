@@ -74,19 +74,43 @@ TEXT
   )"
 }
 
-@test "README is compared in the job that every run has, and a difference is not hidden" {
-  assert_equal "$(job_head changes)" "$(cat << 'TEXT'
+@test "the job that every run has reads the changed files, then compares README, and tells the outcome of each, also after a failure" {
+  # Word for word: another commit in the checkout would compare another README, and an outcome of another step would call a failed check passed.
+  assert_equal "$(job_text changes | sed '/^$/d; s/@v[0-9]*$//')" "$(cat << 'TEXT'
   changes:
     name: Changed files
     runs-on: ubuntu-latest
     outputs:
       markdown-only: ${{ steps.read.outputs.markdown-only }}
-TEXT
-  )"
-  assert_equal "$(step_text changes 'Compare what README says about Docker with the text that was checked')" "$(cat << 'TEXT'
+    steps:
+      - name: Check out the code
+        uses: actions/checkout
+        with:
+          fetch-depth: 0
+      - name: Set up Java 25
+        uses: actions/setup-java
+        with:
+          distribution: temurin
+          java-version: '25'
+      - name: Read the changed files
+        id: read
+        env:
+          PUSH_BEFORE: ${{ github.event.before }}
+          REQUEST_BASE: ${{ github.event.pull_request.base.sha }}
+          REQUEST_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: bash .github/scripts/changed-files.sh
       - name: Compare what README says about Docker with the text that was checked
         id: readme
         run: bash .github/scripts/check-readme.sh
+      - name: Write the results to the summary of the run and to the log
+        if: always()
+        shell: bash
+        env:
+          READ: ${{ steps.read.outcome }}
+          README: ${{ steps.readme.outcome }}
+          MARKDOWN_ONLY: ${{ steps.read.outputs.markdown-only }}
+          REASON: ${{ steps.read.outputs.reason }}
+        run: java .github/scripts/RunSummary.java changes | tee -a "$GITHUB_STEP_SUMMARY"
 TEXT
   )"
 }

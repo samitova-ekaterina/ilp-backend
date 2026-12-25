@@ -1,0 +1,320 @@
+{
+  "networks": {
+    "default": {
+      "ipam": {},
+      "name": "ilp_default"
+    }
+  },
+  "services": {
+    "database": {
+      "command": null,
+      "entrypoint": null,
+      "environment": {
+        "ILP_APP_PASSWORD": "invented-app-password",
+        "LIQUIBASE_COMMAND_PASSWORD": "invented-owner-password",
+        "POSTGRES_PASSWORD": "invented-admin-password"
+      },
+      "healthcheck": {
+        "interval": "2s",
+        "retries": 30,
+        "start_period": "1m0s",
+        "test": [
+          "CMD",
+          "psql",
+          "-h",
+          "127.0.0.1",
+          "-U",
+          "ilp_app",
+          "-d",
+          "ilp",
+          "-c",
+          "SELECT 1"
+        ],
+        "timeout": "5s"
+      },
+      "image": "postgres:17.5",
+      "networks": {
+        "default": null
+      },
+      "volumes": [
+        {
+          "source": "database",
+          "target": "/var/lib/postgresql/data",
+          "type": "volume",
+          "volume": {}
+        },
+        {
+          "bind": {},
+          "read_only": true,
+          "source": "./local/database-accounts.sql",
+          "target": "/docker-entrypoint-initdb.d/database-accounts.sql",
+          "type": "bind"
+        }
+      ]
+    },
+    "elasticsearch": {
+      "command": null,
+      "entrypoint": null,
+      "environment": {
+        "ES_JAVA_OPTS": "-Xms768m -Xmx768m",
+        "discovery.type": "single-node",
+        "xpack.security.enabled": "false"
+      },
+      "healthcheck": {
+        "interval": "5s",
+        "retries": 30,
+        "start_period": "1m0s",
+        "test": [
+          "CMD",
+          "curl",
+          "--silent",
+          "--fail",
+          "http://127.0.0.1:9200/_cluster/health?wait_for_status=yellow&timeout=3s"
+        ],
+        "timeout": "5s"
+      },
+      "image": "docker.elastic.co/elasticsearch/elasticsearch:9.6.0",
+      "mem_limit": "1610612736",
+      "networks": {
+        "default": null
+      },
+      "profiles": [
+        "log-search"
+      ],
+      "volumes": [
+        {
+          "source": "log-search",
+          "target": "/usr/share/elasticsearch/data",
+          "type": "volume",
+          "volume": {}
+        }
+      ]
+    },
+    "filebeat": {
+      "command": [
+        "-e",
+        "--strict.perms=false"
+      ],
+      "depends_on": {
+        "elasticsearch": {
+          "condition": "service_healthy",
+          "required": true
+        },
+        "saved-search": {
+          "condition": "service_completed_successfully",
+          "required": true
+        }
+      },
+      "entrypoint": null,
+      "image": "docker.elastic.co/beats/filebeat:9.6.0",
+      "mem_limit": "268435456",
+      "networks": {
+        "default": null
+      },
+      "profiles": [
+        "log-search"
+      ],
+      "volumes": [
+        {
+          "bind": {},
+          "read_only": true,
+          "source": "./local/filebeat.yml",
+          "target": "/usr/share/filebeat/filebeat.yml",
+          "type": "bind"
+        },
+        {
+          "read_only": true,
+          "source": "logs",
+          "target": "/logs",
+          "type": "volume",
+          "volume": {}
+        },
+        {
+          "source": "log-position",
+          "target": "/usr/share/filebeat/data",
+          "type": "volume",
+          "volume": {}
+        }
+      ]
+    },
+    "kibana": {
+      "command": null,
+      "depends_on": {
+        "elasticsearch": {
+          "condition": "service_healthy",
+          "required": true
+        }
+      },
+      "entrypoint": null,
+      "environment": {
+        "ELASTICSEARCH_HOSTS": "http://elasticsearch:9200",
+        "TELEMETRY_ALLOWCHANGINGOPTINSTATUS": "false",
+        "TELEMETRY_OPTIN": "false"
+      },
+      "healthcheck": {
+        "interval": "5s",
+        "retries": 30,
+        "start_period": "2m0s",
+        "test": [
+          "CMD",
+          "curl",
+          "--silent",
+          "--fail",
+          "http://127.0.0.1:5601/api/status"
+        ],
+        "timeout": "5s"
+      },
+      "image": "docker.elastic.co/kibana/kibana:9.6.0",
+      "mem_limit": "1610612736",
+      "networks": {
+        "default": null
+      },
+      "ports": [
+        {
+          "host_ip": "127.0.0.1",
+          "mode": "ingress",
+          "protocol": "tcp",
+          "published": "5601",
+          "target": 5601
+        }
+      ],
+      "profiles": [
+        "log-search"
+      ]
+    },
+    "saved-search": {
+      "command": [
+        "--request",
+        "PUT",
+        "--header",
+        "kbn-xsrf: true",
+        "--header",
+        "Content-Type: application/json",
+        "--data-binary",
+        "@/request-by-number.json",
+        "http://kibana:5601/api/discover_sessions/request-by-number"
+      ],
+      "depends_on": {
+        "kibana": {
+          "condition": "service_healthy",
+          "required": true
+        }
+      },
+      "entrypoint": [
+        "curl",
+        "--silent",
+        "--show-error",
+        "--fail-with-body"
+      ],
+      "image": "docker.elastic.co/kibana/kibana:9.6.0",
+      "mem_limit": "67108864",
+      "networks": {
+        "default": null
+      },
+      "profiles": [
+        "log-search"
+      ],
+      "volumes": [
+        {
+          "bind": {},
+          "read_only": true,
+          "source": "./local/request-by-number.json",
+          "target": "/request-by-number.json",
+          "type": "bind"
+        }
+      ]
+    },
+    "server": {
+      "command": null,
+      "depends_on": {
+        "database": {
+          "condition": "service_healthy",
+          "required": true
+        }
+      },
+      "entrypoint": null,
+      "environment": {
+        "ILP_APP_PASSWORD": "invented-app-password",
+        "ILP_DB_URL": "jdbc:postgresql://database:5432/ilp",
+        "LIQUIBASE_COMMAND_PASSWORD": "invented-owner-password",
+        "LOGGING_FILE_NAME": "/home/ilp/logs/server.log",
+        "LOGGING_STRUCTURED_FORMAT_FILE": "ecs",
+        "SPRING_LIQUIBASE_CONTEXTS": "!test",
+        "SPRING_PROFILES_ACTIVE": "local,json-logs"
+      },
+      "image": "ghcr.io/samitova-ekaterina/ilp-backend:develop",
+      "networks": {
+        "default": null
+      },
+      "ports": [
+        {
+          "host_ip": "127.0.0.1",
+          "mode": "ingress",
+          "protocol": "tcp",
+          "published": "8080",
+          "target": 8080
+        }
+      ],
+      "volumes": [
+        {
+          "source": "files",
+          "target": "/home/ilp/files",
+          "type": "volume",
+          "volume": {}
+        },
+        {
+          "source": "logs",
+          "target": "/home/ilp/logs",
+          "type": "volume",
+          "volume": {}
+        }
+      ]
+    },
+    "site": {
+      "build": {
+        "context": "../ilp-frontend",
+        "dockerfile": "Dockerfile"
+      },
+      "command": null,
+      "depends_on": {
+        "server": {
+          "condition": "service_started",
+          "required": true
+        }
+      },
+      "entrypoint": null,
+      "environment": {
+        "ILP_SERVER_ADDRESS": "http://server:8080"
+      },
+      "networks": {
+        "default": null
+      },
+      "ports": [
+        {
+          "host_ip": "127.0.0.1",
+          "mode": "ingress",
+          "protocol": "tcp",
+          "published": "8081",
+          "target": 80
+        }
+      ]
+    }
+  },
+  "volumes": {
+    "database": {
+      "name": "ilp_database"
+    },
+    "files": {
+      "name": "ilp_files"
+    },
+    "log-position": {
+      "name": "ilp_log-position"
+    },
+    "log-search": {
+      "name": "ilp_log-search"
+    },
+    "logs": {
+      "name": "ilp_logs"
+    }
+  }
+}

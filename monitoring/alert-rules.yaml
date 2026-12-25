@@ -1,4 +1,4 @@
-# The two alert rules of the server, in the format of Prometheus: Grafana takes them with Alerting, Alert rules, Import alert rules.
+# The two alert rules of the server, in the format of Prometheus. How Grafana gets them: docs/manual-settings.md.
 # Every start of the server has an instance name of its own, so its counters never go back. The growth over ten minutes is the
 # largest value of these minutes minus the largest one of the hour before, or the whole value when there was none: the function
 # increase() would lose the first errors after a start. After minutes without values their growth counts when they arrive. No data

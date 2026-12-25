@@ -1,4 +1,7 @@
 /gradlew text eol=lf
 Dockerfile text eol=lf
 *.bat text eol=crlf
+# Bash runs the scripts, and the tests compare these files, on every computer: with the ends of lines of Windows they fail.
+*.sh text eol=lf
+/.github/** text eol=lf
 *.jar binary

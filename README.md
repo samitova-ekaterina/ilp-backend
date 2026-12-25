@@ -77,9 +77,17 @@ The test users all have the password `TestPassword1`; the database holds only it
 
 ## How to start the application on a computer
 
-The file [`docker-compose.yml`](docker-compose.yml) starts the database and the server with one command. Only Docker with Docker Compose is needed, for example Docker Desktop; neither Java nor PostgreSQL has to be installed for the ready image. The commands are run in the root of the repository. Each `docker compose` command names the file, the set and the settings itself, so variables of another Compose project in the same window, such as `COMPOSE_FILE` or `COMPOSE_PROJECT_NAME`, change nothing.
+The file [`docker-compose.yml`](docker-compose.yml) starts the database, the server and the site with one command. Only Git and Docker with Docker Compose are needed, for example Docker Desktop; Java, Node.js and PostgreSQL do not have to be installed: the server is a ready image, and the site is built inside Docker. The commands are run in the root of the repository. Each `docker compose` command names the file, the set, the settings and the profile itself, so a variable of another Compose project in the same window, such as `COMPOSE_FILE`, `COMPOSE_PROJECT_NAME` or `COMPOSE_PROFILES`, does not lead it to another set or to more services. `--profile none` means the usual set: no service has this profile.
 
-1. Only before the first start, copy the sample of the settings and write passwords of your own, of letters and digits, into the new file `.env`. Git ignores this file. The commands leave a file `.env` that is there already as it is: without its passwords the server cannot enter the old database. After an update of the repository compare it with `.env.example` and add the lines that it does not have.
+1. Once, before the first start or after an update from a version without the site, put the front end next to this repository; Compose builds the site from its folder:
+
+   ```
+   git clone https://github.com/samitova-ekaterina/ilp-frontend.git ../ilp-frontend
+   ```
+
+   When it lies in another place, `ILP_FRONTEND_FOLDER` in `.env` names it.
+
+2. Only before the first start, copy the sample of the settings and write passwords of your own, of letters and digits, into the new file `.env`. Git ignores this file. The commands leave a file `.env` that is there already as it is: without its passwords the server cannot enter the old database. After an update of the repository compare it with `.env.example` and add the lines that it does not have.
 
    In Git Bash, Linux and macOS:
 
@@ -93,39 +101,47 @@ The file [`docker-compose.yml`](docker-compose.yml) starts the database and the 
    if (-not (Test-Path .env)) { Copy-Item .env.example .env }
    ```
 
-2. Take the images: PostgreSQL and the server of the newest version of `develop` that runs on Render:
+3. Take the images: PostgreSQL and the server of the newest version of `develop` that runs on Render:
 
    ```
-   docker compose --file docker-compose.yml --project-name ilp --env-file .env pull
+   docker compose --file docker-compose.yml --project-name ilp --env-file .env --profile none pull
    ```
 
-3. Start the set:
+4. Start the set. The first start also builds the site, which takes a few minutes:
 
    ```
-   docker compose --file docker-compose.yml --project-name ilp --env-file .env up -d
+   docker compose --file docker-compose.yml --project-name ilp --env-file .env --profile none up -d
    ```
 
-In about half a minute [`http://localhost:8080/actuator/health`](http://localhost:8080/actuator/health) answers `UP`, and [`http://localhost:8080/swagger-ui.html`](http://localhost:8080/swagger-ui.html) shows the description of the API. At the first start PostgreSQL creates the accounts and the database from [`local/database-accounts.sql`](local/database-accounts.sql), and the server applies the migrations.
+[`http://localhost:8081`](http://localhost:8081) opens the application; until the server is ready, it shows a message to try again in a minute. In about half a minute [`http://localhost:8080/actuator/health`](http://localhost:8080/actuator/health) answers `UP`, and [`http://localhost:8080/swagger-ui.html`](http://localhost:8080/swagger-ui.html) shows the description of the API. At the first start PostgreSQL creates the accounts and the database from [`local/database-accounts.sql`](local/database-accounts.sql), and the server applies the migrations.
 
 | To do | Command |
 |---|---|
-| Start the set again, with the data and the settings as they were | `docker compose --file docker-compose.yml --project-name ilp --env-file .env up -d` |
-| Read the log of the server | `docker compose --file docker-compose.yml --project-name ilp --env-file .env logs server` |
-| Stop the set and keep the data | `docker compose --file docker-compose.yml --project-name ilp --env-file .env down` |
+| Start the set again, with the data and the settings as they were | `docker compose --file docker-compose.yml --project-name ilp --env-file .env --profile none up -d` |
+| Read the log of the server | `docker compose --file docker-compose.yml --project-name ilp --env-file .env --profile none logs server` |
+| Start the database and the server without the site, for work on the front end with `npm run dev`; the folder of the front end is not needed | `docker compose --file docker-compose.yml --project-name ilp --env-file .env --profile none up -d database server` |
+| Build the site again after its code has changed, also after `git pull` in the folder of the front end; `up -d` alone starts the site that was built before | `docker compose --file docker-compose.yml --project-name ilp --env-file .env --profile none up -d --build` |
+| Start the set together with the search in the log | `docker compose --file docker-compose.yml --project-name ilp --env-file .env --profile log-search up -d` |
+| Stop the set together with the search in the log, and keep the data | `docker compose --file docker-compose.yml --project-name ilp --env-file .env --profile log-search down` |
+| Stop the set together with the search in the log, and erase all data: the three volumes named below and the two of the search | `docker compose --file docker-compose.yml --project-name ilp --env-file .env --profile log-search down --volumes` |
+| Stop the set and keep the data | `docker compose --file docker-compose.yml --project-name ilp --env-file .env --profile none down` |
 | See the volumes of the set | `docker volume ls --filter label=com.docker.compose.project=ilp` |
-| Stop the set and erase the database and the uploaded files: the volumes `ilp_database` and `ilp_files`, nothing else | `docker compose --file docker-compose.yml --project-name ilp --env-file .env down --volumes` |
-| Run the server built from the code of this folder; the build needs a JDK 25 | `./gradlew bootJar`, then `docker build --tag ilp-backend:mine .`, then `ILP_SERVER_IMAGE=ilp-backend:mine` in `.env` and `docker compose --file docker-compose.yml --project-name ilp --env-file .env up -d` |
+| Stop the set and erase the database, the uploaded files and the log of the server: the volumes `ilp_database`, `ilp_files` and `ilp_logs`, nothing else | `docker compose --file docker-compose.yml --project-name ilp --env-file .env --profile none down --volumes` |
+| Run the server built from the code of this folder; the build needs a JDK 25 | `./gradlew bootJar`, then `docker build --tag ilp-backend:mine .`, then `ILP_SERVER_IMAGE=ilp-backend:mine` in `.env` and `docker compose --file docker-compose.yml --project-name ilp --env-file .env --profile none up -d` |
 
 - **Examples.** The set starts without users. With `ILP_LIQUIBASE_CONTEXTS=test` in `.env` the first start also adds the invented users, materials and lessons of the test data. This is chosen before the first start: the examples cannot be added to a database that was created without them, the server then stops with an error, and they are removed only together with all the data.
-- **Data.** The database lies in the volume `ilp_database` and the uploaded files in the volume `ilp_files`; both stay when the containers are removed or replaced.
+- **Data.** The database lies in the volume `ilp_database`, the uploaded files in the volume `ilp_files` and the log of the server in the volume `ilp_logs`; all three stay when the containers are removed or replaced.
 - **Passwords.** They are set at the first start. After a change of `LIQUIBASE_COMMAND_PASSWORD` or `ILP_APP_PASSWORD` in `.env` the server cannot enter the old database and stops, and a new `ILP_DB_ADMIN_PASSWORD` has no effect on it, so the data is erased first.
 - **An interrupted first start.** When the first start was broken off before the accounts were created, Compose says that the database is unhealthy. Erase the data and start again.
 - **Settings of the computer.** A variable with the same name that is set in the system, for example `ILP_APP_PASSWORD`, is used instead of the line in `.env`.
-- **Port.** The server answers only on this computer. When the port 8080 is taken, `ILP_SERVER_PORT` in `.env` names another one; before the next start run `docker compose --file docker-compose.yml --project-name ilp --env-file .env down`, otherwise Docker may start the server without its network. The database has no port outside the set; `docker compose --file docker-compose.yml --project-name ilp --env-file .env exec database psql -U postgres -d ilp` opens it.
+- **Ports.** The server and the site answer only on this computer. When the port 8080 or 8081 is taken, `ILP_SERVER_PORT` or `ILP_SITE_PORT` in `.env` names another one; before the next start run `docker compose --file docker-compose.yml --project-name ilp --env-file .env --profile none down`, otherwise Docker may start the container without its network. The database has no port outside the set; `docker compose --file docker-compose.yml --project-name ilp --env-file .env --profile none exec database psql -U postgres -d ilp` opens it.
 - **Letters** are not sent: the set has no key of the mail service. Instead of a letter the server writes a warning to its log.
-- **The front end** is not in this set; it is started by its own command, see [its repository](https://github.com/samitova-ekaterina/ilp-frontend).
+- **The search in the log.** With `--profile log-search` Elasticsearch, Kibana and Filebeat start too; together they may take up to 3.3 GB of memory. The first start also downloads their images; after that the command ends when Kibana answers, in a minute or two. Kibana opens at [`http://localhost:5601`](http://localhost:5601), only on this computer and without a sign-in: it holds nothing but the log of the server. Its saved search [`A request by its number`](http://localhost:5601/app/discover#/view/request-by-number) shows what the server wrote about its requests, and with a number in place of the star, about one of them. When the port is taken, `ILP_KIBANA_PORT` in `.env` names another one, and both addresses change with it. Once the search has been started, stop the set and erase its data with `--profile log-search` too: without it the containers of the search stay, and `ilp_logs` is not erased while they hold it, even stopped. What the search has gathered lies in two volumes of its own, `ilp_log-search` and `ilp_log-position`. How to find a request by its number, see [the search in the log](docs/pipeline.md#the-search-in-the-log-of-the-server).
+- **An older image of the server.** The server writes its log also into the volume `ilp_logs`. With an image made before this volume was added the server works, but it cannot write there, and the search finds nothing: take the images anew with step 3, or build an image of your own again as the last row of the table says, and then start the set.
+- **The site** and the API have one address: requests that start with `/api/` go on to the server. The pages open also while the server is still starting. How the image is made, see [its repository](https://github.com/samitova-ekaterina/ilp-frontend#the-image-of-the-site).
+- **The site cannot be built**, for example because its folder is missing. Compose then stops before it starts anything. For a missing folder the message can, depending on the version of Compose, speak of `additional privileges requested`. The table above has the command that starts the database and the server without the site.
 
-In every run that checks the code the pipeline starts this set and asks it one request, see [the pipeline](docs/pipeline.md).
+In every run that checks the code the pipeline starts the database and the server of this set and asks one request, see [the pipeline](docs/pipeline.md).
 
 ## How the application is deployed
 
@@ -251,15 +267,15 @@ The rows follow the requirements of the Back-end rubric of the course. "Planned"
 
 | Requirement | Where to look | State |
 |---|---|---|
-| CI/CD practices | Now: the workflow [`checks.yml`](.github/workflows/checks.yml) runs on every push to a pull request and after every merge into `develop`; a change of only `.md` files skips the checks of the code. Every other run builds the image; after a push to `develop` with all checks green, it pushes the image to the GitHub registry, tagged with the commit, asks Render to run the image of the newest commit of `develop` that has one, waits until the new version answers and only then moves the tag `develop` to it. The secrets of the application come from the closed settings of the platform; the deploy address is a secret of the GitHub environment `deployed`. See [`docs/pipeline.md`](docs/pipeline.md) | Done |
+| CI/CD practices | Now: the workflow [`checks.yml`](.github/workflows/checks.yml) runs on every push to a pull request and after every merge into `develop`; a change of only `.md` files skips the checks of the code. Every other run builds the image when the jobs before it have passed; after a push to `develop` with all checks green, it pushes the image to the GitHub registry, tagged with the commit, asks Render to run the image of the newest commit of `develop` that has one, waits until the new version answers and only then moves the tag `develop` to it. The secrets of the application come from the closed settings of the platform; the deploy address is a secret of the GitHub environment `deployed`. See [`docs/pipeline.md`](docs/pipeline.md) | Done |
 | Microservice architecture | The system is one application split into modules with checked borders | Not planned |
 | Asynchronous communication | No message queue: there is one application | Not planned |
 | Caching | A cache of the reference lists: [the task](https://github.com/samitova-ekaterina/ilp-backend/issues/420) | Planned |
 | System monitoring | Now: the state of the application at [`/actuator/health`](https://ilp-backend-7jv7.onrender.com/actuator/health). The application sends its metrics to Grafana Cloud once a minute; the dashboard with the requests, the errors, the time of an answer, the memory and the database connections is the file [`monitoring/dashboard.json`](monitoring/dashboard.json), see [Observability](docs/pipeline.md#observability) | Done |
-| Log management system | Now: structured logs with the number of the request. Planned: a stand with Elasticsearch and Kibana where the log is searched by the number of a request, see [the plan](docs/pipeline.md#the-maximum-requirements-the-state-and-the-plan) | Partly |
+| Log management system | Structured logs with the number of the request. On a computer Elasticsearch and Kibana search the log by this number, see [the search in the log](docs/pipeline.md#the-search-in-the-log-of-the-server); on Render the log is read as a list | Done for a computer |
 | Request tracing | The number of a request follows it through the whole application: every log line, the response header and the error body. There is one application, so a request does not pass between services | Done for one application |
-| Alerting | Now: two alerts on the metrics of the server, many errors and slow answers, send a letter: [`monitoring/alert-rules.yaml`](monitoring/alert-rules.yaml), see [the alerts](docs/pipeline.md#the-dashboard-and-the-alerts). Red runs of the branches of this repository and every run of `develop` and `main`, with the outcome of its deployment, are written to Teams as soon as the owner adds the address, see [the messages](docs/pipeline.md#the-messages-in-teams) | Partly |
-| Quality gates | Code format, static analysis with SonarQube Cloud, tests, coverage of at least 80 %, mutation tests with a threshold of 80 %, licences and vulnerabilities, the build of the container image and the tests of the scripts that publish and deploy it. Merging into `develop` or `main` requires a successful `All checks` job. For pull requests from this repository into `develop`, that job also requires the SonarQube Cloud quality gate to pass and no new issues in the analysis. When a pull request changes only `.md` files, these checks are skipped, and `All checks` passes after the job that reads the changed files. The pipeline deploys a new version only when all checks of the commit have passed. See [the pipeline](docs/pipeline.md) | Done |
+| Alerting | Now: two alerts on the metrics of the server, many errors and slow answers, send a letter: [`monitoring/alert-rules.yaml`](monitoring/alert-rules.yaml), see [the alerts](docs/pipeline.md#the-dashboard-and-the-alerts). Red runs of the branches of this repository and every run of `develop` and `main`, with the outcome of its deployment, are written to Teams, see [the messages](docs/pipeline.md#the-messages-in-teams) | Partly |
+| Quality gates | Code format, static analysis with SonarQube Cloud, tests, coverage of at least 80 %, mutation tests with a threshold of 80 %, licences and vulnerabilities, the build of the container image and the tests of the scripts that publish and deploy it. Merging into `develop` or `main` requires a successful `All checks` job. For pull requests from this repository into `develop`, that job also requires the SonarQube Cloud quality gate to pass and no new issues in the analysis. When a pull request changes only `.md` files, these checks are skipped, and `All checks` passes when the first job has passed: it reads the changed files and compares what this file says about the local environment with a checked text. The pipeline deploys a new version only when all checks of the commit have passed. See [the pipeline](docs/pipeline.md) | Done |
 
 ## Security
 

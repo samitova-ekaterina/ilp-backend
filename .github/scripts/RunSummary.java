@@ -52,11 +52,7 @@ public class RunSummary {
                     case "image" -> List.of(
                             new Row("Image build", imageBuild()),
                             new Row("Start of the image without settings", outcome("START")));
-                    case "local-environment" -> List.of(
-                            new Row("Image build", outcome("BUILD")),
-                            new Row("Start of the database and the server", localStart()),
-                            new Row("Answer of /api/v1/languages", localAnswer()),
-                            new Row("Removal of the set", localRemoval()));
+                    case "local-environment" -> localEnvironment();
                     case "publish" -> List.of(new Row("Image in the registry", publish()));
                     case "deploy" -> List.of(
                             new Row("Image to deploy", chosenImage()),
@@ -160,32 +156,43 @@ public class RunSummary {
         return SUCCESS.equals(System.getenv("BUILD")) ? result + " in " + seconds + " s" : result;
     }
 
+    /** The script names the reason of a failure. A reason guessed from the missing results became wrong when a check was added between them. */
+    private static List<Row> localEnvironment() {
+        List<Row> rows = List.of(
+                new Row("Image build", outcome("BUILD")),
+                new Row("Start of the database and the server", localStart()),
+                new Row("Answer of /api/v1/languages", localAnswer()),
+                new Row("Removal of the set", localRemoval()));
+        if (!"failure".equals(System.getenv("CHECK"))) {
+            return rows;
+        }
+        String why = System.getenv("WHY");
+        String reason = why == null || why.isBlank() ? "not named: the log says what happened" : why;
+        return Stream.concat(rows.stream(), Stream.of(new Row("Why the check failed", reason))).toList();
+    }
+
     private static String localStart() {
         String waited = System.getenv("WAITED");
         return waited == null || waited.isBlank() ? passedOnlyWithResult() : "healthy after " + waited + " s";
     }
 
-    /** The step stops at the first failure, so without a healthy server nothing is asked. */
     private static String localAnswer() {
         String languages = System.getenv("LANGUAGES");
         if (languages != null && !languages.isBlank()) {
             return languages + " languages";
         }
-        if (SUCCESS.equals(System.getenv("CHECK"))) {
-            return NO_RESULT;
-        }
-        String waited = System.getenv("WAITED");
-        if (waited == null || waited.isBlank()) {
-            return "not asked";
-        }
-        return "cancelled".equals(System.getenv("CHECK")) ? "cancelled" : "not the expected one: the log says why";
+        return "failure".equals(System.getenv("CHECK")) ? "no right answer" : passedOnlyWithResult();
     }
 
     private static String localRemoval() {
-        if ("true".equals(System.getenv("REMOVED"))) {
+        String removed = System.getenv("REMOVED");
+        if ("true".equals(removed)) {
             return "removed with its data";
         }
-        return "failure".equals(System.getenv("CHECK")) ? "not confirmed: the log says why" : passedOnlyWithResult();
+        if ("false".equals(removed)) {
+            return "not confirmed: the log says why";
+        }
+        return "failure".equals(System.getenv("CHECK")) ? "not reached" : passedOnlyWithResult();
     }
 
     /** A step that has passed writes its results; GitHub gives a result that was not written as an empty value. */

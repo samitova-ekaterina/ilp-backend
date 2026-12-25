@@ -16,7 +16,8 @@ setup() {
 teardown() { check_fake_commands; }
 
 TWO='[{"code":"en","name":"English"},{"code":"ru","name":"Russian"}]'
-UP='compose --file docker-compose.yml up --detach --pull never'
+UP='compose --file docker-compose.yml up --detach --pull never database server'
+WRITTEN='compose --file docker-compose.yml exec -T server sh -c if test -s logs/server.log; then echo written; else echo missing; fi'
 DOWN='compose --file docker-compose.yml down --volumes'
 LOGS='compose --file docker-compose.yml ps --all
 compose --file docker-compose.yml logs --no-color'
@@ -38,7 +39,7 @@ all_calls() { cat "$FAKE_DOCKER/calls"; }
   assert_line "The image of the server: ilp-backend:local-check."
   assert_line "The server is healthy after 6 s."
   assert_line "/api/v1/languages names 2 languages."
-  assert_equal "$(all_calls)" "$UP"$'\n'"$DOWN"
+  assert_equal "$(all_calls)" "$UP"$'\n'"$WRITTEN"$'\n'"$DOWN"
   assert_equal "$(step_output)" $'waited=6\nlanguages=2\nremoved=true'
 }
 
@@ -102,9 +103,9 @@ all_calls() { cat "$FAKE_DOCKER/calls"; }
   assert_line "The image of the server: the one that docker-compose.yml names."
 }
 
-@test "neither another Compose file nor another file of settings is used, also after a failed start" {
+@test "neither another Compose file nor other settings or services are used, also after a failed start" {
   local code
-  export COMPOSE_FILE=other.yml COMPOSE_ENV_FILES=other.env COMPOSE_DISABLE_ENV_FILE=false
+  export COMPOSE_FILE=other.yml COMPOSE_ENV_FILES=other.env COMPOSE_DISABLE_ENV_FILE=false COMPOSE_PROFILES=log-search
   for code in 0 1; do
     echo "$code" > "$FAKE_DOCKER/compose-up.code"
     : > "$FAKE_DOCKER/calls"
@@ -112,7 +113,7 @@ all_calls() { cat "$FAKE_DOCKER/calls"; }
     assert_equal "$status" "$code"
     # Every call names the file itself, and that is stronger than the variable.
     assert_equal "$(grep -c -v '^compose --file docker-compose.yml ' "$FAKE_DOCKER/calls")" 0
-    assert_equal "$(sed -n '/^COMPOSE_\(DISABLE\|ENV\)/p' "$FAKE_DOCKER/compose-up.env" "$FAKE_DOCKER/compose-down.env")" $'COMPOSE_DISABLE_ENV_FILE=true\nCOMPOSE_DISABLE_ENV_FILE=true'
+    assert_equal "$(sed -n '/^COMPOSE_\(DISABLE\|ENV\|PROFILES\)/p' "$FAKE_DOCKER/compose-up.env" "$FAKE_DOCKER/compose-down.env")" $'COMPOSE_DISABLE_ENV_FILE=true\nCOMPOSE_DISABLE_ENV_FILE=true'
   done
 }
 
@@ -131,19 +132,20 @@ all_calls() { cat "$FAKE_DOCKER/calls"; }
   assert_line "The logs of the services (fake)"
   assert_equal "$(all_calls)" "$UP"$'\n'"$LOGS"$'\n'"$DOWN"
   assert_equal "$(curl_calls .)" 0
-  assert_equal "$(step_output)" "removed=true"
+  assert_equal "$(step_output)" $'why=The database and the server did not start.\nremoved=true'
 }
 
 @test "a server that does not become healthy within three minutes fails the step with its answer and the logs" {
   service_says health 1 '{"status":"DOWN"}' 503
   run bash "$LOCAL_ENVIRONMENT"
   assert_failure
-  assert_line "The server did not become healthy within 180 seconds. Its answer now:"
+  assert_line "The last answer of the server:"
   assert_line 'The answer of /actuator/health has the HTTP code 503: {"status":"DOWN"}'
+  assert_line "The server did not become healthy within 180 seconds."
   assert_line "The logs of the services (fake)"
   assert_equal "$(pauses)" 60
   assert_equal "$(curl_calls /api/v1/languages)" 0
-  assert_equal "$(step_output)" "removed=true"
+  assert_equal "$(step_output)" $'why=The server did not become healthy within 180 seconds.\nremoved=true'
 }
 
 @test "only one whole JSON object with the status UP and the HTTP code 200 is a healthy server" {
@@ -189,7 +191,7 @@ all_calls() { cat "$FAKE_DOCKER/calls"; }
     assert_line "The server was healthy only after $seconds s, later than 180 seconds: the answer does not count."
     assert_equal "$(curl_calls /api/v1/languages)" 0
     assert_equal "$(all_calls)" "$UP"$'\n'"$LOGS"$'\n'"$DOWN"
-    assert_equal "$(step_output)" "removed=true"
+    assert_equal "$(step_output)" "why=The server was healthy only after $seconds s, later than 180 seconds: the answer does not count."$'\nremoved=true'
   done
 }
 
@@ -199,7 +201,7 @@ all_calls() { cat "$FAKE_DOCKER/calls"; }
   service_says health 2 '{"status":"UP"}'
   run bash "$LOCAL_ENVIRONMENT"
   assert_failure
-  assert_line "The server did not become healthy within 180 seconds. Its answer now:"
+  assert_line "The server did not become healthy within 180 seconds."
   assert_equal "$(cat "$FAKE_DOCKER/sleeps")" 2
   : > "$FAKE_DOCKER/curl-arguments"
   : > "$FAKE_DOCKER/curl-calls"
@@ -228,12 +230,57 @@ all_calls() { cat "$FAKE_DOCKER/calls"; }
   assert_success
   assert_line "/api/v1/languages names 2 languages."
   : > "$FAKE_DOCKER/calls"
+  : > "$GITHUB_OUTPUT"
   mkdir "$tools"
   for tool in bash env docker curl openssl; do ln -s "$(command -v "$tool")" "$tools/$tool"; done
   run env PATH="$tools" bash "$LOCAL_ENVIRONMENT"
   assert_failure
   assert_output "The program jq is needed for this check; nothing is started."
   assert_equal "$(all_calls)" ""
+  assert_equal "$(step_output)" "why=The program jq is needed for this check; nothing is started."
+}
+
+@test "a server that writes no log into its file fails the step with the logs and is removed, and a question that failed is not called a missing log" {
+  local code said why
+  while IFS='|' read -r code said why; do
+    : > "$GITHUB_OUTPUT"
+    : > "$FAKE_DOCKER/calls"
+    echo "$code" > "$FAKE_DOCKER/compose-exec.code"
+    printf '%s' "$said" > "$FAKE_DOCKER/compose-exec.out"
+    run bash "$LOCAL_ENVIRONMENT"
+    assert_failure
+    assert_line "$why"
+    assert_equal "$(all_calls)" "$UP"$'\n'"$WRITTEN"$'\n'"$LOGS"$'\n'"$DOWN"
+    # The languages were not asked for, so nothing says that their answer was wrong.
+    assert_equal "$(curl_calls /api/v1/languages)" 0
+    assert_equal "$(step_output)" "waited=0"$'\n'"why=$why"$'\nremoved=true'
+  done << 'CASES'
+0|missing|The server has written no log into logs/server.log, so the search would find nothing.
+1||Whether the server writes its log into logs/server.log could not be found out.
+125|missing|Whether the server writes its log into logs/server.log could not be found out.
+0|service "server" is not running|Whether the server writes its log into logs/server.log could not be found out.
+CASES
+}
+
+@test "the question about the log looks at the file: a missing one and an empty one are no log" {
+  local question said
+  run bash "$LOCAL_ENVIRONMENT"
+  assert_success
+  question=$(sed -n 's/^compose .* exec -T server sh -c //p' "$FAKE_DOCKER/calls")
+  mkdir -p "$BATS_TEST_TMPDIR/home/logs"
+  cd "$BATS_TEST_TMPDIR/home"
+  assert_equal "$(sh -c "$question")" missing
+  : > logs/server.log
+  assert_equal "$(sh -c "$question")" missing
+  echo '{}' > logs/server.log
+  assert_equal "$(sh -c "$question")" written
+  # Git Bash rewrites an argument that starts with the sign / before Docker gets it.
+  refute_regex " $(sed -n '/ exec /p' "$FAKE_DOCKER/calls")" ' /'
+}
+
+@test "the script ends with a failure in one place only, the one that names the reason" {
+  assert_equal "$(grep -c -E '(^|[^a-z])exit [1-9]' "$LOCAL_ENVIRONMENT")" 1
+  assert_equal "$(sed -n '/^stop() {$/,/^}$/p' "$LOCAL_ENVIRONMENT" | grep -c -x '  exit 1')" 1
 }
 
 @test "a wrong answer about the languages fails the step with the answer and the logs" {
@@ -249,8 +296,8 @@ all_calls() { cat "$FAKE_DOCKER/calls"; }
     run bash "$LOCAL_ENVIRONMENT"
     assert_failure
     assert_line "The answer of /api/v1/languages is not the list of the languages that the migrations write: $wrong"
-    assert_equal "$(all_calls)" "$UP"$'\n'"$LOGS"$'\n'"$DOWN"
-    assert_equal "$(step_output)" $'waited=0\nremoved=true'
+    assert_equal "$(all_calls)" "$UP"$'\n'"$WRITTEN"$'\n'"$LOGS"$'\n'"$DOWN"
+    assert_equal "$(step_output)" $'waited=0\nwhy=The answer of /api/v1/languages is not the list of the languages that the migrations write\nremoved=true'
   done
 }
 
@@ -264,9 +311,11 @@ all_calls() { cat "$FAKE_DOCKER/calls"; }
   assert_failure
   assert_line "No whole answer from /api/v1/languages."
   service_says languages 1 down
+  : > "$GITHUB_OUTPUT"
   run bash "$LOCAL_ENVIRONMENT"
   assert_failure
   refute_output --partial "names 2 languages"
+  assert_equal "$(step_output)" $'waited=0\nwhy=The server gave no right answer to /api/v1/languages.\nremoved=true'
 }
 
 @test "a set that is not removed fails the step, also after a right answer" {
@@ -275,6 +324,12 @@ all_calls() { cat "$FAKE_DOCKER/calls"; }
   assert_failure
   assert_line --regexp '^The removal of the set ilp-check-[0-9a-f]{12} is not confirmed[.]$'
   # The logs belong to a failure of the check itself.
-  assert_equal "$(all_calls)" "$UP"$'\n'"$DOWN"
-  assert_equal "$(step_output)" $'waited=0\nlanguages=2'
+  assert_equal "$(all_calls)" "$UP"$'\n'"$WRITTEN"$'\n'"$DOWN"
+  assert_equal "$(step_output)" $'waited=0\nlanguages=2\nremoved=false\nwhy=The removal of the set is not confirmed.'
+  # After a failure of the check itself its reason stays the only one.
+  : > "$GITHUB_OUTPUT"
+  service_says languages 1 '[]'
+  run bash "$LOCAL_ENVIRONMENT"
+  assert_failure
+  assert_equal "$(step_output)" $'waited=0\nwhy=The answer of /api/v1/languages is not the list of the languages that the migrations write\nremoved=false'
 }
