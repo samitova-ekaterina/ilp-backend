@@ -61,13 +61,17 @@ value() { compose "$sample" config --format json | jq -c "$1"; }
   done
 }
 
+# Writes the list of README again; when the script fails, the old list stays whole.
+# shellcheck disable=SC2016 # bash reads $text when the command runs
+WRITE_THE_LIST='text=$(bash .github/tests/readme-docker.sh) && printf "%s\n" "$text" > .github/tests/readme-docker.txt'
+
 @test "README says about Docker what its list says: the section about the set and every other line that names Docker" {
   tr -d '\r' < "$BATS_TEST_DIRNAME/readme-docker.txt" > "$BATS_TEST_TMPDIR/list.txt"
-  bash "$BATS_TEST_DIRNAME/readme-docker.sh" > "$BATS_TEST_TMPDIR/readme.txt"
+  printf '%s\n' "$(bash "$BATS_TEST_DIRNAME/readme-docker.sh")" > "$BATS_TEST_TMPDIR/readme.txt"
   run diff -u "$BATS_TEST_TMPDIR/list.txt" "$BATS_TEST_TMPDIR/readme.txt"
   if [[ "$status" -ne 0 ]]; then
     fail "README says something else about Docker than its list. After an intended change try the commands, then write the list again, in bash:
-bash .github/tests/readme-docker.sh > .github/tests/readme-docker.txt
+$WRITE_THE_LIST
 $output"
   fi
 }
@@ -78,21 +82,76 @@ $output"
   local -a section=('## How to start the application on a computer' '```' 'cd here' '```' '' '### More' '| To do | Command |')
   printf '%s\r\n' '# Title' 'Not this line.' "${others[@]}" "${section[@]}" '## The next section' 'Not this one.' > "$BATS_TEST_TMPDIR/README.md"
   assert_equal "$(bash "$BATS_TEST_DIRNAME/readme-docker.sh" "$BATS_TEST_TMPDIR/README.md")" "$(printf '%s\n' "${others[@]}" "${section[@]}")"
-  run bash "$BATS_TEST_DIRNAME/readme-docker.sh" <(printf '%s\n' "${others[@]}" '## How to start it')
-  assert_failure
 }
 
-@test "the commands of README name the set themselves, so the settings of another project do not choose what is erased" {
-  local begin='docker compose --file docker-compose.yml --project-name ilp --env-file .env ' list="$BATS_TEST_DIRNAME/readme-docker.txt"
-  # nameless <file>: the commands of Compose that begin in another way.
-  nameless() { sed 's/docker compose /\n&/g' "$1" | grep '^docker compose ' | grep -v -F -- "$begin"; }
-  assert_equal "$(nameless "$list")" ''
-  echo "${begin}down && docker compose down -v" > "$BATS_TEST_TMPDIR/wrong.txt"
-  assert_equal "$(nameless "$BATS_TEST_TMPDIR/wrong.txt")" 'docker compose down -v'
-  # What README says about the two commands that differ in one word.
-  grep -q -F "| Stop the set and keep the data | \`${begin}down\` |" "$list"
-  grep -q -F "| Stop the set and erase the database and the uploaded files: the volumes \`ilp_database\` and \`ilp_files\`, nothing else | \`${begin}down --volumes\` |" "$list"
-  # The same beginning with the settings of another project, in the window and in the file .env.
+@test "the list is written again whole, and when README has no section about the set, the old list stays" {
+  mkdir -p "$BATS_TEST_TMPDIR/copy/.github/tests"
+  cp "$BATS_TEST_DIRNAME/readme-docker.sh" "$BATS_TEST_TMPDIR/copy/.github/tests/"
+  tr -d '\r' < "$root/README.md" > "$BATS_TEST_TMPDIR/copy/README.md"
+  cd "$BATS_TEST_TMPDIR/copy"
+  bash -c "$WRITE_THE_LIST"
+  assert_equal "$(cat .github/tests/readme-docker.txt)" "$(tr -d '\r' < "$BATS_TEST_DIRNAME/readme-docker.txt")"
+  echo 'The old list.' > .github/tests/readme-docker.txt
+  sed -i 's/^## How to start the application on a computer$/## How to start it/' README.md
+  run bash -c "$WRITE_THE_LIST"
+  assert_failure
+  assert_equal "$(cat .github/tests/readme-docker.txt)" 'The old list.'
+}
+
+# Each command of Compose in README names the file, the set and the settings itself.
+SET='docker compose --file docker-compose.yml --project-name ilp --env-file .env'
+
+@test "README names Docker only in these commands and words, so no command acts on the set of another project" {
+  # Written by hand and never from README: before a command is added here, look which project it chooses.
+  local -a commands=("$SET pull" "$SET up -d" "$SET logs server" "$SET down" "$SET exec database psql -U postgres -d ilp"
+    'docker volume ls --filter label=com.docker.compose.project=ilp' 'docker build --tag ilp-backend:mine .')
+  # shellcheck disable=SC2016 # the signs ` of Markdown
+  local -a words=('[`docker-compose.yml`](docker-compose.yml)' '[`Dockerfile`](Dockerfile)' 'Only Docker with Docker Compose is needed, for example Docker Desktop;'
+    'Each `docker compose` command names the file' 'otherwise Docker may start' 'started with Docker Compose,' 'so Docker has to be running.')
+  # These two commands differ in one word, so each has its whole row, and the one that erases the data stands nowhere else.
+  local -a rows=("| Stop the set and keep the data | \`$SET down\` |"
+    "| Stop the set and erase the database and the uploaded files: the volumes \`ilp_database\` and \`ilp_files\`, nothing else | \`$SET down --volumes\` |")
+  # wrong_in <README>: the rows that it does not have, and every line that still names Docker or --volumes when the rows, the commands and the words are taken out.
+  wrong_in() {
+    local text part
+    text=$(tr -d '\r' < "$1")
+    for part in "${rows[@]}"; do
+      if [[ "$text" != *$'\n'"$part"$'\n'* ]]; then echo "Not a row of README: $part"; fi
+      text=${text//$'\n'"$part"$'\n'/$'\n'}
+    done
+    # A command stands alone in its signs ` or alone on its line.
+    for part in "${commands[@]}"; do
+      text=${text//"\`$part\`"/}
+      text=${text//$'\n   '"$part"$'\n'/$'\n'}
+    done
+    for part in "${words[@]}"; do text=${text//"$part"/}; done
+    grep -i -e docker -e '--volumes' <<< "$text" || true
+  }
+  run wrong_in "$root/README.md"
+  if [[ -n "$output" ]]; then fail "README names Docker in a new way; a command that acts on this set only, or a word, is added to the lists of this test by hand:"$'\n'"$output"; fi
+  # spoil <what stands in README> <what comes in its place>
+  spoil() {
+    local text spoiled
+    text=$(tr -d '\r' < "$root/README.md")
+    spoiled=${text/"$1"/"$2"}
+    refute [ "$spoiled" = "$text" ]
+    refute [ -z "$(wrong_in <(printf '%s\n' "$spoiled"))" ]
+  }
+  local wrong
+  for wrong in 'docker compose up -d' 'docker  compose up -d' $'docker\tcompose up -d' 'docker.exe compose up -d' 'Docker compose up -d' 'docker-compose up -d' \
+    "$SET up -d && docker compose down -v" "$SET up -d && docker  compose down -v" "docker  compose down -v # $SET up -d" "$SET --project-name other up -d" \
+    "$SET down --volumes" 'docker volume prune'; do
+    spoil "   $SET up -d" "   $wrong"
+  done
+  spoil "\`$SET down\`, otherwise" "\`$SET down\` \`--volumes\`, otherwise"
+  for wrong in "${rows[@]}"; do
+    spoil "$wrong" "| Note $wrong"
+    spoil "$wrong" "$wrong And more."
+  done
+}
+
+@test "the settings of another project do not choose what the commands of README act on" {
+  # They stand in the window and in the file .env.
   mkdir "$BATS_TEST_TMPDIR/here"
   cp "$COMPOSE" "$BATS_TEST_TMPDIR/here/docker-compose.yml"
   cd "$BATS_TEST_TMPDIR/here"
@@ -100,7 +159,7 @@ $output"
   { cat "$sample"; echo 'COMPOSE_PROJECT_NAME=third'; echo 'COMPOSE_FILE=other.yml'; } > .env
   export COMPOSE_FILE=other.yml COMPOSE_PROJECT_NAME=other COMPOSE_DISABLE_ENV_FILE=true COMPOSE_ENV_FILES=none
   # shellcheck disable=SC2086 # the words of the command
-  assert_equal "$($begin config --format json | jq -c '[.name, (.volumes[] | .name)]')" '["ilp","ilp_database","ilp_files"]'
+  assert_equal "$($SET config --format json | jq -c '[.name, (.volumes[] | .name)]')" '["ilp","ilp_database","ilp_files"]'
 }
 
 @test "nothing else is mounted, and each service has these fields and variables only: another folder would keep the data outside the volume" {

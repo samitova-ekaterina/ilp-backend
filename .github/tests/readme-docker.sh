@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 # Prints what README says about Docker: the whole section about the set on a computer and, from the rest, every line that names Docker or hides a part of the text.
-# After an intended change of README try the commands, then write the list again, in bash (on Windows in Git Bash):
-#   bash .github/tests/readme-docker.sh > .github/tests/readme-docker.txt
+# compose-file.bats holds it against readme-docker.txt; after an intended change its message names the command that writes the list again.
 set -euo pipefail
 
 tr -d '\r' < "${1:-$(dirname "$0")/../../README.md}" | awk '
