@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# Reads which files the push or the pull request changes: when every one of them is a .md file, the jobs that check
-# the code are skipped; a manual run, a tag and anything unclear mean a full run.
+# Reads which files the push or the pull request changes: when every one of them is a .md file, the checks of the code
+# are not needed; a manual run, a tag and anything unclear need them. They start when the whole job has passed.
 # Writes markdown-only=true or false and the reason to the step output. Tested by the job Pipeline steps: .github/tests/changed-files.bats.
 set -eu
 
-# full <reason>: the checks of the code run.
+# full <reason>: the checks of the code are needed.
 full() {
-  echo "The checks of the code run: $1."
+  echo "The checks of the code are needed: $1."
   {
     echo "markdown-only=false"
     echo "reason=$1"

@@ -98,10 +98,17 @@ value() { compose "$sample" config --format json | jq -c "$1"; }
 }
 
 @test "the settings of another project do not choose what the commands of README act on" {
-  # The command that starts the set, as README gives it. The other commands of Compose begin with the same words, as the checked text shows.
-  local start
-  start=$(tr -d '\r' < "$root/README.md" | sed -n 's/^   \(docker compose .*\) up -d$/\1/p')
-  assert_equal "$start" 'docker compose --file docker-compose.yml --project-name ilp --env-file .env'
+  # The commands of Compose in README begin with these words, as the checked text shows.
+  local start='docker compose --file docker-compose.yml --project-name ilp --env-file .env' readme="$BATS_TEST_TMPDIR/README.md"
+  # starts <README>: how each command that starts the set begins; README may show it more than once.
+  starts() { tr -d '\r' < "$1" | sed -n 's/^   \(docker compose .*\) up -d$/\1/p' | sort -u; }
+  assert_equal "$(starts "$root/README.md")" "$start"
+  printf '   %s up -d\n' "$start" "$start" > "$readme"
+  assert_equal "$(starts "$readme")" "$start"
+  printf '   %s up -d\n' "$start" "${start/name ilp/name other}" > "$readme"
+  refute [ "$(starts "$readme")" = "$start" ]
+  echo 'No command here.' > "$readme"
+  refute [ "$(starts "$readme")" = "$start" ]
   # The settings of the other project stand in the window and in the file .env.
   mkdir "$BATS_TEST_TMPDIR/here"
   cp "$COMPOSE" "$BATS_TEST_TMPDIR/here/docker-compose.yml"
