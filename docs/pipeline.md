@@ -192,7 +192,7 @@ The application measures itself with Micrometer, a library of Spring Boot, and o
 
 The dashboard is the file [`monitoring/dashboard.json`](https://github.com/samitova-ekaterina/ilp-backend/blob/develop/monitoring/dashboard.json): the requests, the errors, the average time of an answer, the slowest addresses, the memory and the database connections. It is changed in the file and imported into Grafana again. The requests, the errors and the average time are counted over the last ten minutes, the same way as in the alerts, so the first request after a start is seen too. The health checks are left out of its requests and times: they are quick and frequent and would hide a slow page.
 
-The alerts are the file [`monitoring/alert-rules.yaml`](https://github.com/samitova-ekaterina/ilp-backend/blob/develop/monitoring/alert-rules.yaml), in the format of Prometheus; Grafana imports it and sends a letter when an alert starts and when it ends.
+The alerts are the file [`monitoring/alert-rules.yaml`](https://github.com/samitova-ekaterina/ilp-backend/blob/develop/monitoring/alert-rules.yaml), in the format of Prometheus. Grafana has a call that takes this format; the rules stand there in the folder `ILP`, and each sends a letter to the owner when its alert starts and when it ends. The trial letter came on 25.12.2026.
 
 | Alert | When it starts | What it leaves out |
 |---|---|---|
@@ -249,7 +249,9 @@ A run of a pull request from `develop` to `main` counts as a run of any other br
 - The address of the flow holds a key. It is the secret `TEAMS_WEBHOOK_URL` of the environment `logs` and is given to one step only. Without it a run that needs a message gets none: the job says that the messages are not set up and stays green.
 - The log of the job says whether a message was needed and whether Teams confirmed that it took it; that Teams took it does not yet mean that it was shown. The script makes up to five tries: it tries again when Teams is busy, fails, does not answer in time or no connection is made. A confirmation ends the tries, and so does a refusal, a wrong address, a certificate that is not trusted, a connection that breaks off, or the end of the time: no try begins later than two minutes after the first one. When a confirmation is lost on the way, the message can come more than once. Without a confirmation the job is red, names every answer and says whether the message may have come.
 
-The first message came on 25.12.2026, about the run of `develop` that brought this job.
+The first message came on 25.12.2026, about the run of `develop` that brought this job:
+
+![The message about the run of develop at the commit 25499f5: the run and the deployment have succeeded](img/teams-message.png)
 
 ## The environments
 
