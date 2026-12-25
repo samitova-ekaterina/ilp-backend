@@ -205,12 +205,43 @@ class UploadedFileCheckTest {
     void theCheckTakesHalfAMinuteAtMost() {
         Path file = pdf(folder, text("Lesson"));
         Duration[] took = {Duration.ofSeconds(30).minusNanos(1)};
+        UploadedFileCheck check = checkThatTakes(took, Duration.ZERO);
+
+        assertThat(check.check(file).pageCount()).isEqualTo(1);
+
+        took[0] = Duration.ofSeconds(30);
+        assertRefused(check, file, ErrorCode.UNREADABLE_FILE);
+    }
+
+    // The reader does not look at the time after its last order, whatever it has found.
+    @Test
+    void anAnswerThatComesTooLateIsNotTaken() {
+        Path withText = pdf(folder, text("Lesson"));
+        Path withoutText = pdf(folder, nothing());
+        Path tooLong = pdf(folder, pagesWithText(MAX_PAGES + 1));
+        Duration[] took = {Duration.ofSeconds(1)};
+        UploadedFileCheck inTime = checkThatTakes(took, Duration.ofSeconds(29).minusNanos(1));
+
+        assertThat(inTime.check(withText).pageCount()).isEqualTo(1);
+        assertRefused(inTime, withoutText, ErrorCode.NO_TEXT_LAYER);
+        assertRefused(inTime, tooLong, ErrorCode.TOO_MANY_PAGES);
+
+        UploadedFileCheck late = checkThatTakes(took, Duration.ofSeconds(29));
+        assertRefused(late, withText, ErrorCode.UNREADABLE_FILE);
+        assertRefused(late, withoutText, ErrorCode.UNREADABLE_FILE);
+        assertRefused(late, tooLong, ErrorCode.UNREADABLE_FILE);
+    }
+
+    // The time goes on before the first look of the reader at it and after the last one.
+    private UploadedFileCheck checkThatTakes(Duration[] before, Duration after) {
         PdfReader slow = new PdfReader() {
             @Override
             public PdfInspection inspect(Path lesson, int mostPages, BooleanSupplier timeIsLeft) {
                 assertThat(timeIsLeft.getAsBoolean()).isTrue();
-                clock.advance(took[0]);
-                return reader.inspect(lesson, mostPages, timeIsLeft);
+                clock.advance(before[0]);
+                PdfInspection inspection = reader.inspect(lesson, mostPages, timeIsLeft);
+                clock.advance(after);
+                return inspection;
             }
 
             @Override
@@ -218,12 +249,7 @@ class UploadedFileCheckTest {
                 throw new AssertionError("The check does not read the whole file");
             }
         };
-        UploadedFileCheck check = new UploadedFileCheck(slow, PLENTY, MAX_PAGES, clock);
-
-        assertThat(check.check(file).pageCount()).isEqualTo(1);
-
-        took[0] = Duration.ofSeconds(30);
-        assertRefused(check, file, ErrorCode.UNREADABLE_FILE);
+        return new UploadedFileCheck(slow, PLENTY, MAX_PAGES, clock);
     }
 
     private UploadedFileCheck check(int maxSizeBytes) {

@@ -15,6 +15,7 @@ import java.nio.file.Path;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.function.BooleanSupplier;
 
 /** Decides whether an uploaded file can become a material. */
 public class UploadedFileCheck {
@@ -39,8 +40,8 @@ public class UploadedFileCheck {
 
     /**
      * Checks the file by its content and not by its name. Refuses a file with the first of these faults. It is too big.
-     * It is not a whole PDF. It needs a password. Its owner forbids taking the text. It has too many pages. None of its
-     * pages has text.
+     * It cannot be read as a PDF, or not in time. It needs a password or a certificate. Its owner forbids taking the
+     * text. It has too many pages. None of its pages has text that can be read.
      */
     public CheckedFile check(Path file) {
         long size = sizeOf(file);
@@ -59,8 +60,14 @@ public class UploadedFileCheck {
 
     private PdfInspection inspect(Path file) {
         Instant end = clock.instant().plus(LONGEST_CHECK);
+        BooleanSupplier timeIsLeft = () -> clock.instant().isBefore(end);
         try {
-            return reader.inspect(file, maxPages, () -> clock.instant().isBefore(end));
+            PdfInspection inspection = reader.inspect(file, maxPages, timeIsLeft);
+            // The reader works on after its last look at the time.
+            if (!timeIsLeft.getAsBoolean()) {
+                throw new ReadingTimeExceededException();
+            }
+            return inspection;
         } catch (UnreadablePdfException | ReadingTimeExceededException e) {
             throw new RefusalException(ErrorCode.UNREADABLE_FILE);
         } catch (PasswordProtectedPdfException e) {
