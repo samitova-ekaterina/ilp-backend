@@ -129,6 +129,30 @@ TEXT
   )"
 }
 
+@test "every value of a summary comes from a step of its job, and has the name of the step or of the output" {
+  # The outline is written again after an intended change, so a wrong source could stay in it, and a failed check would be called passed.
+  other_names() {
+    local job name source origin step
+    for job in $(sed -n 's/^  \([a-z-]*\):$/\1/p' "$WORKFLOW"); do
+      step_text "$job" 'Write the results to the summary of the run and to the log' | sed -n -E 's/^          ([A-Z0-9_]+): /\1 /p' | while read -r name source; do
+        origin=$(sed -E 's/^\$\{\{ steps\.([a-z-]+)\.outcome \}\}$/\1/; s/^\$\{\{ steps\.[a-z-]+\.outputs\.([a-z-]+) \}\}$/\1/; s/-/_/g' <<< "$source")
+        if [[ "${origin^^}" != "$name" ]]; then echo "$name: $source"; fi
+        # GitHub gives an empty value for a step that the job does not have, and the summary would say "not run".
+        step=$(sed -n -E 's/^\$\{\{ steps\.([a-z-]+)\..*$/\1/p' <<< "$source")
+        if [[ -n "$step" ]] && ! job_text "$job" | grep -q -x -F "        id: $step"; then echo "$name: the job $job has no step $step"; fi
+      done
+    done
+  }
+  assert_equal "$(other_names)" "$(cat << 'TEXT'
+FROM_FORK: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository }}
+VULNERABILITIES: ${{ steps.trivy.outputs.names }}
+BUILD_SECONDS: ${{ steps.build.outputs.seconds }}
+REQUEST: ${{ steps.deploy.outputs.deploy }}
+DEPLOY_ID: ${{ steps.deploy.outputs.id }}
+TEXT
+  )"
+}
+
 @test "All checks waits for every job before it, runs always and lets its script decide" {
   local jobs
   jobs=$(sed -n '/^jobs:$/,/^  all-checks:$/s/^  \([^ #:]*\):$/\1/p' "$WORKFLOW" | grep -v -x all-checks | paste -s -d , | sed 's/,/, /g')

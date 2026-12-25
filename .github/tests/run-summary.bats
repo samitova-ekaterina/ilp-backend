@@ -58,28 +58,31 @@ row() { "${SUMMARY[@]}" "$1" 2> /dev/null | grep -F "| $2 |"; }
 # local_rows: the results of the rows of the local environment: four, and after a failure a fifth with its reason.
 local_rows() { "${SUMMARY[@]}" local-environment 2> /dev/null | tail -n +3 | sed 's/.* | \(.*\) |$/\1/'; }
 
-@test "the local environment: a right answer, a failure with the reason that the script names, a set that was not removed or not reached" {
+@test "the local environment: a right answer, a failure with the reason that the script names, and no guess about an action without a result" {
   assert_equal "$(BUILD=success CHECK=success WAITED=27 LANGUAGES=2 REMOVED=true local_rows)" $'passed\nhealthy after 27 s\n2 languages\nremoved with its data'
-  # The reason is the text of the script and nothing else, whatever results are there: no result stands for a reason.
-  assert_equal "$(BUILD=success CHECK=failure WAITED=27 REMOVED=true WHY='No log.' local_rows)" $'passed\nhealthy after 27 s\nno right answer\nremoved with its data\nNo log.'
-  assert_equal "$(BUILD=success CHECK=failure REMOVED=true WHY='No start.' local_rows)" $'passed\nfailed\nno right answer\nremoved with its data\nNo start.'
+  # The reason is the text of the script; an action without a result may have failed or not begun.
+  assert_equal "$(BUILD=success CHECK=failure WAITED=27 REMOVED=true WHY='No log.' local_rows)" $'passed\nhealthy after 27 s\nno result\nremoved with its data\nNo log.'
+  assert_equal "$(BUILD=success CHECK=failure REMOVED=true WHY='No start.' local_rows)" $'passed\nno result\nno result\nremoved with its data\nNo start.'
   assert_equal "$(BUILD=success CHECK=failure WAITED=27 LANGUAGES=2 REMOVED=false WHY='Not removed.' local_rows)" $'passed\nhealthy after 27 s\n2 languages\nnot confirmed: the log says why\nNot removed.'
-  assert_equal "$(BUILD=success CHECK=failure WAITED=27 REMOVED=true local_rows)" $'passed\nhealthy after 27 s\nno right answer\nremoved with its data\nnot named: the log says what happened'
-  # Nothing was started, so there was nothing to remove.
-  assert_equal "$(BUILD=success CHECK=failure WHY='No program.' local_rows)" $'passed\nfailed\nno right answer\nnot reached\nNo program.'
+  assert_equal "$(BUILD=success CHECK=failure WAITED=27 REMOVED=true local_rows)" $'passed\nhealthy after 27 s\nno result\nremoved with its data\nnot named: the log says what happened'
+  assert_equal "$(BUILD=success CHECK=failure WHY='No program.' local_rows)" $'passed\nno result\nno result\nno result\nNo program.'
   assert_equal "$(BUILD=failure CHECK=skipped local_rows)" $'failed\nnot run\nnot run\nnot run'
   assert_equal "$(BUILD=success CHECK=cancelled local_rows)" $'passed\ncancelled\ncancelled\ncancelled'
   assert_equal "$(BUILD=success CHECK=cancelled WAITED=27 local_rows)" $'passed\nhealthy after 27 s\ncancelled\ncancelled'
 }
 
 @test "the local environment: a result that got lost is not called passed and fails the step" {
-  local lost="the result is missing"
+  local lost="the result is missing" removed
   assert_equal "$(BUILD=success CHECK=success local_rows)" "passed"$'\n'"$lost"$'\n'"$lost"$'\n'"$lost"
   assert_equal "$(BUILD=success CHECK=success LANGUAGES=2 REMOVED=true local_rows)" "passed"$'\n'"$lost"$'\n2 languages\nremoved with its data'
   assert_equal "$(BUILD=success CHECK=success WAITED=27 REMOVED=true local_rows)" $'passed\nhealthy after 27 s\n'"$lost"$'\nremoved with its data'
   assert_equal "$(BUILD=success CHECK=success WAITED=27 LANGUAGES=2 local_rows)" $'passed\nhealthy after 27 s\n2 languages\n'"$lost"
-  BUILD=success CHECK=success WAITED=27 LANGUAGES=2 run "${SUMMARY[@]}" local-environment
-  assert_failure
+  # The script does not pass when the set is not removed, so such a word was not written by it.
+  assert_equal "$(BUILD=success CHECK=success WAITED=27 LANGUAGES=2 REMOVED=false local_rows)" $'passed\nhealthy after 27 s\n2 languages\n'"$lost"
+  for removed in '' false; do
+    BUILD=success CHECK=success WAITED=27 LANGUAGES=2 REMOVED="$removed" run "${SUMMARY[@]}" local-environment
+    assert_failure 1
+  done
   BUILD=success CHECK=success WAITED=27 LANGUAGES=2 REMOVED=true run "${SUMMARY[@]}" local-environment
   assert_success
 }

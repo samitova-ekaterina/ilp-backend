@@ -11,7 +11,6 @@ tests="$(cd "$(dirname "$0")" && pwd)"
 scripts="$tests/../scripts"
 workflow="$tests/../workflows/checks.yml"
 logs_workflow="$tests/../workflows/send-logs.yml"
-compose="$tests/../../docker-compose.yml"
 reports="${REPORTS:-$tests/../../build/pipeline-tests}"
 
 # Every file of tests must have passed on the real scripts before: a test that fails always would look like a catch.
@@ -26,6 +25,9 @@ done
 
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
+# Git on Windows gives this file its own ends of lines, and a text of two lines would not be found in it.
+compose="$work/docker-compose.yml"
+tr -d '\r' < "$tests/../../docker-compose.yml" > "$compose"
 at_once="${AT_ONCE:-4}"
 part="${PART-1}"
 parts="${PARTS-1}"
@@ -591,8 +593,8 @@ breaks "All checks does not wait for the local environment" checks.yml "$tests/w
   'image, local-environment, pipeline-steps]' 'image, pipeline-steps]'
 breaks "the local environment is checked with the image of develop" checks.yml "$tests/workflow.bats" \
   '          ILP_SERVER_IMAGE: ilp-backend:local-check' '          ILP_SERVER_IMAGE: ghcr.io/samitova-ekaterina/ilp-backend:develop'
-breaks "the summary says that a failed check asked nothing" RunSummary.java "$tests/run-summary.bats" \
-  '? "no right answer"' '? "not asked"'
+breaks "the summary guesses that an action without a result has failed" RunSummary.java "$tests/run-summary.bats" \
+  '? "no result"' '? "failed"'
 breaks "a server that never answers a question is waited for without a limit" local-environment.sh "$tests/local-environment.bats" \
   ' --max-time "$2"' ''
 breaks "a missing program is taken for a server that is not healthy" local-environment.sh "$tests/local-environment.bats" \
@@ -603,8 +605,8 @@ breaks "the port of the settings is not used" docker-compose.yml "$tests/compose
   '${ILP_SERVER_PORT:-8080}' '8080'
 breaks "the server asks for HTTPS on the computer of a developer" docker-compose.yml "$tests/compose-file.bats" \
   'SPRING_PROFILES_ACTIVE: local,json-logs' 'SPRING_PROFILES_ACTIVE: json-logs'
-breaks "the summary calls a cancelled check a wrong answer" RunSummary.java "$tests/run-summary.bats" \
-  'return "failure".equals(System.getenv("CHECK")) ? "no right' 'return !SUCCESS.equals(System.getenv("CHECK")) ? "no right'
+breaks "the summary does not say that the check was cancelled or not run" RunSummary.java "$tests/run-summary.bats" \
+  'return "failure".equals(System.getenv("CHECK")) ? "no result"' 'return !SUCCESS.equals(System.getenv("CHECK")) ? "no result"'
 breaks "two runs share one set" local-environment.sh "$tests/local-environment.bats" \
   'ilp-check-$(openssl rand -hex 6)' 'ilp-check'
 breaks "the passwords of a run are printed in a terminal" local-environment.sh "$tests/local-environment.bats" \
@@ -1030,11 +1032,13 @@ breaks "the check of the local environment starts the site too" local-environmen
 breaks "a server that writes no log for the search is not noticed" local-environment.sh "$tests/local-environment.bats" \
   'if [[ "$log" = missing ]]; then' 'if [[ "$log" = nothing ]]; then'
 breaks "an empty log is taken for a written one" local-environment.sh "$tests/local-environment.bats" \
-  'if test -s logs/server.log; then' 'if test -e logs/server.log; then'
+  ' && test -s logs/server.log; then' '; then'
+breaks "a folder in the place of the log is taken for a written one" local-environment.sh "$tests/local-environment.bats" \
+  'if test -f logs/server.log && ' 'if '
 breaks "a question about the log that failed is called a missing log" local-environment.sh "$tests/local-environment.bats" \
   '|| log=""' '|| log=missing'
 breaks "Git Bash rewrites the path to the log" local-environment.sh "$tests/local-environment.bats" \
-  "sh -c 'if test -s logs/server.log; then echo written; else echo missing; fi'" "test -s /home/ilp/logs/server.log && echo written"
+  "sh -c 'if test -f logs/server.log && test -s logs/server.log; then echo written; else echo missing; fi'" "test -s /home/ilp/logs/server.log && echo written"
 breaks "the reason of a failure does not reach the summary" local-environment.sh "$tests/local-environment.bats" \
   '  echo "why=$1" >> "$GITHUB_OUTPUT"
 ' ''
@@ -1043,8 +1047,8 @@ breaks "a failure of the check names no reason" local-environment.sh "$tests/loc
 breaks "a removal that failed is not told to the summary" local-environment.sh "$tests/local-environment.bats" \
   '    echo "removed=false" >> "$GITHUB_OUTPUT"
 ' ''
-breaks "a set that was not started is called not removed" RunSummary.java "$tests/run-summary.bats" \
-  '? "not reached" : passedOnly' '? "not confirmed: the log says why" : passedOnly'
+breaks "a check that has passed without the removal of its set is called passed" RunSummary.java "$tests/run-summary.bats" \
+  'SUCCESS.equals(System.getenv("CHECK")) ? NO_RESULT : "not confirmed' 'false ? NO_RESULT : "not confirmed'
 breaks "a set that is not removed hides the reason of the failure before it" local-environment.sh "$tests/local-environment.bats" \
   'if [[ "$status" -eq 0 ]]; then echo "why=The removal' 'if true; then echo "why=The removal'
 breaks "the summary does not get the reason of the failure of the local environment" checks.yml "$tests/workflow.bats" \
@@ -1085,7 +1089,7 @@ breaks "a refusal of Kibana to take the saved search is not said" docker-compose
   '"--show-error", "--fail-with-body"]' '"--show-error"]'
 breaks "a start whose saved search was refused looks like a good one" docker-compose.yml "$tests/compose-file.bats" \
   'condition: service_completed_successfully' 'condition: service_started'
-breaks "the saved search is put at another address than the documents name" docker-compose.yml "$tests/compose-file.bats" \
+breaks "the saved search is put at another address than README names" docker-compose.yml "$tests/compose-file.bats" \
   'discover_sessions/request-by-number' 'discover_sessions/request'
 breaks "Filebeat reads the logs of all containers" docker-compose.yml "$tests/compose-file.bats" \
   '- logs:/logs:ro' '- /var/lib/docker/containers:/logs:ro'

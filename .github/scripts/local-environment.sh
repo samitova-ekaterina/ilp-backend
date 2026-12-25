@@ -13,8 +13,7 @@ address="http://127.0.0.1:$ILP_SERVER_PORT"
 # On the computer of a developer there is no step output.
 GITHUB_OUTPUT="${GITHUB_OUTPUT:-/dev/null}"
 
-# stop <reason> [<what only the log says>]: every failure of the check goes through here, so the summary of the run names its reason and does
-# not guess it from the results that are missing.
+# stop <reason> [<what only the log says>]: every failure that the check looks for before the removal ends here, so the summary of the run names its reason.
 stop() {
   echo "$1${2:-}"
   echo "why=$1" >> "$GITHUB_OUTPUT"
@@ -107,7 +106,7 @@ echo "waited=$waited" >> "$GITHUB_OUTPUT"
 
 # The search reads the log from this file; a server that cannot write there goes on without a word. The answer is a word and not a code: a
 # command that could not run at all has a code too. The path starts from the home folder of the server: Git Bash rewrites one that starts with /.
-log=$(set_of_services exec -T server sh -c 'if test -s logs/server.log; then echo written; else echo missing; fi') || log=""
+log=$(set_of_services exec -T server sh -c 'if test -f logs/server.log && test -s logs/server.log; then echo written; else echo missing; fi') || log=""
 if [[ "$log" = missing ]]; then stop "The server has written no log into logs/server.log, so the search would find nothing."; fi
 if [[ "$log" != written ]]; then stop "Whether the server writes its log into logs/server.log could not be found out."; fi
 

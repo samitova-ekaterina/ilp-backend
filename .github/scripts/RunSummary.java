@@ -6,6 +6,7 @@ import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Locale;
+import java.util.function.UnaryOperator;
 import java.util.stream.Stream;
 import javax.xml.stream.XMLInputFactory;
 import javax.xml.stream.XMLStreamConstants;
@@ -160,9 +161,11 @@ public class RunSummary {
     private static List<Row> localEnvironment() {
         List<Row> rows = List.of(
                 new Row("Image build", outcome("BUILD")),
-                new Row("Start of the database and the server", localStart()),
-                new Row("Answer of /api/v1/languages", localAnswer()),
-                new Row("Removal of the set", localRemoval()));
+                new Row(
+                        "Start of the database and the server",
+                        written("WAITED", waited -> "healthy after " + waited + " s")),
+                new Row("Answer of /api/v1/languages", written("LANGUAGES", languages -> languages + " languages")),
+                new Row("Removal of the set", written("REMOVED", RunSummary::localRemoval)));
         if (!"failure".equals(System.getenv("CHECK"))) {
             return rows;
         }
@@ -171,28 +174,21 @@ public class RunSummary {
         return Stream.concat(rows.stream(), Stream.of(new Row("Why the check failed", reason))).toList();
     }
 
-    private static String localStart() {
-        String waited = System.getenv("WAITED");
-        return waited == null || waited.isBlank() ? passedOnlyWithResult() : "healthy after " + waited + " s";
-    }
-
-    private static String localAnswer() {
-        String languages = System.getenv("LANGUAGES");
-        if (languages != null && !languages.isBlank()) {
-            return languages + " languages";
+    /** What the script wrote about one of its actions; without it the row does not guess whether the action failed or was not reached. */
+    private static String written(String result, UnaryOperator<String> words) {
+        String value = System.getenv(result);
+        if (value == null || value.isBlank()) {
+            return "failure".equals(System.getenv("CHECK")) ? "no result" : passedOnlyWithResult();
         }
-        return "failure".equals(System.getenv("CHECK")) ? "no right answer" : passedOnlyWithResult();
+        return words.apply(value);
     }
 
-    private static String localRemoval() {
-        String removed = System.getenv("REMOVED");
+    private static String localRemoval(String removed) {
         if ("true".equals(removed)) {
             return "removed with its data";
         }
-        if ("false".equals(removed)) {
-            return "not confirmed: the log says why";
-        }
-        return "failure".equals(System.getenv("CHECK")) ? "not reached" : passedOnlyWithResult();
+        // The script does not pass without the removal: a check that has passed got this word from another place.
+        return SUCCESS.equals(System.getenv("CHECK")) ? NO_RESULT : "not confirmed: the log says why";
     }
 
     /** A step that has passed writes its results; GitHub gives a result that was not written as an empty value. */

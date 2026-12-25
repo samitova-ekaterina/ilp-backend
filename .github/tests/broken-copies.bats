@@ -42,6 +42,13 @@ toy_list() {
       double) printf 'line-%s.\nline-%s.\n' "$number" "$number" >> "$stage/scripts/toy.sh" ;;
       # Twice on one line.
       twins) echo "line-$number. || line-$number." >> "$stage/scripts/toy.sh" ;;
+      # On two lines of the Compose file that end as in Windows.
+      windows)
+        script=docker-compose.yml
+        printf 'line-%s.\r\nmore-%s.\r\n' "$number" "$number" >> "$stage/../docker-compose.yml"
+        text+=$'\n'"more-$number."
+        end=caught
+        ;;
       # The check cannot even read the script.
       dead) script=missing.sh ;;
       *) echo "line-$number." >> "$stage/scripts/toy.sh" ;;
@@ -54,7 +61,8 @@ toy_list() {
   cat > "$BATS_TEST_TMPDIR/bin/bats" << 'FAKE'
 #!/usr/bin/env bash
 printf '%s\n' "$@" >> "$(dirname "$0")/arguments"
-case "$(grep -o -x -e caught -e missed -e closed -e stopped "$(dirname "$FIND_IMAGE")/toy.sh")" in
+cd "$(dirname "$FIND_IMAGE")" || exit 1
+case "$(grep -h -o -x -e caught -e missed -e closed -e stopped toy.sh docker-compose.yml)" in
   caught) printf '1..2\nok 1 one\nnot ok 2 two\n' ;;
   missed) printf '1..2\nok 1 one\nok 2 two\n' ;;
   closed) printf '1..1\nok 1 one\nnot ok 2 teardown_file failed\n' ;;
@@ -172,6 +180,13 @@ names() { sed -n "s/^Broken copy '\(.*\)': caught\. .*/\1/p" <<< "$output"; }
   assert_line --partial "Broken copy 'copy 3': NOT CHECKED, the text to break is not found exactly once in toy.sh"
   assert_line --partial "Broken copy 'copy 6': caught."
   assert_line 'Broken copies caught by the tests: 1 of 2; not checked: 1.'
+}
+
+@test "a Compose file whose lines end as in Windows is broken like the scripts, also at a text of two lines" {
+  toy_list windows
+  try
+  assert_success
+  assert_line 'Broken copies caught by the tests: 1 of 1.'
 }
 
 @test "a part that does not exist stops the step before any copy is tried" {
