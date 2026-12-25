@@ -41,6 +41,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.core.io.ByteArrayResource;
 import org.springframework.core.io.FileSystemResource;
 import org.springframework.core.io.Resource;
@@ -398,6 +399,47 @@ class MaterialUploadTest {
         assertThatThrownBy(() -> upload.upload(ANNA, formFor("self"))).isSameAs(REFUSED_BY_THE_DATABASE);
 
         assertThat(materials.storedFiles).isEmpty();
+    }
+
+    // The database may refuse the row itself or the whole operation at its end.
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void aFailedUploadTakesBackOnlyWhatItHasWritten(boolean isRefusedAtTheEnd) {
+        RuntimeException refusal = new DataIntegrityViolationException("refused");
+        upload.upload(ANNA, formFor("students"));
+        if (isRefusedAtTheEnd) {
+            materials.theEndFailsWith = refusal;
+        } else {
+            materials.theRowIsRefusedWith = refusal;
+        }
+
+        assertThatThrownBy(() -> upload.upload(ANNA, formFor("self"))).isSameAs(refusal);
+
+        assertThat(materials.savedMaterials).extracting(Material::getCourseId).containsOnlyNulls();
+        assertThat(materials.storedFiles).hasSize(1);
+        assertThat(materials.groups.savedLinks).isEmpty();
+
+        materials.theEndFailsWith = null;
+        materials.theRowIsRefusedWith = null;
+        upload.upload(ANNA, formFor("self"));
+
+        // The course of the failed upload is not there, so the next one opens its own.
+        assertThat(materials.savedMaterials.getLast().getCourseId())
+                .isEqualTo(materials.groups.savedCourses.getLast().getId())
+                .isNotEqualTo(materials.groups.savedCourses.getFirst().getId());
+    }
+
+    @Test
+    void theCourseOfAnotherRequestStaysWhenThisUploadFails() {
+        materials.groups.otherRequestsOpenTheOwnCourse = 1;
+        materials.theRowIsRefusedWith = REFUSED_BY_THE_DATABASE;
+
+        assertThatThrownBy(() -> upload.upload(ANNA, formFor("self"))).isSameAs(REFUSED_BY_THE_DATABASE);
+
+        assertThat(materials.groups.savedLinks)
+                .extracting(LearningLink::getCourseId)
+                .containsExactly(1000L);
+        assertNothingIsKept();
     }
 
     @Test

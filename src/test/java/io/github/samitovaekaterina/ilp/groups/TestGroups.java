@@ -76,7 +76,7 @@ public final class TestGroups {
 
     public final List<LearningLinkBreak> savedBreaks = new ArrayList<>();
 
-    /** The courses given to the database, also those of an operation that failed: a stand-in takes nothing back. */
+    /** The courses given to the database, also those of an operation that failed: these are never taken back. */
     public final List<Course> savedCourses = new ArrayList<>();
 
     /** The numbers of the learning links whose rows were locked, in the order of the locks. */
@@ -84,6 +84,9 @@ public final class TestGroups {
 
     /** The locks of groups and links together, in their order: "group 1", "link 2". */
     public final List<String> locksInOrder = new ArrayList<>();
+
+    /** What takes back each link the operation has written; a failed operation of another module calls it. */
+    public final List<Runnable> takingBack = new ArrayList<>();
 
     /** Set by a test: the group is gone when its row is to be locked, as when the account of its teacher is removed. */
     public boolean theGroupIsGoneAtTheLock;
@@ -376,6 +379,7 @@ public final class TestGroups {
             }
             ReflectionTestUtils.setField(link, "id", ++lastLinkId);
             savedLinks.add(link);
+            takingBack.add(() -> savedLinks.remove(link));
             return link;
         }
 

@@ -19,6 +19,7 @@ import io.github.samitovaekaterina.ilp.reference.service.LanguageService;
 import io.github.samitovaekaterina.ilp.storage.service.FileKind;
 import io.github.samitovaekaterina.ilp.storage.service.FileStorage;
 import io.github.samitovaekaterina.ilp.storage.service.StorageException;
+import io.github.samitovaekaterina.ilp.users.TestRegistration;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
@@ -45,7 +46,7 @@ import org.springframework.util.unit.DataSize;
 /** The upload of materials on stand-ins held in memory, with the real check of a file: for fast tests of the rules. */
 public final class TestMaterials {
 
-    public static final Instant NOW = Instant.parse("2026-12-01T10:00:00Z");
+    public static final Instant NOW = TestRegistration.NOW;
 
     public static final int LARGEST_FILE = 100_000;
 
@@ -124,6 +125,7 @@ public final class TestMaterials {
             }
             ReflectionTestUtils.setField(material, "id", 100L + savedMaterials.size());
             savedMaterials.add(material);
+            groups.takingBack.add(() -> savedMaterials.remove(material));
             return material;
         }
 
@@ -143,6 +145,7 @@ public final class TestMaterials {
 
         @Override
         public TransactionStatus getTransaction(TransactionDefinition definition) {
+            groups.takingBack.clear();
             return new SimpleTransactionStatus();
         }
 
@@ -150,7 +153,7 @@ public final class TestMaterials {
         public void commit(TransactionStatus status) {
             atTheEnd.run();
             if (theEndFailsWith instanceof DataIntegrityViolationException) {
-                savedMaterials.clear();
+                takeBack();
             }
             if (theEndFailsWith != null) {
                 throw theEndFailsWith;
@@ -159,7 +162,12 @@ public final class TestMaterials {
 
         @Override
         public void rollback(TransactionStatus status) {
-            // Nothing is written before the end of an operation.
+            takeBack();
+        }
+
+        // Only what this operation has written: the rows of the earlier ones and of other requests stay.
+        private void takeBack() {
+            groups.takingBack.forEach(Runnable::run);
         }
     }
 
