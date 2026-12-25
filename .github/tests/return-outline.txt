@@ -1,0 +1,80 @@
+name: Return to an earlier version
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'The version: a commit of develop, all 40 characters, or a version tag like v0.1.0'
+        type: string
+        required: true
+      keep-migrations:
+        description: 'Deploy it also when the database keeps migrations that this version does not know; the log names them'
+        type: boolean
+        default: false
+permissions: {}
+jobs:
+  return:
+    name: Deploy an earlier version to Render
+    concurrency:
+      group: deploy-develop
+      cancel-in-progress: false
+    runs-on: ubuntu-latest
+    environment:
+      name: deployed
+      url: ${{ env.SERVICE }}
+    timeout-minutes: 40
+    permissions:
+      contents: read
+      packages: write
+    env:
+      IMAGE: ghcr.io/${{ github.repository }}
+      SERVICE: https://ilp-backend-7jv7.onrender.com
+    steps:
+      - name: Check out the code
+        uses: actions/checkout
+      - name: Set up Java 25
+        uses: actions/setup-java
+      - name: Find the image of the named version
+        id: choose
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ inputs.version }}
+          KEEP_MIGRATIONS: ${{ inputs.keep-migrations }}
+        run: |
+          echo "$TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          trap 'docker logout ghcr.io > /dev/null || true' EXIT
+          bash .github/scripts/earlier-image.sh
+      - name: Deploy the image on Render and wait for the new version
+        id: deploy
+        env:
+          COMMIT: ${{ steps.choose.outputs.commit }}
+          ADDRESS: ${{ steps.choose.outputs.address }}
+          DEPLOY_HOOK: ${{ secrets.RENDER_DEPLOY_HOOK }}
+        run: bash .github/scripts/deploy.sh
+      - name: Set the tag develop on the deployed image
+        id: tag
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          COMMIT: ${{ steps.choose.outputs.commit }}
+          ADDRESS: ${{ steps.choose.outputs.address }}
+        run: |
+          echo "$TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          trap 'docker logout ghcr.io > /dev/null || true' EXIT
+          bash .github/scripts/move-develop-tag.sh
+      - name: Write the results to the summary of the run and to the log
+        if: always()
+        shell: bash
+        env:
+          MIGRATIONS: ${{ steps.choose.outputs.migrations }}
+          KEEP_MIGRATIONS: ${{ inputs.keep-migrations }}
+          CHOOSE: ${{ steps.choose.outcome }}
+          COMMIT: ${{ steps.choose.outputs.commit }}
+          ADDRESS: ${{ steps.choose.outputs.address }}
+          DEPLOY: ${{ steps.deploy.outcome }}
+          REQUEST: ${{ steps.deploy.outputs.deploy }}
+          DEPLOY_ID: ${{ steps.deploy.outputs.id }}
+          WAITED: ${{ steps.deploy.outputs.waited }}
+          HEALTH: ${{ steps.deploy.outputs.health }}
+          TAG: ${{ steps.tag.outcome }}
+          ATTEMPT: ${{ steps.tag.outputs.attempt }}
+          DEVELOP: ${{ steps.tag.outputs.develop }}
+        run: java .github/scripts/RunSummary.java return | tee -a "$GITHUB_STEP_SUMMARY"

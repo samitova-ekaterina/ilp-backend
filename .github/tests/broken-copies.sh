@@ -11,6 +11,7 @@ tests="$(cd "$(dirname "$0")" && pwd)"
 scripts="$tests/../scripts"
 workflow="$tests/../workflows/checks.yml"
 logs_workflow="$tests/../workflows/send-logs.yml"
+return_workflow="$tests/../workflows/return.yml"
 reports="${REPORTS:-$tests/../../build/pipeline-tests}"
 
 # Every file of tests must have passed on the real scripts before: a test that fails always would look like a catch.
@@ -63,7 +64,7 @@ try_copy() {
   local number="$1" name="$2" script="$3" files="$4" old="$5" new="$6" copy content without out failed planned ran original run_files
   # Each copy has a folder of its own with the other scripts next to it: the scripts source the shared rules and the lookup.
   mkdir "$work/$number"
-  cp "$scripts"/*.sh "$scripts/RunSummary.java" "$workflow" "$logs_workflow" "$compose" "$work/$number/"
+  cp "$scripts"/*.sh "$scripts/RunSummary.java" "$workflow" "$logs_workflow" "$return_workflow" "$compose" "$work/$number/"
   original="$scripts/$script"
   if [[ "$script" = *.yml ]]; then original="$tests/../workflows/$script"; fi
   if [[ "$script" = docker-compose.yml ]]; then original="$compose"; fi
@@ -88,7 +89,8 @@ try_copy() {
     CRITICAL_LIBRARIES="$work/$number/critical-libraries.sh" RUN_SUMMARY="$work/$number/RunSummary.java" \
     LOCAL_ENVIRONMENT="$work/$number/local-environment.sh" COMPOSE="$work/$number/docker-compose.yml" \
     TAKE_LOGS="$work/$number/take-logs.sh" SEND_LOGS="$work/$number/send-logs.sh" WRITE_TO_TEAMS="$work/$number/write-to-teams.sh" \
-    WORKFLOW="$work/$number/checks.yml" LOGS_WORKFLOW="$work/$number/send-logs.yml" \
+    WORKFLOW="$work/$number/checks.yml" LOGS_WORKFLOW="$work/$number/send-logs.yml" RETURN_WORKFLOW="$work/$number/return.yml" \
+    EARLIER_IMAGE="$work/$number/earlier-image.sh" \
     bats --formatter tap "${run_files[@]}" 2>&1) || true
   # Only the failures of the tests themselves count: a test file that could not be prepared or closed is not a catch.
   failed=$(grep '^not ok ' <<< "$out" | grep -c -v -e 'setup_file failed' -e 'teardown_file failed' || true)
@@ -1112,6 +1114,60 @@ breaks "the server writes its log where Filebeat does not look" docker-compose.y
   '/home/ilp/logs/server.log' '/home/ilp/logs/ilp.log'
 breaks "the log for the search is not JSON" docker-compose.yml "$tests/compose-file.bats" \
   'LOGGING_STRUCTURED_FORMAT_FILE: ecs' 'LOGGING_STRUCTURED_FORMAT_FILE: ""'
+breaks "a return deploys a version although the database keeps migrations that it does not know" earlier-image.sh "$tests/earlier-image.bats" \
+  '  if [[ "${KEEP_MIGRATIONS:-}" != true ]]; then' '  if false; then'
+breaks "any value of the second field counts as the agreement of the owner" earlier-image.sh "$tests/earlier-image.bats" \
+  '[[ "${KEEP_MIGRATIONS:-}" != true ]]' '[[ -z "${KEEP_MIGRATIONS:-}" ]]'
+breaks "the migrations that the database keeps are not named" earlier-image.sh "$tests/earlier-image.bats" \
+  '  echo "$newer"
+' ''
+breaks "the migrations are compared with the version itself" earlier-image.sh "$tests/earlier-image.bats" \
+  '"$commit..$GITHUB_SHA"' '"$commit..$commit"'
+breaks "a migration that was taken away again is not named" earlier-image.sh "$tests/earlier-image.bats" \
+  'git log --first-parent --no-renames --format= --name-only "$commit..$GITHUB_SHA"' 'git diff --no-renames --name-only "$commit" "$GITHUB_SHA"'
+breaks "a migration that two commits touched counts twice" earlier-image.sh "$tests/earlier-image.bats" \
+  'newer=$(sort --unique <<< "$newer")
+' ''
+breaks "a return that is started again is taken with its old agreement" earlier-image.sh "$tests/earlier-image.bats" \
+  '[[ "${GITHUB_RUN_ATTEMPT:-}" != 1 ]]' '[[ "${GITHUB_RUN_ATTEMPT:-}" = 0 ]]'
+breaks "every new file counts as a migration" earlier-image.sh "$tests/earlier-image.bats" \
+  ' -- "$migrations")' ')'
+breaks "a renamed migration counts once" earlier-image.sh "$tests/earlier-image.bats" \
+  ' --no-renames' ' --find-renames'
+breaks "a commit of a merged branch is taken for a version" earlier-image.sh "$tests/earlier-image.bats" \
+  'git rev-list --first-parent' 'git rev-list'
+breaks "a part of a commit is enough for a return" earlier-image.sh "$tests/earlier-image.bats" \
+  '^[0-9a-f]{40}$' '^[0-9a-f]{7,40}$'
+breaks "any tag that starts like a version is one" earlier-image.sh "$tests/earlier-image.bats" \
+  '^v[0-9]+\.[0-9]+\.[0-9]+$' '^v[0-9]+\.[0-9]+\.[0-9]+'
+breaks "a branch with the name of a version is taken for the version" earlier-image.sh "$tests/earlier-image.bats" \
+  '"refs/tags/$version^{commit}"' '"$version^{commit}"'
+breaks "an unclear answer of the registry is called a missing image" earlier-image.sh "$tests/earlier-image.bats" \
+  '[[ "$status" -eq 2 ]]' '[[ "$status" -ne 0 ]]'
+breaks "the number of the migrations is written only after the agreement" earlier-image.sh "$tests/earlier-image.bats" \
+  'echo "migrations=$count" >> "$GITHUB_OUTPUT"' ':'
+breaks "a return gets only the last commit of develop" return.yml "$tests/earlier-image.bats" \
+  '          fetch-depth: 0' '          fetch-depth: 1'
+breaks "a return can run next to a deployment" return.yml "$tests/earlier-image.bats" \
+  'group: deploy-develop' 'group: return'
+breaks "more than one deployment waits in front of a return" return.yml "$tests/earlier-image.bats" \
+  '      cancel-in-progress: false' '      cancel-in-progress: false
+      queue: max'
+breaks "a return leaves the environment that only develop may use" return.yml "$tests/earlier-image.bats" \
+  'name: deployed' 'name: return'
+breaks "a return moves the tag develop before the version answers" return.yml "$tests/earlier-image.bats" \
+  'id: deploy
+' 'id: deploy
+        continue-on-error: true
+'
+breaks "a return agrees to the migrations by itself" return.yml "$tests/earlier-image.bats" \
+  '        default: false' '        default: true'
+breaks "the summary of a return calls the version a newer one" RunSummary.java "$tests/run-summary.bats" \
+  'deployed("an earlier commit of develop")' 'deployed("a newer commit of develop")'
+breaks "the summary of a return leaves out whether the owner has agreed" RunSummary.java "$tests/run-summary.bats" \
+  '"agreed to" : "not agreed to"' '"agreed to" : "agreed to"'
+breaks "the number of the migrations that got lost is called not counted" RunSummary.java "$tests/run-summary.bats" \
+  'if (lost("CHOOSE", "MIGRATIONS")) {' 'if (false) {'
 # The end of the list.
 
 wait

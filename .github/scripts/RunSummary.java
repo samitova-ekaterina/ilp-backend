@@ -55,12 +55,10 @@ public class RunSummary {
                             new Row("Start of the image without settings", outcome("START")));
                     case "local-environment" -> localEnvironment();
                     case "publish" -> List.of(new Row("Image in the registry", publish()));
-                    case "deploy" -> List.of(
-                            new Row("Image to deploy", chosenImage()),
-                            new Row("Deployment on Render", deployment()),
-                            new Row("New version answers", newVersion()),
-                            new Row("Overall health of the server", health()),
-                            new Row("Tag develop", developTag()));
+                    case "deploy" -> deployed("a newer commit of develop");
+                    case "return" -> Stream.concat(
+                            Stream.of(new Row("Migrations of the database that this version does not know", keptMigrations())),
+                            deployed("an earlier commit of develop").stream()).toList();
                     case "pipeline-steps" -> List.of(
                             new Row(
                                     "Tests of the steps with fake docker, git and curl commands",
@@ -72,7 +70,7 @@ public class RunSummary {
                             new Row("Broken copies of the steps caught by the tests", caught()));
                     default -> throw new IllegalArgumentException(
                             "Unknown part of the summary: changes, style, tests, mutation, libraries, image, "
-                                    + "local-environment, publish, deploy or pipeline-steps is expected.");
+                                    + "local-environment, publish, deploy, return or pipeline-steps is expected.");
                 };
         System.out.println("| Check | Result |");
         System.out.println("| --- | --- |");
@@ -237,8 +235,33 @@ public class RunSummary {
                 : address + ", tagged with the commit `" + System.getenv("GITHUB_SHA") + "`";
     }
 
-    /** The job deploys the image of the newest commit of develop with an image, which is not always the commit of this run. */
-    private static String chosenImage() {
+    /** The rows of a deployment; another says which commit it is when the image is not of the commit of the run. */
+    private static List<Row> deployed(String another) {
+        return List.of(
+                new Row("Image to deploy", chosenImage(another)),
+                new Row("Deployment on Render", deployment()),
+                new Row("New version answers", newVersion()),
+                new Row("Overall health of the server", health()),
+                new Row("Tag develop", developTag()));
+    }
+
+    /** The database keeps the migrations of newer versions; the owner agrees to them in the form, otherwise nothing is deployed. */
+    private static String keptMigrations() {
+        if (lost("CHOOSE", "MIGRATIONS")) {
+            return NO_RESULT;
+        }
+        String count = System.getenv("MIGRATIONS");
+        if (count == null || count.isBlank()) {
+            return "not counted";
+        }
+        if ("0".equals(count)) {
+            return "none";
+        }
+        return count + ", " + ("true".equals(System.getenv("KEEP_MIGRATIONS")) ? "agreed to" : "not agreed to") + " in the form; the log names them";
+    }
+
+    /** The image is not always that of the commit of this run: the job Deploy to Render takes the newest one, a return an earlier one. */
+    private static String chosenImage(String another) {
         if (!SUCCESS.equals(System.getenv("CHOOSE"))) {
             return "failure".equals(System.getenv("CHOOSE")) ? "not chosen: the log says why" : outcome("CHOOSE");
         }
@@ -247,7 +270,7 @@ public class RunSummary {
         }
         String commit = System.getenv("COMMIT");
         String address = System.getenv("ADDRESS");
-        String which = commit.equals(System.getenv("GITHUB_SHA")) ? "this commit" : "a newer commit of develop";
+        String which = commit.equals(System.getenv("GITHUB_SHA")) ? "this commit" : another;
         return "`" + address + "`, the image of " + which + " `" + commit + "`";
     }
 

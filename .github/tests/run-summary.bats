@@ -331,6 +331,27 @@ damaged() {
   assert_line "| Fast tests | 4 passed, 2 failed, 3 skipped |"
 }
 
+# return_rows: the results of the first two rows of a return.
+return_rows() { "${SUMMARY[@]}" return 2> /dev/null | sed -n 's/.* | \(.*\) |$/\1/p' | sed -n '3,4p'; }
+
+@test "a return: how many migrations the version does not know, whether the owner has agreed to them, and which image it is" {
+  local image='`ghcr.io/a@sha256:b`'
+  export GITHUB_SHA=2222222 COMMIT=1111111 ADDRESS=ghcr.io/a@sha256:b
+  assert_equal "$(CHOOSE=success MIGRATIONS=0 KEEP_MIGRATIONS=false return_rows)" "none"$'\n'"$image, the image of an earlier commit of develop \`1111111\`"
+  assert_equal "$(CHOOSE=success MIGRATIONS=3 KEEP_MIGRATIONS=true return_rows | head -n 1)" "3, agreed to in the form; the log names them"
+  assert_equal "$(CHOOSE=success MIGRATIONS=0 COMMIT=2222222 return_rows | tail -n 1)" "$image, the image of this commit \`2222222\`"
+  assert_equal "$(CHOOSE=failure MIGRATIONS=3 KEEP_MIGRATIONS=false return_rows)" $'3, not agreed to in the form; the log names them\nnot chosen: the log says why'
+  assert_equal "$(CHOOSE=failure MIGRATIONS='' return_rows)" $'not counted\nnot chosen: the log says why'
+  run env CHOOSE=success MIGRATIONS= "${SUMMARY[@]}" return
+  assert_failure 1
+  assert_line --partial "| Migrations of the database that this version does not know | the result is missing |"
+  # The other rows are those of every deployment.
+  run env CHOOSE=success MIGRATIONS=0 DEPLOY=success REQUEST=requested DEPLOY_ID=dep-1 WAITED=70 HEALTH=UP TAG=success DEVELOP=moved "${SUMMARY[@]}" return
+  assert_success
+  assert_line "| New version answers | after 70 s |"
+  assert_line "| Tag develop | moved to the deployed image |"
+}
+
 @test "a deployment that did not end: not confirmed by Render, stopped while it waited, too late" {
   run env DEPLOY=failure REQUEST=unconfirmed "${SUMMARY[@]}" deploy
   assert_success
