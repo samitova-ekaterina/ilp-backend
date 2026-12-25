@@ -321,21 +321,23 @@ class PdfBoxReaderTextTest extends PdfReadingTestBase {
         assertThat(words).extracting(PdfWord::text).containsExactly(told.split(" "));
     }
 
-    // The signs of the given text are painted from the last to the first, or an accent before its letter.
+    // The signs are painted in both orders, also an accent before its letter; each follows its place across.
     @ParameterizedTest
     @CsvSource({
-        "word, 84 (c) 77 (b) 70 (a), aa word bb",
-        "word, 70 (a) 77 (b) 84 (c), aa word bb",
-        "\u00E9, 71 (') 70 (e), aa \u00E9 bb",
-        "wo rd, 84 (c) 77 (b) 70 (a), aa wo rd bb"
+        "word, 84c 77b 70a, aa word bb",
+        "word, 70a 77b 84c, aa word bb",
+        "\u00E9, 71' 70e, aa \u00E9 bb",
+        "wo rd, 84c 77b 70a, aa wo rd bb"
     })
     void aGivenTextStandsApartFromItsNeighboursWhateverTheOrderOfItsSigns(String given, String signs, String told) {
-        String painted = signs.replaceAll("(\\d+) (\\(.\\))", "BT /F 12 Tf $1 500 Td $2 Tj ET");
         List<PdfWord> words = wordsOf((document, sheet, content) -> {
             sheet.getResources().put(COSName.getPDFName("F"), font(FontName.HELVETICA));
             orders("BT /F 12 Tf 50 500 Td (aa) Tj ET").on(document, sheet, content);
             content.beginMarkedContent(COSName.getPDFName("Span"), actualText(given));
-            orders(painted).on(document, sheet, content);
+            for (String sign : signs.split(" ")) {
+                orders("BT /F 12 Tf " + sign.substring(0, 2) + " 500 Td (" + sign.substring(2) + ") Tj ET")
+                        .on(document, sheet, content);
+            }
             content.endMarkedContent();
             orders("BT /F 12 Tf 110 500 Td (bb) Tj ET").on(document, sheet, content);
         });
