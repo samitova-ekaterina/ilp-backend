@@ -580,7 +580,7 @@ breaks "a missing password of the administrator gets a value" docker-compose.yml
 breaks "the database is called ready before its accounts are there" docker-compose.yml "$tests/compose-file.bats" \
   '"-h", "127.0.0.1", ' ''
 breaks "the server does not wait for the database" docker-compose.yml "$tests/compose-file.bats" \
-  'condition: service_healthy' 'condition: service_started'
+  $'database:\n        condition: service_healthy' $'database:\n        condition: service_started'
 breaks "the examples are added without being asked for" docker-compose.yml "$tests/compose-file.bats" \
   '${ILP_LIQUIBASE_CONTEXTS:-!test}' '${ILP_LIQUIBASE_CONTEXTS:-test}'
 breaks "the uploaded files are lost with the container" docker-compose.yml "$tests/compose-file.bats" \
@@ -805,7 +805,7 @@ breaks "Docker with a capital letter is not noticed" check-readme.sh "$tests/com
 breaks "the volume of the files cannot be written to" docker-compose.yml "$tests/compose-file.bats" \
   $'      - files:/home/ilp/files\n' $'      - files:/home/ilp/files:ro\n'
 breaks "the server starts also without the database" docker-compose.yml "$tests/compose-file.bats" \
-  '        condition: service_healthy' $'        condition: service_healthy\n        required: false'
+  $'database:\n        condition: service_healthy' $'database:\n        condition: service_healthy\n        required: false'
 breaks "the check of the database is turned off" docker-compose.yml "$tests/compose-file.bats" \
   '      interval: 2s' $'      disable: true\n      interval: 2s'
 breaks "a measure with an empty name is passed over" new-issues.sh "$tests/new-issues.bats" \
@@ -1025,6 +1025,28 @@ breaks "the site starts without the server" docker-compose.yml "$tests/compose-f
 ' ''
 breaks "the check of the local environment starts the site too" local-environment.sh "$tests/local-environment.bats" \
   '--pull never database server; then' '--pull never; then'
+breaks "a server that writes no log for the search is not noticed" local-environment.sh "$tests/local-environment.bats" \
+  'exec -T server test -s /home/ilp/logs/server.log; then' 'exec -T server test -s /home/ilp/logs/server.log && false; then'
+breaks "the search in the log starts without being asked for" docker-compose.yml "$tests/compose-file.bats" \
+  $'elasticsearch:9.6.0\n    profiles: [log-search]\n' $'elasticsearch:9.6.0\n'
+breaks "Kibana is open to the whole network" docker-compose.yml "$tests/compose-file.bats" \
+  '"127.0.0.1:${ILP_KIBANA_PORT:-5601}:5601"' '"${ILP_KIBANA_PORT:-5601}:5601"'
+breaks "Elasticsearch is open outside the set" docker-compose.yml "$tests/compose-file.bats" \
+  '    environment:
+      discovery.type: single-node' '    ports: ["127.0.0.1:9200:9200"]
+    environment:
+      discovery.type: single-node'
+breaks "Filebeat has no limit of memory" docker-compose.yml "$tests/compose-file.bats" \
+  '    mem_limit: 256m
+' ''
+breaks "Kibana is of another version" docker-compose.yml "$tests/compose-file.bats" \
+  'kibana/kibana:9.6.0' 'kibana/kibana:9.5.9'
+breaks "Filebeat reads the logs of all containers" docker-compose.yml "$tests/compose-file.bats" \
+  '- logs:/logs:ro' '- /var/lib/docker/containers:/logs:ro'
+breaks "the server writes its log where Filebeat does not look" docker-compose.yml "$tests/compose-file.bats" \
+  '/home/ilp/logs/server.log' '/home/ilp/logs/ilp.log'
+breaks "the log for the search is not JSON" docker-compose.yml "$tests/compose-file.bats" \
+  'LOGGING_STRUCTURED_FORMAT_FILE: ecs' 'LOGGING_STRUCTURED_FORMAT_FILE: ""'
 # The end of the list.
 
 wait

@@ -35,11 +35,15 @@ services:
       ILP_APP_PASSWORD: ${ILP_APP_PASSWORD:?write it in the file .env, see .env.example}
       LIQUIBASE_COMMAND_PASSWORD: ${LIQUIBASE_COMMAND_PASSWORD:?write it in the file .env, see .env.example}
       SPRING_LIQUIBASE_CONTEXTS: ${ILP_LIQUIBASE_CONTEXTS:-!test}
+      # The lines of the log once more, for the search. Spring Boot begins a new file at 10 MB and keeps the old ones for 7 days.
+      LOGGING_FILE_NAME: /home/ilp/logs/server.log
+      LOGGING_STRUCTURED_FORMAT_FILE: ecs
     ports:
       # Only this computer reaches the server; the database has no port outside the set at all.
       - "127.0.0.1:${ILP_SERVER_PORT:-8080}:8080"
     volumes:
       - files:/home/ilp/files
+      - logs:/home/ilp/logs
 
   site:
     # The folder of the front end, which has a Dockerfile of its own. The image has no name here, so the command pull does not look for it.
@@ -52,6 +56,54 @@ services:
     ports:
       - "127.0.0.1:${ILP_SITE_PORT:-8081}:80"
 
+  # The search in the log, only with --profile log-search. It has no sign-in: it holds the log of this computer, and only this computer reaches it.
+  elasticsearch:
+    image: docker.elastic.co/elasticsearch/elasticsearch:9.6.0
+    profiles: [log-search]
+    environment:
+      discovery.type: single-node
+      xpack.security.enabled: "false"
+      ES_JAVA_OPTS: -Xms768m -Xmx768m
+    mem_limit: 1536m
+    healthcheck:
+      test: ["CMD", "curl", "--silent", "--fail", "http://127.0.0.1:9200/_cluster/health?wait_for_status=yellow&timeout=3s"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 60s
+    volumes:
+      - log-search:/usr/share/elasticsearch/data
+
+  kibana:
+    image: docker.elastic.co/kibana/kibana:9.6.0
+    profiles: [log-search]
+    depends_on:
+      elasticsearch:
+        condition: service_healthy
+    environment:
+      ELASTICSEARCH_HOSTS: http://elasticsearch:9200
+      TELEMETRY_OPTIN: "false"
+    mem_limit: 1536m
+    ports:
+      - "127.0.0.1:${ILP_KIBANA_PORT:-5601}:5601"
+
+  filebeat:
+    image: docker.elastic.co/beats/filebeat:9.6.0
+    profiles: [log-search]
+    depends_on:
+      elasticsearch:
+        condition: service_healthy
+    # The file of the settings comes from the computer and does not belong to root there.
+    command: ["-e", "--strict.perms=false"]
+    mem_limit: 256m
+    volumes:
+      - ./local/filebeat.yml:/usr/share/filebeat/filebeat.yml:ro
+      - logs:/logs:ro
+      - log-position:/usr/share/filebeat/data
+
 volumes:
   database:
   files:
+  logs:
+  log-search:
+  log-position:

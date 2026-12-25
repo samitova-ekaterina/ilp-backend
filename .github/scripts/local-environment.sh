@@ -103,6 +103,12 @@ fi
 echo "The server is healthy after $waited s."
 echo "waited=$waited" >> "$GITHUB_OUTPUT"
 
+# The search reads the log from this file; a server that cannot write there goes on without a word.
+if ! set_of_services exec -T server test -s /home/ilp/logs/server.log; then
+  echo "The server has written no log into /home/ilp/logs/server.log, so the search would find nothing."
+  exit 1
+fi
+
 # The languages lie in the database: a right answer shows that the migrations ran and that the application reads what they wrote.
 # A migration that adds a language changes this list too.
 body=$(ask /api/v1/languages "$ask_seconds") || exit 1

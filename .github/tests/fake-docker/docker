@@ -59,6 +59,9 @@ case "$*" in
   "compose --file docker-compose.yml ps "* | "compose --file docker-compose.yml logs "*)
     echo "The $4 of the services (fake)"
     ;;
+  "compose --file docker-compose.yml exec -T server test -s /home/ilp/logs/server.log")
+    exit "$(code_of compose-exec)"
+    ;;
   "tag "*)
     exit "$(code_of tag)"
     ;;

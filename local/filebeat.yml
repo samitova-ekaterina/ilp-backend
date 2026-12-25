@@ -1,0 +1,15 @@
+# The search in the log: brings the log of the server, and of nothing else, to Elasticsearch. Used by docker-compose.yml.
+filebeat.inputs:
+  - type: filestream
+    id: ilp-server
+    paths:
+      - /logs/server.log
+    # Every line is JSON in the common schema of Elastic already, so its fields are taken as they are.
+    parsers:
+      - ndjson:
+          target: ""
+          overwrite_keys: true
+          add_error_key: true
+
+output.elasticsearch:
+  hosts: ["http://elasticsearch:9200"]

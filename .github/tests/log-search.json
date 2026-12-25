@@ -1,0 +1,139 @@
+{
+  "networks": {
+    "default": {
+      "ipam": {},
+      "name": "ilp_default"
+    }
+  },
+  "services": {
+    "elasticsearch": {
+      "command": null,
+      "entrypoint": null,
+      "environment": {
+        "ES_JAVA_OPTS": "-Xms768m -Xmx768m",
+        "discovery.type": "single-node",
+        "xpack.security.enabled": "false"
+      },
+      "healthcheck": {
+        "interval": "5s",
+        "retries": 30,
+        "start_period": "1m0s",
+        "test": [
+          "CMD",
+          "curl",
+          "--silent",
+          "--fail",
+          "http://127.0.0.1:9200/_cluster/health?wait_for_status=yellow&timeout=3s"
+        ],
+        "timeout": "5s"
+      },
+      "image": "docker.elastic.co/elasticsearch/elasticsearch:9.6.0",
+      "mem_limit": "1610612736",
+      "networks": {
+        "default": null
+      },
+      "profiles": [
+        "log-search"
+      ],
+      "volumes": [
+        {
+          "source": "log-search",
+          "target": "/usr/share/elasticsearch/data",
+          "type": "volume",
+          "volume": {}
+        }
+      ]
+    },
+    "filebeat": {
+      "command": [
+        "-e",
+        "--strict.perms=false"
+      ],
+      "depends_on": {
+        "elasticsearch": {
+          "condition": "service_healthy",
+          "required": true
+        }
+      },
+      "entrypoint": null,
+      "image": "docker.elastic.co/beats/filebeat:9.6.0",
+      "mem_limit": "268435456",
+      "networks": {
+        "default": null
+      },
+      "profiles": [
+        "log-search"
+      ],
+      "volumes": [
+        {
+          "bind": {},
+          "read_only": true,
+          "source": "./local/filebeat.yml",
+          "target": "/usr/share/filebeat/filebeat.yml",
+          "type": "bind"
+        },
+        {
+          "read_only": true,
+          "source": "logs",
+          "target": "/logs",
+          "type": "volume",
+          "volume": {}
+        },
+        {
+          "source": "log-position",
+          "target": "/usr/share/filebeat/data",
+          "type": "volume",
+          "volume": {}
+        }
+      ]
+    },
+    "kibana": {
+      "command": null,
+      "depends_on": {
+        "elasticsearch": {
+          "condition": "service_healthy",
+          "required": true
+        }
+      },
+      "entrypoint": null,
+      "environment": {
+        "ELASTICSEARCH_HOSTS": "http://elasticsearch:9200",
+        "TELEMETRY_OPTIN": "false"
+      },
+      "image": "docker.elastic.co/kibana/kibana:9.6.0",
+      "mem_limit": "1610612736",
+      "networks": {
+        "default": null
+      },
+      "ports": [
+        {
+          "host_ip": "127.0.0.1",
+          "mode": "ingress",
+          "protocol": "tcp",
+          "published": "5601",
+          "target": 5601
+        }
+      ],
+      "profiles": [
+        "log-search"
+      ]
+    }
+  },
+  "volumes": {
+    "database": {
+      "name": "ilp_database"
+    },
+    "files": {
+      "name": "ilp_files"
+    },
+    "log-position": {
+      "name": "ilp_log-position"
+    },
+    "log-search": {
+      "name": "ilp_log-search"
+    },
+    "logs": {
+      "name": "ilp_logs"
+    }
+  }
+}

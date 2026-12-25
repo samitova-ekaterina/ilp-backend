@@ -17,6 +17,7 @@ teardown() { check_fake_commands; }
 
 TWO='[{"code":"en","name":"English"},{"code":"ru","name":"Russian"}]'
 UP='compose --file docker-compose.yml up --detach --pull never database server'
+WRITTEN='compose --file docker-compose.yml exec -T server test -s /home/ilp/logs/server.log'
 DOWN='compose --file docker-compose.yml down --volumes'
 LOGS='compose --file docker-compose.yml ps --all
 compose --file docker-compose.yml logs --no-color'
@@ -38,7 +39,7 @@ all_calls() { cat "$FAKE_DOCKER/calls"; }
   assert_line "The image of the server: ilp-backend:local-check."
   assert_line "The server is healthy after 6 s."
   assert_line "/api/v1/languages names 2 languages."
-  assert_equal "$(all_calls)" "$UP"$'\n'"$DOWN"
+  assert_equal "$(all_calls)" "$UP"$'\n'"$WRITTEN"$'\n'"$DOWN"
   assert_equal "$(step_output)" $'waited=6\nlanguages=2\nremoved=true'
 }
 
@@ -236,6 +237,14 @@ all_calls() { cat "$FAKE_DOCKER/calls"; }
   assert_equal "$(all_calls)" ""
 }
 
+@test "a server that writes no log into its file fails the step with the logs and is removed" {
+  echo 1 > "$FAKE_DOCKER/compose-exec.code"
+  run bash "$LOCAL_ENVIRONMENT"
+  assert_failure
+  assert_output --partial "The server has written no log into /home/ilp/logs/server.log"
+  assert_equal "$(all_calls)" "$UP"$'\n'"$WRITTEN"$'\n'"$LOGS"$'\n'"$DOWN"
+}
+
 @test "a wrong answer about the languages fails the step with the answer and the logs" {
   local wrong
   for wrong in '' '[]' '{}' '[{"code":"ru","name":"Russian"}]' '[{"code":"en","name":""}]' '[{"code":"en"}]' '[{"code":"en","name":"English"},{"code":"","name":"X"}]' \
@@ -249,7 +258,7 @@ all_calls() { cat "$FAKE_DOCKER/calls"; }
     run bash "$LOCAL_ENVIRONMENT"
     assert_failure
     assert_line "The answer of /api/v1/languages is not the list of the languages that the migrations write: $wrong"
-    assert_equal "$(all_calls)" "$UP"$'\n'"$LOGS"$'\n'"$DOWN"
+    assert_equal "$(all_calls)" "$UP"$'\n'"$WRITTEN"$'\n'"$LOGS"$'\n'"$DOWN"
     assert_equal "$(step_output)" $'waited=0\nremoved=true'
   done
 }
@@ -275,6 +284,6 @@ all_calls() { cat "$FAKE_DOCKER/calls"; }
   assert_failure
   assert_line --regexp '^The removal of the set ilp-check-[0-9a-f]{12} is not confirmed[.]$'
   # The logs belong to a failure of the check itself.
-  assert_equal "$(all_calls)" "$UP"$'\n'"$DOWN"
+  assert_equal "$(all_calls)" "$UP"$'\n'"$WRITTEN"$'\n'"$DOWN"
   assert_equal "$(step_output)" $'waited=0\nlanguages=2'
 }
