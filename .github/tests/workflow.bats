@@ -74,6 +74,23 @@ TEXT
   )"
 }
 
+@test "README is compared in the job that every run has, and a difference is not hidden" {
+  assert_equal "$(job_head changes)" "$(cat << 'TEXT'
+  changes:
+    name: Changed files
+    runs-on: ubuntu-latest
+    outputs:
+      markdown-only: ${{ steps.read.outputs.markdown-only }}
+TEXT
+  )"
+  assert_equal "$(step_text changes 'Compare what README says about Docker with the text that was checked')" "$(cat << 'TEXT'
+      - name: Compare what README says about Docker with the text that was checked
+        id: readme
+        run: bash .github/scripts/check-readme.sh
+TEXT
+  )"
+}
+
 @test "the local environment runs the image built from the application file of this run, and its failure is not hidden" {
   assert_order local-environment 'name: Take the application file of the job Build' 'docker build ' 'bash .github/scripts/local-environment.sh' 'RunSummary.java local-environment'
   assert_equal "$(step_text local-environment 'Build the image of the server' | sed -n 's/^        run: //p')" 'docker build --tag ilp-backend:local-check .'
@@ -322,7 +339,7 @@ TEXT
         id: broken-copies
         env:
           PART: ${{ matrix.part }}
-          PARTS: 3
+          PARTS: 5
         run: bash .github/tests/broken-copies.sh
 TEXT
   )"

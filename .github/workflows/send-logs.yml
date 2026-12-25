@@ -7,9 +7,8 @@ on:
     workflows: [Checks]
     types: [completed]
 
-permissions:
-  actions: read
-  contents: read
+# Each job names its own rights.
+permissions: {}
 
 jobs:
   send:
@@ -17,6 +16,9 @@ jobs:
     # Only the runs of this repository: the code of a fork could write anything into its log.
     if: ${{ github.event.workflow_run.head_repository.full_name == github.repository }}
     runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: read
     # Eight minutes for taking the logs, nine and a last try for sending them, the rest for the setup; pipeline-logs.bats checks the sum.
     timeout-minutes: 25
     # The GitHub environment logs gives its key only to develop, so the workflow file of another branch cannot read it.
@@ -35,6 +37,7 @@ jobs:
       - name: Take the logs of the run from GitHub
         id: take
         env:
+          COMMIT: ${{ github.event.workflow_run.head_sha }}
           GITHUB_KEY: ${{ secrets.GITHUB_TOKEN }}
           FOLDER: ${{ runner.temp }}/logs
         # The job Pipeline steps of the workflow Checks tests the script.
@@ -51,3 +54,36 @@ jobs:
           # The key only writes logs and is given to this step only. The job Pipeline steps tests the script.
           LOGS_KEY: ${{ secrets.GRAFANA_LOGS_KEY }}
         run: bash .github/scripts/send-logs.sh
+
+  # A job of its own: a failure of the storage does not hold back the message, and a failure of Teams does not hold back the logs.
+  write:
+    name: Write to Teams
+    if: ${{ github.event.workflow_run.head_repository.full_name == github.repository }}
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: read
+    # A minute and a half for the question to GitHub, three for the message, the rest for the setup.
+    timeout-minutes: 10
+    environment:
+      name: logs
+      deployment: false
+    steps:
+      - name: Check out the script
+        uses: actions/checkout@v6
+        with:
+          # No ref here, as above.
+          persist-credentials: false
+      - name: Write about the run to Teams
+        env:
+          RUN: ${{ github.event.workflow_run.id }}
+          ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+          EVENT: ${{ github.event.workflow_run.event }}
+          BRANCH: ${{ github.event.workflow_run.head_branch }}
+          COMMIT: ${{ github.event.workflow_run.head_sha }}
+          CONCLUSION: ${{ github.event.workflow_run.conclusion }}
+          RUN_URL: ${{ github.event.workflow_run.html_url }}
+          GITHUB_KEY: ${{ secrets.GITHUB_TOKEN }}
+          # The address holds a key and is given to this step only. The job Pipeline steps tests the script.
+          TEAMS_WEBHOOK_URL: ${{ secrets.TEAMS_WEBHOOK_URL }}
+        run: bash .github/scripts/write-to-teams.sh

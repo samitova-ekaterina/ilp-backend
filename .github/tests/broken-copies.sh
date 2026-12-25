@@ -81,10 +81,11 @@ try_copy() {
     MOVE_DEVELOP_TAG="$work/$number/move-develop-tag.sh" REGISTRY="$work/$number/registry.sh" \
     CHOOSE_IMAGE="$work/$number/choose-image.sh" DEPLOY="$work/$number/deploy.sh" \
     CHANGED_FILES="$work/$number/changed-files.sh" ALL_CHECKS="$work/$number/all-checks.sh" \
+    CHECK_README="$work/$number/check-readme.sh" \
     NEW_ISSUES="$work/$number/new-issues.sh" PULL_IMAGES="$work/$number/pull-images.sh" \
     CRITICAL_LIBRARIES="$work/$number/critical-libraries.sh" RUN_SUMMARY="$work/$number/RunSummary.java" \
     LOCAL_ENVIRONMENT="$work/$number/local-environment.sh" COMPOSE="$work/$number/docker-compose.yml" \
-    TAKE_LOGS="$work/$number/take-logs.sh" SEND_LOGS="$work/$number/send-logs.sh" \
+    TAKE_LOGS="$work/$number/take-logs.sh" SEND_LOGS="$work/$number/send-logs.sh" WRITE_TO_TEAMS="$work/$number/write-to-teams.sh" \
     WORKFLOW="$work/$number/checks.yml" LOGS_WORKFLOW="$work/$number/send-logs.yml" \
     bats --formatter tap "${run_files[@]}" 2>&1) || true
   # Only the failures of the tests themselves count: a test file that could not be prepared or closed is not a catch.
@@ -310,9 +311,9 @@ breaks "a check of the new issues that did not run counts as none" RunSummary.ja
 breaks "the summary does not say which part of the copies it counts" RunSummary.java "$tests/run-summary.bats" \
   '" in the part " + part' '""'
 breaks "a part of the broken copies is given to no machine" checks.yml "$tests/workflow.bats" \
-  'PARTS: 3' 'PARTS: 4'
+  'PARTS: 5' 'PARTS: 6'
 breaks "two machines take the same part of the broken copies" checks.yml "$tests/workflow.bats" \
-  'part: [1, 2, 3]' 'part: [1, 2, 2]'
+  'part: [1, 2, 3, 4, 5]' 'part: [1, 2, 3, 4, 4]'
 # The images from the second registry.
 breaks "the second registry is not asked" pull-images.sh "$tests/pull-images.bats" \
   'if ! docker pull --quiet "$second/$image"; then' 'if true; then'
@@ -353,16 +354,121 @@ breaks "a log that GitHub does not give passes" take-logs.sh "$tests/pipeline-lo
   'if [[ "${#wanted[@]}" -gt 0 || "$taken" -eq 0 ]]; then exit 1; fi' 'if [[ "$taken" -eq 0 ]]; then exit 1; fi'
 breaks "a run without a single log passes" take-logs.sh "$tests/pipeline-logs.bats" \
   'if [[ "${#wanted[@]}" -gt 0 || "$taken" -eq 0 ]]; then exit 1; fi' 'if [[ "${#wanted[@]}" -gt 0 ]]; then exit 1; fi'
-breaks "a list of the jobs that is cut is taken as whole" take-logs.sh "$tests/pipeline-logs.bats" \
-  ' and .[0].total_count == (.[0].jobs | length)' ''
+# The check of the list of the jobs, once with the tests of the logs and once with those of the messages.
+breaks "a list of the jobs that is cut is taken as whole for the logs" job-list.sh "$tests/pipeline-logs.bats" \
+  'elif .[0].total_count != (.[0].jobs | length) then' 'elif false then'
+breaks "the jobs of another run are taken for the logs" job-list.sh "$tests/pipeline-logs.bats" \
+  '.run_id != ($run | tonumber)' 'false'
+breaks "the jobs of another commit are taken for the logs" job-list.sh "$tests/pipeline-logs.bats" \
+  '.head_sha != $commit' 'false'
+breaks "only the beginning of the commit is compared for the logs" job-list.sh "$tests/pipeline-logs.bats" \
+  '.head_sha != $commit' '(.head_sha | tostring)[0:7] != $commit[0:7]'
+breaks "the commit of develop is taken for the one of the run for the logs" job-list.sh "$tests/pipeline-logs.bats" \
+  '--arg commit "$COMMIT"' '--arg commit "$GITHUB_SHA"'
+breaks "the jobs of a later attempt are taken for the logs" job-list.sh "$tests/pipeline-logs.bats" \
+  ' or .run_attempt > $attempt' ''
+breaks "a job that was not repeated stops the list for the logs" job-list.sh "$tests/pipeline-logs.bats" \
+  '.run_attempt > $attempt' '.run_attempt != $attempt'
+breaks "only the first job is checked for the logs" job-list.sh "$tests/pipeline-logs.bats" \
+  'to_entries[])' 'to_entries[0:1][])'
+breaks "two jobs may have one number for the logs" job-list.sh "$tests/pipeline-logs.bats" \
+  ' or ($ids | index($value.id)) < $key' ''
+breaks "numbers with a part after the point are taken for the logs" job-list.sh "$tests/pipeline-logs.bats" \
+  ' and . == floor' ''
+breaks "a number below one is taken for the logs" job-list.sh "$tests/pipeline-logs.bats" \
+  ' and . >= 1' ''
+breaks "a job that has not ended is taken with an outcome for the logs" job-list.sh "$tests/pipeline-logs.bats" \
+  ' or .status != "completed") then' ') then'
+breaks "a job without its state is taken for the logs" job-list.sh "$tests/pipeline-logs.bats" \
+  '.status | status_of_github | not' 'false'
+breaks "any word is taken for the state of a job for the logs" job-list.sh "$tests/pipeline-logs.bats" \
+  '.status | status_of_github | not' '(.status | type) != "string"'
+breaks "any word is taken for the outcome of a job for the logs" job-list.sh "$tests/pipeline-logs.bats" \
+  '(.conclusion | outcome_of_github | not)' '(.conclusion | type) != "string"'
+breaks "a job that was cancelled stops the list for the logs" job-list.sh "$tests/pipeline-logs.bats" \
+  '"failure", "cancelled", "skipped"' '"failure", "skipped"'
+breaks "a job with a rare outcome of GitHub stops the list for the logs" job-list.sh "$tests/pipeline-logs.bats" \
+  '"timed_out", "neutral", "action_required"' '"timed_out"'
+breaks "a job with a rare state of GitHub stops the list for the logs" job-list.sh "$tests/pipeline-logs.bats" \
+  '"requested", "waiting", "pending", ' '"waiting", '
+breaks "a job whose steps cannot be read is taken for the logs" job-list.sh "$tests/pipeline-logs.bats" \
+  '(.steps | type) != "array" or ' ''
+breaks "a job that succeeded without a step is taken for the logs" job-list.sh "$tests/pipeline-logs.bats" \
+  ' or (.steps == [] and .conclusion == "success")' ''
+breaks "a skipped job without steps stops the list for the logs" job-list.sh "$tests/pipeline-logs.bats" \
+  '.conclusion == "success") then "steps"' '(.conclusion == "success" or .conclusion == "skipped")) then "steps"'
+breaks "two lists of the jobs are taken for one for the logs" job-list.sh "$tests/pipeline-logs.bats" \
+  'length != 1 or ' ''
+breaks "a job without a name is taken for the logs" job-list.sh "$tests/pipeline-logs.bats" \
+  '(.name | type) != "string" or .name == ""' 'false'
+breaks "a list of the jobs that is cut is taken as whole for the message" job-list.sh "$tests/teams-message.bats" \
+  'elif .[0].total_count != (.[0].jobs | length) then' 'elif false then'
+breaks "the jobs of another run are taken for the message" job-list.sh "$tests/teams-message.bats" \
+  '.run_id != ($run | tonumber)' 'false'
+breaks "the jobs of another commit are taken for the message" job-list.sh "$tests/teams-message.bats" \
+  '.head_sha != $commit' 'false'
+breaks "only the beginning of the commit is compared for the message" job-list.sh "$tests/teams-message.bats" \
+  '.head_sha != $commit' '(.head_sha | tostring)[0:7] != $commit[0:7]'
+breaks "the commit of develop is taken for the one of the run for the message" job-list.sh "$tests/teams-message.bats" \
+  '--arg commit "$COMMIT"' '--arg commit "$GITHUB_SHA"'
+breaks "the jobs of a later attempt are taken for the message" job-list.sh "$tests/teams-message.bats" \
+  ' or .run_attempt > $attempt' ''
+breaks "a job that was not repeated stops the list for the message" job-list.sh "$tests/teams-message.bats" \
+  '.run_attempt > $attempt' '.run_attempt != $attempt'
+breaks "only the first job is checked for the message" job-list.sh "$tests/teams-message.bats" \
+  'to_entries[])' 'to_entries[0:1][])'
+breaks "two jobs may have one number for the message" job-list.sh "$tests/teams-message.bats" \
+  ' or ($ids | index($value.id)) < $key' ''
+breaks "numbers with a part after the point are taken for the message" job-list.sh "$tests/teams-message.bats" \
+  ' and . == floor' ''
+breaks "a number below one is taken for the message" job-list.sh "$tests/teams-message.bats" \
+  ' and . >= 1' ''
+breaks "a job that has not ended is taken with an outcome for the message" job-list.sh "$tests/teams-message.bats" \
+  ' or .status != "completed") then' ') then'
+breaks "a job without its state is taken for the message" job-list.sh "$tests/teams-message.bats" \
+  '.status | status_of_github | not' 'false'
+breaks "any word is taken for the state of a job for the message" job-list.sh "$tests/teams-message.bats" \
+  '.status | status_of_github | not' '(.status | type) != "string"'
+breaks "any word is taken for the outcome of a job for the message" job-list.sh "$tests/teams-message.bats" \
+  '(.conclusion | outcome_of_github | not)' '(.conclusion | type) != "string"'
+breaks "a job whose steps cannot be read is taken for the message" job-list.sh "$tests/teams-message.bats" \
+  '(.steps | type) != "array" or ' ''
+breaks "a job that succeeded without a step is taken for the message" job-list.sh "$tests/teams-message.bats" \
+  ' or (.steps == [] and .conclusion == "success")' ''
+breaks "a skipped job without steps stops the list for the message" job-list.sh "$tests/teams-message.bats" \
+  '.conclusion == "success") then "steps"' '(.conclusion == "success" or .conclusion == "skipped")) then "steps"'
+breaks "two lists of the jobs are taken for one for the message" job-list.sh "$tests/teams-message.bats" \
+  'length != 1 or ' ''
+breaks "a job without a name is taken for the message" job-list.sh "$tests/teams-message.bats" \
+  '(.name | type) != "string" or .name == ""' 'false'
+breaks "a refused list does not say which job is wrong" job-list.sh "$tests/pipeline-logs.bats" \
+  'in place \($key + 1)' 'in place \($key)'
+breaks "a log whose transfer broke off is taken" take-logs.sh "$tests/pipeline-logs.bats" \
+  '--output "$2" "$1")' '--output "$2" "$1" || true)'
+breaks "only ten jobs are asked for the logs" take-logs.sh "$tests/pipeline-logs.bats" \
+  'per_page=100' 'per_page=10'
+breaks "a list that is refused is left to the next step" take-logs.sh "$tests/pipeline-logs.bats" \
+  '  rm -f "$FOLDER/jobs.json"' '  :'
+breaks "the time that is over is called a refusal of the storage" send-logs.sh "$tests/pipeline-logs.bats" \
+  'if ((left <= 0)); then' 'if false; then'
+breaks "the logs that may have come are said to be refused" send-logs.sh "$tests/pipeline-logs.bats" \
+  'did not confirm that it took the logs' 'did not take the logs'
+breaks "the storage gets the name of a file and not the logs" send-logs.sh "$tests/pipeline-logs.bats" \
+  '--data-binary "@$work/body"' '--data-binary "$work/body"'
 breaks "the beginning of a log that was not given stays" take-logs.sh "$tests/pipeline-logs.bats" \
   '  rm -f "$2"' '  :'
 breaks "a skipped job is asked for its log" take-logs.sh "$tests/pipeline-logs.bats" \
-  '.conclusion != "skipped" and' 'true and'
+  'select(.conclusion != "skipped" and (.steps' 'select(true and (.steps'
 breaks "a job that never started is asked for its log" take-logs.sh "$tests/pipeline-logs.bats" \
-  '((.steps // []) | length) > 0' 'true'
+  '(.steps != [] or .conclusion == null)' 'true'
+breaks "a job that has not ended is left out without a word" take-logs.sh "$tests/pipeline-logs.bats" \
+  '(.steps != [] or .conclusion == null)' '.steps != []'
+breaks "a job that has not ended is said to have ended" take-logs.sh "$tests/pipeline-logs.bats" \
+  ' and .conclusion != null)' ')'
+breaks "the name of a job can begin a line of the log" take-logs.sh "$tests/pipeline-logs.bats" \
+  ' | gsub("[[:cntrl:]]"; " ")' ''
 breaks "a job that ended before its first step is not named" take-logs.sh "$tests/pipeline-logs.bats" \
-  'select((.steps // []) == [] and' 'select(false and'
+  'select(.steps == [] and' 'select(false and'
 breaks "a late log is asked for only once" take-logs.sh "$tests/pipeline-logs.bats" \
   'if (($1 >= 6 ||' 'if (($1 >= 1 ||'
 breaks "the logs go one job after another, not by the time" send-logs.sh "$tests/pipeline-logs.bats" \
@@ -382,7 +488,7 @@ breaks "a log without any time is lost without a word" send-logs.sh "$tests/pipe
 breaks "a log without any text is lost without a word" send-logs.sh "$tests/pipeline-logs.bats" \
   'if [[ ! -s "$work/one" ]]; then' 'if false; then'
 breaks "a try has no end when the time is over" take-logs.sh "$tests/pipeline-logs.bats" \
-  'if ((left > 0)) && code=' 'if code='
+  'if ((left > 0)) && code=$(curl' 'if code=$(curl'
 breaks "the last try of the sending takes more than the time left" send-logs.sh "$tests/pipeline-logs.bats" \
   '--max-time $((left < try_seconds ? left : try_seconds))' '--max-time "$try_seconds"'
 breaks "the first lines without a time are lost" send-logs.sh "$tests/pipeline-logs.bats" \
@@ -404,19 +510,27 @@ breaks "GitHub gets no key" take-logs.sh "$tests/pipeline-logs.bats" \
 breaks "the address of the log itself is not followed" take-logs.sh "$tests/pipeline-logs.bats" \
   ' --location' ''
 breaks "an empty log is taken for a log" take-logs.sh "$tests/pipeline-logs.bats" \
-  '"$code" = 200 && -s "$2" ]]' '"$code" = 200 ]]'
+  ' && -s "$2" ]]' ' ]]'
+breaks "a part of a log counts as the log" take-logs.sh "$tests/pipeline-logs.bats" \
+  '"$code" = 200 && ' ''
 breaks "every job is said to have succeeded" send-logs.sh "$tests/pipeline-logs.bats" \
   'about: {job_name: $name, conclusion: $conclusion' 'about: {job_name: $name, conclusion: "success"'
 breaks "the scripts of the finished run stand next to the key" send-logs.yml "$tests/pipeline-logs.bats" \
-  '          persist-credentials: false' '          ref: ${{ github.event.workflow_run.head_sha }}'
+  $'next to the key.\n          persist-credentials: false' $'next to the key.\n          ref: ${{ github.event.workflow_run.head_sha }}'
+breaks "the script of the finished run stands next to the address of Teams" send-logs.yml "$tests/pipeline-logs.bats" \
+  $'as above.\n          persist-credentials: false' $'as above.\n          ref: ${{ github.event.workflow_run.head_sha }}'
 breaks "any branch may read the key of the logs" send-logs.yml "$tests/pipeline-logs.bats" \
-  '      name: logs' '      name: other'
+  $'      name: logs\n      deployment: false\n    env:' $'      name: other\n      deployment: false\n    env:'
+breaks "any branch may read the address of Teams" send-logs.yml "$tests/pipeline-logs.bats" \
+  $'      name: logs\n      deployment: false\n    steps:' $'      name: other\n      deployment: false\n    steps:'
 breaks "every run goes to one stream" send-logs.sh "$tests/pipeline-logs.bats" \
   'run: $run, attempt: $attempt}, values' 'attempt: $attempt}, values'
 breaks "the logs of a fork are sent" send-logs.yml "$tests/pipeline-logs.bats" \
-  'github.event.workflow_run.head_repository.full_name == github.repository' 'true'
+  $'into its log.\n    if: ${{ github.event.workflow_run.head_repository.full_name == github.repository' $'into its log.\n    if: ${{ true'
+breaks "a fork writes to Teams" send-logs.yml "$tests/pipeline-logs.bats" \
+  $'Write to Teams\n    if: ${{ github.event.workflow_run.head_repository.full_name == github.repository' $'Write to Teams\n    if: ${{ true'
 breaks "every step gets the key of the logs" send-logs.yml "$tests/pipeline-logs.bats" \
-  '      ATTEMPT: ${{ github.event.workflow_run.run_attempt }}' '      LOGS_KEY: ${{ secrets.GRAFANA_LOGS_KEY }}'
+  $'\n      ATTEMPT: ${{ github.event.workflow_run.run_attempt }}' $'\n      LOGS_KEY: ${{ secrets.GRAFANA_LOGS_KEY }}'
 breaks "every tag starts the checks" checks.yml "$tests/workflow.bats" \
   "    tags: ['v*']" "    tags: ['v*', '**']"
 breaks "a version tag starts no checks" checks.yml "$tests/workflow.bats" \
@@ -438,6 +552,8 @@ breaks "the wait for the server has no end in time" local-environment.sh "$tests
   'wait_seconds=180' 'wait_seconds=1800'
 breaks "any list of languages is right" local-environment.sh "$tests/local-environment.bats" \
   'if ! jq -e -s --argjson expected' 'if false && ! jq -e -s --argjson expected'
+breaks "a field that the description does not name is right in the list of languages" local-environment.sh "$tests/local-environment.bats" \
+  '.[0] == $expected' '(.[0] | map({code, name})) == $expected'
 breaks "a list of other languages is right" local-environment.sh "$tests/local-environment.bats" \
   '.[0] == $expected' '(.[0] | length) == 2'
 breaks "any list with English in it is right" local-environment.sh "$tests/local-environment.bats" \
@@ -628,8 +744,6 @@ breaks "a redirect of Render counts as a confirmation" deploy.sh "$tests/deploy.
   ' || ! "$code" =~ ^2[0-9][0-9]$ ]]' ' ]]'
 breaks "a redirect counts as an answer of the analysis" new-issues.sh "$tests/new-issues.bats" \
   $'&& [[ "${out##*$\'\\n\'}" = 200 ]] ' ''
-breaks "a part of a log counts as the log" take-logs.sh "$tests/pipeline-logs.bats" \
-  '"$code" = 200 && ' ''
 breaks "the measures are read in any form" new-issues.sh "$tests/new-issues.bats" \
   $'if ! has_form \'.component.measures' $'if false && ! has_form \'.component.measures'
 breaks "the pages of the list are read in any form" new-issues.sh "$tests/new-issues.bats" \
@@ -668,8 +782,26 @@ breaks "a group without tests hides behind the others" RunSummary.java "$tests/r
   'number(xml, "tests") == 0 || ' ''
 breaks "a deployment stopped while it waited is called not checked" RunSummary.java "$tests/run-summary.bats" \
   'return "cancelled".equals(System.getenv("DEPLOY")) &&' 'return false &&'
+breaks "a version that has answered is said not to have answered when the step ends badly" RunSummary.java "$tests/run-summary.bats" \
+  'if (waited != null && !waited.isBlank()) {' 'if (SUCCESS.equals(System.getenv("DEPLOY"))) {'
+breaks "the row of the tag says that no version answered when one did" RunSummary.java "$tests/run-summary.bats" \
+  ': "not moved: the step of the deployment ended badly after the new version had answered"' ': "not moved: the deployment did not succeed"'
+breaks "the health that was read is not told when the step ends badly" RunSummary.java "$tests/run-summary.bats" \
+  'if (health == null || health.isBlank()) {' 'if (!SUCCESS.equals(System.getenv("DEPLOY"))) {'
 breaks "an empty number of the list is passed over" new-issues.sh "$tests/new-issues.bats" \
   ' and ((has("total") | not) or .total != null)' ''
+breaks "another word of README about Docker passes" check-readme.sh "$tests/compose-file.bats" \
+  $'by hand: the lines with + are those of README."\n  exit 1' $'by hand: the lines with + are those of README."\n  exit 0'
+breaks "README passes without the section about the set" check-readme.sh "$tests/compose-file.bats" \
+  '"/dev/stderr"; exit 1 }' '"/dev/stderr" }'
+breaks "in the section about the set only the lines that name Docker are compared" check-readme.sh "$tests/compose-file.bats" \
+  'section || tolower' 'tolower'
+breaks "a line of README about Compose or a volume is not compared" check-readme.sh "$tests/compose-file.bats" \
+  '|compose|volume' ''
+breaks "a hidden part of README is not compared" check-readme.sh "$tests/compose-file.bats" \
+  '|<!--|<details' ''
+breaks "Docker with a capital letter is not noticed" check-readme.sh "$tests/compose-file.bats" \
+  'tolower($0)' '$0'
 breaks "the volume of the files cannot be written to" docker-compose.yml "$tests/compose-file.bats" \
   $'      - files:/home/ilp/files\n' $'      - files:/home/ilp/files:ro\n'
 breaks "the server starts also without the database" docker-compose.yml "$tests/compose-file.bats" \
@@ -712,6 +844,165 @@ breaks "a group of bats that did not run has a damaged report" RunSummary.java "
   'absent(folder) || Files.isDirectory(folder)' 'Files.isDirectory(folder)'
 breaks "a report whose name only begins with the class is counted" RunSummary.java "$tests/run-summary.bats" \
   '!file.equals(GRADLE_REPORT + xml.getAttributeValue(null, "name") + ".xml")' '!file.startsWith(GRADLE_REPORT + xml.getAttributeValue(null, "name"))'
+# The messages in Teams.
+breaks "the job that writes to Teams may change the repository" send-logs.yml "$tests/pipeline-logs.bats" \
+  $'contents: read\n    # A minute and a half' $'contents: write\n    # A minute and a half'
+breaks "a job without rights of its own may read" send-logs.yml "$tests/pipeline-logs.bats" \
+  'permissions: {}' 'permissions: read-all'
+breaks "a red run of a task branch gives no message" write-to-teams.sh "$tests/teams-message.bats" \
+  '"$main_branch" = false && "$red" = false' '"$main_branch" = false'
+breaks "every green run gives a message" write-to-teams.sh "$tests/teams-message.bats" \
+  '"$main_branch" = false && "$red" = false' 'false = true'
+breaks "a run that is out of time is not red" write-to-teams.sh "$tests/teams-message.bats" \
+  'failure | timed_out |' 'failure |'
+breaks "a run that could not start is not red" write-to-teams.sh "$tests/teams-message.bats" \
+  'timed_out | startup_failure' 'timed_out'
+breaks "a pull request from develop counts as a run of develop" write-to-teams.sh "$tests/teams-message.bats" \
+  '&& [[ "$EVENT" = push || "$EVENT" = workflow_dispatch ]]' ''
+breaks "a start by hand gives no message" write-to-teams.sh "$tests/teams-message.bats" \
+  '"$EVENT" = push || "$EVENT" = workflow_dispatch' '"$EVENT" = push'
+breaks "the runs of main give no message" write-to-teams.sh "$tests/teams-message.bats" \
+  '"$BRANCH" = develop || "$BRANCH" = main' '"$BRANCH" = develop'
+breaks "a missing address of Teams makes the step red" write-to-teams.sh "$tests/teams-message.bats" \
+  $'No message is sent."\n  exit 0' $'No message is sent."\n  exit 1'
+breaks "the messages go without HTTPS" write-to-teams.sh "$tests/teams-message.bats" \
+  '^https://[^[:space:]]+$' '^http'
+breaks "an unknown outcome of the deployment is called none" write-to-teams.sh "$tests/teams-message.bats" \
+  '  deployment=unknown' '  deployment=skipped'
+breaks "a list of the jobs that cannot be read holds back the message" write-to-teams.sh "$tests/teams-message.bats" \
+  '    if is_list_of_the_run "$work/jobs.json"; then' '    is_list_of_the_run "$work/jobs.json" || exit 1; if true; then'
+breaks "a list of the jobs that was not given holds back the message" write-to-teams.sh "$tests/teams-message.bats" \
+  $'|| deployment=unknown\n    fi\n  fi' $'|| deployment=unknown\n    fi\n  else exit 0\n  fi'
+breaks "the list of the jobs is not checked before the message" write-to-teams.sh "$tests/teams-message.bats" \
+  'if is_list_of_the_run "$work/jobs.json"; then' 'if true; then'
+breaks "a list whose transfer broke off is believed" write-to-teams.sh "$tests/teams-message.bats" \
+  'jobs?per_page=100") && [[' 'jobs?per_page=100" || true) && [['
+breaks "only ten jobs are asked for the message" write-to-teams.sh "$tests/teams-message.bats" \
+  'per_page=100' 'per_page=10'
+breaks "the second page of the jobs is asked for the message" write-to-teams.sh "$tests/teams-message.bats" \
+  '--output "$work/jobs.json" ' '--output "$work/jobs.json" --url-query page=2 '
+breaks "a list that fails to be read again holds back the message" write-to-teams.sh "$tests/teams-message.bats" \
+  '"$work/jobs.json") || deployment=unknown' '"$work/jobs.json")'
+breaks "a red run without a deployment looks like a green one" write-to-teams.sh "$tests/teams-message.bats" \
+  $'then deployment="no deployment"; fi\nfi\n' $'then deployment="no deployment"; fi\nfi\nif [[ -z "$deployment" ]]; then CONCLUSION=success; fi\n'
+breaks "the card about main names develop" write-to-teams.sh "$tests/teams-message.bats" \
+  $'then deployment="no deployment"; fi\nfi\n' $'then deployment="no deployment"; fi\nBRANCH=develop\nfi\n'
+breaks "the button of a red pull request opens another page" write-to-teams.sh "$tests/teams-message.bats" \
+  $'then deployment="no deployment"; fi\nfi\n' $'then deployment="no deployment"; fi\nelse RUN_URL=https://github.com\nfi\n'
+breaks "the reason of a refused list is not shown" write-to-teams.sh "$tests/teams-message.bats" \
+  'if is_list_of_the_run "$work/jobs.json"; then' 'if is_list_of_the_run "$work/jobs.json" > /dev/null; then'
+breaks "a list that cannot be read counts as right for the message" job-list.sh "$tests/teams-message.bats" \
+  '|| wrong="it cannot be read"' '|| wrong=""'
+breaks "a list that cannot be read counts as right for the logs" job-list.sh "$tests/pipeline-logs.bats" \
+  '|| wrong="it cannot be read"' '|| wrong=""'
+breaks "a try without a code is taken for an answer" write-to-teams.sh "$tests/teams-message.bats" \
+  '-z "$code" || "$code" = 000' '"$code" = 000'
+breaks "the card names the commit of develop and not that of the run" write-to-teams.sh "$tests/teams-message.bats" \
+  '${COMMIT:0:7}' '${GITHUB_SHA:0:7}'
+breaks "the second try sends an empty message" write-to-teams.sh "$tests/teams-message.bats" \
+  '  sleep "$pause"' '  : > "$work/message"; sleep "$pause"'
+breaks "the time of the pause before a try is not counted" write-to-teams.sh "$tests/teams-message.bats" \
+  '$(date +%s) + pause > deadline' '$(date +%s) >= deadline'
+breaks "the sending to Teams ends some seconds too late" write-to-teams.sh "$tests/teams-message.bats" \
+  '+ send_seconds))' '+ send_seconds + 14))'
+breaks "an address that curl does not take is said to have been reached perhaps" write-to-teams.sh "$tests/teams-message.bats" \
+  '1 | 2 | 3 | 4 | 60 | 77 | 126 | 127) break ;;' ''
+breaks "a curl that does not start is said to have reached Teams perhaps" write-to-teams.sh "$tests/teams-message.bats" \
+  '1 | 2 | 3 | 4 | 60' '1 | 3 | 60'
+breaks "a missing curl is said to have reached Teams perhaps" write-to-teams.sh "$tests/teams-message.bats" \
+  ' | 126 | 127)' ')'
+breaks "a pause that ends late moves the last try beyond its time" write-to-teams.sh "$tests/teams-message.bats" \
+  'if (($(date +%s) > deadline)); then break; fi' ''
+breaks "a try right at the end of its time is given up" write-to-teams.sh "$tests/teams-message.bats" \
+  'if (($(date +%s) > deadline)); then break; fi' 'if (($(date +%s) >= deadline)); then break; fi'
+breaks "the card of a red run has no version" write-to-teams.sh "$tests/teams-message.bats" \
+  'title: "Open the run", url: $url}]}}]}' 'title: "Open the run", url: $url}]}}]} | if $red == "true" then del(.attachments[0].content.version) else . end'
+breaks "a deployment that is not known makes a red run green" write-to-teams.sh "$tests/teams-message.bats" \
+  '# The name of the branch is a text' $'if [[ "$deployment" = unknown ]]; then CONCLUSION=success; fi\n# The name of the branch is a text'
+breaks "the pause between the questions to GitHub has a unit that curl does not take" write-to-teams.sh "$tests/teams-message.bats" \
+  '--retry-delay 5 ' '--retry-delay 5s '
+breaks "the pause between the questions to GitHub has no length" write-to-teams.sh "$tests/teams-message.bats" \
+  '--retry-delay 5 ' '--retry-delay '
+breaks "a header of the message is cut in two" write-to-teams.sh "$tests/teams-message.bats" \
+  "--header 'Content-Type: application/json'" '--header Content-Type: application/json'
+breaks "a failed agreement on HTTPS is not tried again" write-to-teams.sh "$tests/teams-message.bats" \
+  '5 | 6 | 7 | 35) ;;' '5 | 6 | 7) ;;'
+breaks "a red pull request from develop names a deployment" write-to-teams.sh "$tests/teams-message.bats" \
+  'if [[ "$main_branch" = true ]]; then' 'if [[ "$BRANCH" = develop || "$BRANCH" = main ]]; then'
+breaks "the card has no version" write-to-teams.sh "$tests/teams-message.bats" \
+  'version: "1.4",' ''
+breaks "the heading of the card has no kind" write-to-teams.sh "$tests/teams-message.bats" \
+  'type: "TextBlock", ' ''
+breaks "the facts of the card have no kind" write-to-teams.sh "$tests/teams-message.bats" \
+  'type: "FactSet", ' ''
+breaks "the text of the answer of Teams mixes with its code" write-to-teams.sh "$tests/teams-message.bats" \
+  '--output "$work/answer" ' ''
+breaks "Teams gets the name of a file and not the card" write-to-teams.sh "$tests/teams-message.bats" \
+  '--data-binary "@$work/message"' '--data-binary "$work/message"'
+breaks "a message that was taken is sent again when its answer breaks off" write-to-teams.sh "$tests/teams-message.bats" \
+  '|| failure=$?' '|| { failure=$?; code=000; }'
+breaks "only the last answer of Teams is told" write-to-teams.sh "$tests/teams-message.bats" \
+  'answers="$answers${answers:+, }$answer"' 'answers="$answer"'
+breaks "a refused connection is not tried again" write-to-teams.sh "$tests/teams-message.bats" \
+  '5 | 6 | 7 | 35) ;;' '5 | 6 | 35) ;;'
+breaks "a connection that was closed without an answer is tried again" write-to-teams.sh "$tests/teams-message.bats" \
+  $'        *) reached=true; break ;;' $'        *) reached=true ;;'
+breaks "a refusal of Teams is sent again" write-to-teams.sh "$tests/teams-message.bats" \
+  $'esac\n      ;;\n    *) reached=true; break ;;' $'esac\n      ;;\n    *) reached=true ;;'
+breaks "a busy Teams is not asked again" write-to-teams.sh "$tests/teams-message.bats" \
+  '408 | 429 | 500' '408 | 500'
+breaks "the sending to Teams has no end" write-to-teams.sh "$tests/teams-message.bats" \
+  'try >= 5 || $(date +%s) + pause > deadline' 'try >= 50'
+breaks "the outcome of another job is taken for the deployment" write-to-teams.sh "$tests/teams-message.bats" \
+  '.name == "Deploy to Render"' '.name != ""'
+breaks "the card holds the whole number of the commit" write-to-teams.sh "$tests/teams-message.bats" \
+  '${COMMIT:0:7}' '$COMMIT'
+breaks "the message is a simple text and not a card" write-to-teams.sh "$tests/teams-message.bats" \
+  'application/vnd.microsoft.card.adaptive' 'text/plain'
+breaks "a refusal of Teams counts as taken" write-to-teams.sh "$tests/teams-message.bats" \
+  '200 | 202)' '200 | 202 | 4??)'
+breaks "the answer 202 of Teams counts as a refusal" write-to-teams.sh "$tests/teams-message.bats" \
+  '200 | 202)' '200)'
+breaks "the address of Teams gets into the log" write-to-teams.sh "$tests/teams-message.bats" \
+  '--globoff --silent --max-time' '--globoff --silent --show-error --max-time'
+breaks "a question to Teams has no limit" write-to-teams.sh "$tests/teams-message.bats" \
+  ' --max-time "$try_seconds"' ''
+breaks "Teams gets the key of GitHub" write-to-teams.sh "$tests/teams-message.bats" \
+  $'--header \'Content-Type: application/json\' --data-binary' '--header "X: $GITHUB_KEY" --data-binary'
+breaks "the message waits longer than its job" send-logs.yml "$tests/teams-message.bats" \
+  '    timeout-minutes: 10' '    timeout-minutes: 5'
+breaks "a refusal of Teams is said to be a message that has not come" write-to-teams.sh "$tests/teams-message.bats" \
+  $'esac\n      ;;\n    *) reached=true; break ;;' $'esac\n      ;;\n    *) break ;;'
+breaks "a timeout is said to be a message that has not come" write-to-teams.sh "$tests/teams-message.bats" \
+  '28) reached=true ;;' '28) ;;'
+breaks "a message that cannot have come is said to have come perhaps" write-to-teams.sh "$tests/teams-message.bats" \
+  'reached=false' 'reached=true'
+breaks "a skipped run counts as red" write-to-teams.sh "$tests/teams-message.bats" \
+  'timed_out | startup_failure' 'timed_out | skipped | startup_failure'
+breaks "a red start by hand of a task branch gives no message" write-to-teams.sh "$tests/teams-message.bats" \
+  '"$main_branch" = false && "$red" = false' '"$main_branch" = false && ( "$red" = false || "$EVENT" != pull_request )'
+breaks "a red run looks like a green one" write-to-teams.sh "$tests/teams-message.bats" \
+  'then "Attention"' 'then "Good"'
+breaks "a redirect of GitHub counts as the list of the jobs" write-to-teams.sh "$tests/teams-message.bats" \
+  ' && [[ "$code" = 200 ]]' ''
+breaks "a list without the deployment is told as no deployment" write-to-teams.sh "$tests/teams-message.bats" \
+  '| .conclusion] end)' '| .conclusion] | if . == [] then ["skipped"] else . end end)'
+breaks "an empty list of the jobs is told as no deployment in every run" write-to-teams.sh "$tests/teams-message.bats" \
+  '.jobs == [] and $conclusion == "startup_failure"' '.jobs == []'
+breaks "the job of the deployment gets another name than in the message" checks.yml "$tests/teams-message.bats" \
+  'name: Deploy to Render' 'name: Deploy the server'
+breaks "a deployment that waits for an action is told as unknown" write-to-teams.sh "$tests/teams-message.bats" \
+  '.[0] // "unknown"' '(.[0] | select(. != "action_required")) // "unknown"'
+breaks "the message is sent as plain text" write-to-teams.sh "$tests/teams-message.bats" \
+  'Content-Type: application/json' 'Content-Type: text/plain'
+breaks "the first of two deployments is told" write-to-teams.sh "$tests/teams-message.bats" \
+  '| if length == 1 then' '| if length > 0 then'
+breaks "a deployment without an outcome is told as null" write-to-teams.sh "$tests/teams-message.bats" \
+  '.[0] // "unknown"' '.[0]'
+breaks "the message carries a second text" write-to-teams.sh "$tests/teams-message.bats" \
+  '--data-binary "@$work/message"' '--data-binary junk --data-binary "@$work/message"'
+breaks "the logs carry a second text" send-logs.sh "$tests/pipeline-logs.bats" \
+  '--data-binary "@$work/body"' '--data-binary junk --data-binary "@$work/body"'
 # The end of the list.
 
 wait
