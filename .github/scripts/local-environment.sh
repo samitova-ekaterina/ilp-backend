@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Starts the set of docker-compose.yml with an image that is already on the machine and with passwords made for this run, waits
+# Starts the database and the server of docker-compose.yml with an image that is already on the machine and with passwords made for this run, waits
 # until the server says that it, the database and the folder of the files work, asks it for the languages and removes the set.
 # Run from the root of the repository. Tested by the job Pipeline steps: .github/tests/local-environment.bats.
 set -eu
@@ -78,8 +78,8 @@ for name in ILP_DB_ADMIN_PASSWORD LIQUIBASE_COMMAND_PASSWORD ILP_APP_PASSWORD; d
 done
 
 trap finish EXIT
-# Without a download: an image that is missing on the machine must not be replaced by one from the registry.
-if ! set_of_services up --detach --pull never; then
+# No image is downloaded in place of a missing one; the site is left out, because it is built from another repository with a check of its own.
+if ! set_of_services up --detach --pull never database server; then
   echo "The database and the server did not start."
   exit 1
 fi

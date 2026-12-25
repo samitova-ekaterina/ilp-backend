@@ -16,7 +16,7 @@ setup() {
 teardown() { check_fake_commands; }
 
 TWO='[{"code":"en","name":"English"},{"code":"ru","name":"Russian"}]'
-UP='compose --file docker-compose.yml up --detach --pull never'
+UP='compose --file docker-compose.yml up --detach --pull never database server'
 DOWN='compose --file docker-compose.yml down --volumes'
 LOGS='compose --file docker-compose.yml ps --all
 compose --file docker-compose.yml logs --no-color'

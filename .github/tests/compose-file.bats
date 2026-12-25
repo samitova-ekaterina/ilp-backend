@@ -37,11 +37,12 @@ value() { compose "$sample" config --format json | jq -c "$1"; }
   assert_equal "$(value .services.server.environment.SPRING_PROFILES_ACTIVE)" '"local,json-logs"'
 }
 
-@test "only this computer reaches the server, at the port of the settings, and nothing outside the set reaches the database" {
+@test "only this computer reaches the server and the site, at the ports of the settings, and nothing outside the set reaches the database" {
   assert_equal "$(ILP_SERVER_PORT=9000 value '[.services.server.ports[] | [.host_ip, .published, .target]]')" '[["127.0.0.1","9000",8080]]'
   # The setting is for the computer: the server itself stays at 8080.
   assert_equal "$(ILP_SERVER_PORT=9000 value '[.services.server.environment | keys[] | select(test("PORT"))]')" '[]'
-  assert_equal "$(value '[.services[] | .ports[]? | [.host_ip, .published, .target]]')" '[["127.0.0.1","8080",8080]]'
+  assert_equal "$(ILP_SITE_PORT=9001 value '[.services.site.ports[] | [.host_ip, .published, .target]]')" '[["127.0.0.1","9001",80]]'
+  assert_equal "$(value '[.services[] | .ports[]? | [.host_ip, .published, .target]] | sort')" '[["127.0.0.1","8080",8080],["127.0.0.1","8081",80]]'
   assert_equal "$(value '.services.database.ports')" null
 }
 
@@ -49,7 +50,7 @@ value() { compose "$sample" config --format json | jq -c "$1"; }
   local folder
   folder=$(sed -n 's/^ENV ILP_STORAGE_FOLDER=//p' "$root/Dockerfile")
   assert_regex "$folder" '^/home/ilp/.'
-  assert_equal "$(value '[.services | to_entries[] | .key as $service | .value.volumes[] | select(.type == "volume") | [$service, .source, .target]] | sort')" \
+  assert_equal "$(value '[.services | to_entries[] | .key as $service | .value.volumes[]? | select(.type == "volume") | [$service, .source, .target]] | sort')" \
     "[[\"database\",\"database\",\"/var/lib/postgresql/data\"],[\"server\",\"files\",\"$folder\"]]"
 }
 
@@ -121,25 +122,47 @@ value() { compose "$sample" config --format json | jq -c "$1"; }
 }
 
 @test "nothing else is mounted, and each service has these fields and variables only: another folder would keep the data outside the volume" {
-  assert_equal "$(value '[.services | to_entries[] | .key as $service | .value.volumes[] | [$service, .type, (.source // "" | split("/")[-2:] | join("/")), .target, .read_only // false, .volume // {}]] | sort')" \
+  assert_equal "$(value '[.services | to_entries[] | .key as $service | .value.volumes[]? | [$service, .type, (.source // "" | split("/")[-2:] | join("/")), .target, .read_only // false, .volume // {}]] | sort')" \
     '[["database","bind","local/database-accounts.sql","/docker-entrypoint-initdb.d/database-accounts.sql",true,{}],["database","volume","database","/var/lib/postgresql/data",false,{}],["server","volume","files","/home/ilp/files",false,{}]]'
   assert_equal "$(value '.services.database | [to_entries[] | select(.value != null) | .key] | sort')" '["environment","healthcheck","image","networks","volumes"]'
   assert_equal "$(value '.services.server | [to_entries[] | select(.value != null) | .key] | sort')" '["depends_on","environment","image","networks","ports","volumes"]'
+  assert_equal "$(value '.services | keys')" '["database","server","site"]'
+  assert_equal "$(value '.services.site | [to_entries[] | select(.value != null) | .key] | sort')" '["build","depends_on","environment","networks","ports"]'
   assert_equal "$(value '.services.database.environment | keys')" '["ILP_APP_PASSWORD","LIQUIBASE_COMMAND_PASSWORD","POSTGRES_PASSWORD"]'
   assert_equal "$(value '.services.server.environment | keys')" '["ILP_APP_PASSWORD","ILP_DB_URL","LIQUIBASE_COMMAND_PASSWORD","SPRING_LIQUIBASE_CONTEXTS","SPRING_PROFILES_ACTIVE"]'
 }
 
 @test "the port, the image and the examples have a usual value when their setting is left out or empty" {
   local settings="$BATS_TEST_TMPDIR/settings" filter usual
-  filter='[.services.server | .ports[0].published, .image, .environment.SPRING_LIQUIBASE_CONTEXTS]'
-  usual='["8080","ghcr.io/samitova-ekaterina/ilp-backend:develop","!test"]'
+  filter='[(.services.server | .ports[0].published, .image, .environment.SPRING_LIQUIBASE_CONTEXTS), (.services.site | .ports[0].published, .build.context)]'
+  usual="[\"8080\",\"ghcr.io/samitova-ekaterina/ilp-backend:develop\",\"!test\",\"8081\",\"$(cd "$(dirname "$COMPOSE")/.." && pwd)/ilp-frontend\"]"
+  # The sample names the same values.
+  assert_equal "$(value "$filter")" "$usual"
   grep PASSWORD= "$sample" > "$settings"
   assert_equal "$(compose "$settings" config --format json | jq -c "$filter")" "$usual"
-  printf 'ILP_SERVER_PORT=\nILP_SERVER_IMAGE=\nILP_LIQUIBASE_CONTEXTS=\n' >> "$settings"
+  printf 'ILP_SERVER_PORT=\nILP_SERVER_IMAGE=\nILP_LIQUIBASE_CONTEXTS=\nILP_SITE_PORT=\nILP_FRONTEND_FOLDER=\n' >> "$settings"
   assert_equal "$(compose "$settings" config --format json | jq -c "$filter")" "$usual"
   grep PASSWORD= "$sample" > "$settings"
-  printf 'ILP_SERVER_PORT=9000\nILP_SERVER_IMAGE=a:1\nILP_LIQUIBASE_CONTEXTS=test\n' >> "$settings"
-  assert_equal "$(compose "$settings" config --format json | jq -c "$filter")" '["9000","a:1","test"]'
+  printf 'ILP_SERVER_PORT=9000\nILP_SERVER_IMAGE=a:1\nILP_LIQUIBASE_CONTEXTS=test\nILP_SITE_PORT=9001\nILP_FRONTEND_FOLDER=/a folder\n' >> "$settings"
+  assert_equal "$(compose "$settings" config --format json | jq -c "$filter")" '["9000","a:1","test","9001","/a folder"]'
+}
+
+@test "the site is built from the folder of the front end and sends the requests to the server of the set" {
+  local address
+  # No name of an image: the command pull would look for it in a registry and fail.
+  assert_equal "$(ILP_FRONTEND_FOLDER=/front value '.services.site | [.build, .image, .environment]')" \
+    '[{"context":"/front","dockerfile":"Dockerfile"},null,{"ILP_SERVER_ADDRESS":"http://server:8080"}]'
+  # README puts the front end into the folder of the sample and opens the site at the port of the sample.
+  assert_equal "$(grep -c -x " *git clone https://github.com/samitova-ekaterina/ilp-frontend.git $(sed -n 's/^ILP_FRONTEND_FOLDER=//p' "$sample")" "$root/README.md")" 1
+  address="http://localhost:$(sed -n 's/^ILP_SITE_PORT=//p' "$sample")"
+  grep -q -F -e "[\`$address\`]($address)" "$root/README.md" || fail "README does not open $address."
+  # The site starts after the server and does not wait for it to be healthy.
+  assert_equal "$(value .services.site.depends_on)" '{"server":{"condition":"service_started","required":true}}'
+}
+
+@test "the sample names every setting of the Compose file but the image of the server" {
+  assert_equal "$(compose "$sample" config --variables --format json | jq -r 'keys[] | select(. != "ILP_SERVER_IMAGE")' | sort)" \
+    "$(sed -n 's/^\([A-Z_]*\)=.*/\1/p' "$sample" | sort)"
 }
 
 @test "the server waits until the account of the application enters the database at its address" {

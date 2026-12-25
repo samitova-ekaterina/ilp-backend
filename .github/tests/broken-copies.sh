@@ -541,7 +541,7 @@ breaks "the set takes an image from the registry instead of the one of this run"
 breaks "the data of a developer is erased by the check" local-environment.sh "$tests/local-environment.bats" \
   'COMPOSE_PROJECT_NAME="ilp-check-$(openssl rand -hex 6)"' 'COMPOSE_PROJECT_NAME="${COMPOSE_PROJECT_NAME:-ilp-check}"'
 breaks "a set that did not start passes" local-environment.sh "$tests/local-environment.bats" \
-  'if ! set_of_services up --detach --pull never; then' 'if ! set_of_services up --detach --pull never && false; then'
+  'if ! set_of_services up --detach --pull never database server; then' 'if ! set_of_services up --detach --pull never database server && false; then'
 breaks "the readiness is asked instead of the general health" local-environment.sh "$tests/local-environment.bats" \
   'body=$(ask /actuator/health $((' 'body=$(ask /actuator/health/readiness $(('
 breaks "any status of the general health counts as UP" local-environment.sh "$tests/local-environment.bats" \
@@ -1003,6 +1003,28 @@ breaks "the message carries a second text" write-to-teams.sh "$tests/teams-messa
   '--data-binary "@$work/message"' '--data-binary junk --data-binary "@$work/message"'
 breaks "the logs carry a second text" send-logs.sh "$tests/pipeline-logs.bats" \
   '--data-binary "@$work/body"' '--data-binary junk --data-binary "@$work/body"'
+breaks "the site is open to the whole network" docker-compose.yml "$tests/compose-file.bats" \
+  '"127.0.0.1:${ILP_SITE_PORT:-8081}:80"' '"${ILP_SITE_PORT:-8081}:80"'
+breaks "the port of the site in the settings is not used" docker-compose.yml "$tests/compose-file.bats" \
+  '${ILP_SITE_PORT:-8081}' '8081'
+breaks "an empty port of the site is not replaced by the usual one" docker-compose.yml "$tests/compose-file.bats" \
+  '${ILP_SITE_PORT:-8081}' '${ILP_SITE_PORT-8081}'
+breaks "the folder of the front end in the settings is not used" docker-compose.yml "$tests/compose-file.bats" \
+  '${ILP_FRONTEND_FOLDER:-../ilp-frontend}' '../ilp-frontend'
+breaks "an empty folder of the front end is not replaced by the usual one" docker-compose.yml "$tests/compose-file.bats" \
+  '${ILP_FRONTEND_FOLDER:-../ilp-frontend}' '${ILP_FRONTEND_FOLDER-../ilp-frontend}'
+breaks "the site sends the requests to another place" docker-compose.yml "$tests/compose-file.bats" \
+  'http://server:8080' 'http://localhost:8080'
+breaks "the image of the site is looked for in a registry" docker-compose.yml "$tests/compose-file.bats" \
+  '    build: ${ILP_FRONTEND_FOLDER' '    image: ilp-frontend:local
+    build: ${ILP_FRONTEND_FOLDER'
+breaks "the site starts without the server" docker-compose.yml "$tests/compose-file.bats" \
+  '    depends_on:
+      # Not until the server is healthy: the site opens also without it.
+      - server
+' ''
+breaks "the check of the local environment starts the site too" local-environment.sh "$tests/local-environment.bats" \
+  '--pull never database server; then' '--pull never; then'
 # The end of the list.
 
 wait

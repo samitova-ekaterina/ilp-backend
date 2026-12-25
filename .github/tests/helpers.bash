@@ -118,6 +118,7 @@ refuses() { touch "$FAKE_DOCKER/refuses-$(tr '/:' '__' <<< "$1")"; }
 # forget_compose_settings: a variable of the computer is stronger than the file of the settings and names what Compose reads.
 forget_compose_settings() {
   unset ILP_DB_ADMIN_PASSWORD LIQUIBASE_COMMAND_PASSWORD ILP_APP_PASSWORD ILP_LIQUIBASE_CONTEXTS ILP_SERVER_PORT ILP_SERVER_IMAGE
+  unset ILP_SITE_PORT ILP_FRONTEND_FOLDER
   unset COMPOSE_PROJECT_NAME COMPOSE_FILE COMPOSE_PROFILES COMPOSE_ENV_FILES COMPOSE_DISABLE_ENV_FILE
 }
 
