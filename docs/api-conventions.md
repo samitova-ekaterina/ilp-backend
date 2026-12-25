@@ -31,8 +31,10 @@ These rules apply to every request the server accepts. They are checked in code 
 | 401 | The user is not signed in or the session has ended |
 | 403 | The role of the user has no right to do this, or a changing request came without the anti-forgery token |
 | 404 | There is no such address or item. Only a signed-in user gets this answer, see "Sign-in and access" |
+| 406 | The client does not take JSON: the header `Accept` names other types only. An address that changes something gives this answer before the change, also when JSON has the weight of zero there |
 | 409 | The request contradicts the current state |
-| 415 | The type of the sent data is not supported |
+| 413 | The sent file, or the form it is sent in, is larger than allowed |
+| 415 | The type of the sent data is not supported, or the sent file cannot be read as a PDF |
 | 429 | Too many attempts in a row; the `Retry-After` header holds the number of seconds to wait |
 | 500 | An unexpected error on the server |
 
@@ -40,7 +42,8 @@ An error is never returned with the code 200.
 
 ## Data
 
-- Requests and responses are JSON.
+- Requests and responses are JSON. The exception is a request with a file, such as `POST /api/v1/materials`: it is a form of the type `multipart/form-data`, and its answer is JSON.
+- JSON is always sent in UTF-8, as its standard asks. An encoding or another parameter named for JSON in the header `Accept` does not change the answer: the class `AnswerTypes` passes it over. Who refuses JSON in another encoding only, with the weight of zero, and takes JSON by another part of the header, such as `*/*`, gets it in UTF-8.
 - Field names are written in camel case: `createdAt`.
 - Dates and times are strings in the ISO 8601 format, in UTC: `2026-11-21T12:00:00Z`.
 - A long list is returned in pages: `?page=0&size=20&sort=createdAt,desc`. Reference lists, such as languages, are short and are returned as a whole.
@@ -57,6 +60,7 @@ An error is never returned with the code 200.
 - Every address requires sign-in, except the open ones. They are listed in one place, the class `OpenAddresses`: the health check, the build information, the description of the API with its page, the reference lists the registration form needs (languages, countries and the current policy version), the registration, `POST /api/v1/users`, the sign-in, `POST /api/v1/sessions`, the confirmation of an e-mail address by the value from a letter, `POST /api/v1/email-confirmations`, the request for a letter to change a forgotten password, `POST /api/v1/password-reset-letters`, and the new password by the value from that letter, `POST /api/v1/password-resets`. The metrics are open only on a developer's computer.
 - A visitor who is not signed in gets the answer 401 at every other address, also at one that does not exist: the answer does not tell which addresses exist.
 - Only a teacher may use the groups of a teacher: `/api/v1/groups` and the addresses under it. The exception is `/api/v1/groups/{id}/membership`, by which a learner leaves a group. The paths are listed in one place, the class `TeacherAddresses`. A signed-in user without the role of a teacher gets 403 there, with any method.
+- An upload of a material says whom it is for in the field `audience`: `students`, only for a user who teaches, or `self`, only for a user who learns. Without the field it is `self`. The upload gives no role: the user switches on "I teach" or "I learn" in the settings first. A role that does not fit is answered 403 before the file is looked at.
 - A teacher who asks for a group of another teacher gets 404, as for a group that does not exist. The attempt is written to the log, and the answer does not tell which groups exist.
 - The request for a letter to change a forgotten password is answered 204 for any address: the answer does not tell whether the address has an account. It is answered 204 also at the moment the application stops; the letter is then not written, the log says so, and the user asks again.
 - A sign-in is counted before its password is looked at, also one with a password longer than any accepted: such a password is answered as invalid input without the slow check, and during a pause a sign-in for the address is answered 429 whatever the length of its password.
@@ -69,7 +73,7 @@ An error is never returned with the code 200.
 |---|---|---|
 | 401 | `auth.unauthenticated` | The user is not signed in or the session has ended |
 | 401 | `auth.invalid-credentials` | A sign-in with a wrong e-mail address or a wrong password: one answer for both, so it does not tell whether the address has an account |
-| 403 | `auth.forbidden` | The role of the user does not allow the action. Also the answer to a user from the 14-17 age group who switches on "I teach" |
+| 403 | `auth.forbidden` | The role of the user does not allow the action. Also the answer to a user from the 14-17 age group who switches on "I teach", and to an upload for `students` by a user who does not teach or for `self` by one who does not learn |
 | 403 | `auth.csrf` | A changing request has no anti-forgery token, or the token is wrong |
 
 The generated description of the API shows these rules as well: the answers 401 and 403 at every address outside the open list and the token header at every changing request. They are added in the class `ApiDescriptionCustomizer`.
@@ -94,9 +98,9 @@ Every error has the same body, in the format of RFC 9457 (Problem Details for HT
 | `title`, `status`, `detail`, `instance` | The standard fields of RFC 9457. The field `type` is not sent: by the standard this means a general error without a description page of its own |
 | `code` | The permanent name of the error. The front end uses it to show a message in the language of the user; the server does not translate messages |
 | `requestId` | The number of the request, the same as in the `X-Request-Id` header. A user can quote it when reporting a problem |
-| `errors` | Only when the input is invalid: the list of form fields or request parameters to correct. Each item holds `field`, the name of the field or parameter, and `code`, the permanent name of the reason, such as `not-blank`, `email`, `min`, `type-mismatch` or `missing`. The entered value is never returned |
+| `errors` | Only when the input is invalid: the list of form fields or request parameters to correct. Each item holds `field`, the name of the field or parameter, and `code`, the permanent name of the reason, such as `not-blank`, `email`, `min`, `type-mismatch`, `missing`, `empty` (a file without content), `unknown` (a word that is not in its list) or `assert-true` (a confirmation that is not given). The entered value is never returned |
 
-A form is answered once: the faults of the form itself (a field that is not filled in, an address that does not look like an e-mail address) and the rules of the application it breaks come in one list. A field that is not filled in is named only as such. A body that cannot be read as the form at all, for example with letters where a number is expected, is answered without the list. A text with the zero character, which the database cannot store, is answered the same way.
+A form is answered once: the faults of the form itself (a field that is not filled in, an address that does not look like an e-mail address) and the rules of the application it breaks come in one list. A field that is not filled in is named only as such. A body that cannot be read as the form at all, for example with letters where a number is expected, is answered without the list. A text of JSON with the zero character, which the database cannot store, is answered the same way; in a form with a file it depends on the field: a level, a language or an `audience` with it is `unknown`, a confirmation with it is not given and is answered with `assert-true`, and out of the name of the file it is taken away. A form with a file that was cut off on its way is answered without the list too. A disk of the server that cannot take the file is a failure of the server, 500. When the field `file` comes as a text and not as a file, the list holds only `file` with `type-mismatch`: the other fields are not checked.
 
 One form is answered in steps on purpose: the new password by a value from a letter, `POST /api/v1/password-resets`. Its address is open to everyone, so the rules of the password, which may ask an outside service, are checked only when the value opens a link; until then the answer names the value alone.
 
@@ -111,7 +115,15 @@ A refusal by a rule of the application has a name of its own:
 | 409 | `invitation.revoked` | The code belongs to an invitation the teacher has revoked, also when its time has passed as well |
 | 409 | `invitation.expired` | The code belongs to an invitation whose time has passed. The teacher can give a new one |
 | 409 | `invitation.own-group` | The teacher of a group sends the code of its own invitation: a teacher cannot join the own group |
+| 413 | `material.file-too-large` | The file of an upload is larger than the limit. Also the answer to a form that is too large without its file, or has too many fields |
+| 415 | `material.unreadable-file` | The file of an upload is not a PDF, is damaged or is built to hold the server: a page asks for more work than any page of a book, or the check of the file takes longer than half a minute. A file is known by its content, not by its name or by the type the browser sends |
+| 400 | `material.password-protected` | The file of an upload opens only with a password or a certificate |
+| 400 | `material.extraction-not-allowed` | The owner of the file forbids taking its text |
+| 400 | `material.too-many-pages` | The file has more pages than the limit |
+| 400 | `material.no-text-layer` | No page of the file has text that can be read, as in a scan. A text on a layer that is turned off does not count. A file with text on some of its pages is accepted |
 | 429 | `auth.too-many-attempts` | Too many attempts in a row for one e-mail address: failed sign-ins, registrations with a taken address, requests for a letter, wrong current passwords in the settings or codes of invitations without joining. The `Retry-After` header holds the number of seconds until the next attempt is accepted |
+
+A file with several faults is answered with the first of them. The size is checked first, while the server takes the request: then the fields are not checked at all, and a form that is too large is refused even when one of them is wrong. After it the form is checked, and then the file, in this order: whether the file opens, the right to take its text, the number of pages, the text.
 
 A value that stands in no link is answered as invalid input: the field `value` with the reason `unknown`; a code that belongs to no invitation, the same way under the field `code`. A wrong current password in the settings is answered the same way, not as 401: the field `currentPassword` with the reason `incorrect`.
 
@@ -119,7 +131,7 @@ The names of errors are kept in one place, the enum `ErrorCode`. The response ne
 
 The generated description of the API shows both rules for every operation: the `X-Request-Id` header on every response and the error body as the `default` response, which stands for every status without a description of its own. They are added in one place, the class `ApiDescriptionCustomizer`, so a new address gets them without any extra code.
 
-Every address names its own refusals in the annotation `@Refuses`, such as `@Refuses({ErrorCode.NOT_FOUND})`. An address without them has `@Refuses({})`. `ApiDescriptionCustomizer` writes each of them under its status, with the name and the text from `ErrorCode`. The common 401 and 403 are not named there: the class adds them itself. A `429` answer also describes the `Retry-After` header. A test fails when an address has no `@Refuses` or names a common refusal in it.
+Every address names its own refusals in the annotation `@Refuses`, such as `@Refuses({ErrorCode.NOT_FOUND})`. An address without them has `@Refuses({})`. `ApiDescriptionCustomizer` writes each of them under its status, with the name and the text from `ErrorCode`. The common 401 and 403 are not named there: the class adds them itself, and it adds 406 to an address that names the type of its answer in `produces`. A `429` answer also describes the `Retry-After` header. A test fails when an address has no `@Refuses` or names a common refusal in it.
 
 ## Descriptions
 

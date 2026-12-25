@@ -142,4 +142,25 @@ class DisplayNameTest {
     private static String codeOf(int character) {
         return String.format("U+%04X", character);
     }
+
+    @Test
+    void aLongNameIsCutToAHundredCharactersAsAUserSeesThem() {
+        assertThat(DisplayName.shortened("a".repeat(100))).isEqualTo("a".repeat(100));
+        assertThat(DisplayName.shortened("a".repeat(101))).isEqualTo("a".repeat(100));
+        assertThat(DisplayName.shortened("\uD83D\uDE00".repeat(100))).isEqualTo("\uD83D\uDE00".repeat(100));
+        assertThat(DisplayName.shortened("\uD83D\uDE00".repeat(101))).isEqualTo("\uD83D\uDE00".repeat(100));
+    }
+
+    @Test
+    void theSpacesAtTheEdgesAreNotCountedWhenANameIsCut() {
+        assertThat(DisplayName.shortened("\u00A0 " + "a".repeat(100) + " \t")).isEqualTo("a".repeat(100));
+    }
+
+    @Test
+    void aSpaceLeftAtTheEndByTheCutIsTakenAwayByTheCheck() {
+        String cut = DisplayName.shortened("a".repeat(99) + " b");
+
+        assertThat(DisplayName.checked("name", cut, faults)).isEqualTo("a".repeat(99));
+        assertThat(faults).isEmpty();
+    }
 }

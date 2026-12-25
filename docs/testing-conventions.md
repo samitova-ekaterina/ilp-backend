@@ -22,9 +22,11 @@ The properties of the session cookie are checked by a test with a started server
 
 An integration test registers and signs in its users through the API with `TestUsers`, as the screen does. Each test class gives its own domain of e-mail addresses. After a test, `removeAll()` removes the users of that domain with everything of theirs, and all sessions.
 
+A test that needs a language besides the ones of the migrations, or a second language of materials, takes `AddedLanguages`. It adds a language, gives one its recognition words, and after the test removes only what it has added.
+
 A test that checks that a request waits for a row locked by another uses `TestLocks`. The first request stops in the middle of its operation and holds the rows it has locked. That another request waits is told by the database: `waitUntilWaiting` counts the locks asked for and not got in `pg_locks`. Such a test never waits a fixed time; `TestLocks.AT_MOST` only ends a test that has gone wrong.
 
-The event log is checked through the API, as the running server writes it. `EventsInTheLogIT`, `AccountChangesInTheLogIT` and `GroupEventsInTheLogIT` make the steps as the screen does and read the captured output. Together they check that no address, password, name, value from a letter or code reaches the log.
+The event log is checked through the API, as the running server writes it. `EventsInTheLogIT`, `AccountChangesInTheLogIT`, `GroupEventsInTheLogIT` and `MaterialEventsInTheLogIT` make the steps as the screen does and read the captured output. Together they check that no address, password, name, value from a letter or code reaches the log, nor the name or the text of an uploaded file.
 
 ## Front end
 
@@ -53,7 +55,9 @@ The prepared answers of these services are written in the test that uses them, n
 
 Fast tests of a service that needs tables use stand-ins held in memory instead of the database. `TestRegistration`, `TestSignIn`, `TestAttempts` and `TestGroups` assemble the real services on such stand-ins; `TestClock` is a clock that stands still until the test moves it; `CapturedLog` gives the lines a class writes to the log, as lines and not as the text of the console. `TestGroups` also gives a stand-in random source, so a test knows the codes of groups and invitations in advance.
 
-Mockito, which comes with the test starters of Spring Boot, is used in one place only: `SecurityConfigTest` gives the method of the configuration a stand-in `HttpSecurity`, a class of Spring Security that only a context of Spring assembles.
+`TestMaterials` assembles the upload of materials the same way, with a file storage in memory. `TestPdfs` builds the PDF files of the tests in code, so a test knows the place, the font and the colour of everything on a page. No PDF of a textbook is kept for these tests.
+
+Mockito, which comes with the test starters of Spring Boot, is used in two places only. `SecurityConfigTest` gives the method of the configuration a stand-in `HttpSecurity`, a class of Spring Security that only a context of Spring assembles. `MaterialUploadIT` makes the real store of materials refuse one row, which no request can bring about.
 
 ## Running
 
@@ -109,7 +113,9 @@ What a file storage must do is written once, in `FileStorageContract`: `DiskFile
 
 ## The rules of the architecture
 
-`ArchitectureTest` checks the layers, the borders of the modules, what controllers return, the rule of one place, the rule of the clock and the rules of the module `materials`. An account is changed only by `Accounts`, and a learning link or a membership only by `LearningLinks`. These classes lock a row before changing it; tests with the database check it is the right row. A rule that finds nothing may also be a rule that cannot find anything. So the rule of one place is also tried on an example that breaks it on purpose. The package `oneplaceexample` among the tests holds an example row and its one place. The one place changes the row once without the lock, and another class changes it past the one place, by a call and by a reference to the method. The test expects the rule to name these mistakes, but not the change under the lock or a reading.
+`ArchitectureTest` checks the layers, the borders of the modules, what controllers return, the type of an answer to a change, the rule of one place, the rule of the clock and the rules of the module `materials`. An account is changed only by `Accounts`, and a learning link or a membership only by `LearningLinks`. These classes lock a row before changing it; tests with the database check it is the right row. A rule that finds nothing may also be a rule that cannot find anything. So the rule of one place is also tried on an example that breaks it on purpose. The package `oneplaceexample` among the tests holds an example row and its one place. The one place changes the row without the lock in several ways, such as through a static method, through a method of the parent class or after a search that only has the name of the locking one. Another class changes the row past the one place, by a call and by a reference to the method. The test expects the rule to name these mistakes, but not the change under the lock, the making of a new row or a reading.
+
+An address that changes something and answers with a body names JSON, and nothing else, as the type of the answer in `produces`. Without it Spring learns that the client does not take the answer only after the change is saved: the client gets a refusal and may send the same again. The package `refusalsexample` holds the examples for this rule and for the rules of the refusals. The rule does not read `produces` of a class and does not see a method that writes the answer itself.
 
 The rules of the module `materials`:
 
@@ -118,7 +124,7 @@ The rules of the module `materials`:
 - no repository deletes, neither by the name of a method (`delete...`, `remove...`) nor by a query with `DELETE` or `TRUNCATE`;
 - a repository method shows what it does: it has the text of its query, or its name begins with `find`, `count`, `exists` or `save`. A query called by its name, a query inside another annotation and a call by `@Procedure` break the rule, because what they do is written elsewhere. A repository is known by its package, by its parent or by the annotation `@RepositoryDefinition`.
 
-The library that reads JSON Schema is called only by `BodyValidator`; this rule is for the whole application. The package `moduleexample` among the tests is a small module that breaks these rules, the layers and the borders on purpose, and the tests expect every mistake to be named. The table classes of `tableexample` do the same for an inherited setter and for a class in another package; they lie outside the packages of the application, or its tests would look for their table. The rules do not see a deletion made past the repositories, by `EntityManager` or `JdbcTemplate`, or by a procedure of the database that a query calls.
+The library that reads JSON Schema is called only by `BodyValidator`, and the library that reads PDF only by `PdfBoxReader`, `MeasuringParser` and the classes inside them; these rules are for the whole application. The package `moduleexample` among the tests is a small module that breaks these rules, the layers and the borders on purpose, and the tests expect every mistake to be named. The table classes of `tableexample` do the same for an inherited setter and for a class in another package; they lie outside the packages of the application, or its tests would look for their table. The rules do not see a deletion made past the repositories, by `EntityManager` or `JdbcTemplate`, or by a procedure of the database that a query calls.
 
 A link between table classes is read only when it is asked for and has no cascade. This rule is for the whole application too, but `TableLinksTest` checks it and not `ArchitectureTest`: a link has several annotations of JPA and Hibernate that change its reading, and some of them are stronger than the word `LAZY`. So the test asks Hibernate how it understood each link. It needs no database. The table class `LinkedTable` in `tableexample` has a wrong link of each kind, and two more table classes have a wrong link in the key.
 

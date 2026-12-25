@@ -1,0 +1,87 @@
+package io.github.samitovaekaterina.ilp.materials.web;
+
+import io.github.samitovaekaterina.ilp.common.error.ErrorCode;
+import io.github.samitovaekaterina.ilp.common.security.SignedInUser;
+import io.github.samitovaekaterina.ilp.common.web.Refuses;
+import io.github.samitovaekaterina.ilp.materials.service.MaterialUpload;
+import io.github.samitovaekaterina.ilp.materials.service.NewMaterial;
+import io.github.samitovaekaterina.ilp.materials.service.OwnMaterial;
+import io.github.samitovaekaterina.ilp.materials.service.UploadedFile;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.headers.Header;
+import io.swagger.v3.oas.annotations.media.Schema;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
+import io.swagger.v3.oas.annotations.tags.Tag;
+import java.net.URI;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.Authentication;
+import org.springframework.web.bind.annotation.ModelAttribute;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.ResponseStatus;
+import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.multipart.MultipartFile;
+
+/** The materials of the signed-in user. */
+@RestController
+@Tag(name = "Materials")
+@RequestMapping(MaterialController.ADDRESS)
+public class MaterialController {
+
+    static final String ADDRESS = "/api/v1/materials";
+
+    private final MaterialUpload materialUpload;
+
+    public MaterialController(MaterialUpload materialUpload) {
+        this.materialUpload = materialUpload;
+    }
+
+    // The type of the answer is named here, so a client that does not take it is refused before anything is saved.
+    // The annotation below tells the API description the code of the answer; the answer itself is built at the end.
+    @PostMapping(consumes = MediaType.MULTIPART_FORM_DATA_VALUE, produces = MediaType.APPLICATION_JSON_VALUE)
+    @ResponseStatus(HttpStatus.CREATED)
+    @ApiResponse(
+            responseCode = "201",
+            description = "The material is saved and waits for parsing.",
+            headers =
+                    @Header(
+                            name = HttpHeaders.LOCATION,
+                            description = "The address of the new material.",
+                            required = true,
+                            schema = @Schema(type = "string", format = "uri-reference")))
+    @Refuses({
+        ErrorCode.BAD_REQUEST,
+        ErrorCode.PASSWORD_PROTECTED,
+        ErrorCode.EXTRACTION_NOT_ALLOWED,
+        ErrorCode.TOO_MANY_PAGES,
+        ErrorCode.NO_TEXT_LAYER,
+        ErrorCode.FILE_TOO_LARGE,
+        ErrorCode.UNSUPPORTED_MEDIA_TYPE,
+        ErrorCode.UNREADABLE_FILE
+    })
+    @Operation(
+            summary = "Upload a material",
+            description = "Saves a PDF as a material of the signed-in user. Its name is the name of the file without "
+                    + "the path and the ending .pdf, cut to 100 characters. The answer comes before the material is "
+                    + "parsed. Only teachers may upload for students, only learners for themselves. The first own "
+                    + "material in a language opens an own course.")
+    public ResponseEntity<MaterialResponse> upload(
+            @ModelAttribute MaterialUploadRequest form, Authentication authentication) {
+        OwnMaterial material = materialUpload.upload(
+                SignedInUser.from(authentication),
+                new NewMaterial(
+                        uploaded(form.file()),
+                        form.level(),
+                        form.studyLanguage(),
+                        form.audience(),
+                        Boolean.parseBoolean(form.rightsConfirmed())));
+        return ResponseEntity.created(URI.create(ADDRESS + "/" + material.id())).body(MaterialResponse.from(material));
+    }
+
+    private static UploadedFile uploaded(MultipartFile file) {
+        return file == null ? null : new UploadedFile(file.getOriginalFilename(), file.getResource());
+    }
+}

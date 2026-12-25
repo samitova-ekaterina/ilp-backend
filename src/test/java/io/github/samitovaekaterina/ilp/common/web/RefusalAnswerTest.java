@@ -4,6 +4,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.request;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import io.github.samitovaekaterina.ilp.common.error.ErrorCode;
@@ -48,6 +49,12 @@ class RefusalAnswerTest {
                 .andExpect(header().string("Retry-After", "60"));
         mockMvc.perform(get("/probe/paused").param("milliseconds", "300"))
                 .andExpect(header().string("Retry-After", "1"));
+    }
+
+    @Test
+    void theReasonStaysInTheRequestForTheLogAfterTheAnswer() throws Exception {
+        mockMvc.perform(get("/probe/taken"))
+                .andExpect(request().attribute(GlobalExceptionHandler.REASON_ATTRIBUTE, ErrorCode.EMAIL_TAKEN));
     }
 
     @RestController

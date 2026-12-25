@@ -9,6 +9,11 @@ public class ExampleRows {
         return row;
     }
 
+    // Only the name is the same: this one searches by a text and locks nothing.
+    public ExampleRow lockById(String wanted) {
+        return findById(wanted.length());
+    }
+
     public ExampleRow findById(long id) {
         return row;
     }

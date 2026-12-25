@@ -3,6 +3,8 @@ package io.github.samitovaekaterina.ilp.common.error;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.http.HttpStatus;
 
 class ErrorCodeTest {
@@ -63,6 +65,26 @@ class ErrorCodeTest {
         assertThat(ErrorCode.INVITATION_REVOKED.getStatus()).isEqualTo(HttpStatus.CONFLICT);
         assertThat(ErrorCode.OWN_GROUP.getCode()).isEqualTo("invitation.own-group");
         assertThat(ErrorCode.OWN_GROUP.getStatus()).isEqualTo(HttpStatus.CONFLICT);
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+        "FILE_TOO_LARGE, 413, material.file-too-large",
+        "UNREADABLE_FILE, 415, material.unreadable-file",
+        "PASSWORD_PROTECTED, 400, material.password-protected",
+        "EXTRACTION_NOT_ALLOWED, 400, material.extraction-not-allowed",
+        "TOO_MANY_PAGES, 400, material.too-many-pages",
+        "NO_TEXT_LAYER, 400, material.no-text-layer"
+    })
+    void theRefusalsOfAnUploadedFileHaveTheirOwnNames(ErrorCode refusal, int status, String name) {
+        assertThat(refusal.getStatus().value()).isEqualTo(status);
+        assertThat(refusal.getCode()).isEqualTo(name);
+    }
+
+    @Test
+    void theGeneralNamesOfTheStatusesOfAnUploadStayTheSame() {
+        assertThat(ErrorCode.forStatus(HttpStatus.BAD_REQUEST)).isEqualTo(ErrorCode.BAD_REQUEST);
+        assertThat(ErrorCode.forStatus(HttpStatus.UNSUPPORTED_MEDIA_TYPE)).isEqualTo(ErrorCode.UNSUPPORTED_MEDIA_TYPE);
     }
 
     @Test

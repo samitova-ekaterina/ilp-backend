@@ -15,6 +15,7 @@ import jakarta.servlet.http.HttpServletRequest;
 import java.net.URI;
 import java.util.List;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -49,7 +50,7 @@ public class GroupController {
     }
 
     // The annotation tells the API description the code of the answer; the answer itself is built below.
-    @PostMapping
+    @PostMapping(produces = MediaType.APPLICATION_JSON_VALUE)
     @ResponseStatus(HttpStatus.CREATED)
     @ApiResponse(responseCode = "201", description = "The group is created with its invitation.")
     @Refuses({ErrorCode.BAD_REQUEST})
@@ -111,7 +112,7 @@ public class GroupController {
     }
 
     // As at the creation of a group: the annotation is for the API description.
-    @PostMapping("/{id}/invitations")
+    @PostMapping(path = "/{id}/invitations", produces = MediaType.APPLICATION_JSON_VALUE)
     @ResponseStatus(HttpStatus.CREATED)
     @ApiResponse(
             responseCode = "201",

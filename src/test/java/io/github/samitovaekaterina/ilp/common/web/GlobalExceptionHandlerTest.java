@@ -15,11 +15,25 @@ import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
+import java.io.EOFException;
+import java.io.FileNotFoundException;
+import java.io.IOException;
+import java.nio.file.FileSystemException;
+import java.nio.file.NoSuchFileException;
+import java.util.stream.Stream;
+import org.apache.catalina.connector.ClientAbortException;
+import org.apache.tomcat.util.http.fileupload.FileUploadException;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
+import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.authentication.InsufficientAuthenticationException;
 import org.springframework.security.web.csrf.MissingCsrfTokenException;
@@ -31,6 +45,9 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.context.request.ServletWebRequest;
+import org.springframework.web.multipart.MaxUploadSizeExceededException;
+import org.springframework.web.multipart.MultipartException;
 
 @ExtendWith(OutputCaptureExtension.class)
 class GlobalExceptionHandlerTest {
@@ -70,6 +87,64 @@ class GlobalExceptionHandlerTest {
         mockMvc.perform(get("/probe/items/not-a-number")).andExpect(status().isBadRequest());
 
         assertThat(output).doesNotContain("Server error");
+    }
+
+    @Test
+    void aFormWithAFileTheDiskDidNotTakeReturns500AndTheLogNamesNoFile(CapturedOutput output) throws Exception {
+        mockMvc.perform(get("/probe/upload-to-a-full-disk"))
+                .andExpect(status().isInternalServerError())
+                .andExpect(jsonPath("$.code").value("common.internal-error"));
+
+        assertThat(output)
+                .contains("Server error")
+                .contains("A form with a file could not be kept on the disk: java.nio.file.FileSystemException")
+                .doesNotContain("secret");
+    }
+
+    @ParameterizedTest
+    @MethodSource
+    void aFailureOfTheDiskIsToldFromAFaultOfTheRequest(Throwable cause, HttpStatus status) {
+        ResponseEntity<Object> answer = new GlobalExceptionHandler()
+                .handleUnreadableForm(
+                        new MultipartException("Failed to parse", cause),
+                        new ServletWebRequest(new MockHttpServletRequest()));
+
+        assertThat(answer.getStatusCode()).isEqualTo(status);
+    }
+
+    private static Stream<Arguments> aFailureOfTheDiskIsToldFromAFaultOfTheRequest() {
+        return Stream.of(
+                // The server wraps what the system has answered, and a full disk is told by a general kind.
+                Arguments.of(
+                        new FileUploadException("failed", new IOException("full")), HttpStatus.INTERNAL_SERVER_ERROR),
+                Arguments.of(new FileNotFoundException("no folder"), HttpStatus.INTERNAL_SERVER_ERROR),
+                Arguments.of(new NoSuchFileException("no folder"), HttpStatus.INTERNAL_SERVER_ERROR),
+                Arguments.of(new ClientAbortException(new IOException("reset")), HttpStatus.BAD_REQUEST),
+                Arguments.of(new FileUploadException("no boundary"), HttpStatus.BAD_REQUEST),
+                Arguments.of(new EOFException(), HttpStatus.BAD_REQUEST),
+                Arguments.of(null, HttpStatus.BAD_REQUEST));
+    }
+
+    @Test
+    void aFormWithAFileThatCannotBeReadReturns400AndTheLogNamesOnlyTheKindOfTheCause(CapturedOutput output)
+            throws Exception {
+        mockMvc.perform(get("/probe/broken-upload"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("common.bad-request"))
+                .andExpect(content().string(not(containsString("secret reason"))));
+
+        assertThat(output)
+                .contains("A form with a file could not be read: java.io.EOFException")
+                .doesNotContain("secret reason")
+                .doesNotContain("Server error");
+    }
+
+    @Test
+    void aFileOverTheLimitOfTheServerReturns413WithTheNameOfThatRefusal() throws Exception {
+        mockMvc.perform(get("/probe/too-large"))
+                .andExpect(status().isContentTooLarge())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(jsonPath("$.code").value("material.file-too-large"));
     }
 
     @Test
@@ -224,6 +299,21 @@ class GlobalExceptionHandlerTest {
         @GetMapping("/probe/failure")
         String failure() {
             throw new IllegalStateException("secret reason");
+        }
+
+        @GetMapping("/probe/upload-to-a-full-disk")
+        String uploadToAFullDisk() {
+            throw new MultipartException("Failed to parse", new FileSystemException("/secret/name.pdf"));
+        }
+
+        @GetMapping("/probe/broken-upload")
+        String brokenUpload() {
+            throw new MultipartException("Failed to parse", new EOFException("secret reason"));
+        }
+
+        @GetMapping("/probe/too-large")
+        String tooLarge() {
+            throw new MaxUploadSizeExceededException(1);
         }
 
         @PostMapping("/probe/forms")

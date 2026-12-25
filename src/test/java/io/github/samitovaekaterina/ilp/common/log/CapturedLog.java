@@ -2,8 +2,10 @@ package io.github.samitovaekaterina.ilp.common.log;
 
 import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.classic.spi.IThrowableProxy;
 import ch.qos.logback.core.read.ListAppender;
 import java.util.List;
+import java.util.Objects;
 import org.slf4j.LoggerFactory;
 
 /** What a class writes to the log while a test runs: the lines themselves, not the text of the console. */
@@ -44,6 +46,15 @@ public final class CapturedLog implements AutoCloseable {
         }
         return record.getKeyValuePairs().stream()
                 .map(pair -> pair.key + "=" + pair.value)
+                .toList();
+    }
+
+    /** The message of the cause of every line that has one. */
+    public List<String> causes() {
+        return records.list.stream()
+                .map(ILoggingEvent::getThrowableProxy)
+                .filter(Objects::nonNull)
+                .map(IThrowableProxy::getMessage)
                 .toList();
     }
 

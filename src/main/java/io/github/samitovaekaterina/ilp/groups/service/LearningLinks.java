@@ -7,11 +7,13 @@ import io.github.samitovaekaterina.ilp.common.error.InvalidInputException.Violat
 import io.github.samitovaekaterina.ilp.common.error.RefusalException;
 import io.github.samitovaekaterina.ilp.common.security.RequestSession;
 import io.github.samitovaekaterina.ilp.common.security.SignedInUser;
+import io.github.samitovaekaterina.ilp.groups.model.Course;
 import io.github.samitovaekaterina.ilp.groups.model.GroupMembership;
 import io.github.samitovaekaterina.ilp.groups.model.Invitation;
 import io.github.samitovaekaterina.ilp.groups.model.LearningLink;
 import io.github.samitovaekaterina.ilp.groups.model.LearningLinkBreak;
 import io.github.samitovaekaterina.ilp.groups.model.StudyGroup;
+import io.github.samitovaekaterina.ilp.groups.repository.CourseRepository;
 import io.github.samitovaekaterina.ilp.groups.repository.GroupMembershipRepository;
 import io.github.samitovaekaterina.ilp.groups.repository.InvitationRepository;
 import io.github.samitovaekaterina.ilp.groups.repository.LearningLinkBreakRepository;
@@ -29,15 +31,21 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.stream.Collectors;
+import org.hibernate.exception.ConstraintViolationException;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
-/** The one place that changes learning links and memberships; each method is one operation under the locks of rows. */
+/** The one place that changes learning links and memberships; each operation takes locks, or a unique index guards it. */
 @Service
 public class LearningLinks {
 
     static final String CODE = "code";
+
+    // The unique index that lets a learner have one open link with an own course in a language.
+    private static final String ONE_OPEN_OWN_COURSE = "uq_learning_link__open_self_directed";
 
     private final StudyGroupRepository groups;
 
@@ -48,6 +56,8 @@ public class LearningLinks {
     private final GroupMembershipRepository memberships;
 
     private final LearningLinkBreakRepository breaks;
+
+    private final CourseRepository courses;
 
     private final Accounts accounts;
 
@@ -65,6 +75,7 @@ public class LearningLinks {
             LearningLinkRepository links,
             GroupMembershipRepository memberships,
             LearningLinkBreakRepository breaks,
+            CourseRepository courses,
             Accounts accounts,
             Learning learning,
             LanguageService languageService,
@@ -75,6 +86,7 @@ public class LearningLinks {
         this.links = links;
         this.memberships = memberships;
         this.breaks = breaks;
+        this.courses = courses;
         this.accounts = accounts;
         this.learning = learning;
         this.languageService = languageService;
@@ -149,6 +161,27 @@ public class LearningLinks {
                 link.getPublicCode(),
                 created,
                 newLearner);
+    }
+
+    /**
+     * Gives the own course of the learner in a language. Creates the course and its learning link when there is no open
+     * one. Expects a transaction of the caller, and a user who learns. When another request opens the course at the same
+     * moment, the database refuses this one, see {@link #isOpenedByAnotherRequest}.
+     */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public OwnCourse ownCourse(Long learnerId, Long studyLanguageId, String courseName) {
+        return links.findIdOfTheOpenOwnCourse(learnerId, studyLanguageId)
+                .map(courseId -> new OwnCourse(courseId, false))
+                .orElseGet(() -> newOwnCourse(learnerId, studyLanguageId, courseName));
+    }
+
+    /**
+     * Tells whether the database refused an own course because another request has just opened it. The transaction is
+     * lost then, and a new one finds the course.
+     */
+    public static boolean isOpenedByAnotherRequest(DataIntegrityViolationException refusal) {
+        return refusal.getCause() instanceof ConstraintViolationException violation
+                && ONE_OPEN_OWN_COURSE.equals(violation.getConstraintName());
     }
 
     /**
@@ -240,6 +273,14 @@ public class LearningLinks {
         groupIds.forEach(id -> counts.put(id, 0L));
         memberships.countMembersOf(groupIds).forEach(count -> counts.put(count.studyGroupId(), count.members()));
         return counts;
+    }
+
+    private OwnCourse newOwnCourse(Long learnerId, Long studyLanguageId, String courseName) {
+        Instant now = clock.instant();
+        Course course = courses.save(new Course(courseName, learnerId, now));
+        String publicCode = randomCodes.free(randomCodes::publicCode, links::existsByPublicCode);
+        links.save(LearningLink.withOwnCourse(learnerId, course.getId(), studyLanguageId, publicCode, now));
+        return new OwnCourse(course.getId(), true);
     }
 
     // The group first, the link second, as in every operation that changes both; the moment after the locks.
