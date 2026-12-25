@@ -34,7 +34,7 @@ These rules apply to every request the server accepts. They are checked in code 
 | 406 | The client does not take JSON: the header `Accept` names other types only. An address that changes something gives this answer before the change, also when JSON has the weight of zero there |
 | 409 | The request contradicts the current state |
 | 413 | The sent file, or the form it is sent in, is larger than allowed |
-| 415 | The type of the sent data is not supported, or the sent file is not a whole PDF |
+| 415 | The type of the sent data is not supported, or the sent file cannot be read as a PDF |
 | 429 | Too many attempts in a row; the `Retry-After` header holds the number of seconds to wait |
 | 500 | An unexpected error on the server |
 
@@ -43,7 +43,7 @@ An error is never returned with the code 200.
 ## Data
 
 - Requests and responses are JSON. The exception is a request with a file, such as `POST /api/v1/materials`: it is a form of the type `multipart/form-data`, and its answer is JSON.
-- JSON is always sent in UTF-8, as its standard asks. An encoding or another parameter named for JSON in the header `Accept` changes nothing: the class `AnswerTypes` passes it over.
+- JSON is always sent in UTF-8, as its standard asks. An encoding or another parameter named for JSON in the header `Accept` does not change the answer: the class `AnswerTypes` passes it over. Who refuses JSON in another encoding only, with the weight of zero, and takes JSON by another part of the header, such as `*/*`, gets it in UTF-8.
 - Field names are written in camel case: `createdAt`.
 - Dates and times are strings in the ISO 8601 format, in UTC: `2026-11-21T12:00:00Z`.
 - A long list is returned in pages: `?page=0&size=20&sort=createdAt,desc`. Reference lists, such as languages, are short and are returned as a whole.
@@ -120,7 +120,7 @@ A refusal by a rule of the application has a name of its own:
 | 400 | `material.password-protected` | The file of an upload opens only with a password or a certificate |
 | 400 | `material.extraction-not-allowed` | The owner of the file forbids taking its text |
 | 400 | `material.too-many-pages` | The file has more pages than the limit |
-| 400 | `material.no-text-layer` | No page of the file has text, as in a scan. A file with text on some of its pages is accepted |
+| 400 | `material.no-text-layer` | No page of the file has text that can be read, as in a scan. A text on a layer that is turned off does not count. A file with text on some of its pages is accepted |
 | 429 | `auth.too-many-attempts` | Too many attempts in a row for one e-mail address: failed sign-ins, registrations with a taken address, requests for a letter, wrong current passwords in the settings or codes of invitations without joining. The `Retry-After` header holds the number of seconds until the next attempt is accepted |
 
 A file with several faults is answered with the first of them. The size is checked first, while the server takes the request: then the fields are not checked at all, and a form that is too large is refused even when one of them is wrong. After it the form is checked, and then the file, in this order: whether the file opens, the right to take its text, the number of pages, the text.

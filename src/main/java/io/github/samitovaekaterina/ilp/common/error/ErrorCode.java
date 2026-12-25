@@ -6,14 +6,16 @@ import org.springframework.http.HttpStatusCode;
 /** The errors and refusals of the API: status, permanent name for the front end and text for the user. */
 public enum ErrorCode {
     BAD_REQUEST(HttpStatus.BAD_REQUEST, "common.bad-request", "The request cannot be processed as it was sent."),
-    PASSWORD_PROTECTED(HttpStatus.BAD_REQUEST, "material.password-protected", "The file is protected by a password."),
+    PASSWORD_PROTECTED(
+            HttpStatus.BAD_REQUEST,
+            "material.password-protected",
+            "The file opens only with a password or a certificate."),
     EXTRACTION_NOT_ALLOWED(
             HttpStatus.BAD_REQUEST,
             "material.extraction-not-allowed",
             "The owner of the file does not allow taking its text."),
     TOO_MANY_PAGES(HttpStatus.BAD_REQUEST, "material.too-many-pages", "The file has more pages than allowed."),
-    NO_TEXT_LAYER(
-            HttpStatus.BAD_REQUEST, "material.no-text-layer", "The file has no text, only pictures or empty pages."),
+    NO_TEXT_LAYER(HttpStatus.BAD_REQUEST, "material.no-text-layer", "The file has no text that can be read."),
     UNAUTHENTICATED(HttpStatus.UNAUTHORIZED, "auth.unauthenticated", "Sign in to continue."),
     INVALID_CREDENTIALS(
             HttpStatus.UNAUTHORIZED, "auth.invalid-credentials", "The e-mail address or the password is wrong."),
@@ -45,7 +47,9 @@ public enum ErrorCode {
             "common.unsupported-media-type",
             "The type of the sent data is not supported."),
     UNREADABLE_FILE(
-            HttpStatus.UNSUPPORTED_MEDIA_TYPE, "material.unreadable-file", "The file is not a PDF or it is damaged."),
+            HttpStatus.UNSUPPORTED_MEDIA_TYPE,
+            "material.unreadable-file",
+            "The file is not a PDF, is damaged or is too complex to read."),
     TOO_MANY_ATTEMPTS(
             HttpStatus.TOO_MANY_REQUESTS, "auth.too-many-attempts", "Too many attempts. Try again after a pause."),
     INTERNAL_ERROR(

@@ -8,8 +8,9 @@ public interface PdfReader {
 
     /**
      * Counts the pages and looks for text up to the first page that has it. In a file with more than {@code mostPages}
-     * pages looks for no text. Refuses a file that is damaged, needs a password or forbids taking its text with a
-     * {@link PdfException}. Stops with {@link ReadingTimeExceededException} when {@code timeIsLeft} says so.
+     * pages looks for no text. Refuses a file that is damaged, is locked or forbids taking its text with a
+     * {@link PdfException}. Stops with {@link ReadingTimeExceededException} when {@code timeIsLeft} says so. Does not ask
+     * for the time after the last order.
      */
     PdfInspection inspect(Path file, int mostPages, BooleanSupplier timeIsLeft);
 

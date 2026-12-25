@@ -2391,7 +2391,7 @@
                 }
               }
             },
-            "description" : "common.bad-request: The request cannot be processed as it was sent. material.password-protected: The file is protected by a password. material.extraction-not-allowed: The owner of the file does not allow taking its text. material.too-many-pages: The file has more pages than allowed. material.no-text-layer: The file has no text, only pictures or empty pages.",
+            "description" : "common.bad-request: The request cannot be processed as it was sent. material.password-protected: The file opens only with a password or a certificate. material.extraction-not-allowed: The owner of the file does not allow taking its text. material.too-many-pages: The file has more pages than allowed. material.no-text-layer: The file has no text that can be read.",
             "headers" : {
               "X-Request-Id" : {
                 "description" : "The number the server gave to this request.",
@@ -2486,7 +2486,7 @@
                 }
               }
             },
-            "description" : "common.unsupported-media-type: The type of the sent data is not supported. material.unreadable-file: The file is not a PDF or it is damaged.",
+            "description" : "common.unsupported-media-type: The type of the sent data is not supported. material.unreadable-file: The file is not a PDF, is damaged or is too complex to read.",
             "headers" : {
               "X-Request-Id" : {
                 "description" : "The number the server gave to this request.",
