@@ -1078,7 +1078,15 @@ breaks "Filebeat has no limit of memory" docker-compose.yml "$tests/compose-file
   '    mem_limit: 256m
 ' ''
 breaks "Kibana is of another version" docker-compose.yml "$tests/compose-file.bats" \
-  'kibana/kibana:9.6.0' 'kibana/kibana:9.5.9'
+  $'kibana/kibana:9.6.0\n    profiles: [log-search]\n    depends_on:\n      elasticsearch:' $'kibana/kibana:9.5.9\n    profiles: [log-search]\n    depends_on:\n      elasticsearch:'
+breaks "the saved search is sent before Kibana answers" docker-compose.yml "$tests/compose-file.bats" \
+  $'      kibana:\n        condition: service_healthy' $'      kibana:\n        condition: service_started'
+breaks "a refusal of Kibana to take the saved search is not said" docker-compose.yml "$tests/compose-file.bats" \
+  '"--show-error", "--fail-with-body"]' '"--show-error"]'
+breaks "a start whose saved search was refused looks like a good one" docker-compose.yml "$tests/compose-file.bats" \
+  'condition: service_completed_successfully' 'condition: service_started'
+breaks "the saved search is put at another address than the documents name" docker-compose.yml "$tests/compose-file.bats" \
+  'discover_sessions/request-by-number' 'discover_sessions/request'
 breaks "Filebeat reads the logs of all containers" docker-compose.yml "$tests/compose-file.bats" \
   '- logs:/logs:ro' '- /var/lib/docker/containers:/logs:ro'
 breaks "the server writes its log where Filebeat does not look" docker-compose.yml "$tests/compose-file.bats" \

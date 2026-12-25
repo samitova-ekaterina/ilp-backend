@@ -99,6 +99,10 @@
         "elasticsearch": {
           "condition": "service_healthy",
           "required": true
+        },
+        "saved-search": {
+          "condition": "service_completed_successfully",
+          "required": true
         }
       },
       "entrypoint": null,
@@ -144,7 +148,21 @@
       "entrypoint": null,
       "environment": {
         "ELASTICSEARCH_HOSTS": "http://elasticsearch:9200",
+        "TELEMETRY_ALLOWCHANGINGOPTINSTATUS": "false",
         "TELEMETRY_OPTIN": "false"
+      },
+      "healthcheck": {
+        "interval": "5s",
+        "retries": 30,
+        "start_period": "2m0s",
+        "test": [
+          "CMD",
+          "curl",
+          "--silent",
+          "--fail",
+          "http://127.0.0.1:5601/api/status"
+        ],
+        "timeout": "5s"
       },
       "image": "docker.elastic.co/kibana/kibana:9.6.0",
       "mem_limit": "1610612736",
@@ -162,6 +180,48 @@
       ],
       "profiles": [
         "log-search"
+      ]
+    },
+    "saved-search": {
+      "command": [
+        "--request",
+        "PUT",
+        "--header",
+        "kbn-xsrf: true",
+        "--header",
+        "Content-Type: application/json",
+        "--data-binary",
+        "@/request-by-number.json",
+        "http://kibana:5601/api/discover_sessions/request-by-number"
+      ],
+      "depends_on": {
+        "kibana": {
+          "condition": "service_healthy",
+          "required": true
+        }
+      },
+      "entrypoint": [
+        "curl",
+        "--silent",
+        "--show-error",
+        "--fail-with-body"
+      ],
+      "image": "docker.elastic.co/kibana/kibana:9.6.0",
+      "mem_limit": "67108864",
+      "networks": {
+        "default": null
+      },
+      "profiles": [
+        "log-search"
+      ],
+      "volumes": [
+        {
+          "bind": {},
+          "read_only": true,
+          "source": "./local/request-by-number.json",
+          "target": "/request-by-number.json",
+          "type": "bind"
+        }
       ]
     },
     "server": {

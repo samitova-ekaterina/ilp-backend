@@ -85,15 +85,15 @@ $output"
 
 @test "the search in the log starts only when it is asked for, in one version, with a limit of memory" {
   assert_equal "$(value '.services | keys')" '["database","server","site"]'
-  assert_equal "$(searched '.services | keys')" '["database","elasticsearch","filebeat","kibana","server","site"]'
-  assert_equal "$(searched '[.services | .elasticsearch, .kibana, .filebeat | .image | split(":")[1]] | unique | length')" 1
-  assert_equal "$(searched '[.services | .elasticsearch, .kibana, .filebeat | .mem_limit]')" '["1610612736","1610612736","268435456"]'
+  assert_equal "$(searched '.services | keys')" '["database","elasticsearch","filebeat","kibana","saved-search","server","site"]'
+  assert_equal "$(searched '[.services | .elasticsearch, .kibana, .filebeat, .["saved-search"] | .image | split(":")[1]] | unique | length')" 1
+  assert_equal "$(searched '[.services | .elasticsearch, .kibana, .filebeat, .["saved-search"] | .mem_limit]')" '["1610612736","1610612736","268435456","67108864"]'
   # The heap takes half of the memory of Elasticsearch, as its documentation asks.
   assert_equal "$(searched .services.elasticsearch.environment.ES_JAVA_OPTS)" '"-Xms768m -Xmx768m"'
 }
 
 @test "without a sign-in only this computer reaches Kibana, and nothing outside the set reaches Elasticsearch" {
-  assert_equal "$(ILP_KIBANA_PORT=9002 searched '[.services | .elasticsearch, .kibana, .filebeat | .ports[]? | [.host_ip, .published, .target]]')" '[["127.0.0.1","9002",5601]]'
+  assert_equal "$(ILP_KIBANA_PORT=9002 searched '[.services | .elasticsearch, .kibana, .filebeat, .["saved-search"] | .ports[]? | [.host_ip, .published, .target]]')" '[["127.0.0.1","9002",5601]]'
 }
 
 @test "only the log of the server is read, from the file that the server writes, and it is read only" {
@@ -107,8 +107,23 @@ $output"
     '{"filebeat.inputs":[{"id":"ilp-server","parsers":[{"ndjson":{"add_error_key":true,"overwrite_keys":true,"target":""}}],"paths":["/logs/'"$(basename "$file")"'"],"type":"filestream"}],"output.elasticsearch":{"hosts":["http://elasticsearch:9200"]}}'
   assert_equal "$(value .services.server.environment.LOGGING_STRUCTURED_FORMAT_FILE)" '"ecs"'
   # The containers of the search see nothing else of the computer: neither Docker nor the files of the application.
-  assert_equal "$(searched '[.services | .elasticsearch, .kibana, .filebeat | .volumes[]? | [.type, (.source | split("/")[-2:] | join("/"))]] | sort')" \
-    '[["bind","local/filebeat.yml"],["volume","log-position"],["volume","log-search"],["volume","logs"]]'
+  assert_equal "$(searched '[.services | .elasticsearch, .kibana, .filebeat, .["saved-search"] | .volumes[]? | [.type, (.source | split("/")[-2:] | join("/"))]] | sort')" \
+    '[["bind","local/filebeat.yml"],["bind","local/request-by-number.json"],["volume","log-position"],["volume","log-search"],["volume","logs"]]'
+}
+
+@test "the stand opens with the saved search of the file, and it looks for the number of a request where the server writes it" {
+  local key address
+  key=$(sed -n 's/.*MDC_KEY = "\(.*\)";.*/\1/p' "$root/src/main/java/io/github/samitovaekaterina/ilp/common/web/RequestIdFilter.java")
+  # Every field but two texts: Kibana refuses a file with an unknown one, and nothing tells of it before the start of the stand.
+  assert_equal "$(jq -cS 'del(.description, .tabs[].label)' "$root/local/request-by-number.json")" "$(jq -cnS --arg key "$key" '{title: "A request by its number", tabs: [{
+    id: "request", data_source: {type: "data_view_spec", name: "The log of the server", index_pattern: "filebeat-*", time_field: "@timestamp"},
+    time_range: {from: "now-7d", to: "now"}, query: {language: "kql", expression: "\($key) : *"}, hide_chart: true,
+    column_order: ["log.level", $key, "message"], column_settings: {"log.level": {width: 90}, ($key): {width: 330}},
+    sort: [{name: "@timestamp", direction: "asc"}]}]}')"
+  # The documents open it at the address where the stand puts it, at the port of the sample.
+  address=$(searched '.services["saved-search"].command[-1]' | tr -d '"')
+  address="http://localhost:$(sed -n 's/^ILP_KIBANA_PORT=//p' "$sample")/app/discover#/view/${address#http://kibana:5601/api/discover_sessions/}"
+  assert_equal "$(grep -c -F "($address)" "$root/README.md" "$root/docs/pipeline.md" | cut -d : -f 2 | sort -u)" 1
 }
 
 @test "each set has volumes of its own, so removing one leaves the data of the others" {
@@ -174,7 +189,7 @@ $output"
     grep -q -F -e "$command" "$readme" || fail "README does not have the command: $command"
   done
   usual='["ilp",["database","server","site"],["ilp_database","ilp_files","ilp_logs"]]'
-  search='["ilp",["database","elasticsearch","filebeat","kibana","server","site"],["ilp_database","ilp_files","ilp_log-position","ilp_log-search","ilp_logs"]]'
+  search='["ilp",["database","elasticsearch","filebeat","kibana","saved-search","server","site"],["ilp_database","ilp_files","ilp_log-position","ilp_log-search","ilp_logs"]]'
   # chosen <profile>: the set, the services and the volumes of a command of README with this profile.
   # shellcheck disable=SC2086 # the words of the command
   chosen() { $start "$1" config --format json | jq -c '[.name, (.services | keys), ([.volumes[].name] | sort)]'; }

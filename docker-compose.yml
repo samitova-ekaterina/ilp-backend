@@ -82,10 +82,40 @@ services:
         condition: service_healthy
     environment:
       ELASTICSEARCH_HOSTS: http://elasticsearch:9200
+      # No statistics go to Elastic, and Kibana does not ask about them on every page.
       TELEMETRY_OPTIN: "false"
+      TELEMETRY_ALLOWCHANGINGOPTINSTATUS: "false"
     mem_limit: 1536m
     ports:
       - "127.0.0.1:${ILP_KIBANA_PORT:-5601}:5601"
+    healthcheck:
+      test: ["CMD", "curl", "--silent", "--fail", "http://127.0.0.1:5601/api/status"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 120s
+
+  # Puts the saved search from the file into Kibana at every start of the stand, and ends.
+  saved-search:
+    image: docker.elastic.co/kibana/kibana:9.6.0
+    profiles: [log-search]
+    depends_on:
+      kibana:
+        condition: service_healthy
+    entrypoint: ["curl", "--silent", "--show-error", "--fail-with-body"]
+    command:
+      - --request
+      - PUT
+      - --header
+      - "kbn-xsrf: true"
+      - --header
+      - "Content-Type: application/json"
+      - --data-binary
+      - "@/request-by-number.json"
+      - http://kibana:5601/api/discover_sessions/request-by-number
+    mem_limit: 64m
+    volumes:
+      - ./local/request-by-number.json:/request-by-number.json:ro
 
   filebeat:
     image: docker.elastic.co/beats/filebeat:9.6.0
@@ -93,6 +123,9 @@ services:
     depends_on:
       elasticsearch:
         condition: service_healthy
+      # The command `up -d` does not say that a one-time service has failed, unless another service waits for its success.
+      saved-search:
+        condition: service_completed_successfully
     # The file of the settings comes from the computer and does not belong to root there.
     command: ["-e", "--strict.perms=false"]
     mem_limit: 256m
