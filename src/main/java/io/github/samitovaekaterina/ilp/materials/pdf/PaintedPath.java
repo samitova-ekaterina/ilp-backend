@@ -120,8 +120,8 @@ final class PaintedPath {
 
     /**
      * Returns the corners of the filled rectangles of which some paint is seen. A rectangle that the filling leaves
-     * empty has none. The paint of a figure inside such a rectangle belongs to that figure alone. A rectangle may lie
-     * along the page or along its own drawing, which {@code place} turns.
+     * empty has none, unless another figure is painted inside it. A rectangle may lie along the page or along its own
+     * drawing, which {@code place} turns.
      */
     List<List<Point2D>> filledRectangles(int windingRule, Rectangle2D seen, AffineTransform place) {
         List<List<Point2D>> corners = figures.stream()
@@ -129,16 +129,16 @@ final class PaintedPath {
                         ? figure.cornersOfARectangle(near, place)
                         : List.<Point2D>of())
                 .toList();
-        List<List<Point2D>> filled = keysOfSeen(corners, windingRule, seen).stream()
+        List<List<Point2D>> filled = rectanglesSeen(corners, windingRule, seen).stream()
                 .map(corners::get)
                 .toList();
         told += filled.size();
         return filled;
     }
 
-    private List<Integer> keysOfSeen(List<List<Point2D>> corners, int windingRule, Rectangle2D seen) {
+    private List<Integer> rectanglesSeen(List<List<Point2D>> corners, int windingRule, Rectangle2D seen) {
         List<Integer> rectangles = IntStream.range(0, corners.size())
-                .filter(key -> !corners.get(key).isEmpty())
+                .filter(number -> !corners.get(number).isEmpty())
                 .boxed()
                 .toList();
         // Counted before they are gathered: a page of curves would fill the memory.
@@ -146,7 +146,8 @@ final class PaintedPath {
             return rectangles;
         }
         List<PaintSweep.Outline> outlines = IntStream.range(0, figures.size())
-                .mapToObj(key -> figures.get(key).outline(key, !corners.get(key).isEmpty()))
+                .mapToObj(number ->
+                        figures.get(number).outline(!corners.get(number).isEmpty()))
                 .toList();
         PaintSweep sweep = new PaintSweep(
                 outlines,
@@ -154,9 +155,9 @@ final class PaintedPath {
                 seen,
                 near,
                 workLeft);
-        List<Integer> keys = sweep.keysOfSeen().stream().sorted().toList();
+        List<Integer> numbers = sweep.numbersOfSeen();
         workLeft = sweep.workLeft();
-        return keys;
+        return numbers;
     }
 
     static Rectangle2D boundsOf(List<Point2D> points) {
@@ -206,7 +207,7 @@ final class PaintedPath {
             return points.size() + curves.size() * LINES_OF_A_CURVE;
         }
 
-        PaintSweep.Outline outline(int key, boolean isAsked) {
+        PaintSweep.Outline outline(boolean isAsked) {
             List<Point2D> all = new ArrayList<>();
             for (int number = 0; number < points.size(); number++) {
                 if (curves.containsKey(number)) {
@@ -215,7 +216,7 @@ final class PaintedPath {
                     all.add(points.get(number));
                 }
             }
-            return new PaintSweep.Outline(key, all, boundsOf(all), isAsked);
+            return new PaintSweep.Outline(all, isAsked);
         }
 
         private static void addLinesOf(CubicCurve2D curve, List<Point2D> points) {

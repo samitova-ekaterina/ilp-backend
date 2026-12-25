@@ -8,6 +8,7 @@ import java.awt.geom.Path2D;
 import java.awt.geom.Point2D;
 import java.awt.geom.Rectangle2D;
 import java.util.List;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -60,28 +61,6 @@ class PaintedPathTest {
 
         assertThat(path.filledRectangles(Path2D.WIND_NON_ZERO, EVERYTHING, new AffineTransform()))
                 .hasSize(2);
-    }
-
-    // The gap of the outer rectangle holds a painted one, which goes over the border of the gap by a rounding.
-    @ParameterizedTest
-    @CsvSource({
-        "49, 60, 30, 30, 2",
-        "60, 49, 30, 30, 2",
-        "121, 60, 30, 30, 2",
-        "60, 121, 30, 30, 2",
-        // By more than a rounding it is no part of the gap, and the gap has paint of its own.
-        "47, 60, 30, 30, 3",
-        "60, 47, 30, 30, 3",
-        "123, 60, 30, 30, 3",
-        "60, 123, 30, 30, 3"
-    })
-    void aRectangleInsideTheGapMayGoOverItsBorderByARounding(
-            double x, double y, double width, double height, int filled) {
-        rectangle(0, 0, 200, 200);
-        rectangle(50, 50, 100, 100);
-        rectangle(x, y, width, height);
-
-        assertThat(filled(EVERYTHING)).hasSize(filled);
     }
 
     @Test
@@ -138,7 +117,9 @@ class PaintedPathTest {
             rectangle(number % 100 * 10, number / 100 * 10, 5, 5);
         }
 
-        assertThat(filled(seen(-1000, -1000, 9000, 9000))).hasSize(5000);
+        assertThat(filled(seen(-1000, -1000, 9000, 9000))).hasSize(5002);
+        // Between the cells nothing is painted.
+        assertThat(filled(seen(506, 506, 3, 3))).isEmpty();
     }
 
     // Nothing is left of the first two; to see it, each figure would be compared with all the others.
@@ -152,6 +133,20 @@ class PaintedPathTest {
         turnedRectangle(-100, 50, angle);
 
         assertThat(filled(EVERYTHING)).hasSize(count + 2);
+    }
+
+    // The measure is one for all the paths of a page: a page has any number of them.
+    @Test
+    void theMeasureUsedUpByOnePathIsNotThereForTheNext() {
+        for (int number = 0; number < 20_000; number++) {
+            turnedRectangle(number * 4, 2, 30);
+        }
+        filled(EVERYTHING);
+        path.clear();
+        rectangle(0, 0, 100, 100);
+        rectangle(0, 0, 100, 100);
+
+        assertThat(filled(EVERYTHING)).hasSize(2);
     }
 
     @Test
@@ -191,39 +186,60 @@ class PaintedPathTest {
         assertThat(filled(EVERYTHING)).hasSize(1);
     }
 
-    // Nothing is left of the whole, and the paint of a figure inside belongs to it; one that reaches out is not inside.
+    // The gap is left empty by the filling, and the paint inside it belongs to the smallest rectangle only.
+    @Test
+    void aGapWithAPaintedFigureInsideItIsToldToo() {
+        rectangle(0, 0, 200, 200);
+        rectangle(50, 50, 100, 100);
+        rectangle(60, 60, 30, 30);
+
+        assertThat(filled(EVERYTHING)).hasSize(3);
+        assertThat(filled(seen(100, 100, 40, 40))).isEmpty();
+    }
+
+    // Nothing is left of the whole, and a round figure beside it reaches over its border or not.
     @ParameterizedTest
     @CsvSource({
-        "50, 50, 60, 50, 60, 70, 50, 70, 0",
-        "170, 50, 60, 50, 60, 70, 50, 70, 1",
-        // The points that bend the curve lie outside, and the curve does not.
-        "50, 50, 170, 50, 60, 70, 50, 70, 0",
-        "50, 50, 60, 50, 170, 70, 50, 70, 0",
-        "50, 50, 60, 170, 70, 60, 50, 60, 0",
-        "100, 50, 20, 50, 20, 70, 100, 70, 0",
-        // Here the bend itself is outside.
-        "150, 50, 200, 50, 200, 70, 150, 70, 1",
-        "10, 50, -60, 50, -60, 70, 10, 70, 1",
-        "50, 50, 60, 50, 60, 70, 50, 170, 1"
+        // The points that bend the curve lie inside, and the curve does not.
+        "150, 50, 150, 70, 0",
+        "142, 50, 142, 70, 1",
+        "50, 150, 70, 150, 0",
+        "50, 142, 70, 142, 1"
     })
-    void aRoundFigureReachesAsFarAsItsCurve(
-            double x, double y, double x1, double y1, double x2, double y2, double x3, double y3, int filled) {
+    void aRoundFigureReachesAsFarAsItsCurve(double x1, double y1, double x2, double y2, int filled) {
         rectangle(0, 0, 160, 160);
         lines(0, 0, 80, 0, 160, 0, 160, 160, 0, 160);
-        path.moveTo(x / 2, y / 2);
-        path.curveTo(x1 / 2, y1 / 2, x2 / 2, y2 / 2, x3 / 2, y3 / 2);
+        // Begins and ends at the point 200 across or up.
+        path.moveTo((x1 > 100 ? 200 : x1) / 2, (y1 > 100 ? 200 : y1) / 2);
+        path.curveTo(x1 / 2, y1 / 2, x2 / 2, y2 / 2, (x2 > 100 ? 200 : x2) / 2, (y2 > 100 ? 200 : y2) / 2);
 
         assertThat(filled(EVERYTHING)).hasSize(filled);
     }
 
     @ParameterizedTest
-    @CsvSource({"120, 0", "170, 1"})
+    @CsvSource({"120, 1", "170, 0"})
     void aFigureOfLinesReachesAsFarAsItsFirstPoint(double x, int filled) {
         rectangle(0, 0, 160, 160);
         lines(0, 0, 80, 0, 160, 0, 160, 160, 0, 160);
-        lines(x, 50, 50, 50, 50, 70);
+        lines(x, 50, 200, 50, 200, 70);
 
         assertThat(filled(EVERYTHING)).hasSize(filled);
+    }
+
+    // A corner is off its place by so much, whatever the unit of the turned drawing is.
+    @ParameterizedTest
+    @CsvSource({"10, 0.4, 1", "10, 0.6, 0", "0.1, 0.4, 1", "0.1, 0.6, 0"})
+    void theRoundingOfATurnedDrawingIsCountedOnThePage(double unit, double off, int filled) {
+        AffineTransform drawing = AffineTransform.getRotateInstance(Math.toRadians(45));
+        List<Point2D> corners = Stream.of(point(0, 0), point(200, 0), point(200, 80 + 2 * off), point(0, 80))
+                .map(corner -> drawing.transform(corner, null))
+                .toList();
+        path.moveTo(corners.getFirst().getX(), corners.getFirst().getY());
+        corners.stream().skip(1).forEach(corner -> path.lineTo(corner.getX(), corner.getY()));
+        drawing.scale(unit, unit);
+
+        assertThat(path.filledRectangles(Path2D.WIND_NON_ZERO, EVERYTHING, drawing))
+                .hasSize(filled);
     }
 
     // All the paint that is left lies in a small place at the middle of one side, too thin for the grid.

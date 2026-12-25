@@ -1,16 +1,12 @@
 package io.github.samitovaekaterina.ilp.materials.pdf;
 
 import java.awt.image.BufferedImage;
-import java.io.ByteArrayInputStream;
 import java.io.IOException;
-import java.io.InputStream;
 import java.io.OutputStream;
 import java.io.UncheckedIOException;
-import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.Arrays;
 import java.util.List;
 import java.util.function.Consumer;
 import org.apache.pdfbox.cos.COSArray;
@@ -27,7 +23,6 @@ import org.apache.pdfbox.pdmodel.encryption.AccessPermission;
 import org.apache.pdfbox.pdmodel.encryption.StandardProtectionPolicy;
 import org.apache.pdfbox.pdmodel.font.PDFont;
 import org.apache.pdfbox.pdmodel.font.PDFontDescriptor;
-import org.apache.pdfbox.pdmodel.font.PDType0Font;
 import org.apache.pdfbox.pdmodel.font.PDType1Font;
 import org.apache.pdfbox.pdmodel.font.PDType3Font;
 import org.apache.pdfbox.pdmodel.font.Standard14Fonts.FontName;
@@ -202,24 +197,6 @@ public final class TestPdfs {
         content.setTextMatrix(place);
         content.showText(text);
         content.endText();
-    }
-
-    /** A font that tells the widths of its letters, but the lines of none of them can be read. */
-    static PDFont fontWithBrokenLines(PDDocument document) throws IOException {
-        byte[] font;
-        try (InputStream whole =
-                PDFont.class.getResourceAsStream("/org/apache/pdfbox/resources/ttf/LiberationSans-Regular.ttf")) {
-            font = whole.readAllBytes();
-        }
-        ByteBuffer numbers = ByteBuffer.wrap(font);
-        // The list of the tables: a name of four letters, a sum, the place of the table and its length.
-        for (int entry = 12; entry < 12 + 16 * numbers.getShort(4); entry += 16) {
-            if ("glyf".equals(new String(font, entry, 4, StandardCharsets.US_ASCII))) {
-                int place = numbers.getInt(entry + 8);
-                Arrays.fill(font, place, place + numbers.getInt(entry + 12), (byte) 0xFF);
-            }
-        }
-        return PDType0Font.load(document, new ByteArrayInputStream(font), false);
     }
 
     /** The word "word" in a font with the name and the description. */

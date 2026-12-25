@@ -4,7 +4,6 @@ import java.text.Normalizer;
 import java.util.Arrays;
 import java.util.List;
 import java.util.function.ToIntFunction;
-import java.util.regex.MatchResult;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -99,10 +98,6 @@ final class PlacesOfCharacters {
             Arrays.fill(before, character.start() + 1, character.end() + 1, counted);
         }
         return before;
-    }
-
-    static List<String> charactersOf(String text) {
-        return ONE_CHARACTER.matcher(text).results().map(MatchResult::group).toList();
     }
 
     // One sign for "fi" and two signs, or a letter with its accent and the two apart, are the same letters.

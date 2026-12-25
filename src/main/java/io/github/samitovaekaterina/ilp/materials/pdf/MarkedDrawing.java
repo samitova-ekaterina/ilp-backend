@@ -2,19 +2,18 @@ package io.github.samitovaekaterina.ilp.materials.pdf;
 
 import java.awt.geom.Point2D;
 import java.awt.geom.Rectangle2D;
-import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.List;
+import java.util.Optional;
 
-/** The places of the figures that a part of a page paints by lines and pictures. */
+/** The place that a part of a page takes with its lines and pictures. */
 final class MarkedDrawing {
 
-    // More than a line of print has letters; what is painted after them is taken for one figure with the last.
-    private static final int MOST_FIGURES = 200;
+    // The last figure of the path and the figures before it, or null when there are none.
+    private Rectangle2D figure;
 
-    private final List<Rectangle2D> path = new ArrayList<>();
+    private Rectangle2D path;
 
-    private final List<Rectangle2D> painted = new ArrayList<>();
+    private Rectangle2D painted;
 
     private boolean isPartlyHidden;
 
@@ -22,91 +21,69 @@ final class MarkedDrawing {
     void beginAFigure(List<Point2D> points) {
         // An order without its numbers draws nothing.
         if (!points.isEmpty()) {
-            keep(path, PaintedPath.boundsOf(points));
+            endTheFigure();
+            figure = PaintedPath.boundsOf(points);
         }
     }
 
     /** Leads the last figure of the path on. */
     void addToThePath(List<Point2D> points) {
-        if (path.isEmpty()) {
-            beginAFigure(points);
-        } else if (!points.isEmpty()) {
-            joinToTheLast(path, PaintedPath.boundsOf(points));
+        if (!points.isEmpty()) {
+            figure = joined(figure, PaintedPath.boundsOf(points));
         }
+    }
+
+    // A place without a size is where the path has gone to and drawn nothing.
+    private void endTheFigure() {
+        if (figure != null && figure.getWidth() + figure.getHeight() > 0) {
+            path = joined(path, figure);
+        }
+        figure = null;
     }
 
     void paintThePath(boolean isSeen) {
-        // A place without a size is where the path has gone to and drawn nothing.
-        path.stream()
-                .filter(figure -> figure.getWidth() + figure.getHeight() > 0)
-                .forEach(figure -> paint(figure, isSeen));
-        path.clear();
-    }
-
-    private void paint(Rectangle2D figure, boolean isSeen) {
-        if (isSeen) {
-            keep(painted, figure);
-        } else {
-            isPartlyHidden = true;
+        endTheFigure();
+        if (path != null) {
+            paint(path, isSeen);
         }
-    }
-
-    /** Tells whether a figure was painted that is not seen. */
-    boolean isPartlyHidden() {
-        return isPartlyHidden;
+        path = null;
     }
 
     /** Forgets a path that is not painted, such as one that cuts off a part of the page. */
     void endThePath() {
-        path.clear();
+        figure = null;
+        path = null;
     }
 
     void addAPicture(List<Point2D> corners, boolean isSeen) {
         paint(PaintedPath.boundsOf(corners), isSeen);
     }
 
-    List<Rectangle2D> figures() {
-        return List.copyOf(painted);
-    }
-
-    /**
-     * Joins the figures that stand over each other, such as a dot and its letter. Puts them from left to right. A line
-     * that goes straight up or across is one unit thick.
-     */
-    static List<Rectangle2D> joined(List<Rectangle2D> figures) {
-        List<Rectangle2D> joined = new ArrayList<>();
-        figures.stream()
-                .sorted(Comparator.comparingDouble(Rectangle2D::getMinX))
-                .forEach(figure -> {
-                    if (!joined.isEmpty()
-                            && figure.getMinX() <= joined.getLast().getMaxX()) {
-                        joinToTheLast(joined, figure);
-                    } else {
-                        joined.add(figure);
-                    }
-                });
-        return joined.stream().map(MarkedDrawing::thick).toList();
-    }
-
-    /** Returns the place of all the figures, of which there is at least one. */
-    static Rectangle2D whole(List<Rectangle2D> figures) {
-        return figures.stream().reduce(Rectangle2D::createUnion).orElseThrow();
-    }
-
-    private static void keep(List<Rectangle2D> figures, Rectangle2D figure) {
-        if (figures.size() < MOST_FIGURES) {
-            figures.add(figure);
+    private void paint(Rectangle2D place, boolean isSeen) {
+        if (isSeen) {
+            painted = joined(painted, place);
         } else {
-            joinToTheLast(figures, figure);
+            isPartlyHidden = true;
         }
     }
 
-    private static void joinToTheLast(List<Rectangle2D> figures, Rectangle2D figure) {
-        figures.set(figures.size() - 1, figures.getLast().createUnion(figure));
+    /** Tells whether something was painted that is not seen. */
+    boolean isPartlyHidden() {
+        return isPartlyHidden;
     }
 
-    private static Rectangle2D thick(Rectangle2D place) {
-        return new Rectangle2D.Double(place.getX(), place.getY(), thick(place.getWidth()), thick(place.getHeight()));
+    /**
+     * Returns the frame around all that is painted and seen, or nothing. The thickness of the lines is not counted. A
+     * line that goes straight up or across is one unit thick.
+     */
+    Optional<Rectangle2D> place() {
+        return Optional.ofNullable(painted)
+                .map(place -> new Rectangle2D.Double(
+                        place.getX(), place.getY(), thick(place.getWidth()), thick(place.getHeight())));
+    }
+
+    private static Rectangle2D joined(Rectangle2D one, Rectangle2D other) {
+        return one == null ? other : one.createUnion(other);
     }
 
     private static double thick(double size) {

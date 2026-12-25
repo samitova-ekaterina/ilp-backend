@@ -13,7 +13,6 @@ import java.util.function.IntPredicate;
 /** Goes over a filled path by upright lines and finds the rectangles of which some paint is seen. */
 final class PaintSweep {
 
-    // The smallest first: a figure inside another one always stands before it.
     private final List<Outline> outlines;
 
     private final IntPredicate isPainted;
@@ -29,38 +28,32 @@ final class PaintSweep {
 
     private final BitSet around;
 
-    // The rectangles that are not told yet, and what was seen of them.
+    // The rectangles of which no paint is seen yet.
     private final BitSet asked = new BitSet();
-
-    private final BitSet painted = new BitSet();
-
-    private final BitSet withGaps = new BitSet();
 
     private long workLeft;
 
     PaintSweep(List<Outline> outlines, IntPredicate isPainted, Rectangle2D seen, double near, long workLeft) {
-        this.outlines = outlines.stream()
-                .sorted(Comparator.comparingDouble(Outline::size))
-                .toList();
+        this.outlines = outlines;
         this.isPainted = isPainted;
         this.seen = seen;
         this.near = near;
         this.workLeft = workLeft;
         this.turns = new int[outlines.size()];
         this.around = new BitSet(outlines.size());
-        for (int rank = 0; rank < this.outlines.size(); rank++) {
-            Outline outline = this.outlines.get(rank);
-            asked.set(rank, outline.isAsked());
-            addEdgesOf(outline, rank);
+        for (int figure = 0; figure < outlines.size(); figure++) {
+            Outline outline = outlines.get(figure);
+            asked.set(figure, outline.isAsked());
+            addEdgesOf(outline, figure);
         }
     }
 
-    private void addEdgesOf(Outline outline, int rank) {
+    private void addEdgesOf(Outline outline, int figure) {
         Point2D from = outline.corners().getLast();
         for (Point2D to : outline.corners()) {
             // An upright side is never crossed by an upright line.
             if (Double.compare(from.getX(), to.getX()) != 0) {
-                edges.add(new Edge(from.getX(), from.getY(), to.getX(), to.getY(), rank));
+                edges.add(new Edge(from.getX(), from.getY(), to.getX(), to.getY(), figure));
             }
             from = to;
         }
@@ -71,10 +64,10 @@ final class PaintSweep {
     }
 
     /**
-     * Returns the keys of the rectangles that are seen. When the work is used up, the rest of them are told without a
-     * look.
+     * Returns the numbers of the rectangles with some paint that is seen. When the work is used up, the rest of them are
+     * told without a look.
      */
-    List<Integer> keysOfSeen() {
+    List<Integer> numbersOfSeen() {
         BitSet told = (BitSet) asked.clone();
         NavigableSet<Double> lines = withCrossings(linesAcross());
         double before = lines.first();
@@ -88,16 +81,10 @@ final class PaintSweep {
             }
             before = line;
         }
-        // What is still asked for has no paint of its own; it is seen when the figures inside it cover it whole.
-        BitSet hidden = (BitSet) asked.clone();
         if (workLeft >= 0) {
-            painted.andNot(withGaps);
-            hidden.andNot(painted);
-        } else {
-            hidden.clear();
+            told.andNot(asked);
         }
-        told.andNot(hidden);
-        return told.stream().mapToObj(rank -> outlines.get(rank).key()).toList();
+        return told.stream().boxed().toList();
     }
 
     // Between two neighbouring corners the lines of the path keep their order. A leaning side also has a line where it
@@ -166,8 +153,8 @@ final class PaintSweep {
                 .toList();
         for (int number = 0; number < crossings.size(); number++) {
             Crossing low = crossings.get(number);
-            turns[low.rank()] = Integer.sum(turns[low.rank()], low.turn());
-            around.set(low.rank(), turns[low.rank()] != 0);
+            turns[low.figure()] = Integer.sum(turns[low.figure()], low.turn());
+            around.set(low.figure(), turns[low.figure()] != 0);
             if (number + 1 < crossings.size() && isAPlaceBetween(low, crossings.get(number + 1))) {
                 look();
             }
@@ -184,56 +171,9 @@ final class PaintSweep {
         if (isTooMuchWork(around.cardinality())) {
             return;
         }
-        int sum = around.stream().map(rank -> turns[rank]).sum();
-        if (!isPainted.test(sum)) {
-            around.stream().filter(asked::get).forEach(withGaps::set);
-            return;
+        if (isPainted.test(around.stream().map(figure -> turns[figure]).sum())) {
+            asked.andNot(around);
         }
-        for (int rank = around.nextSetBit(0); rank >= 0 && workLeft >= 0; rank = around.nextSetBit(rank + 1)) {
-            if (asked.get(rank)) {
-                List<Integer> inside = ranksInside(rank);
-                if (inside.isEmpty()) {
-                    asked.clear(rank);
-                } else {
-                    painted.set(rank);
-                    withGaps.set(rank, withGaps.get(rank) || isApartFrom(inside, sum));
-                }
-            }
-        }
-    }
-
-    // The figures around the place that lie inside the given one, the smallest first.
-    private List<Integer> ranksInside(int rank) {
-        List<Integer> inside = new ArrayList<>();
-        for (int inner = around.nextSetBit(0); inner < rank && workLeft >= 0; inner = around.nextSetBit(inner + 1)) {
-            if (isInside(inner, rank)) {
-                inside.add(inner);
-            }
-        }
-        return inside;
-    }
-
-    // Goes from the smallest figure outwards: where there is no paint on the way, the paint belongs to those before.
-    private boolean isApartFrom(List<Integer> inside, int sum) {
-        int left = sum;
-        for (int number = 0; number < inside.size(); number++) {
-            left -= turns[inside.get(number)];
-            if (!isPainted.test(left) && isAWayOut(inside, number + 1)) {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    // Figures that only cross each other are left together: none of them is outside the other.
-    private boolean isAWayOut(List<Integer> inside, int left) {
-        List<Integer> others = inside.subList(left, inside.size());
-        return inside.subList(0, left).stream()
-                .allMatch(inner -> others.stream().allMatch(outer -> isInside(inner, outer)));
-    }
-
-    private boolean isInside(int inner, int outer) {
-        return isTooMuchWork(1) || outlines.get(inner).isInside(outlines.get(outer), near);
     }
 
     // Counted before the work: it takes its time whatever it finds.
@@ -243,28 +183,10 @@ final class PaintSweep {
     }
 
     /** One figure of the path by its corners; {@code isAsked} names a rectangle that may be told. */
-    record Outline(int key, List<Point2D> corners, Rectangle2D place, boolean isAsked) {
-
-        double size() {
-            return place.getWidth() * place.getHeight();
-        }
-
-        // Two figures in one place are not inside each other.
-        boolean isInside(Outline other, double near) {
-            return other.holds(this, near) && !holds(other, near);
-        }
-
-        // Compared number by number: this is asked millions of times for figures in each other.
-        private boolean holds(Outline other, double near) {
-            return other.place.getMinX() >= place.getMinX() - near
-                    && other.place.getMinY() >= place.getMinY() - near
-                    && other.place.getMaxX() <= place.getMaxX() + near
-                    && other.place.getMaxY() <= place.getMaxY() + near;
-        }
-    }
+    record Outline(List<Point2D> corners, boolean isAsked) {}
 
     /** A side of a figure with the direction it is drawn in. */
-    private record Edge(double x1, double y1, double x2, double y2, int rank) {
+    private record Edge(double x1, double y1, double x2, double y2, int figure) {
 
         boolean isLeaning() {
             return Double.compare(y1, y2) != 0;
@@ -288,10 +210,10 @@ final class PaintSweep {
         }
 
         Crossing at(double x) {
-            return new Crossing(yAt(x), 1 / Math.hypot(1, slope()), (int) Math.signum(x2 - x1), rank);
+            return new Crossing(yAt(x), 1 / Math.hypot(1, slope()), (int) Math.signum(x2 - x1), figure);
         }
     }
 
     /** A place where a side is crossed: the more the side leans, the less its levelness is. */
-    private record Crossing(double y, double levelness, int turn, int rank) {}
+    private record Crossing(double y, double levelness, int turn, int figure) {}
 }

@@ -2,7 +2,6 @@ package io.github.samitovaekaterina.ilp.materials.pdf;
 
 import static io.github.samitovaekaterina.ilp.materials.pdf.TestPdfs.changedPdf;
 import static io.github.samitovaekaterina.ilp.materials.pdf.TestPdfs.font;
-import static io.github.samitovaekaterina.ilp.materials.pdf.TestPdfs.fontWithBrokenLines;
 import static io.github.samitovaekaterina.ilp.materials.pdf.TestPdfs.image;
 import static io.github.samitovaekaterina.ilp.materials.pdf.TestPdfs.link;
 import static io.github.samitovaekaterina.ilp.materials.pdf.TestPdfs.nothing;
@@ -35,7 +34,6 @@ import org.apache.pdfbox.pdmodel.graphics.color.PDPattern;
 import org.apache.pdfbox.pdmodel.graphics.form.PDFormXObject;
 import org.apache.pdfbox.pdmodel.graphics.form.PDTransparencyGroup;
 import org.apache.pdfbox.pdmodel.graphics.state.PDExtendedGraphicsState;
-import org.apache.pdfbox.pdmodel.graphics.state.RenderingMode;
 import org.apache.pdfbox.pdmodel.interactive.action.PDURIDictionary;
 import org.apache.pdfbox.pdmodel.interactive.annotation.PDAnnotationLink;
 import org.apache.pdfbox.util.Matrix;
@@ -349,7 +347,7 @@ class PdfBoxReaderDrawingsTest extends PdfReadingTestBase {
         "10 10 100 100 re 11 11 98 98 re B*, 10",
         // Two apart and one inside the empty part of another.
         "10 10 20 20 re 50 10 20 20 re f*, '10 50'",
-        "10 10 100 100 re 30 30 60 60 re 50 50 20 20 re f*, '10 50'",
+        "10 10 100 100 re 30 30 60 60 re 50 50 20 20 re f*, '10 30 50'",
         // What is cut out is drawn by lines, and a rectangle is cut out of what is drawn by curves.
         "10 10 100 100 re 30 30 m 50 30 l 50 50 l 30 50 l f*, 10",
         "10 10 m 10 200 200 200 200 10 c 90 30 20 20 re f*, ''",
@@ -456,18 +454,18 @@ class PdfBoxReaderDrawingsTest extends PdfReadingTestBase {
         assertThat(page.filledRectangles()).hasSize(told);
     }
 
-    // Three squares in each other: the paint of the smallest shows nothing of the others.
+    // Three squares in each other: each of them is told when any paint inside it is seen.
     @ParameterizedTest
     @CsvSource({
-        "30 30 20 20, 10 10 100 100 re 20 20 80 80 re 30 30 20 20 re f*, 20",
-        "30 30 21 21, 10 10 100 100 re 20 20 80 80 re 30 30 20 20 re f*, 20",
-        "30 30 20 20, 30 30 20 20 re 20 20 80 80 re 10 10 100 100 re f*, 20",
-        "30 30 20 20, 10 10 100 100 re 100 20 -80 80 re 30 30 20 20 re f, 20",
+        "30 30 20 20, 10 10 100 100 re 20 20 80 80 re 30 30 20 20 re f*, 100 80 20",
+        "51 30 20 20, 10 10 100 100 re 20 20 80 80 re 30 30 20 20 re f*, ''",
+        "30 30 20 20, 30 30 20 20 re 20 20 80 80 re 10 10 100 100 re f*, 20 80 100",
+        "30 30 20 20, 10 10 100 100 re 100 20 -80 80 re 30 30 20 20 re f, 100 80 20",
         "30 30 20 20, 10 10 100 100 re 20 20 80 80 re 30 30 20 20 re f, 100 80 20",
         "60 60 20 20, 10 10 100 100 re 20 20 80 80 re 30 30 20 20 re f*, ''",
-        "0 0 600 800, 10 10 100 100 re 20 20 80 80 re 30 30 20 20 re f*, 100 20"
+        "0 0 600 800, 10 10 100 100 re 20 20 80 80 re 30 30 20 20 re f*, 100 80 20"
     })
-    void thePaintBelongsToTheFiguresAboveTheLastGap(String seen, String drawing, String widths) {
+    void aRectangleIsToldWhenAnyPaintInsideItIsSeen(String seen, String drawing, String widths) {
         PdfPage page = onlyPageOf(orders("q " + seen + " re W n 1 1 0 rg " + drawing + " Q"));
 
         assertThat(page.filledRectangles().stream()
@@ -641,26 +639,21 @@ class PdfBoxReaderDrawingsTest extends PdfReadingTestBase {
         assertThat(page.images()).hasSize(seen);
     }
 
-    // The letter H is painted from 53 to 76 across and from 500 to 529 up; a dash is lower than its place on the line.
+    // What is painted through letters is their colour, also where it is seen.
     @ParameterizedTest
     @CsvSource({
         "7 Tr 50 500 Td (H) Tj, 200 200 30 30, 0",
-        "4 Tr 50 500 Td (H) Tj, 200 200 30 30, 0",
-        "5 Tr 50 500 Td (H) Tj, 200 200 30 30, 0",
-        "6 Tr 50 500 Td (H) Tj, 200 200 30 30, 0",
-        "3 Tr 50 500 Td (H) Tj, 200 200 30 30, 1",
-        "0 Tr 50 500 Td (H) Tj, 200 200 30 30, 1",
-        "7 Tr 50 500 Td (H) Tj, 50 500 30 30, 1",
-        "7 Tr 50 500 Td (-) Tj, 50 520 30 5, 0",
-        "7 Tr 50 500 Td (H H) Tj, 100 500 30 30, 1",
-        "7 Tr 50 500 Td (H H) Tj, 130 500 30 30, 0",
-        // What was printed before moves the letters that cut.
-        "50 500 Td (HHHH) Tj 7 Tr (H) Tj, 50 500 30 30, 0",
-        "50 500 Td (HHHH) Tj 7 Tr (H) Tj, 170 500 30 30, 1",
-        // The way of painting is changed back before the end of the text, as the standard allows.
-        "7 Tr 50 500 Td (H) Tj 0 Tr, 200 200 30 30, 0",
-        // A space alone leaves nothing to look through.
+        "4 Tr 50 500 Td (H) Tj, 50 500 30 30, 0",
+        "5 Tr 50 500 Td (H) Tj, 50 500 30 30, 0",
+        "6 Tr 50 500 Td (H) Tj, 50 500 30 30, 0",
+        "3 Tr 50 500 Td (H) Tj, 50 500 30 30, 1",
+        "0 Tr 50 500 Td (H) Tj, 50 500 30 30, 1",
+        // The way of painting is changed before the end of the text, as the standard allows.
+        "0 Tr 50 500 Td (H) Tj 7 Tr (H) Tj, 50 500 30 30, 0",
+        "7 Tr 50 500 Td (H) Tj 0 Tr (H) Tj, 50 500 30 30, 0",
+        // A space leaves nothing to look through, and without any sign nothing is cut off.
         "7 Tr 50 500 Td ( ) Tj, 50 500 30 30, 0",
+        "7 Tr 50 500 Td (H) Tj 200 0 Td ( ) Tj, 180 510 30 10, 0",
         "7 Tr 50 500 Td, 200 200 30 30, 1"
     })
     void lettersMayCutOffWhatIsDrawnAfterThem(String letters, String rectangle, int seen) {
@@ -692,40 +685,6 @@ class PdfBoxReaderDrawingsTest extends PdfReadingTestBase {
         assertDrawn("BT /F 40 Tf 7 Tr 50 500 Td (H) Tj BT ET 200 200 30 30 re f q 30 0 0 30 200 200 cm /Im Do Q", 1);
         assertDrawn(
                 "q BT /F 40 Tf 7 Tr 50 500 Td (H) Tj ET Q ET 200 200 30 30 re f q 30 0 0 30 200 200 cm /Im Do Q", 1);
-    }
-
-    // The same code paints a letter of one font and a sign of another one.
-    @Test
-    void eachFontHasItsOwnLines() {
-        PdfPage page = onlyPageOf((document, sheet, content) -> {
-            sheet.getResources().put(COSName.getPDFName("F"), font(FontName.HELVETICA));
-            sheet.getResources().put(COSName.getPDFName("Z"), font(FontName.ZAPF_DINGBATS));
-            orders("q BT /F 40 Tf 7 Tr 50 500 Td (.) Tj ET Q BT /Z 40 Tf 7 Tr 50 500 Td (.) Tj ET 60 515 10 10 re f")
-                    .on(document, sheet, content);
-        });
-
-        assertThat(page.filledRectangles()).hasSize(1);
-    }
-
-    // The letter is as wide as the font tells, 29 points, and goes from ten points under its line to forty over it.
-    @ParameterizedTest
-    @CsvSource({
-        "60 510 5 5, 1",
-        "50 491 5 5, 1",
-        "50 484 5 5, 0",
-        "77 535 5 4, 1",
-        "80 510 5 5, 0",
-        "50 541 5 5, 0",
-        "44 510 5 5, 0"
-    })
-    void aLetterWhoseLinesCannotBeReadCutsByItsWholePlace(String rectangle, int seen) {
-        PdfPage page = onlyPageOf((document, sheet, content) -> {
-            content.setRenderingMode(RenderingMode.NEITHER_CLIP);
-            write(content, fontWithBrokenLines(document), 40, Matrix.getTranslateInstance(50, 500), "H");
-            orders(rectangle + " re f").on(document, sheet, content);
-        });
-
-        assertThat(page.filledRectangles()).hasSize(seen);
     }
 
     // Such a font has no lines of letters to look through.
