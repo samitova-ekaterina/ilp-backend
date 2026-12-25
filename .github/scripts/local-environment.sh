@@ -12,11 +12,17 @@ export ILP_SERVER_PORT="${ILP_SERVER_PORT:-8080}"
 address="http://127.0.0.1:$ILP_SERVER_PORT"
 # On the computer of a developer there is no step output.
 GITHUB_OUTPUT="${GITHUB_OUTPUT:-/dev/null}"
+
+# stop <reason> [<what only the log says>]: every failure of the check goes through here, so the summary of the run names its reason and does
+# not guess it from the results that are missing.
+stop() {
+  echo "$1${2:-}"
+  echo "why=$1" >> "$GITHUB_OUTPUT"
+  exit 1
+}
+
 for tool in curl jq openssl; do
-  if ! command -v "$tool" > /dev/null; then
-    echo "The program $tool is needed for this check; nothing is started."
-    exit 1
-  fi
+  if ! command -v "$tool" > /dev/null; then stop "The program $tool is needed for this check; nothing is started."; fi
 done
 # A name for this run alone: the last step erases the data, and neither the data of a developer nor another run may lie under it.
 COMPOSE_PROJECT_NAME="ilp-check-$(openssl rand -hex 6)"
@@ -24,7 +30,7 @@ export COMPOSE_PROJECT_NAME
 # Always this Compose file: a variable of the computer could name another one, and the last step would erase its data. The file .env of a
 # developer is not read: the check tries the image and the examples that its caller sets.
 export COMPOSE_DISABLE_ENV_FILE=true
-unset COMPOSE_ENV_FILES
+unset COMPOSE_ENV_FILES COMPOSE_PROFILES
 set_of_services() { docker compose --file docker-compose.yml "$@"; }
 echo "The image of the server: ${ILP_SERVER_IMAGE:-the one that docker-compose.yml names}."
 
@@ -40,6 +46,8 @@ finish() {
     echo "removed=true" >> "$GITHUB_OUTPUT"
   else
     echo "The removal of the set $COMPOSE_PROJECT_NAME is not confirmed."
+    echo "removed=false" >> "$GITHUB_OUTPUT"
+    if [[ "$status" -eq 0 ]]; then echo "why=The removal of the set is not confirmed." >> "$GITHUB_OUTPUT"; fi
     status=1
   fi
   exit "$status"
@@ -79,43 +87,36 @@ done
 
 trap finish EXIT
 # No image is downloaded in place of a missing one; the site is left out, because it is built from another repository with a check of its own.
-if ! set_of_services up --detach --pull never database server; then
-  echo "The database and the server did not start."
-  exit 1
-fi
+if ! set_of_services up --detach --pull never database server; then stop "The database and the server did not start."; fi
 start=$(date +%s)
 deadline=$((start + wait_seconds))
 until healthy; do
   left=$((deadline - $(date +%s)))
   if ((left <= 0)); then
-    echo "The server did not become healthy within $wait_seconds seconds. Its answer now:"
+    echo "The last answer of the server:"
     ask /actuator/health "$ask_seconds" || true
-    exit 1
+    stop "The server did not become healthy within $wait_seconds seconds."
   fi
   sleep $((left < pause ? left : pause))
 done
 waited=$(($(date +%s) - start))
 # A question that curl started late can still end after the time: such an answer does not count.
-if ((waited > wait_seconds)); then
-  echo "The server was healthy only after $waited s, later than $wait_seconds seconds: the answer does not count."
-  exit 1
-fi
+if ((waited > wait_seconds)); then stop "The server was healthy only after $waited s, later than $wait_seconds seconds: the answer does not count."; fi
 echo "The server is healthy after $waited s."
 echo "waited=$waited" >> "$GITHUB_OUTPUT"
 
-# The search reads the log from this file; a server that cannot write there goes on without a word.
-if ! set_of_services exec -T server test -s /home/ilp/logs/server.log; then
-  echo "The server has written no log into /home/ilp/logs/server.log, so the search would find nothing."
-  exit 1
-fi
+# The search reads the log from this file; a server that cannot write there goes on without a word. The answer is a word and not a code: a
+# command that could not run at all has a code too. The path starts from the home folder of the server: Git Bash rewrites one that starts with /.
+log=$(set_of_services exec -T server sh -c 'if test -s logs/server.log; then echo written; else echo missing; fi') || log=""
+if [[ "$log" = missing ]]; then stop "The server has written no log into logs/server.log, so the search would find nothing."; fi
+if [[ "$log" != written ]]; then stop "Whether the server writes its log into logs/server.log could not be found out."; fi
 
 # The languages lie in the database: a right answer shows that the migrations ran and that the application reads what they wrote.
 # A migration that adds a language changes this list too.
-body=$(ask /api/v1/languages "$ask_seconds") || exit 1
+body=$(ask /api/v1/languages "$ask_seconds") || stop "The server gave no right answer to /api/v1/languages."
 expected='[{"code": "en", "name": "English"}, {"code": "ru", "name": "Russian"}]'
 if ! jq -e -s --argjson expected "$expected" 'length == 1 and .[0] == $expected' <<< "$body" > /dev/null; then
-  echo "The answer of /api/v1/languages is not the list of the languages that the migrations write: $body"
-  exit 1
+  stop "The answer of /api/v1/languages is not the list of the languages that the migrations write" ": $body"
 fi
 languages=$(jq length <<< "$body")
 echo "/api/v1/languages names $languages languages."

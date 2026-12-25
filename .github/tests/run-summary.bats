@@ -12,7 +12,7 @@ setup() {
   SUMMARY=(java -XX:TieredStopAtLevel=1 -cp "$BATS_FILE_TMPDIR" RunSummary)
   unset TESTS INTEGRATION_TESTS COVERAGE MUTATION TRIVY FAKE_COMMANDS FAKE_REGISTRY RUN_RULES BROKEN_COPIES FOUND WIREMOCK_JAR GITHUB_REF_TYPE
   unset READ README MARKDOWN_ONLY REASON BUILD_SECONDS START PUBLISH ADDRESS AGAIN ATTEMPT VERSION_NAME LOOKUP TAKE CHOOSE COMMIT DEPLOY REQUEST DEPLOY_ID HEALTH TAG DEVELOP
-  unset BUILD CHECK WAITED LANGUAGES REMOVED ANALYSIS NEW_ISSUES ISSUES CRITICAL VULNERABILITIES LIBRARIES LICENCES COPIES CAUGHT UNCHECKED PART
+  unset BUILD CHECK WAITED LANGUAGES REMOVED WHY ANALYSIS NEW_ISSUES ISSUES CRITICAL VULNERABILITIES LIBRARIES LICENCES COPIES CAUGHT UNCHECKED PART
   cd "$BATS_TEST_TMPDIR" || return 1
 }
 
@@ -55,16 +55,20 @@ row() { "${SUMMARY[@]}" "$1" 2> /dev/null | grep -F "| $2 |"; }
   assert_equal "$(row libraries "$name")" "| $name | no report |"
 }
 
-# local_rows: the results of the four rows of the local environment.
+# local_rows: the results of the rows of the local environment: four, and after a failure a fifth with its reason.
 local_rows() { "${SUMMARY[@]}" local-environment 2> /dev/null | tail -n +3 | sed 's/.* | \(.*\) |$/\1/'; }
 
-@test "the local environment: a right answer, a wrong one, a set that did not start, was not removed or not reached" {
+@test "the local environment: a right answer, a failure with the reason that the script names, a set that was not removed or not reached" {
   assert_equal "$(BUILD=success CHECK=success WAITED=27 LANGUAGES=2 REMOVED=true local_rows)" $'passed\nhealthy after 27 s\n2 languages\nremoved with its data'
-  assert_equal "$(BUILD=success CHECK=failure WAITED=27 REMOVED=true local_rows)" $'passed\nhealthy after 27 s\nnot the expected one: the log says why\nremoved with its data'
-  assert_equal "$(BUILD=success CHECK=failure REMOVED=true local_rows)" $'passed\nfailed\nnot asked\nremoved with its data'
-  assert_equal "$(BUILD=success CHECK=failure WAITED=27 LANGUAGES=2 REMOVED='' local_rows)" $'passed\nhealthy after 27 s\n2 languages\nnot confirmed: the log says why'
-  assert_equal "$(BUILD=failure CHECK=skipped local_rows)" $'failed\nnot run\nnot asked\nnot run'
-  assert_equal "$(BUILD=success CHECK=cancelled local_rows)" $'passed\ncancelled\nnot asked\ncancelled'
+  # The reason is the text of the script and nothing else, whatever results are there: no result stands for a reason.
+  assert_equal "$(BUILD=success CHECK=failure WAITED=27 REMOVED=true WHY='No log.' local_rows)" $'passed\nhealthy after 27 s\nno right answer\nremoved with its data\nNo log.'
+  assert_equal "$(BUILD=success CHECK=failure REMOVED=true WHY='No start.' local_rows)" $'passed\nfailed\nno right answer\nremoved with its data\nNo start.'
+  assert_equal "$(BUILD=success CHECK=failure WAITED=27 LANGUAGES=2 REMOVED=false WHY='Not removed.' local_rows)" $'passed\nhealthy after 27 s\n2 languages\nnot confirmed: the log says why\nNot removed.'
+  assert_equal "$(BUILD=success CHECK=failure WAITED=27 REMOVED=true local_rows)" $'passed\nhealthy after 27 s\nno right answer\nremoved with its data\nnot named: the log says what happened'
+  # Nothing was started, so there was nothing to remove.
+  assert_equal "$(BUILD=success CHECK=failure WHY='No program.' local_rows)" $'passed\nfailed\nno right answer\nnot reached\nNo program.'
+  assert_equal "$(BUILD=failure CHECK=skipped local_rows)" $'failed\nnot run\nnot run\nnot run'
+  assert_equal "$(BUILD=success CHECK=cancelled local_rows)" $'passed\ncancelled\ncancelled\ncancelled'
   assert_equal "$(BUILD=success CHECK=cancelled WAITED=27 local_rows)" $'passed\nhealthy after 27 s\ncancelled\ncancelled'
 }
 

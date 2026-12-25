@@ -53,13 +53,14 @@ case "$*" in
     ;;
   "compose --file docker-compose.yml up "* | "compose --file docker-compose.yml down "*)
     # What the set would get: a test compares the passwords without printing them.
-    env | grep -E '^(ILP_DB_ADMIN_PASSWORD|LIQUIBASE_COMMAND_PASSWORD|ILP_APP_PASSWORD|ILP_SERVER_IMAGE|ILP_SERVER_PORT|COMPOSE_PROJECT_NAME|COMPOSE_DISABLE_ENV_FILE|COMPOSE_ENV_FILES)=' | sort > "$dir/compose-$4.env"
+    env | grep -E '^(ILP_DB_ADMIN_PASSWORD|LIQUIBASE_COMMAND_PASSWORD|ILP_APP_PASSWORD|ILP_SERVER_IMAGE|ILP_SERVER_PORT|COMPOSE_PROJECT_NAME|COMPOSE_DISABLE_ENV_FILE|COMPOSE_ENV_FILES|COMPOSE_PROFILES)=' | sort > "$dir/compose-$4.env"
     exit "$(code_of "compose-$4")"
     ;;
   "compose --file docker-compose.yml ps "* | "compose --file docker-compose.yml logs "*)
     echo "The $4 of the services (fake)"
     ;;
-  "compose --file docker-compose.yml exec -T server test -s /home/ilp/logs/server.log")
+  "compose --file docker-compose.yml exec -T server sh -c "*)
+    if [[ -f "$dir/compose-exec.out" ]]; then cat "$dir/compose-exec.out"; else echo written; fi
     exit "$(code_of compose-exec)"
     ;;
   "tag "*)

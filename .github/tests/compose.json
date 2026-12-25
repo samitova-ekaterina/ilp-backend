@@ -6,6 +6,52 @@
     }
   },
   "services": {
+    "database": {
+      "command": null,
+      "entrypoint": null,
+      "environment": {
+        "ILP_APP_PASSWORD": "invented-app-password",
+        "LIQUIBASE_COMMAND_PASSWORD": "invented-owner-password",
+        "POSTGRES_PASSWORD": "invented-admin-password"
+      },
+      "healthcheck": {
+        "interval": "2s",
+        "retries": 30,
+        "start_period": "1m0s",
+        "test": [
+          "CMD",
+          "psql",
+          "-h",
+          "127.0.0.1",
+          "-U",
+          "ilp_app",
+          "-d",
+          "ilp",
+          "-c",
+          "SELECT 1"
+        ],
+        "timeout": "5s"
+      },
+      "image": "postgres:17.5",
+      "networks": {
+        "default": null
+      },
+      "volumes": [
+        {
+          "source": "database",
+          "target": "/var/lib/postgresql/data",
+          "type": "volume",
+          "volume": {}
+        },
+        {
+          "bind": {},
+          "read_only": true,
+          "source": "./local/database-accounts.sql",
+          "target": "/docker-entrypoint-initdb.d/database-accounts.sql",
+          "type": "bind"
+        }
+      ]
+    },
     "elasticsearch": {
       "command": null,
       "entrypoint": null,
@@ -116,6 +162,81 @@
       ],
       "profiles": [
         "log-search"
+      ]
+    },
+    "server": {
+      "command": null,
+      "depends_on": {
+        "database": {
+          "condition": "service_healthy",
+          "required": true
+        }
+      },
+      "entrypoint": null,
+      "environment": {
+        "ILP_APP_PASSWORD": "invented-app-password",
+        "ILP_DB_URL": "jdbc:postgresql://database:5432/ilp",
+        "LIQUIBASE_COMMAND_PASSWORD": "invented-owner-password",
+        "LOGGING_FILE_NAME": "/home/ilp/logs/server.log",
+        "LOGGING_STRUCTURED_FORMAT_FILE": "ecs",
+        "SPRING_LIQUIBASE_CONTEXTS": "!test",
+        "SPRING_PROFILES_ACTIVE": "local,json-logs"
+      },
+      "image": "ghcr.io/samitova-ekaterina/ilp-backend:develop",
+      "networks": {
+        "default": null
+      },
+      "ports": [
+        {
+          "host_ip": "127.0.0.1",
+          "mode": "ingress",
+          "protocol": "tcp",
+          "published": "8080",
+          "target": 8080
+        }
+      ],
+      "volumes": [
+        {
+          "source": "files",
+          "target": "/home/ilp/files",
+          "type": "volume",
+          "volume": {}
+        },
+        {
+          "source": "logs",
+          "target": "/home/ilp/logs",
+          "type": "volume",
+          "volume": {}
+        }
+      ]
+    },
+    "site": {
+      "build": {
+        "context": "../ilp-frontend",
+        "dockerfile": "Dockerfile"
+      },
+      "command": null,
+      "depends_on": {
+        "server": {
+          "condition": "service_started",
+          "required": true
+        }
+      },
+      "entrypoint": null,
+      "environment": {
+        "ILP_SERVER_ADDRESS": "http://server:8080"
+      },
+      "networks": {
+        "default": null
+      },
+      "ports": [
+        {
+          "host_ip": "127.0.0.1",
+          "mode": "ingress",
+          "protocol": "tcp",
+          "published": "8081",
+          "target": 80
+        }
       ]
     }
   },

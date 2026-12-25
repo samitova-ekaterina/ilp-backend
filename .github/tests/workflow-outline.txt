@@ -281,6 +281,7 @@ jobs:
           WAITED: ${{ steps.check.outputs.waited }}
           LANGUAGES: ${{ steps.check.outputs.languages }}
           REMOVED: ${{ steps.check.outputs.removed }}
+          WHY: ${{ steps.check.outputs.why }}
         run: java .github/scripts/RunSummary.java local-environment | tee -a "$GITHUB_STEP_SUMMARY"
   pipeline-steps:
     name: Pipeline steps
