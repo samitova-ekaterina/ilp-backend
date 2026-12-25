@@ -32,7 +32,21 @@ class PlacesOfCharactersTest {
         "ab, n, 1, 2, 0.5, 1"
     })
     void aPartOfATextStandsForItsSigns(String text, String signs, int start, int end, double from, double to) {
-        PlacesOfCharacters places = PlacesOfCharacters.of(text, List.of(signs.split("\\|", -1)));
+        PlacesOfCharacters places = PlacesOfCharacters.of(text, List.of(signs.split("\\|", -1)), false);
+
+        assertThat(places.start(start)).isEqualTo(from);
+        assertThat(places.end(end)).isEqualTo(to);
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+        "one two, n|n|n|n|n|n, 4, 7, 3, 6",
+        "'one  two ', n|n|n, 0, 3, 0, 1.5",
+        "one two, o|n|e|t|w|o, 4, 7, 3, 6"
+    })
+    void spacesPaintedApartTakeNoPlaceOfTheSigns(
+            String text, String signs, int start, int end, double from, double to) {
+        PlacesOfCharacters places = PlacesOfCharacters.of(text, List.of(signs.split("\\|", -1)), true);
 
         assertThat(places.start(start)).isEqualTo(from);
         assertThat(places.end(end)).isEqualTo(to);
@@ -40,7 +54,7 @@ class PlacesOfCharactersTest {
 
     @Test
     void aTextWithoutLettersStandsForAllItsSigns() {
-        PlacesOfCharacters places = PlacesOfCharacters.of("", List.of("", ""));
+        PlacesOfCharacters places = PlacesOfCharacters.of("", List.of("", ""), false);
 
         assertThat(places.start(0)).isZero();
         assertThat(places.end(0)).isEqualTo(2);

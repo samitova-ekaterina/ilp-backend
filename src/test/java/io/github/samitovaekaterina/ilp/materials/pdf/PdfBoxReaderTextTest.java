@@ -308,6 +308,59 @@ class PdfBoxReaderTextTest extends PdfReadingTestBase {
         assertPlace(words.get(1).place(), 76.688f, 88, 20.016f, 12);
     }
 
+    // Only the first sign brings the given text, and the sign after the last one stands beside it.
+    @ParameterizedTest
+    @CsvSource({
+        "ab cd, '(nn nn) Tj EMC (, next) Tj', 'ab cd, next'",
+        "ab cd, (ab cd) Tj EMC (ing) Tj, ab cding",
+        "ab cd, (nn nn) Tj EMC ( ing) Tj, ab cd ing",
+        "'ab cd ', (nn nn) Tj EMC (ing) Tj, ab cd ing"
+    })
+    void whatStandsRightAfterAGivenTextGoesOnWithItsLastWord(String given, String signs, String told) {
+        List<PdfWord> words = wordsOf(
+                inHelvetica("BT /F 12 Tf 50 500 Td /Span << /ActualText (" + given + ") >> BDC " + signs + " ET"));
+
+        assertThat(words).extracting(PdfWord::text).containsExactly(told.split(" "));
+    }
+
+    // The signs of the given text are painted from the last to the first, or an accent before its letter.
+    @ParameterizedTest
+    @CsvSource({
+        "word, 84 (c) 77 (b) 70 (a), aa word bb",
+        "word, 70 (a) 77 (b) 84 (c), aa word bb",
+        "\u00E9, 71 (') 70 (e), aa \u00E9 bb",
+        "wo rd, 84 (c) 77 (b) 70 (a), aa wo rd bb"
+    })
+    void aGivenTextStandsApartFromItsNeighboursWhateverTheOrderOfItsSigns(String given, String signs, String told) {
+        String painted = signs.replaceAll("(\\d+) (\\(.\\))", "BT /F 12 Tf $1 500 Td $2 Tj ET");
+        List<PdfWord> words = wordsOf((document, sheet, content) -> {
+            sheet.getResources().put(COSName.getPDFName("F"), font(FontName.HELVETICA));
+            orders("BT /F 12 Tf 50 500 Td (aa) Tj ET").on(document, sheet, content);
+            content.beginMarkedContent(COSName.getPDFName("Span"), actualText(given));
+            orders(painted).on(document, sheet, content);
+            content.endMarkedContent();
+            orders("BT /F 12 Tf 110 500 Td (bb) Tj ET").on(document, sheet, content);
+        });
+
+        assertThat(words).extracting(PdfWord::text).containsExactly(told.split(" "));
+    }
+
+    @Test
+    void aTextGivenInsteadOfSpacesStandsInTheirPlace() {
+        PdfWord word = onlyWordOf(inHelvetica("BT /F 12 Tf 50 500 Td /Span << /ActualText (I) >> BDC (   ) Tj EMC ET"));
+
+        assertPlace(word.place(), 50, 88, 10.008f, 12);
+    }
+
+    // The space between the painted words stands for the one between the given words.
+    @Test
+    void anotherTextWithTheSameSpacesHasTheSamePlaces() {
+        List<PdfWord> words = wordsOf(actualTextOver("one two", "nnn nnn"));
+
+        assertPlace(words.get(0).place(), 50, 88, 20.016f, 12);
+        assertPlace(words.get(1).place(), 73.352f, 88, 20.016f, 12);
+    }
+
     // The mark of a language inside the replaced word, around the whole of it, one sign, its end or nothing.
     @ParameterizedTest
     @ValueSource(
@@ -379,6 +432,8 @@ class PdfBoxReaderTextTest extends PdfReadingTestBase {
         "50 500 m 62 500 l S, 50, 99, 12, 1",
         "50 500 l 50 512 l S, 50, 88, 1, 12",
         "50 500 m 50 512 l 200 500 m S, 50, 88, 1, 12",
+        "50 500 2 12 re 60 500 2 20 re f, 50, 80, 12, 20",
+        "50 500 2 12 re 60 500 2 20 re n 70 500 2 12 re f, 70, 88, 2, 12",
         "50 500 2 12 re W n 50 500 1 6 re f, 50, 94, 1, 6",
         "50 500 m 60 500 l 60 520 l h S, 50, 80, 10, 20",
         "50 500 m 60 500 l 60 520 7 l h S, 50, 80, 10, 20",
@@ -669,17 +724,24 @@ class PdfBoxReaderTextTest extends PdfReadingTestBase {
                 "LETTERG BT /N 18 Tf 10 500 Td (   ) Tj ET LETTERO"
             })
     void spacesChangeNeitherThePlaceNorTheFontOfAWord(String signs) {
+        // The same letters, and another text of the same length.
+        for (String given : List.of("go", "GO")) {
+            assertTheWordIsWhereItsLettersAre(signs, given);
+        }
+    }
+
+    private void assertTheWordIsWhereItsLettersAre(String signs, String given) {
         String orders = signs.replace("SPACES", "BT /N 12 Tf 200 500 Td (   ) Tj ET")
                 .replace("LETTERG", "BT /B 12 Tf 50 500 Td (g) Tj ET")
                 .replace("LETTERO", "BT /B 12 Tf 57 500 Td (o) Tj ET");
         List<PdfWord> words = wordsOf((document, sheet, content) -> {
             sheet.getResources().put(COSName.getPDFName("N"), font(FontName.HELVETICA));
             sheet.getResources().put(COSName.getPDFName("B"), font(FontName.HELVETICA_BOLD));
-            orders("/Span << /ActualText (go) >> BDC " + orders + " EMC BT /N 12 Tf 100 500 Td (on) Tj ET")
+            orders("/Span << /ActualText (" + given + ") >> BDC " + orders + " EMC BT /N 12 Tf 100 500 Td (on) Tj ET")
                     .on(document, sheet, content);
         });
 
-        assertThat(words).extracting(PdfWord::text).containsExactly("go", "on");
+        assertThat(words).extracting(PdfWord::text).containsExactly(given, "on");
         assertPlace(words.getFirst().place(), 50, 88, 14.332f, 12);
         assertThat(words.getFirst().font()).isEqualTo(new PdfFont(true, false, 12));
     }

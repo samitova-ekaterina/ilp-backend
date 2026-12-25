@@ -606,7 +606,7 @@ public class PdfBoxReader implements PdfReader {
         @Override
         protected void processOperator(Operator order, List<COSBase> operands) throws IOException {
             work.order();
-            if (replaced != null && hiddenDepth == 0) {
+            if (replaced != null) {
                 draw(order.getName(), operands);
             }
             int before = depth;
@@ -619,42 +619,36 @@ public class PdfBoxReader implements PdfReader {
 
         @Override
         public void showForm(PDFormXObject form) throws IOException {
-            if (isShown(form)) {
-                inside(form.getCOSObject(), () -> super.showForm(form));
-            }
+            onItsLayer(form.getCOSObject(), () -> super.showForm(form));
         }
 
         @Override
         public void showTransparencyGroup(PDTransparencyGroup group) throws IOException {
-            if (isShown(group)) {
-                inside(group.getCOSObject(), () -> super.showTransparencyGroup(group));
+            onItsLayer(group.getCOSObject(), () -> super.showTransparencyGroup(group));
+        }
+
+        // A part with a layer of its own is like a part marked with that layer. Under a given text a hidden one is gone
+        // through too, to look for a hidden sign.
+        private void onItsLayer(COSStream part, Drawing drawing) throws IOException {
+            boolean isSeen = layers.show(part.getCOSDictionary(COSName.OC), work);
+            boolean isAskedFor = replaced != null && !replaced.isPartlyHidden();
+            if (MeasuringParser.isPackedAsOrders(part) && (isSeen || isAskedFor)) {
+                beginAPart(isSeen, COSName.P, new COSDictionary());
+                inside(part, drawing);
+                endMarkedContentSequence();
             }
         }
 
-        private boolean isShown(PDFormXObject form) {
-            return isShown(form.getCOSObject()) && MeasuringParser.isPackedAsOrders(form.getCOSObject());
-        }
-
-        private boolean isShown(COSDictionary part) {
-            boolean isShown = layers.show(part.getCOSDictionary(COSName.OC), work);
-            hideAPartOfTheText(!isShown);
-            return isShown;
-        }
-
-        // The text the file gives would tell what is not seen, so only the signs that are seen tell themselves.
-        private void hideAPartOfTheText(boolean isHidden) {
-            if (replaced != null && isHidden) {
-                replaced.isPartlyHidden = true;
-            }
+        @Override
+        public void beginMarkedContentSequence(COSName kind, COSDictionary properties) {
+            beginAPart(!COSName.OC.equals(kind) || layers.show(properties, work), kind, properties);
         }
 
         // Counted before the library joins the texts of a line.
-        @Override
-        public void beginMarkedContentSequence(COSName kind, COSDictionary properties) {
+        private void beginAPart(boolean isSeen, COSName kind, COSDictionary properties) {
             depth++;
-            if (hiddenDepth == 0 && COSName.OC.equals(kind) && !layers.show(properties, work)) {
+            if (hiddenDepth == 0 && !isSeen) {
                 hiddenDepth = depth;
-                hideAPartOfTheText(true);
             }
             // The text stands for the parts inside as well, and the library would forget it at the first of them.
             if (replaced == null) {
@@ -675,7 +669,8 @@ public class PdfBoxReader implements PdfReader {
                 return;
             }
             if (replaced == null || replaced.depth == depth) {
-                boolean isPartlyHidden = replaced != null && replaced.isPartlyHidden;
+                // The text the file gives would tell what is not seen, so the signs that are seen tell themselves.
+                boolean isPartlyHidden = replaced != null && replaced.isPartlyHidden();
                 List<PaintedSign> seen = isPartlyHidden ? replaced.printed : List.of();
                 if (!isPartlyHidden) {
                     endReplaced();
@@ -724,18 +719,19 @@ public class PdfBoxReader implements PdfReader {
                 case "m" -> drawing.beginAFigure(pointsOf(numbersOf(operands)));
                 case "re" -> drawing.beginAFigure(pointsOf(cornersOf(numbersOf(operands))));
                 case "l", "c", "v", "y" -> drawing.addToThePath(pointsOf(numbersOf(operands)));
-                case "f", "F", "f*", "S", "s", "B", "B*", "b", "b*" -> drawing.paintThePath();
+                case "f", "F", "f*", "S", "s", "B", "B*", "b", "b*" -> drawing.paintThePath(hiddenDepth == 0);
                 case "n" -> drawing.endThePath();
-                case "BI" -> drawing.addAPicture(cornersOfAPicture(place()));
+                case "BI" -> drawing.addAPicture(cornersOfAPicture(place()), hiddenDepth == 0);
                 case "Do" -> {
                     if (!operands.isEmpty()
                             && operands.getFirst() instanceof COSName name
-                            && getResources().isImageXObject(name)
-                            && isShown(getResources()
-                                    .getCOSObject()
-                                    .getCOSDictionary(COSName.XOBJECT)
-                                    .getCOSDictionary(name))) {
-                        drawing.addAPicture(cornersOfAPicture(place()));
+                            && getResources().isImageXObject(name)) {
+                        COSDictionary picture = getResources()
+                                .getCOSObject()
+                                .getCOSDictionary(COSName.XOBJECT)
+                                .getCOSDictionary(name);
+                        boolean isSeen = hiddenDepth == 0 && layers.show(picture.getCOSDictionary(COSName.OC), work);
+                        drawing.addAPicture(cornersOfAPicture(place()), isSeen);
                     }
                 }
                 default -> {
@@ -810,13 +806,10 @@ public class PdfBoxReader implements PdfReader {
         protected void processTextPosition(TextPosition letter) {
             work.letter(letter.getUnicode());
             // What the reader of the file does not see on the page, such as the answers of an exercise, is not told.
-            if (hiddenDepth > 0) {
-                return;
-            }
-            if (replaced == null) {
+            if (replaced == null && hiddenDepth == 0) {
                 tell(letter, fontOf(letter));
-            } else {
-                replaced.printed.add(new PaintedSign(letter, letter.getUnicode(), fontOf(letter), false));
+            } else if (replaced != null) {
+                replaced.print(new PaintedSign(letter, letter.getUnicode(), fontOf(letter), false), hiddenDepth == 0);
             }
         }
 
@@ -828,6 +821,12 @@ public class PdfBoxReader implements PdfReader {
                 // The given text comes with the first sign, and the others bring none.
                 if (group == null || !letter.getUnicode().isEmpty()) {
                     pieces.add(pieceOf(letter, group, startsAWord));
+                    startsAWord = false;
+                    if (group != null) {
+                        group.isTold = true;
+                    }
+                } else if (group.isTold) {
+                    // What stands right after such a sign goes on with the given text.
                     startsAWord = false;
                 }
             }
@@ -843,7 +842,8 @@ public class PdfBoxReader implements PdfReader {
                             group.signs.stream().map(PaintedSign::letter).toList(),
                             PlacesOfCharacters.of(
                                     text,
-                                    group.signs.stream().map(PaintedSign::text).toList()));
+                                    group.signs.stream().map(PaintedSign::text).toList(),
+                                    group.printed.stream().anyMatch(PaintedSign::isBlank)));
         }
 
         private void addWordsOf(Piece piece, List<Sign> word) {
@@ -1017,11 +1017,27 @@ public class PdfBoxReader implements PdfReader {
 
         private final String text;
 
-        private boolean isPartlyHidden;
+        private boolean hasHiddenSigns;
+
+        // Whether its text is among the pieces already: its signs may be painted in any order.
+        private boolean isTold;
 
         Replaced(int depth, String text) {
             this.depth = depth;
             this.text = text;
+        }
+
+        // A space that is not seen hides nothing.
+        void print(PaintedSign sign, boolean isSeen) {
+            if (isSeen) {
+                printed.add(sign);
+            } else if (!sign.isBlank()) {
+                hasHiddenSigns = true;
+            }
+        }
+
+        boolean isPartlyHidden() {
+            return hasHiddenSigns || drawing.isPartlyHidden();
         }
 
         // The signs that tell the library where the text stands. A drawn letter may be low or high: it tells the place
@@ -1039,16 +1055,18 @@ public class PdfBoxReader implements PdfReader {
             List<PaintedSign> withLetters =
                     printed.stream().filter(PaintedSign::hasLetters).toList();
             String letters = PlacesOfCharacters.letters(text);
-            signs = printed;
+            List<PaintedSign> withoutSpaces =
+                    printed.stream().filter(sign -> !sign.isBlank()).toList();
+            signs = withoutSpaces.isEmpty() ? printed : withoutSpaces;
             if (letters.isEmpty()) {
                 return;
             }
             if (lettersOf(withLetters).equals(letters)) {
                 signs = withLetters;
             } else if (work.compare(withLetters.size(), drawing.figures().size(), letters.length())
-                    && printed.stream().allMatch(sign -> sign.hasLetters() || sign.isBlank())) {
+                    && withoutSpaces.stream().allMatch(PaintedSign::hasLetters)) {
                 List<PaintedSign> together = withDrawn(withLetters, letters, page, drawn);
-                signs = together.isEmpty() ? printed : together;
+                signs = together.isEmpty() ? signs : together;
             }
         }
 

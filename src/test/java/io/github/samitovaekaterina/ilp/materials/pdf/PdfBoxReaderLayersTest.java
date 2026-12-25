@@ -41,7 +41,7 @@ class PdfBoxReaderLayersTest extends PdfReadingTestBase {
             "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 600 800] /Contents 4 0 R /Resources 5 0 R >>",
             stream("", contents),
             "<< /Properties << /On 10 0 R /Off 11 0 R /Print 12 0 R /Rule 13 0 R /Bare 14 0 R /Endless 15 0 R >> /Font << /F << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> >> /XObject << /Im 6 0 R /ImOff 7 0 R /Fm 8 0 R"
-                    + " /FmOff 9 0 R >> >>",
+                    + " /FmOff 9 0 R /Gr 47 0 R /GrOff 48 0 R /Picture 49 0 R /FmNamed 50 0 R >> >>",
             stream(
                     "/Type /XObject /Subtype /Image /Width 1 /Height 1 /BitsPerComponent 8 /ColorSpace /DeviceGray",
                     "x"),
@@ -67,7 +67,19 @@ class PdfBoxReaderLayersTest extends PdfReadingTestBase {
             whole.append("%1$d 0 obj\n[/Or %2$d 0 R %2$d 0 R]\nendobj\n".formatted(number, number + 1));
         }
         whole.append("%d 0 obj\n[/Or 11 0 R]\nendobj\n".formatted(rules + 30));
-        whole.append("trailer << /Root 1 0 R /Size 47 >>\n%%EOF\n");
+        String partOfAPage = "/Type /XObject /Subtype /Form /BBox [0 0 600 800] /Resources 5 0 R";
+        String transparent = " /Group << /S /Transparency >>";
+        String[] more = {
+            stream(partOfAPage + transparent, form),
+            stream(partOfAPage + transparent + " /OC 11 0 R", form),
+            stream(partOfAPage + " /Filter /DCTDecode", form),
+            stream(partOfAPage + " /OC 51 0 R", form),
+            "<< /Type /OCG /Name (Named) /ActualText (layer) >>"
+        };
+        for (int number = 0; number < more.length; number++) {
+            whole.append("%d 0 obj\n%s\nendobj\n".formatted(rules + 31 + number, more[number]));
+        }
+        whole.append("trailer << /Root 1 0 R /Size 52 >>\n%%EOF\n");
         return Files.write(folder.resolve("layers.pdf"), whole.toString().getBytes(StandardCharsets.ISO_8859_1));
     }
 
@@ -134,7 +146,6 @@ class PdfBoxReaderLayersTest extends PdfReadingTestBase {
         "/OC /On BDC /Span << /ActualText (told) >> BDC 11 EMC EMC 22, n22 told",
         "/Span << /ActualText (told) >> BDC 11 /OC /Off BDC 22 0 0 200 900 re f EMC EMC 33, n33 n11",
         "/Span << /ActualText (told) >> BDC /OC /Off BDC 11 EMC EMC 22, n22",
-        "/Span << /ActualText (told) >> BDC 11 /FmOff Do EMC 22, n22 n11",
         "/Span << /ActualText (told) >> BDC 11 /Fm Do EMC 22, n22 told",
         // The library does not know the property, but the mark has an end all the same.
         "/OC /Off BDC /Span /Unknown BDC 11 EMC 22 EMC 33, n33",
@@ -156,7 +167,16 @@ class PdfBoxReaderLayersTest extends PdfReadingTestBase {
         "/Fm Do 33, n33 n11, 11",
         "/FmOff Do 33, n33, 11",
         "/OC /Off BDC /Fm Do EMC 33, n33, 11",
-        "/Fm Do 33, n33 n11, 11 /OC /Off BDC 22"
+        "/Fm Do 33, n33 n11, 11 /OC /Off BDC 22",
+        "/Fm Do 33, n33 n11, 11 /OC /Off BDC /OC /On BDC 22",
+        "/Gr Do 33, n33 n11, 11",
+        "/GrOff Do 33, n33, 11",
+        // Packed as a picture, so it has no orders.
+        "/Picture Do 33, n33, 11",
+        // What the file says of a layer is no text of the page.
+        "/FmNamed Do 33, n33 n11, 11",
+        // The part calls itself twice: it is gone through until the first hidden sign.
+        "/Span << /ActualText (told) >> BDC 22 /FmOff Do EMC 33, n33 n22, /FmOff Do /FmOff Do 11"
     })
     void theTextOfAPartDrawnApartMayBeOnAHiddenLayer(String orders, String told, String part) throws Exception {
         assertThat(String.join(
@@ -165,6 +185,42 @@ class PdfBoxReaderLayersTest extends PdfReadingTestBase {
                                 .pages()
                                 .getFirst())))
                 .isEqualTo(told);
+    }
+
+    // The given text stands as long as nothing of its signs is hidden. The part drawn apart holds what is in the
+    // brackets.
+    @ParameterizedTest
+    @CsvSource({
+        "SEEN /OC /Off BDC EMC, '', true",
+        "/OC /Off BDC EMC SEEN, '', true",
+        "SEEN /OC /Off BDC q Q EMC, '', true",
+        "SEEN /OC /Off BDC 50 500 m f EMC, '', true",
+        "SEEN /OC /Off BDC 50 500 2 12 re n EMC, '', true",
+        "SEEN /OC /Off BDC BT /F 12 Tf 70 500 Td (  ) Tj ET EMC, '', true",
+        "SEEN /FmOff Do, '', true",
+        "SEEN /FmOff Do, /Span << >> BDC q Q EMC, true",
+        "SEEN /Fm Do, 70 500 2 12 re f, true",
+        "SEEN /OC /Off BDC BT /F 12 Tf 70 500 Td (n) Tj ET EMC, '', false",
+        "SEEN /OC /Off BDC 70 500 2 12 re f EMC, '', false",
+        "SEEN /OC /Off BDC q 9 0 0 12 70 500 cm /Im Do Q EMC, '', false",
+        "SEEN /OC /Off BDC q 9 0 0 12 70 500 cm BI /W 1 /H 1 /BPC 8 /CS /G ID x EI Q EMC, '', false",
+        "SEEN /ImOff Do, '', false",
+        "SEEN /FmOff Do, 70 500 2 12 re f, false",
+        "SEEN /FmOff Do, /Span << >> BDC EMC 70 500 2 12 re f, false",
+        "/OC /Off BDC 70 500 2 12 re f EMC SEEN, '', false"
+    })
+    void aGivenTextIsTakenWhenNothingOfItsSignsIsHidden(String orders, String part, boolean isTaken) throws Exception {
+        String printed = "BT /F 12 Tf 50 500 Td (x) Tj ET";
+        String drawn = "50 500 2 12 re f";
+
+        assertThat(wordsUnderTheText(orders.replace("SEEN", printed), part)).isEqualTo(isTaken ? "I" : "x");
+        assertThat(wordsUnderTheText(orders.replace("SEEN", drawn), part)).isEqualTo(isTaken ? "I" : "");
+    }
+
+    private String wordsUnderTheText(String orders, String part) throws Exception {
+        Path file = file(USUAL, "/Span << /ActualText (I) >> BDC " + orders + " EMC", part);
+
+        return String.join(" ", textsOf(read(file).pages().getFirst()));
     }
 
     // A letter drawn as a picture is read by the text that the file gives for it.

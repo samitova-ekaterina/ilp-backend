@@ -20,9 +20,9 @@ class MarkedDrawingTest {
             List<Point2D> corners = List.of(new Point2D.Double(4 * bar, 0), new Point2D.Double(4 * bar + 1, 10));
             atOnce.beginAFigure(corners);
             oneByOne.beginAFigure(corners);
-            oneByOne.paintThePath();
+            oneByOne.paintThePath(true);
         }
-        atOnce.paintThePath();
+        atOnce.paintThePath(true);
 
         assertThat(oneByOne.figures()).isEqualTo(atOnce.figures());
         List<Rectangle2D> joined = MarkedDrawing.joined(atOnce.figures());

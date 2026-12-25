@@ -3,6 +3,7 @@ package io.github.samitovaekaterina.ilp.materials.pdf;
 import java.text.Normalizer;
 import java.util.Arrays;
 import java.util.List;
+import java.util.function.ToIntFunction;
 import java.util.regex.MatchResult;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -29,7 +30,10 @@ final class PlacesOfCharacters {
 
     /** Spreads the characters over the signs evenly, as nobody says which sign stands for which of them. */
     static PlacesOfCharacters evenly(String text, int signs) {
-        int[] before = charactersBefore(text, false);
+        return evenly(charactersBefore(text, character -> 1), text, signs);
+    }
+
+    private static PlacesOfCharacters evenly(int[] before, String text, int signs) {
         int all = before[text.length()];
         double[] places = new double[all + 1];
         for (int number = 0; number <= all; number++) {
@@ -46,13 +50,21 @@ final class PlacesOfCharacters {
 
     /**
      * Finds the signs by their own texts when the text has the same letters. The spaces and the way a letter is
-     * written may differ. With other letters spreads the characters evenly.
+     * written may differ. With other letters spreads the characters evenly. A space of the text then takes a place
+     * too. It takes none when {@code spacesAreApart}, as the file has painted them beside the given signs.
      */
-    static PlacesOfCharacters of(String text, List<String> signs) {
+    static PlacesOfCharacters of(String text, List<String> signs, boolean spacesAreApart) {
         List<String> letters = signs.stream().map(PlacesOfCharacters::letters).toList();
         String all = String.join("", letters);
         if (all.isEmpty() || !all.equals(letters(text))) {
-            return evenly(text, signs.size());
+            return spacesAreApart
+                    ? evenly(
+                            charactersBefore(
+                                    text,
+                                    character -> Math.min(1, letters(character).length())),
+                            text,
+                            signs.size())
+                    : evenly(text, signs.size());
         }
         double[] starts = new double[all.length() + 1];
         double[] ends = new double[all.length() + 1];
@@ -66,7 +78,8 @@ final class PlacesOfCharacters {
             }
         }
         starts[number] = signs.size();
-        return new PlacesOfCharacters(charactersBefore(text, true), starts, ends);
+        return new PlacesOfCharacters(
+                charactersBefore(text, character -> letters(character).length()), starts, ends);
     }
 
     double start(int place) {
@@ -77,13 +90,13 @@ final class PlacesOfCharacters {
         return ends[before[place]];
     }
 
-    private static int[] charactersBefore(String text, boolean byLetters) {
+    private static int[] charactersBefore(String text, ToIntFunction<String> count) {
         int[] before = new int[text.length() + 1];
         Matcher character = ONE_CHARACTER.matcher(text);
-        int count = 0;
+        int counted = 0;
         while (character.find()) {
-            count += byLetters ? letters(character.group()).length() : 1;
-            Arrays.fill(before, character.start() + 1, character.end() + 1, count);
+            counted += count.applyAsInt(character.group());
+            Arrays.fill(before, character.start() + 1, character.end() + 1, counted);
         }
         return before;
     }

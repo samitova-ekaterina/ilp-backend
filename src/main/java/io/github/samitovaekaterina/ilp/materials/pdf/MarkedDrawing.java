@@ -16,6 +16,8 @@ final class MarkedDrawing {
 
     private final List<Rectangle2D> painted = new ArrayList<>();
 
+    private boolean isPartlyHidden;
+
     /** Begins a new figure of the path. */
     void beginAFigure(List<Point2D> points) {
         // An order without its numbers draws nothing.
@@ -33,12 +35,25 @@ final class MarkedDrawing {
         }
     }
 
-    void paintThePath() {
+    void paintThePath(boolean isSeen) {
         // A place without a size is where the path has gone to and drawn nothing.
         path.stream()
                 .filter(figure -> figure.getWidth() + figure.getHeight() > 0)
-                .forEach(figure -> keep(painted, figure));
+                .forEach(figure -> paint(figure, isSeen));
         path.clear();
+    }
+
+    private void paint(Rectangle2D figure, boolean isSeen) {
+        if (isSeen) {
+            keep(painted, figure);
+        } else {
+            isPartlyHidden = true;
+        }
+    }
+
+    /** Tells whether a figure was painted that is not seen. */
+    boolean isPartlyHidden() {
+        return isPartlyHidden;
     }
 
     /** Forgets a path that is not painted, such as one that cuts off a part of the page. */
@@ -46,8 +61,8 @@ final class MarkedDrawing {
         path.clear();
     }
 
-    void addAPicture(List<Point2D> corners) {
-        keep(painted, PaintedPath.boundsOf(corners));
+    void addAPicture(List<Point2D> corners, boolean isSeen) {
+        paint(PaintedPath.boundsOf(corners), isSeen);
     }
 
     List<Rectangle2D> figures() {
