@@ -1,6 +1,7 @@
 package io.github.samitovaekaterina.ilp.materials.pdf;
 
 import io.github.samitovaekaterina.ilp.materials.pdf.MeasuringParser.Limits;
+import java.awt.geom.AffineTransform;
 import java.awt.geom.GeneralPath;
 import java.awt.geom.Point2D;
 import java.awt.geom.Rectangle2D;
@@ -118,7 +119,7 @@ public class PdfBoxReader implements PdfReader {
     private static final Pattern HEAVY_WORD = Pattern.compile("(?:extra|ultra|semi)?(?:black|heavy|demi)");
 
     // Lighter than the usual weight, though the name holds a word of a heavy one.
-    private static final Pattern LIGHT_NAME = Pattern.compile("(?i)demi[ -]?light");
+    private static final Pattern LIGHT_NAME = Pattern.compile("(?i)demi\\P{L}*light");
 
     // Between the words of a name: signs, digits and a capital letter after a small one or before the next word.
     private static final Pattern BETWEEN_WORDS_OF_A_NAME =
@@ -360,18 +361,16 @@ public class PdfBoxReader implements PdfReader {
                     && annotation instanceof PDAnnotationLink link
                     && link.getAction() instanceof PDActionURI action
                     && action.getURI() != null
+                    && !link.isHidden()
+                    && !link.isNoView()
                     && layers.show(annotation.getCOSObject().getCOSDictionary(COSName.OC), work)) {
                 String named = withoutZeroCharacters(action.getURI());
                 work.address(base.length() + named.length());
                 String address = LinkAddress.joined(base, named);
-                if (!address.isEmpty()) {
-                    links.add(new PdfLink(
-                            address,
-                            frame.between(
-                                    place.getLowerLeftX(),
-                                    place.getLowerLeftY(),
-                                    place.getUpperRightX(),
-                                    place.getUpperRightY())));
+                PdfRect onThePage = frame.between(
+                        place.getLowerLeftX(), place.getLowerLeftY(), place.getUpperRightX(), place.getUpperRightY());
+                if (!address.isEmpty() && frame.shows(onThePage)) {
+                    links.add(new PdfLink(address, onThePage));
                 }
             }
         }
@@ -439,6 +438,14 @@ public class PdfBoxReader implements PdfReader {
 
         float height() {
             return unit * (liesOnItsSide() ? visible.getWidth() : visible.getHeight());
+        }
+
+        // A place that lies wholly beside the page or has no size is not seen.
+        boolean shows(PdfRect place) {
+            return PaintedPath.meet(
+                    new Rectangle2D.Float(place.left(), place.top(), place.width(), place.height()),
+                    new Rectangle2D.Float(0, 0, width(), height()),
+                    SAME_POINT);
         }
 
         float points(double units) {
@@ -1554,6 +1561,10 @@ public class PdfBoxReader implements PdfReader {
             path.clear();
         }
 
+        private AffineTransform matrix() {
+            return getGraphicsState().getCurrentTransformationMatrix().createAffineTransform();
+        }
+
         private void cutTo(Rectangle2D place) {
             if (getGraphicsStackSize() <= MOST_STATES_THAT_CUT) {
                 getGraphicsState().intersectClippingPath(new GeneralPath(place));
@@ -1570,7 +1581,7 @@ public class PdfBoxReader implements PdfReader {
         @Override
         public void fillPath(int windingRule) {
             if (isOpaque() && hiddenDepth == 0) {
-                List<List<Point2D>> filled = path.filledRectangles(windingRule, seen());
+                List<List<Point2D>> filled = path.filledRectangles(windingRule, seen(), matrix());
                 PdfColour colour = filled.isEmpty() ? null : colour();
                 for (List<Point2D> corners : filled) {
                     filledRectangles.add(new PdfFilledRectangle(placeOf(corners), colour));

@@ -3,6 +3,7 @@ package io.github.samitovaekaterina.ilp.materials.pdf;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.awt.geom.AffineTransform;
 import java.awt.geom.Path2D;
 import java.awt.geom.Point2D;
 import java.awt.geom.Rectangle2D;
@@ -57,7 +58,8 @@ class PaintedPathTest {
         rectangle(80, 20, -60, 60);
         rectangle(80, 20, -60, 60);
 
-        assertThat(path.filledRectangles(Path2D.WIND_NON_ZERO, EVERYTHING)).hasSize(2);
+        assertThat(path.filledRectangles(Path2D.WIND_NON_ZERO, EVERYTHING, new AffineTransform()))
+                .hasSize(2);
     }
 
     // The gap of the outer rectangle holds a painted one, which goes over the border of the gap by a rounding.
@@ -300,7 +302,7 @@ class PaintedPathTest {
     }
 
     private List<List<Point2D>> filled(Rectangle2D seen) {
-        return path.filledRectangles(Path2D.WIND_EVEN_ODD, seen);
+        return path.filledRectangles(Path2D.WIND_EVEN_ODD, seen, new AffineTransform());
     }
 
     private void rectangle(double x, double y, double width, double height) {

@@ -9,6 +9,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 import java.util.stream.Collectors;
 import org.apache.pdfbox.cos.COSArray;
 import org.apache.pdfbox.cos.COSDictionary;
@@ -203,6 +204,38 @@ class PdfBoxReaderLayersTest extends PdfReadingTestBase {
                 link("https://example.org", new PDRectangle(10, 10, 50, 20)));
 
         assertThat(read(file).pages().getFirst().links()).hasSize(isSeen ? 1 : 0);
+    }
+
+    // The marks of a link: 2 hides it, 32 leaves it for the print only, 4 prints it too. The page is 400 by 600.
+    @ParameterizedTest
+    @CsvSource({
+        "2, 10, 10, 50, 20, 0",
+        "32, 10, 10, 50, 20, 0",
+        "4, 10, 10, 50, 20, 1",
+        "0, 400, 10, 50, 20, 0",
+        "0, 450, 10, 50, 20, 0",
+        "0, 380, 10, 50, 20, 1",
+        "0, -50, 10, 50, 20, 0",
+        "0, -49, 10, 50, 20, 1",
+        "0, 10, 600, 50, 20, 0",
+        "0, 10, -20, 50, 20, 0",
+        "0, 10, -19, 50, 20, 1",
+        "0, 10, 10, 0, 20, 0",
+        "0, 10, 10, 0.01, 20, 0",
+        "0, 10, 10, 50, 0, 0"
+    })
+    void aLinkThatCannotBePressedIsNotTold(int marks, float x, float y, float width, float height, int links) {
+        for (int turn : List.of(0, 90)) {
+            Path file = changedPdf(
+                    folder,
+                    document -> {
+                        document.getPage(0).setRotation(turn);
+                        document.getPage(0).getAnnotations().getFirst().setAnnotationFlags(marks);
+                    },
+                    link("https://example.org", new PDRectangle(x, y, width, height)));
+
+            assertThat(read(file).pages().getFirst().links()).hasSize(links);
+        }
     }
 
     @Test

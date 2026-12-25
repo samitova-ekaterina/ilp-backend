@@ -306,14 +306,36 @@ class PdfBoxReaderDrawingsTest extends PdfReadingTestBase {
         "90, 160, 300, 40, 100"
     })
     void aRectangleTurnedByAnyAngleHasTheFrameAroundIt(double angle, float left, float top, float width, float height) {
+        for (String drawing : List.of(
+                "0 0 100 40 re f", "0 0 m 100 0 l 100 40 l 0 40 l h f", "0 0 m 0 40 l 100 40 l 100 0 l 0 0 l f")) {
+            PdfPage page = onlyPageOf((document, sheet, content) -> {
+                content.transform(Matrix.getRotateInstance(Math.toRadians(angle), 200, 200));
+                orders(drawing).on(document, sheet, content);
+            });
+
+            assertThat(page.filledRectangles()).as(drawing).hasSize(1);
+            assertPlace(page.filledRectangles().getFirst().place(), left, top, width, height);
+        }
+    }
+
+    // The lines go along the page and not along the drawing, or along neither of them.
+    @ParameterizedTest
+    @CsvSource({
+        "0 0 m 100 100 l 200 0 l 100 -100 l h f, 1",
+        "0 0 m 100 0 l 130 40 l 0 40 l h f, 0",
+        "0 0 m 100 0 l 100 40 l -30 40 l h f, 0",
+        "0 0 m 100 0 l 100 40 l 0 70 l h f, 0",
+        "0 0 m 100 30 l 100 70 l 0 70 l h f, 0",
+        "0 0 m 100 0 l 100 40 l 0 40 l 0 40 -20 20 0 0 c f, 0",
+        "0 0 m 100 30 l 70 130 l -30 100 l h f, 0"
+    })
+    void linesOfATurnedDrawingMakeARectangleOnlyAlongThePageOrTheDrawing(String drawing, int rectangles) {
         PdfPage page = onlyPageOf((document, sheet, content) -> {
-            content.transform(Matrix.getRotateInstance(Math.toRadians(angle), 200, 200));
-            content.addRect(0, 0, 100, 40);
-            content.fill();
+            content.transform(Matrix.getRotateInstance(Math.toRadians(45), 100, 200));
+            orders(drawing).on(document, sheet, content);
         });
 
-        assertThat(page.filledRectangles()).hasSize(1);
-        assertPlace(page.filledRectangles().getFirst().place(), left, top, width, height);
+        assertThat(page.filledRectangles()).hasSize(rectangles);
     }
 
     @ParameterizedTest

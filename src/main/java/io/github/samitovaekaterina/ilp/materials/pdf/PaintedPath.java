@@ -1,5 +1,6 @@
 package io.github.samitovaekaterina.ilp.materials.pdf;
 
+import java.awt.geom.AffineTransform;
 import java.awt.geom.Area;
 import java.awt.geom.CubicCurve2D;
 import java.awt.geom.FlatteningPathIterator;
@@ -119,12 +120,13 @@ final class PaintedPath {
 
     /**
      * Returns the corners of the filled rectangles of which some paint is seen. A rectangle that the filling leaves
-     * empty has none. The paint of a figure inside such a rectangle belongs to that figure alone.
+     * empty has none. The paint of a figure inside such a rectangle belongs to that figure alone. A rectangle may lie
+     * along the page or along its own drawing, which {@code place} turns.
      */
-    List<List<Point2D>> filledRectangles(int windingRule, Rectangle2D seen) {
+    List<List<Point2D>> filledRectangles(int windingRule, Rectangle2D seen, AffineTransform place) {
         List<List<Point2D>> corners = figures.stream()
                 .map(figure -> meet(boundsOf(figure.points), seen, near)
-                        ? figure.cornersOfARectangle(near)
+                        ? figure.cornersOfARectangle(near, place)
                         : List.<Point2D>of())
                 .toList();
         List<List<Point2D>> filled = keysOfSeen(corners, windingRule, seen).stream()
@@ -228,11 +230,13 @@ final class PaintedPath {
         }
 
         /** Gives the four corners when the figure is a rectangle, and otherwise nothing. */
-        List<Point2D> cornersOfARectangle(double near) {
+        List<Point2D> cornersOfARectangle(double near, AffineTransform place) {
             List<Point2D> corners = corners(near);
             boolean isRectangle = curves.isEmpty()
                     && corners.size() == CORNERS
-                    && (isNamedARectangle || goesAcrossFirst(corners, near) || goesUpFirst(corners, near));
+                    && (isNamedARectangle
+                            || goesAlong(corners, new AffineTransform(), near)
+                            || goesAlong(corners, place, near));
             return isRectangle ? corners : List.of();
         }
 
@@ -249,26 +253,23 @@ final class PaintedPath {
             return corners;
         }
 
-        private static boolean goesAcrossFirst(List<Point2D> corners, double near) {
-            return isAcross(corners.get(0), corners.get(1), near)
-                    && isUp(corners.get(1), corners.get(2), near)
-                    && isAcross(corners.get(2), corners.get(3), near)
-                    && isUp(corners.get(3), corners.get(0), near);
+        // By turns along the two sides of the drawing, beginning with any of them.
+        private static boolean goesAlong(List<Point2D> corners, AffineTransform drawing, double near) {
+            Point2D across = new Point2D.Double(drawing.getScaleX(), drawing.getShearY());
+            Point2D up = new Point2D.Double(drawing.getShearX(), drawing.getScaleY());
+            return goesByTurns(corners, across, up, near) || goesByTurns(corners, up, across, near);
         }
 
-        private static boolean goesUpFirst(List<Point2D> corners, double near) {
-            return isUp(corners.get(0), corners.get(1), near)
-                    && isAcross(corners.get(1), corners.get(2), near)
-                    && isUp(corners.get(2), corners.get(3), near)
-                    && isAcross(corners.get(3), corners.get(0), near);
+        private static boolean goesByTurns(List<Point2D> corners, Point2D first, Point2D second, double near) {
+            return isAlong(corners.get(0), corners.get(1), first, near)
+                    && isAlong(corners.get(1), corners.get(2), second, near)
+                    && isAlong(corners.get(2), corners.get(3), first, near)
+                    && isAlong(corners.get(3), corners.get(0), second, near);
         }
 
-        private static boolean isAcross(Point2D from, Point2D to, double near) {
-            return Math.abs(from.getY() - to.getY()) <= near;
-        }
-
-        private static boolean isUp(Point2D from, Point2D to, double near) {
-            return Math.abs(from.getX() - to.getX()) <= near;
+        private static boolean isAlong(Point2D from, Point2D to, Point2D direction, double near) {
+            double aside = (to.getX() - from.getX()) * direction.getY() - (to.getY() - from.getY()) * direction.getX();
+            return Math.abs(aside) <= near * direction.distance(0, 0);
         }
     }
 }
