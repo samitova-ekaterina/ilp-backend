@@ -3,6 +3,7 @@ package io.github.samitovaekaterina.ilp.oneplaceexample;
 import java.time.Instant;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Function;
 
 /** The one place that may change an example row: one of its changes keeps the rule, the other forgets the lock. */
 public class ExampleOnePlace {
@@ -11,6 +12,10 @@ public class ExampleOnePlace {
 
     public void changeUnderTheLock(long id, String name) {
         locked(id).changeName(name);
+    }
+
+    public void changeUnderTheLockOfItsOwnMethodOfThatName(long id, String name) {
+        lockById(id).changeName(name);
     }
 
     public void changeWithoutTheLock(long id, String name) {
@@ -33,6 +38,15 @@ public class ExampleOnePlace {
 
     public void changeAfterTheSearchOfTheSameNameAsTheLocking(String wanted, String name) {
         locked(wanted).changeName(name);
+    }
+
+    public void changeAfterASearchOfTheStoreByTheNameOfTheLock(String wanted, String name) {
+        rows.lockById(wanted).changeName(name);
+    }
+
+    public void changeAfterAReferenceToThatSearch(String wanted, String name) {
+        Function<String, ExampleRow> search = rows::lockById;
+        search.apply(wanted).changeName(name);
     }
 
     public void changeByAMethodOfTheParentWithoutTheLock(long id) {
@@ -58,6 +72,11 @@ public class ExampleOnePlace {
     // The lock is reached through a method of the same class, as in the real one place.
     private ExampleRow locked(long id) {
         return rows.lockById(id);
+    }
+
+    // The name is the one of the lock itself, and the lock is one step deeper.
+    private ExampleRow lockById(long id) {
+        return locked(id);
     }
 
     // Only the name is the same: this one locks nothing.

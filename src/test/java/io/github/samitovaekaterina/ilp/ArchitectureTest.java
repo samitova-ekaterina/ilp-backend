@@ -118,6 +118,8 @@ class ArchitectureTest {
 
     private static final String LOCK = "lockById";
 
+    private static final Set<List<String>> NUMBER_OF_A_ROW = Set.of(List.of("long"), List.of("java.lang.Long"));
+
     // A row class, its one place and a class that breaks the rule on purpose; they lie with the tests.
     private static final JavaClasses EXAMPLE =
             new ClassFileImporter().importPackages(ExampleRow.class.getPackageName());
@@ -396,6 +398,8 @@ class ArchitectureTest {
                 .hasMessageContaining("changeByAMethodOfTheParentWithoutTheLock")
                 .hasMessageContaining("changeAnythingByAStaticMethodWithoutTheLock")
                 .hasMessageContaining("changeAfterTheSearchOfTheSameNameAsTheLocking")
+                .hasMessageContaining("changeAfterASearchOfTheStoreByTheNameOfTheLock")
+                .hasMessageContaining("changeAfterAReferenceToThatSearch")
                 .hasMessageNotContaining("createByTheNameOfAChangeWithoutALock")
                 .hasMessageNotContaining("createWithEveryPlainValueWithoutALock")
                 .hasMessageNotContaining("createWithoutALock")
@@ -826,7 +830,7 @@ class ArchitectureTest {
                     return;
                 }
                 Set<String> locked = new HashSet<>();
-                collectLocks(method, new HashSet<>(), locked);
+                collectLocks(method, stores, new HashSet<>(), locked);
                 for (Class<?> store : stores) {
                     if (!locked.contains(store.getName())) {
                         events.add(SimpleConditionEvent.violated(
@@ -861,16 +865,24 @@ class ArchitectureTest {
                 || type.isEquivalentTo(Instant.class);
     }
 
+    // By its store and by the number it is given: any class may have a method of this name.
+    private static boolean isTheLock(Use use, List<Class<?>> stores) {
+        return use.name().equals(LOCK)
+                && NUMBER_OF_A_ROW.contains(List.of(use.parameterTypes()))
+                && stores.stream().anyMatch(use.owner()::isEquivalentTo);
+    }
+
     // Which row is locked the rule cannot see: that is checked by the tests with the database.
-    private static void collectLocks(JavaMethod method, Set<JavaMethod> seen, Set<String> locked) {
+    private static void collectLocks(
+            JavaMethod method, List<Class<?>> stores, Set<JavaMethod> seen, Set<String> locked) {
         if (!seen.add(method)) {
             return;
         }
         for (Use use : usesOf(method)) {
-            if (use.name().equals(LOCK)) {
+            if (isTheLock(use, stores)) {
                 locked.add(use.owner().getName());
             } else if (use.owner().equals(method.getOwner())) {
-                methodOf(use).ifPresent(own -> collectLocks(own, seen, locked));
+                methodOf(use).ifPresent(own -> collectLocks(own, stores, seen, locked));
             }
         }
     }
