@@ -160,6 +160,17 @@ EOT
   the_card_is failure develop "no deployment"
 }
 
+@test "a repository whose runs deploy nothing gets a message without a deployment, and GitHub is not asked about it" {
+  local branch
+  for branch in develop main; do
+    write_to_teams DEPLOYS=false BRANCH="$branch"
+    the_card_is success "$branch" ""
+    assert_equal "$(curl_calls 'GET ')" 0
+  done
+  write_to_teams DEPLOYS=true
+  the_card_is success develop success
+}
+
 @test "the outcome of the deployment is unknown when GitHub does not tell it or tells it of something else" {
   local jobs list conclusion
   while read -r jobs; do

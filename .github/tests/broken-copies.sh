@@ -518,9 +518,24 @@ breaks "a part of a log counts as the log" take-logs.sh "$tests/pipeline-logs.ba
 breaks "every job is said to have succeeded" send-logs.sh "$tests/pipeline-logs.bats" \
   'about: {job_name: $name, conclusion: $conclusion' 'about: {job_name: $name, conclusion: "success"'
 breaks "the scripts of the finished run stand next to the key" send-logs.yml "$tests/pipeline-logs.bats" \
-  $'next to the key.\n          persist-credentials: false' $'next to the key.\n          ref: ${{ github.event.workflow_run.head_sha }}'
+  $'next to the key.\n          repository: samitova-ekaterina/ilp-backend\n' \
+  $'next to the key.\n          repository: samitova-ekaterina/ilp-backend\n          ref: ${{ github.event.workflow_run.head_sha }}\n'
+breaks "the scripts are looked for in the repository of the run" send-logs.yml "$tests/pipeline-logs.bats" \
+  $'next to the key.\n          repository: samitova-ekaterina/ilp-backend\n' $'next to the key.\n'
+breaks "the front end cannot call the jobs" send-logs.yml "$tests/pipeline-logs.bats" \
+  $'  workflow_call:\n    secrets:\n' $'  workflow_dispatch:\n    inputs:\n'
 breaks "the script of the finished run stands next to the address of Teams" send-logs.yml "$tests/pipeline-logs.bats" \
-  $'as above.\n          persist-credentials: false' $'as above.\n          ref: ${{ github.event.workflow_run.head_sha }}'
+  $'As above.\n          repository: samitova-ekaterina/ilp-backend\n' $'As above.\n          repository: samitova-ekaterina/ilp-backend\n          ref: ${{ github.event.workflow_run.head_sha }}\n'
+breaks "the runs of the front end are said to deploy" send-logs.yml "$tests/pipeline-logs.bats" \
+  "DEPLOYS: \${{ github.repository == 'samitova-ekaterina/ilp-backend' }}" 'DEPLOYS: ${{ true }}'
+breaks "a failure of Teams holds back the deployment of the site" send-logs.yml "$tests/pipeline-logs.bats" \
+  $'Write about the run to Teams\n        continue-on-error: ${{ github.repository != \'samitova-ekaterina/ilp-backend\' }}\n' $'Write about the run to Teams\n'
+breaks "a failure of the storage leaves the job green in the back end too" send-logs.yml "$tests/pipeline-logs.bats" \
+  $'id: take\n        continue-on-error: ${{ github.repository != \'samitova-ekaterina/ilp-backend\' }}\n' $'id: take\n        continue-on-error: true\n'
+breaks "a message about the front end speaks of a deployment" write-to-teams.sh "$tests/teams-message.bats" \
+  ' && "${DEPLOYS:-true}" != false' ''
+breaks "a message about the back end does not speak of the deployment" write-to-teams.sh "$tests/teams-message.bats" \
+  '"${DEPLOYS:-true}" != false' '"${DEPLOYS:-true}" = false'
 breaks "any branch may read the key of the logs" send-logs.yml "$tests/pipeline-logs.bats" \
   $'      name: logs\n      deployment: false\n    env:' $'      name: other\n      deployment: false\n    env:'
 breaks "any branch may read the address of Teams" send-logs.yml "$tests/pipeline-logs.bats" \
@@ -932,7 +947,7 @@ breaks "a header of the message is cut in two" write-to-teams.sh "$tests/teams-m
 breaks "a failed agreement on HTTPS is not tried again" write-to-teams.sh "$tests/teams-message.bats" \
   '5 | 6 | 7 | 35) ;;' '5 | 6 | 7) ;;'
 breaks "a red pull request from develop names a deployment" write-to-teams.sh "$tests/teams-message.bats" \
-  'if [[ "$main_branch" = true ]]; then' 'if [[ "$BRANCH" = develop || "$BRANCH" = main ]]; then'
+  'if [[ "$main_branch" = true && ' 'if [[ ( "$BRANCH" = develop || "$BRANCH" = main ) && '
 breaks "the card has no version" write-to-teams.sh "$tests/teams-message.bats" \
   'version: "1.4",' ''
 breaks "the heading of the card has no kind" write-to-teams.sh "$tests/teams-message.bats" \

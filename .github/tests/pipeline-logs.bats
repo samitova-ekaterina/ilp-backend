@@ -546,9 +546,21 @@ EOT
   local job
   for job in send write; do
     run job_of "$job"
-    assert_line '          persist-credentials: false'
-    refute_line --regexp '^ +(ref|repository|path): '
+    # The whole step up to the next one: the scripts are those of develop of this repository also when ilp-frontend calls the job.
+    assert_equal "$(sed -n '/^        uses: /,/^      - /p' <<< "$output" | sed '$d; /^ *#/d; s/checkout@.*/checkout/')" "        uses: actions/checkout
+        with:
+          repository: samitova-ekaterina/ilp-backend
+          persist-credentials: false"
     assert_equal "$(grep -c 'uses: ' <<< "$output")" 1
+  done
+}
+
+@test "a step that fails leaves the job green in ilp-frontend only, so that Render still deploys the site" {
+  local job
+  for job in send write; do
+    run job_of "$job"
+    # Every step has the line: one step without it is enough to turn the job red.
+    assert_equal "$(grep -c '^      - ' <<< "$output")" "$(grep -c -x -F "        continue-on-error: \${{ github.repository != 'samitova-ekaterina/ilp-backend' }}" <<< "$output")"
   done
 }
 

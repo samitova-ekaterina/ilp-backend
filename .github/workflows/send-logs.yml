@@ -6,6 +6,13 @@ on:
   workflow_run:
     workflows: [Checks]
     types: [completed]
+  # ilp-frontend calls the same jobs after its own runs. Then the finished run, the token, the variables and the environment logs with its secrets are those of ilp-frontend.
+  workflow_call:
+    secrets:
+      GRAFANA_LOGS_KEY:
+        required: false
+      TEAMS_WEBHOOK_URL:
+        required: false
 
 # Each job names its own rights.
 permissions: {}
@@ -30,12 +37,17 @@ jobs:
       ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
     steps:
       - name: Check out the scripts
+        # GitHub counts these jobs among the checks of the last commit of develop, and Render waits for all of them before it deploys the site of ilp-frontend.
+        # So there a failure of a step is named on the page of the run and leaves the job green; here the job is red.
+        continue-on-error: ${{ github.repository != 'samitova-ekaterina/ilp-backend' }}
         uses: actions/checkout@v6
         with:
-          # No ref here: the scripts of the finished run must never run next to the key.
+          # The scripts lie here, whichever repository the run belongs to. No ref: the scripts of the finished run must never run next to the key.
+          repository: samitova-ekaterina/ilp-backend
           persist-credentials: false
       - name: Take the logs of the run from GitHub
         id: take
+        continue-on-error: ${{ github.repository != 'samitova-ekaterina/ilp-backend' }}
         env:
           COMMIT: ${{ github.event.workflow_run.head_sha }}
           GITHUB_KEY: ${{ secrets.GITHUB_TOKEN }}
@@ -45,6 +57,7 @@ jobs:
       - name: Send the logs to the storage
         # Runs also when GitHub did not give one of the logs: the others are sent.
         if: ${{ !cancelled() && steps.take.outcome != 'skipped' }}
+        continue-on-error: ${{ github.repository != 'samitova-ekaterina/ilp-backend' }}
         env:
           FOLDER: ${{ runner.temp }}/logs
           WORKFLOW_NAME: ${{ github.event.workflow_run.name }}
@@ -70,11 +83,14 @@ jobs:
       deployment: false
     steps:
       - name: Check out the script
+        continue-on-error: ${{ github.repository != 'samitova-ekaterina/ilp-backend' }}
         uses: actions/checkout@v6
         with:
-          # No ref here, as above.
+          # As above.
+          repository: samitova-ekaterina/ilp-backend
           persist-credentials: false
       - name: Write about the run to Teams
+        continue-on-error: ${{ github.repository != 'samitova-ekaterina/ilp-backend' }}
         env:
           RUN: ${{ github.event.workflow_run.id }}
           ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
@@ -83,6 +99,8 @@ jobs:
           COMMIT: ${{ github.event.workflow_run.head_sha }}
           CONCLUSION: ${{ github.event.workflow_run.conclusion }}
           RUN_URL: ${{ github.event.workflow_run.html_url }}
+          # The site of ilp-frontend is built by Render itself, so its runs know nothing of a deployment.
+          DEPLOYS: ${{ github.repository == 'samitova-ekaterina/ilp-backend' }}
           GITHUB_KEY: ${{ secrets.GITHUB_TOKEN }}
           # The address holds a key and is given to this step only. The job Pipeline steps tests the script.
           TEAMS_WEBHOOK_URL: ${{ secrets.TEAMS_WEBHOOK_URL }}

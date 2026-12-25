@@ -3,6 +3,12 @@ on:
   workflow_run:
     workflows: [Checks]
     types: [completed]
+  workflow_call:
+    secrets:
+      GRAFANA_LOGS_KEY:
+        required: false
+      TEAMS_WEBHOOK_URL:
+        required: false
 permissions: {}
 jobs:
   send:
@@ -21,9 +27,11 @@ jobs:
       ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
     steps:
       - name: Check out the scripts
+        continue-on-error: ${{ github.repository != 'samitova-ekaterina/ilp-backend' }}
         uses: actions/checkout
       - name: Take the logs of the run from GitHub
         id: take
+        continue-on-error: ${{ github.repository != 'samitova-ekaterina/ilp-backend' }}
         env:
           COMMIT: ${{ github.event.workflow_run.head_sha }}
           GITHUB_KEY: ${{ secrets.GITHUB_TOKEN }}
@@ -31,6 +39,7 @@ jobs:
         run: bash .github/scripts/take-logs.sh
       - name: Send the logs to the storage
         if: ${{ !cancelled() && steps.take.outcome != 'skipped' }}
+        continue-on-error: ${{ github.repository != 'samitova-ekaterina/ilp-backend' }}
         env:
           FOLDER: ${{ runner.temp }}/logs
           WORKFLOW_NAME: ${{ github.event.workflow_run.name }}
@@ -52,8 +61,10 @@ jobs:
       deployment: false
     steps:
       - name: Check out the script
+        continue-on-error: ${{ github.repository != 'samitova-ekaterina/ilp-backend' }}
         uses: actions/checkout
       - name: Write about the run to Teams
+        continue-on-error: ${{ github.repository != 'samitova-ekaterina/ilp-backend' }}
         env:
           RUN: ${{ github.event.workflow_run.id }}
           ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
@@ -62,6 +73,7 @@ jobs:
           COMMIT: ${{ github.event.workflow_run.head_sha }}
           CONCLUSION: ${{ github.event.workflow_run.conclusion }}
           RUN_URL: ${{ github.event.workflow_run.html_url }}
+          DEPLOYS: ${{ github.repository == 'samitova-ekaterina/ilp-backend' }}
           GITHUB_KEY: ${{ secrets.GITHUB_TOKEN }}
           TEAMS_WEBHOOK_URL: ${{ secrets.TEAMS_WEBHOOK_URL }}
         run: bash .github/scripts/write-to-teams.sh

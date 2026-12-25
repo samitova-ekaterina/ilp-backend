@@ -206,11 +206,12 @@ No data is not an alert: the free service on Render sleeps when nobody uses it. 
 GitHub keeps the log of a run for 90 days, one job per page. After every run of the back end the workflow [`send-logs.yml`](https://github.com/samitova-ekaterina/ilp-backend/blob/develop/.github/workflows/send-logs.yml) takes the logs of all its jobs and sends them to Grafana Cloud Logs, where they can be searched together; the free plan keeps them for 14 days. Each run is a stream of its own with the labels `repository`, `workflow`, `run` and `attempt`; every line also carries the name and the result of its job and the branch. For example, the lines with an error of one run:
 
 ```
-{repository="ilp-backend", run="<the number of the run>"} |= "error"
+{repository="ilp-backend", run="<the long number in the address of the run>"} |= "error"
 ```
 
 - The workflow starts when a run ends and is not a part of it: a failure to send the logs does not turn the run red. It is an exception to the rule of one pipeline file: a run cannot send its own whole log before it ends.
 - GitHub takes the file and the scripts from `develop`, whatever branch the run belongs to. A run of a pull request from a fork is not sent.
+- The front end is to call the same jobs after its own runs ([front end #277](https://github.com/samitova-ekaterina/ilp-frontend/issues/277)), so the scripts and their tests are written once. The finished run, the token, the variables and the environment `logs` with its secrets are then those of the front end, and the scripts still come from `develop` of the back end. The messages about `develop` and `main` of the front end will not name a deployment: Render builds the site itself, and the pipeline does not know the outcome. Render deploys the site only when every check of the last commit is green, and GitHub counts these jobs among them; so in the front end a failure of a step is named on the page of the run, and the job stays green.
 - The key only writes logs. It is a secret of the GitHub environment `logs`, which only `develop` may use, so the workflow file of another branch cannot read it; it is given to the one step that sends the logs, a step that runs no action of anyone else. GitHub hides the values of secrets in the logs before they are taken.
 
 ### The search in the log of the server

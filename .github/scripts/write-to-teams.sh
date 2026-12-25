@@ -7,6 +7,7 @@ set -euo pipefail
 source "$(dirname "$0")/job-list.sh"
 
 # RUN, ATTEMPT, EVENT, BRANCH, COMMIT, CONCLUSION and RUN_URL: the finished run; GITHUB_KEY: the key of this run, which only reads.
+# DEPLOYS: false when the runs of the repository deploy nothing, as those of ilp-frontend; then the message does not speak of a deployment.
 # TEAMS_WEBHOOK_URL: the address that takes the messages. It is a secret and is never printed, also not in an error of curl.
 CONCLUSION="${CONCLUSION:-unknown}"
 main_branch=false
@@ -32,7 +33,7 @@ trap 'rm -rf "$work"' EXIT
 
 # The outcome of the job Deploy to Render. Without the list of the jobs the message still goes, and says that the outcome is not known.
 deployment=""
-if [[ "$main_branch" = true ]]; then
+if [[ "$main_branch" = true && "${DEPLOYS:-true}" != false ]]; then
   deployment=unknown
   # --fail lets a redirect through, so the code is compared too. GitHub lists a skipped job as well: when the job is missing, its outcome
   # is not known, except in a run that could not start and has no jobs at all.
