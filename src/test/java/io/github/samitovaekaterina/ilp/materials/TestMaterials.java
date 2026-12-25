@@ -52,9 +52,13 @@ public final class TestMaterials {
 
     public static final int MOST_PAGES = 3;
 
+    public static final long ID_OF_A1 = 11;
+
     public static final long ID_OF_B1 = 13;
 
     public static final long ID_OF_ENGLISH = 1;
+
+    public static final long ID_OF_RUSSIAN = 2;
 
     public final TestClock clock = new TestClock(NOW);
 
@@ -91,10 +95,11 @@ public final class TestMaterials {
     public boolean theStorageDeletesNothing;
 
     public final LanguageRepository languages = TestLanguages.repositoryOf(
-            TestLanguages.language(ID_OF_ENGLISH, "en", "English"), TestLanguages.language(2, "ru", "Russian"));
+            TestLanguages.language(ID_OF_ENGLISH, "en", "English"),
+            TestLanguages.language(ID_OF_RUSSIAN, "ru", "Russian"));
 
-    public final CefrLevelRepository levels =
-            TestCefrLevels.repositoryOf(TestCefrLevels.level(11, "A1", 1), TestCefrLevels.level(ID_OF_B1, "B1", 3));
+    public final CefrLevelRepository levels = TestCefrLevels.repositoryOf(
+            TestCefrLevels.level(ID_OF_A1, "A1", 1), TestCefrLevels.level(ID_OF_B1, "B1", 3));
 
     private final UploadSettings settings;
 

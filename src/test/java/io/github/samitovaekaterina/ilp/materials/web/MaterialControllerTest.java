@@ -60,7 +60,7 @@ class MaterialControllerTest {
         assertThat(answer.getStatusCode()).isEqualTo(HttpStatus.CREATED);
         assertThat(answer.getHeaders().getLocation()).isEqualTo(URI.create("/api/v1/materials/" + id));
         assertThat(answer.getBody())
-                .isEqualTo(new MaterialResponse(id, "Unit 5", "B1", "en", "self", "processing", lesson.length, 1, NOW));
+                .isEqualTo(new MaterialResponse(id, "Unit 5", "A1", "ru", "self", "processing", lesson.length, 1, NOW));
         assertThat(materials.savedMaterials.getFirst().getOwnerUserId()).isEqualTo(5L);
     }
 
@@ -115,8 +115,8 @@ class MaterialControllerTest {
     private static MaterialUploadRequest form(byte[] content, String rightsConfirmed) {
         return new MaterialUploadRequest(
                 new MockMultipartFile("file", "Unit 5.pdf", "application/pdf", content),
-                "B1",
-                "en",
+                "A1",
+                "ru",
                 null,
                 rightsConfirmed);
     }

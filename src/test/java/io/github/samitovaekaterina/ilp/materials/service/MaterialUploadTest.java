@@ -1,7 +1,9 @@
 package io.github.samitovaekaterina.ilp.materials.service;
 
+import static io.github.samitovaekaterina.ilp.materials.TestMaterials.ID_OF_A1;
 import static io.github.samitovaekaterina.ilp.materials.TestMaterials.ID_OF_B1;
 import static io.github.samitovaekaterina.ilp.materials.TestMaterials.ID_OF_ENGLISH;
+import static io.github.samitovaekaterina.ilp.materials.TestMaterials.ID_OF_RUSSIAN;
 import static io.github.samitovaekaterina.ilp.materials.TestMaterials.NOW;
 import static io.github.samitovaekaterina.ilp.materials.pdf.TestPdfs.nothing;
 import static io.github.samitovaekaterina.ilp.materials.pdf.TestPdfs.pagesWithText;
@@ -34,6 +36,7 @@ import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.BeforeEach;
@@ -54,6 +57,9 @@ class MaterialUploadTest {
 
     private static final SignedInUser ANNA =
             new SignedInUser(ID_OF_ANNA, "anna@example.com", Set.of(Role.LEARNER, Role.TEACHER));
+
+    private static final Map<String, Long> IDS =
+            Map.of("en", ID_OF_ENGLISH, "ru", ID_OF_RUSSIAN, "A1", ID_OF_A1, "B1", ID_OF_B1);
 
     private static final RuntimeException REFUSED_BY_THE_DATABASE = new IllegalStateException("The row is refused");
 
@@ -97,6 +103,19 @@ class MaterialUploadTest {
                 .isEqualTo(new OwnMaterial(
                         saved.getPublicCode(), "Unit 5", "B1", "en", "students", "processing", lesson.length, 2, NOW));
         assertThat(workingFolder).isEmptyDirectory();
+    }
+
+    // Both languages with both levels: a choice that always gives the first or the last one of a list fails.
+    @ParameterizedTest
+    @CsvSource({"self, en, A1", "self, ru, B1", "students, en, B1", "students, ru, A1"})
+    void theMaterialGetsTheLanguageAndTheLevelTheUserChose(String audience, String language, String level) {
+        OwnMaterial answer = upload.upload(ANNA, formFor(audience, language, level));
+
+        Material saved = materials.savedMaterials.getFirst();
+        assertThat(saved.getStudyLanguageId()).isEqualTo(IDS.get(language));
+        assertThat(saved.getCefrLevelId()).isEqualTo(IDS.get(level));
+        assertThat(answer.studyLanguage()).isEqualTo(language);
+        assertThat(answer.level()).isEqualTo(level);
     }
 
     @Test
@@ -200,6 +219,23 @@ class MaterialUploadTest {
                 .containsExactly(
                         materials.groups.savedCourses.getFirst().getId(),
                         materials.groups.savedCourses.getFirst().getId());
+    }
+
+    @Test
+    void aMaterialForOneselfGoesIntoTheCourseOfItsLanguageWhateverItsLevel() {
+        upload.upload(ANNA, formFor("self", "ru", "A1"));
+        upload.upload(ANNA, formFor("self", "en", "B1"));
+        upload.upload(ANNA, formFor("self", "ru", "B1"));
+
+        assertThat(materials.groups.savedCourses).extracting(Course::getName).containsExactly("Russian", "English");
+        assertThat(materials.groups.savedLinks)
+                .extracting(LearningLink::getStudyLanguageId)
+                .containsExactly(ID_OF_RUSSIAN, ID_OF_ENGLISH);
+        Long russian = materials.groups.savedCourses.getFirst().getId();
+        Long english = materials.groups.savedCourses.getLast().getId();
+        assertThat(materials.savedMaterials)
+                .extracting(Material::getCourseId)
+                .containsExactly(russian, english, russian);
     }
 
     @Test
@@ -518,8 +554,12 @@ class MaterialUploadTest {
     }
 
     private NewMaterial formFor(String audience) {
+        return formFor(audience, "en", "B1");
+    }
+
+    private NewMaterial formFor(String audience, String language, String level) {
         return new NewMaterial(
-                new UploadedFile("Unit 5.pdf", new ByteArrayResource(lesson)), "B1", "en", audience, true);
+                new UploadedFile("Unit 5.pdf", new ByteArrayResource(lesson)), level, language, audience, true);
     }
 
     private static NewMaterial form(Resource content) {

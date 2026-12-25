@@ -21,6 +21,7 @@ import io.github.samitovaekaterina.ilp.materials.StoredTestFiles;
 import io.github.samitovaekaterina.ilp.materials.service.MaterialUpload;
 import io.github.samitovaekaterina.ilp.materials.service.NewMaterial;
 import io.github.samitovaekaterina.ilp.materials.service.UploadedFile;
+import io.github.samitovaekaterina.ilp.reference.AddedLanguages;
 import io.github.samitovaekaterina.ilp.storage.StorageSettings;
 import jakarta.servlet.http.Cookie;
 import java.io.IOException;
@@ -61,6 +62,8 @@ class MaterialAudienceIT extends IntegrationTestBase {
     @TempDir
     private Path folder;
 
+    private final AddedLanguages languages = new AddedLanguages(asOwner());
+
     private TestUsers users;
 
     private TestLocks locks;
@@ -83,6 +86,7 @@ class MaterialAudienceIT extends IntegrationTestBase {
                                 + " WHERE u.email LIKE '%@material-audience.test'",
                         String.class);
         users.removeAll();
+        languages.removeAll();
         stored().deleteByKeys(files);
     }
 
@@ -123,19 +127,13 @@ class MaterialAudienceIT extends IntegrationTestBase {
     void anOwnCourseInAnotherLanguageAnEndedOneAndALinkWithATeacherAreNotTaken() throws Exception {
         Cookie anna = users.learner("anna");
         Cookie boris = users.teacher("boris");
+        languages.openForMaterials("ru");
         upload(anna, "self").andExpect(status().isCreated());
         Long ended = courseOfTheLastMaterialOf("anna");
-        // No request ends such a link or gives a second language of materials yet, so the rows are changed here.
+        // No request ends such a link yet, so the row is changed here.
         asOwner().update("UPDATE core.learning_link SET ended_at = now() WHERE course_id = ?", ended);
-
-        upload(anna, "self").andExpect(status().isCreated());
+        upload(anna, "self", "ru", "B1").andExpect(status().isCreated());
         Long inAnotherLanguage = courseOfTheLastMaterialOf("anna");
-        assertThat(inAnotherLanguage).isNotEqualTo(ended);
-        asOwner()
-                .update(
-                        "UPDATE core.learning_link SET study_language_id ="
-                                + " (SELECT id FROM core.language WHERE code = 'ru') WHERE course_id = ?",
-                        inAnotherLanguage);
         linkWithATeacher(boris, anna);
 
         upload(anna, "self").andExpect(status().isCreated());
@@ -145,6 +143,33 @@ class MaterialAudienceIT extends IntegrationTestBase {
         upload(anna, "self").andExpect(status().isCreated());
         assertThat(courseOfTheLastMaterialOf("anna")).isEqualTo(third);
         assertThat(coursesOf("anna")).isEqualTo(3);
+    }
+
+    @Test
+    void aMaterialForOneselfGoesIntoTheCourseOfItsLanguageWhateverItsLevel() throws Exception {
+        languages.openForMaterials("ru");
+        Cookie anna = users.learner("anna");
+
+        upload(anna, "self", "ru", "A1")
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.studyLanguage").value("ru"))
+                .andExpect(jsonPath("$.level").value("A1"));
+        upload(anna, "self", "en", "C2").andExpect(status().isCreated());
+        upload(anna, "self", "ru", "B1").andExpect(status().isCreated());
+
+        assertThat(asOwner()
+                        .queryForList(
+                                "SELECT concat_ws(' ', g.code, v.name, c.name, lg.code) FROM core.material m"
+                                        + " JOIN core.language g ON g.id = m.study_language_id"
+                                        + " JOIN core.cefr_level v ON v.id = m.cefr_level_id"
+                                        + " JOIN core.course c ON c.id = m.course_id"
+                                        + " JOIN core.learning_link l ON l.course_id = c.id"
+                                        + " JOIN core.language lg ON lg.id = l.study_language_id"
+                                        + " WHERE m.owner_user_id = ? ORDER BY m.id",
+                                String.class,
+                                users.idOf("anna")))
+                .containsExactly("ru A1 Russian ru", "en C2 English en", "ru B1 Russian ru");
+        assertThat(coursesOf("anna")).isEqualTo(2);
     }
 
     private Long courseOfTheLastMaterialOf(String user) {
@@ -303,9 +328,13 @@ class MaterialAudienceIT extends IntegrationTestBase {
     }
 
     private ResultActions upload(Cookie session, String audience) throws Exception {
+        return upload(session, audience, "en", "B1");
+    }
+
+    private ResultActions upload(Cookie session, String audience, String language, String level) throws Exception {
         MockMultipartHttpServletRequestBuilder form =
                 multipart("/api/v1/materials").file(new MockMultipartFile("file", "Unit 5.pdf", null, lesson));
-        form.param("level", "B1").param("studyLanguage", "en").param("rightsConfirmed", "true");
+        form.param("level", level).param("studyLanguage", language).param("rightsConfirmed", "true");
         if (audience != null) {
             form.param("audience", audience);
         }
