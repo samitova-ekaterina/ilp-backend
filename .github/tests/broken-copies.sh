@@ -81,6 +81,7 @@ try_copy() {
     MOVE_DEVELOP_TAG="$work/$number/move-develop-tag.sh" REGISTRY="$work/$number/registry.sh" \
     CHOOSE_IMAGE="$work/$number/choose-image.sh" DEPLOY="$work/$number/deploy.sh" \
     CHANGED_FILES="$work/$number/changed-files.sh" ALL_CHECKS="$work/$number/all-checks.sh" \
+    CHECK_README="$work/$number/check-readme.sh" \
     NEW_ISSUES="$work/$number/new-issues.sh" PULL_IMAGES="$work/$number/pull-images.sh" \
     CRITICAL_LIBRARIES="$work/$number/critical-libraries.sh" RUN_SUMMARY="$work/$number/RunSummary.java" \
     LOCAL_ENVIRONMENT="$work/$number/local-environment.sh" COMPOSE="$work/$number/docker-compose.yml" \
@@ -789,6 +790,18 @@ breaks "the health that was read is not told when the step ends badly" RunSummar
   'if (health == null || health.isBlank()) {' 'if (!SUCCESS.equals(System.getenv("DEPLOY"))) {'
 breaks "an empty number of the list is passed over" new-issues.sh "$tests/new-issues.bats" \
   ' and ((has("total") | not) or .total != null)' ''
+breaks "another word of README about Docker passes" check-readme.sh "$tests/compose-file.bats" \
+  $'by hand: the lines with + are those of README."\n  exit 1' $'by hand: the lines with + are those of README."\n  exit 0'
+breaks "README passes without the section about the set" check-readme.sh "$tests/compose-file.bats" \
+  '"/dev/stderr"; exit 1 }' '"/dev/stderr" }'
+breaks "in the section about the set only the lines that name Docker are compared" check-readme.sh "$tests/compose-file.bats" \
+  'section || tolower' 'tolower'
+breaks "a line of README about Compose or a volume is not compared" check-readme.sh "$tests/compose-file.bats" \
+  '|compose|volume' ''
+breaks "a hidden part of README is not compared" check-readme.sh "$tests/compose-file.bats" \
+  '|<!--|<details' ''
+breaks "Docker with a capital letter is not noticed" check-readme.sh "$tests/compose-file.bats" \
+  'tolower($0)' '$0'
 breaks "the volume of the files cannot be written to" docker-compose.yml "$tests/compose-file.bats" \
   $'      - files:/home/ilp/files\n' $'      - files:/home/ilp/files:ro\n'
 breaks "the server starts also without the database" docker-compose.yml "$tests/compose-file.bats" \

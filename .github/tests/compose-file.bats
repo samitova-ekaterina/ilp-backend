@@ -61,42 +61,44 @@ value() { compose "$sample" config --format json | jq -c "$1"; }
   done
 }
 
-# about_docker <README>: the whole section about the set on a computer and, from the rest, every line that names Docker or hides a part of the text.
-about_docker() {
-  tr -d '\r' < "$1" | awk '
-    /^## / { section = ($0 == "## How to start the application on a computer") }
-    section { found = 1 }
-    section || tolower($0) ~ /docker|<!--|<details/
-    # Under another title the section would be left out without a word.
-    END { if (!found) { print "README has no section with the title that compose-file.bats names." > "/dev/stderr"; exit 1 } }
-  '
+@test "README says about Docker, word for word, what was checked" {
+  cd "$root"
+  run bash "$CHECK_README"
+  assert_success
 }
 
-@test "README says about Docker, word for word, what was checked: no other command or word gets in unseen" {
-  # The checked text is changed by hand only. No command writes it anew: such a command would accept anything that README says.
-  about_docker "$root/README.md" > "$BATS_TEST_TMPDIR/readme.txt"
-  tr -d '\r' < "$BATS_TEST_DIRNAME/readme-docker.txt" > "$BATS_TEST_TMPDIR/checked.txt"
-  run diff -u --label checked "$BATS_TEST_TMPDIR/checked.txt" --label README "$BATS_TEST_TMPDIR/readme.txt"
-  if [[ "$status" -ne 0 ]]; then
-    fail "README says something else about Docker than the text that was checked. Look what each changed command does and which project it chooses.
-Only then change the same lines of .github/tests/readme-docker.txt by hand: the lines with + are those of README.
-$output"
-  fi
-}
-
-@test "of README whole lines are taken, nothing inside them is judged, and without the section about the set the check fails" {
+@test "another word about Docker is refused wherever README has it, and README without the section about the set too" {
+  local line
   # shellcheck disable=SC2016 # the signs ` of Markdown
-  local -a others=('Run Docker.exe  compose down -v.' '| Stop | | `docker compose down` `-v` |' '   # docker compose down' 'Run [this](docker volume prune).' '<!-- not shown')
+  local -a others=('Run Docker.exe up.' '| Stop | | `compose down` `-v` |' 'Or add `--volumes` to it.' '<!-- not shown' '<details>')
   local -a section=('## How to start the application on a computer' '```' 'cd here' '```' '' '### More' '| To do | Command |')
-  printf '%s\r\n' '# Title' 'Not this line.' "${others[@]}" "${section[@]}" '## The next section' 'Not this one.' > "$BATS_TEST_TMPDIR/README.md"
-  assert_equal "$(about_docker "$BATS_TEST_TMPDIR/README.md")" "$(printf '%s\n' "${others[@]}" "${section[@]}")"
-  sed -i 's/^## How to start the application on a computer/## How to start it/' "$BATS_TEST_TMPDIR/README.md"
-  run about_docker "$BATS_TEST_TMPDIR/README.md"
+  printf '%s\n' 'Docker is needed.' "${section[@]}" > "$BATS_TEST_TMPDIR/checked.txt"
+  # compare <line>...: the check of a README from Windows that has these lines before the section.
+  compare() {
+    printf '%s\r\n' '# Title' 'Docker is needed.' "$@" "${section[@]}" '## The next section' 'Not compared.' > "$BATS_TEST_TMPDIR/README.md"
+    run bash "$CHECK_README" "$BATS_TEST_TMPDIR/README.md" "$BATS_TEST_TMPDIR/checked.txt"
+  }
+  compare 'Not compared either.'
+  assert_success
+  for line in "${others[@]}"; do
+    compare "$line"
+    assert_failure
+    assert_line "+$line"
+  done
+  section[2]='cd there'
+  compare
   assert_failure
+  assert_line '-cd here'
+  assert_line '+cd there'
+  section[0]='## How to start it'
+  echo 'Docker is needed.' > "$BATS_TEST_TMPDIR/checked.txt"
+  compare
+  assert_failure
+  assert_output 'README has no section with the title that check-readme.sh names.'
 }
 
 @test "the settings of another project do not choose what the commands of README act on" {
-  # The command that starts the set, as README gives it. The other commands begin with the same words, as the checked text shows.
+  # The command that starts the set, as README gives it. The other commands of Compose begin with the same words, as the checked text shows.
   local start
   start=$(tr -d '\r' < "$root/README.md" | sed -n 's/^   \(docker compose .*\) up -d$/\1/p')
   assert_equal "$start" 'docker compose --file docker-compose.yml --project-name ilp --env-file .env'

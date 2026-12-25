@@ -26,11 +26,15 @@ jobs:
           REQUEST_BASE: ${{ github.event.pull_request.base.sha }}
           REQUEST_HEAD: ${{ github.event.pull_request.head.sha }}
         run: bash .github/scripts/changed-files.sh
+      - name: Compare what README says about Docker with the text that was checked
+        id: readme
+        run: bash .github/scripts/check-readme.sh
       - name: Write the results to the summary of the run and to the log
         if: always()
         shell: bash
         env:
           READ: ${{ steps.read.outcome }}
+          README: ${{ steps.readme.outcome }}
           MARKDOWN_ONLY: ${{ steps.read.outputs.markdown-only }}
           REASON: ${{ steps.read.outputs.reason }}
         run: java .github/scripts/RunSummary.java changes | tee -a "$GITHUB_STEP_SUMMARY"

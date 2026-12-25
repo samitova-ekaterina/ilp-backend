@@ -11,7 +11,7 @@ setup() {
   load helpers
   SUMMARY=(java -XX:TieredStopAtLevel=1 -cp "$BATS_FILE_TMPDIR" RunSummary)
   unset TESTS INTEGRATION_TESTS COVERAGE MUTATION TRIVY FAKE_COMMANDS FAKE_REGISTRY RUN_RULES BROKEN_COPIES FOUND WIREMOCK_JAR GITHUB_REF_TYPE
-  unset READ MARKDOWN_ONLY REASON BUILD_SECONDS START PUBLISH ADDRESS AGAIN ATTEMPT VERSION_NAME LOOKUP TAKE CHOOSE COMMIT DEPLOY REQUEST DEPLOY_ID HEALTH TAG DEVELOP
+  unset READ README MARKDOWN_ONLY REASON BUILD_SECONDS START PUBLISH ADDRESS AGAIN ATTEMPT VERSION_NAME LOOKUP TAKE CHOOSE COMMIT DEPLOY REQUEST DEPLOY_ID HEALTH TAG DEVELOP
   unset BUILD CHECK WAITED LANGUAGES REMOVED ANALYSIS NEW_ISSUES ISSUES CRITICAL VULNERABILITIES LIBRARIES LICENCES COPIES CAUGHT UNCHECKED PART
   cd "$BATS_TEST_TMPDIR" || return 1
 }
@@ -22,6 +22,17 @@ row() { "${SUMMARY[@]}" "$1" 2> /dev/null | grep -F "| $2 |"; }
   FORMAT=success run java "$RUN_SUMMARY" style
   assert_success
   assert_line "| Code format: Spotless | passed |"
+}
+
+@test "the changed files: which checks are needed, and how the comparison of README ended" {
+  READ=success README=failure MARKDOWN_ONLY=false REASON="1 of 2 changed files are not .md files" run "${SUMMARY[@]}" changes
+  assert_success
+  assert_line "| Changed files | the checks of the code are needed: 1 of 2 changed files are not .md files |"
+  assert_line "| What README says about Docker | failed |"
+  READ=success README=success MARKDOWN_ONLY=true REASON="only .md files changed: 1" run "${SUMMARY[@]}" changes
+  assert_success
+  assert_line "| Changed files | only .md files changed: 1; the checks of the code are skipped |"
+  assert_line "| What README says about Docker | passed |"
 }
 
 @test "the new issues: none, their number, not read, cancelled, not run" {

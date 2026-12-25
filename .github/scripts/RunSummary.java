@@ -30,7 +30,9 @@ public class RunSummary {
     public static void main(String[] args) {
         List<Row> rows =
                 switch (args.length == 1 ? args[0] : "") {
-                    case "changes" -> List.of(new Row("Changed files", changes()));
+                    case "changes" -> List.of(
+                            new Row("Changed files", changes()),
+                            new Row("What README says about Docker", outcome("README")));
                     case "style" -> List.of(new Row("Code format: Spotless", outcome("FORMAT")));
                     case "tests" -> List.of(
                             new Row("Fast tests", required("TESTS", gradleTests(Path.of("build/test-results/test")))),
@@ -107,7 +109,7 @@ public class RunSummary {
         String reason = System.getenv("REASON");
         return "true".equals(System.getenv("MARKDOWN_ONLY"))
                 ? reason + "; the checks of the code are skipped"
-                : "the checks of the code run: " + reason;
+                : "the checks of the code are needed: " + reason;
     }
 
     /** In a pull request the step waits for the verdict of the service; in develop it only sends the report. */
