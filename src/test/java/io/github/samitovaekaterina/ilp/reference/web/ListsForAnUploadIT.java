@@ -1,12 +1,15 @@
 package io.github.samitovaekaterina.ilp.reference.web;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.contains;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import io.github.samitovaekaterina.ilp.IntegrationTestBase;
 import io.github.samitovaekaterina.ilp.TestUsers;
+import io.github.samitovaekaterina.ilp.reference.AddedLanguages;
 import io.github.samitovaekaterina.ilp.reference.service.LanguageService;
 import jakarta.persistence.EntityManagerFactory;
 import org.hibernate.SessionFactory;
@@ -29,6 +32,8 @@ class ListsForAnUploadIT extends IntegrationTestBase {
     @Autowired
     private EntityManagerFactory entityManagerFactory;
 
+    private final AddedLanguages languages = new AddedLanguages(asOwner());
+
     private TestUsers users;
 
     @BeforeEach
@@ -39,10 +44,7 @@ class ListsForAnUploadIT extends IntegrationTestBase {
     @AfterEach
     void removeTheUsersAndTheAddedLanguages() {
         users.removeAll();
-        asOwner()
-                .update("DELETE FROM core.recognition_word WHERE language_id IN"
-                        + " (SELECT id FROM core.language WHERE code IN ('be', 'lt'))");
-        asOwner().update("DELETE FROM core.language WHERE code IN ('be', 'lt')");
+        languages.removeAll();
     }
 
     @Test
@@ -57,10 +59,10 @@ class ListsForAnUploadIT extends IntegrationTestBase {
 
     @Test
     void onlyLanguagesWithRecognitionWordsAreLanguagesOfMaterials() throws Exception {
-        // Both are added: without its words the second one is a language of the screen only.
-        addLanguage("be", "Belarusian");
-        addLanguage("lt", "Lithuanian");
-        addWords("be");
+        languages.add("be", "Belarusian");
+        languages.openForMaterials("be");
+        // Without the words it is a language of the screen only.
+        languages.add("lt", "Lithuanian");
 
         mockMvc.perform(get("/api/v1/study-languages").cookie(users.learner("anna")))
                 .andExpect(status().isOk())
@@ -70,11 +72,24 @@ class ListsForAnUploadIT extends IntegrationTestBase {
     }
 
     @Test
+    void theLanguagesOfMaterialsAreSortedByTheirNames() throws Exception {
+        // Neither the codes nor the order of adding give this list.
+        languages.add("de", "German");
+        languages.openForMaterials("de");
+        languages.add("be", "Belarusian");
+        languages.openForMaterials("be");
+
+        mockMvc.perform(get("/api/v1/study-languages").cookie(users.learner("anna")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[*].name").value(contains("Belarusian", "English", "German")));
+    }
+
+    @Test
     void theListIsReadByOneQueryHoweverManyLanguagesAndWordsThereAre() {
         assertThat(queriesOfTheList()).isEqualTo(1);
 
-        addLanguage("be", "Belarusian");
-        addWords("be");
+        languages.add("be", "Belarusian");
+        languages.openForMaterials("be");
 
         assertThat(queriesOfTheList()).isEqualTo(1);
     }
@@ -91,19 +106,5 @@ class ListsForAnUploadIT extends IntegrationTestBase {
         } finally {
             statistics.setStatisticsEnabled(before);
         }
-    }
-
-    private static void addLanguage(String code, String name) {
-        asOwner().update("INSERT INTO core.language (code, name) VALUES (?, ?)", code, name);
-    }
-
-    private static void addWords(String code) {
-        asOwner()
-                .update(
-                        "INSERT INTO core.recognition_word (language_id, purpose, phrase)"
-                                + " SELECT l.id, w.purpose, w.phrase FROM core.language l"
-                                + " CROSS JOIN (VALUES ('exercise_start', 'one'), ('exercise_start', 'two')) AS w"
-                                + " (purpose, phrase) WHERE l.code = ?",
-                        code);
     }
 }

@@ -22,6 +22,8 @@ The properties of the session cookie are checked by a test with a started server
 
 An integration test registers and signs in its users through the API with `TestUsers`, as the screen does. Each test class gives its own domain of e-mail addresses. After a test, `removeAll()` removes the users of that domain with everything of theirs, and all sessions.
 
+A test that needs a language besides the ones of the migrations, or a second language of materials, takes `AddedLanguages`. It adds a language, gives one its recognition words, and after the test removes only what it has added.
+
 A test that checks that a request waits for a row locked by another uses `TestLocks`. The first request stops in the middle of its operation and holds the rows it has locked. That another request waits is told by the database: `waitUntilWaiting` counts the locks asked for and not got in `pg_locks`. Such a test never waits a fixed time; `TestLocks.AT_MOST` only ends a test that has gone wrong.
 
 The event log is checked through the API, as the running server writes it. `EventsInTheLogIT`, `AccountChangesInTheLogIT`, `GroupEventsInTheLogIT` and `MaterialEventsInTheLogIT` make the steps as the screen does and read the captured output. Together they check that no address, password, name, value from a letter or code reaches the log, nor the name or the text of an uploaded file.

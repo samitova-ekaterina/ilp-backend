@@ -1,5 +1,6 @@
 package io.github.samitovaekaterina.ilp.reference.web;
 
+import static org.hamcrest.Matchers.contains;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -16,24 +17,22 @@ class CountryControllerIT extends IntegrationTestBase {
     private MockMvc mockMvc;
 
     @AfterEach
-    void removeTheAddedCountry() {
-        asOwner().update("DELETE FROM core.country WHERE code = 'AT'");
+    void removeTheAddedCountries() {
+        asOwner().update("DELETE FROM core.country WHERE code IN ('HR', 'LV')");
     }
 
     @Test
     void countriesComeFromTheDatabaseSortedByNameWithoutSignIn() throws Exception {
-        // Added last but first by the alphabet: without the sorting it would stand at the end of the list.
-        asOwner().update("INSERT INTO core.country (name, code, consent_age) VALUES ('Austria', 'AT', 14)");
+        // Neither the codes, the ages nor the order of adding give this list.
+        asOwner()
+                .update("INSERT INTO core.country (name, code, consent_age)"
+                        + " VALUES ('Croatia', 'HR', 16), ('Latvia', 'LV', 13)");
 
         mockMvc.perform(get("/api/v1/countries"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.length()").value(2))
-                .andExpect(jsonPath("$[0].code").value("AT"))
-                .andExpect(jsonPath("$[0].name").value("Austria"))
-                .andExpect(jsonPath("$[0].consentAge").value(14))
-                .andExpect(jsonPath("$[1].code").value("LT"))
-                .andExpect(jsonPath("$[1].name").value("Lithuania"))
-                .andExpect(jsonPath("$[1].consentAge").value(14))
+                .andExpect(jsonPath("$[*].code").value(contains("HR", "LV", "LT")))
+                .andExpect(jsonPath("$[*].name").value(contains("Croatia", "Latvia", "Lithuania")))
+                .andExpect(jsonPath("$[*].consentAge").value(contains(16, 13, 14)))
                 .andExpect(jsonPath("$[0].length()").value(3));
     }
 }

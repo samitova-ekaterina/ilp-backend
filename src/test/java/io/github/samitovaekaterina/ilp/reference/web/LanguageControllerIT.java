@@ -5,6 +5,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import io.github.samitovaekaterina.ilp.IntegrationTestBase;
+import io.github.samitovaekaterina.ilp.reference.AddedLanguages;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -15,23 +16,25 @@ class LanguageControllerIT extends IntegrationTestBase {
     @Autowired
     private MockMvc mockMvc;
 
+    private final AddedLanguages languages = new AddedLanguages(asOwner());
+
     @AfterEach
     void removeTheAddedLanguage() {
-        asOwner().update("DELETE FROM core.language WHERE code = 'be'");
+        languages.removeAll();
     }
 
     @Test
     void languagesComeFromTheDatabaseSortedByName() throws Exception {
-        // Added last but first by the alphabet: without the sorting it would stand at the end of the list.
-        asOwner().update("INSERT INTO core.language (code, name) VALUES ('be', 'Belarusian')");
+        // Added last and first by its code: only the names put it in the middle.
+        languages.add("de", "German");
 
         mockMvc.perform(get("/api/v1/languages"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.length()").value(3))
-                .andExpect(jsonPath("$[0].code").value("be"))
-                .andExpect(jsonPath("$[0].name").value("Belarusian"))
-                .andExpect(jsonPath("$[1].code").value("en"))
-                .andExpect(jsonPath("$[1].name").value("English"))
+                .andExpect(jsonPath("$[0].code").value("en"))
+                .andExpect(jsonPath("$[0].name").value("English"))
+                .andExpect(jsonPath("$[1].code").value("de"))
+                .andExpect(jsonPath("$[1].name").value("German"))
                 .andExpect(jsonPath("$[2].code").value("ru"))
                 .andExpect(jsonPath("$[2].name").value("Russian"));
     }
