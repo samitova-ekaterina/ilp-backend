@@ -26,11 +26,15 @@ jobs:
           REQUEST_BASE: ${{ github.event.pull_request.base.sha }}
           REQUEST_HEAD: ${{ github.event.pull_request.head.sha }}
         run: bash .github/scripts/changed-files.sh
+      - name: Compare what README says about Docker with the text that was checked
+        id: readme
+        run: bash .github/scripts/check-readme.sh
       - name: Write the results to the summary of the run and to the log
         if: always()
         shell: bash
         env:
           READ: ${{ steps.read.outcome }}
+          README: ${{ steps.readme.outcome }}
           MARKDOWN_ONLY: ${{ steps.read.outputs.markdown-only }}
           REASON: ${{ steps.read.outputs.reason }}
         run: java .github/scripts/RunSummary.java changes | tee -a "$GITHUB_STEP_SUMMARY"
@@ -286,7 +290,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [1, 2, 3]
+        part: [1, 2, 3, 4, 5]
     env:
       BATS_VERSION: 1.13.0
       BATS_SUPPORT_VERSION: 0.3.0
@@ -319,7 +323,7 @@ jobs:
         id: fake-commands
         run: |
           mkdir -p build/pipeline-tests/fake-commands
-          bats --print-output-on-failure --report-formatter junit --output build/pipeline-tests/fake-commands .github/tests/registry.bats .github/tests/find-image.bats .github/tests/publish-image.bats .github/tests/choose-image.bats .github/tests/deploy.bats .github/tests/move-develop-tag.bats .github/tests/new-issues.bats .github/tests/pull-images.bats .github/tests/local-environment.bats .github/tests/pipeline-logs.bats .github/tests/workflow.bats
+          bats --print-output-on-failure --report-formatter junit --output build/pipeline-tests/fake-commands .github/tests/registry.bats .github/tests/find-image.bats .github/tests/publish-image.bats .github/tests/choose-image.bats .github/tests/deploy.bats .github/tests/move-develop-tag.bats .github/tests/new-issues.bats .github/tests/pull-images.bats .github/tests/local-environment.bats .github/tests/pipeline-logs.bats .github/tests/teams-message.bats .github/tests/workflow.bats
       - name: Test the choice of the jobs with real git, the rule of All checks, the names of vulnerabilities, the summary, the parts of the broken copies and the Compose file
         id: run-rules
         if: ${{ !cancelled() }}
@@ -353,7 +357,7 @@ jobs:
         id: broken-copies
         env:
           PART: ${{ matrix.part }}
-          PARTS: 3
+          PARTS: 5
         run: bash .github/tests/broken-copies.sh
       - name: Write the results to the summary of the run and to the log
         if: always()

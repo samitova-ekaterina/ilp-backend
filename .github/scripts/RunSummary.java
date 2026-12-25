@@ -30,7 +30,9 @@ public class RunSummary {
     public static void main(String[] args) {
         List<Row> rows =
                 switch (args.length == 1 ? args[0] : "") {
-                    case "changes" -> List.of(new Row("Changed files", changes()));
+                    case "changes" -> List.of(
+                            new Row("Changed files", changes()),
+                            new Row("What README says about Docker", outcome("README")));
                     case "style" -> List.of(new Row("Code format: Spotless", outcome("FORMAT")));
                     case "tests" -> List.of(
                             new Row("Fast tests", required("TESTS", gradleTests(Path.of("build/test-results/test")))),
@@ -107,7 +109,7 @@ public class RunSummary {
         String reason = System.getenv("REASON");
         return "true".equals(System.getenv("MARKDOWN_ONLY"))
                 ? reason + "; the checks of the code are skipped"
-                : "the checks of the code run: " + reason;
+                : "the checks of the code are needed: " + reason;
     }
 
     /** In a pull request the step waits for the verdict of the service; in develop it only sends the report. */
@@ -265,8 +267,9 @@ public class RunSummary {
         if (lost("DEPLOY", "WAITED")) {
             return NO_RESULT;
         }
+        // The time is written down as soon as the version has answered, so it is right also when the step failed or was stopped later.
         String waited = System.getenv("WAITED");
-        if (SUCCESS.equals(System.getenv("DEPLOY"))) {
+        if (waited != null && !waited.isBlank()) {
             return "after " + waited + " s";
         }
         String request = String.valueOf(System.getenv("REQUEST"));
@@ -284,7 +287,7 @@ public class RunSummary {
             return NO_RESULT;
         }
         String health = System.getenv("HEALTH");
-        if (!SUCCESS.equals(System.getenv("DEPLOY"))) {
+        if (health == null || health.isBlank()) {
             return "not checked";
         }
         return "unknown".equals(health) ? "not read" : "`" + health + "`";
@@ -302,7 +305,10 @@ public class RunSummary {
                     : "already names the deployed image";
         }
         if (!SUCCESS.equals(System.getenv("DEPLOY")) && !"failure".equals(state) && !"cancelled".equals(state)) {
-            return "not moved: the deployment did not succeed";
+            String waited = System.getenv("WAITED");
+            return waited == null || waited.isBlank()
+                    ? "not moved: the deployment did not succeed"
+                    : "not moved: the step of the deployment ended badly after the new version had answered";
         }
         return stoppedTag(state);
     }

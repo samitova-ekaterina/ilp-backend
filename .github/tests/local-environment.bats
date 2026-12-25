@@ -241,7 +241,8 @@ all_calls() { cat "$FAKE_DOCKER/calls"; }
   for wrong in '' '[]' '{}' '[{"code":"ru","name":"Russian"}]' '[{"code":"en","name":""}]' '[{"code":"en"}]' '[{"code":"en","name":"English"},{"code":"","name":"X"}]' \
     '[{"code":"en","name":"Russian"},{"code":"ru","name":"English"}]' '[{"code":"en","name":"English"}]' '[{"code":"en","name":"English"},{"code":"en","name":"English"}]' \
     '[{"code":"ru","name":"Russian"},{"code":"en","name":"English"}]' '[{"code":"en","name":"English"},{"code":"ru","name":" "}]' \
-    '[{"code":"en","name":"English"},{"code":"rus","name":"Russian"}]' '[{"code":"en","name":"English"},null]' '<html>en</html>' "$TWO$TWO" "$TWO oops"; do
+    '[{"code":"en","name":"English"},{"code":"rus","name":"Russian"}]' '[{"code":"en","name":"English"},null]' '<html>en</html>' "$TWO$TWO" "$TWO oops" \
+    '[{"code":"en","name":"English","extra":1},{"code":"ru","name":"Russian"}]' '[{"code":"en","name":"English"},{"code":"ru","name":"Russian","extra":null}]'; do
     : > "$GITHUB_OUTPUT"
     : > "$FAKE_DOCKER/calls"
     service_says languages 1 "$wrong"

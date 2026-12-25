@@ -90,18 +90,18 @@ names() { sed -n "s/^Broken copy '\(.*\)': caught\. .*/\1/p" <<< "$output"; }
   assert_equal "$(declared | sort | uniq -d)" ''
 }
 
-@test "the three parts together try every copy of the list once, and each says how many it has tried" {
+@test "the five parts together try every copy of the list once, and each says how many it has tried" {
   local part all tried=''
   real_list
   all=$(declared | wc -l)
-  for part in 1 2 3; do
-    try "$part" 3
+  for part in 1 2 3 4 5; do
+    try "$part" 5
     assert_success
-    assert_line "This is the part $part of 3; the copies of all parts: $all."
+    assert_line "This is the part $part of 5; the copies of all parts: $all."
     assert_line "Broken copies caught by the tests: $(names | wc -l) of $(names | wc -l)."
-    assert_equal "$(cat "$BATS_TEST_TMPDIR/output")" "$(printf 'part=%s of 3\ncopies=%s\ncaught=%s\nunchecked=0' "$part" "$(names | wc -l)" "$(names | wc -l)")"
+    assert_equal "$(cat "$BATS_TEST_TMPDIR/output")" "$(printf 'part=%s of 5\ncopies=%s\ncaught=%s\nunchecked=0' "$part" "$(names | wc -l)" "$(names | wc -l)")"
     # No machine gets much more work than another one.
-    assert [ "$(($(names | wc -l) * 3 - all))" -lt 3 ]
+    assert [ "$(($(names | wc -l) * 5 - all))" -lt 5 ]
     tried+=$(names)$'\n'
   done
   assert_equal "$(sed '/^$/d' <<< "$tried" | sort)" "$(declared | sort)"

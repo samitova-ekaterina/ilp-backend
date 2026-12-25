@@ -61,12 +61,48 @@ value() { compose "$sample" config --format json | jq -c "$1"; }
   done
 }
 
-@test "the commands of README name the set themselves, so the settings of another project do not choose what is erased" {
-  local begin='docker compose --file docker-compose.yml --project-name ilp --env-file .env ' commands line
-  commands=$(sed -n '/^## How to start the application on a computer$/,/^## How the application is deployed$/p' "$root/README.md" | grep -o 'docker compose [^`]*')
-  assert_regex "$commands" 'down --volumes'
-  while IFS= read -r line; do assert_equal "${line:0:${#begin}}" "$begin"; done <<< "$commands"
-  # The same beginning with the settings of another project, in the window and in the file .env.
+@test "README says about Docker, word for word, what was checked" {
+  cd "$root"
+  run bash "$CHECK_README"
+  assert_success
+}
+
+@test "another word about Docker is refused wherever README has it, and README without the section about the set too" {
+  local line
+  # shellcheck disable=SC2016 # the signs ` of Markdown
+  local -a others=('Run Docker.exe up.' '| Stop | | `compose down` `-v` |' 'Or add `--volumes` to it.' '<!-- not shown' '<details>')
+  local -a section=('## How to start the application on a computer' '```' 'cd here' '```' '' '### More' '| To do | Command |')
+  printf '%s\n' 'Docker is needed.' "${section[@]}" > "$BATS_TEST_TMPDIR/checked.txt"
+  # compare <line>...: the check of a README from Windows that has these lines before the section.
+  compare() {
+    printf '%s\r\n' '# Title' 'Docker is needed.' "$@" "${section[@]}" '## The next section' 'Not compared.' > "$BATS_TEST_TMPDIR/README.md"
+    run bash "$CHECK_README" "$BATS_TEST_TMPDIR/README.md" "$BATS_TEST_TMPDIR/checked.txt"
+  }
+  compare 'Not compared either.'
+  assert_success
+  for line in "${others[@]}"; do
+    compare "$line"
+    assert_failure
+    assert_line "+$line"
+  done
+  section[2]='cd there'
+  compare
+  assert_failure
+  assert_line '-cd here'
+  assert_line '+cd there'
+  section[0]='## How to start it'
+  echo 'Docker is needed.' > "$BATS_TEST_TMPDIR/checked.txt"
+  compare
+  assert_failure
+  assert_output 'README has no section with the title that check-readme.sh names.'
+}
+
+@test "the settings of another project do not choose what the commands of README act on" {
+  # The command that starts the set, as README gives it. The other commands of Compose begin with the same words, as the checked text shows.
+  local start
+  start=$(tr -d '\r' < "$root/README.md" | sed -n 's/^   \(docker compose .*\) up -d$/\1/p')
+  assert_equal "$start" 'docker compose --file docker-compose.yml --project-name ilp --env-file .env'
+  # The settings of the other project stand in the window and in the file .env.
   mkdir "$BATS_TEST_TMPDIR/here"
   cp "$COMPOSE" "$BATS_TEST_TMPDIR/here/docker-compose.yml"
   cd "$BATS_TEST_TMPDIR/here"
@@ -74,7 +110,7 @@ value() { compose "$sample" config --format json | jq -c "$1"; }
   { cat "$sample"; echo 'COMPOSE_PROJECT_NAME=third'; echo 'COMPOSE_FILE=other.yml'; } > .env
   export COMPOSE_FILE=other.yml COMPOSE_PROJECT_NAME=other COMPOSE_DISABLE_ENV_FILE=true COMPOSE_ENV_FILES=none
   # shellcheck disable=SC2086 # the words of the command
-  assert_equal "$($begin config --format json | jq -c '[.name, (.volumes[] | .name)]')" '["ilp","ilp_database","ilp_files"]'
+  assert_equal "$($start config --format json | jq -c '[.name, (.volumes[] | .name)]')" '["ilp","ilp_database","ilp_files"]'
 }
 
 @test "nothing else is mounted, and each service has these fields and variables only: another folder would keep the data outside the volume" {

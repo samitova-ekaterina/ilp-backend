@@ -81,15 +81,19 @@ for part in "$work"/part-*; do
   jq -s -c --arg repository "${GITHUB_REPOSITORY#*/}" --arg workflow "$WORKFLOW_NAME" --arg run "$RUN" --arg attempt "$ATTEMPT" \
     '{streams: [{stream: {service_name: "pipeline", repository: $repository, workflow: $workflow, run: $run, attempt: $attempt}, values: .}]}' "$part" > "$work/body"
   left=$((deadline - $(date +%s)))
-  code="none, the time is over"
+  if ((left <= 0)); then
+    echo "The time is over; lines that the storage has taken: $sent of $(wc -l < "$work/values"), the others are not sent."
+    exit 1
+  fi
   : > "$work/answer"
   # curl tries again after 408, 429, 500, 502, 503, 504, a timeout and a refused connection. Only 204 means that the lines are taken:
-  # a refusal, a redirect and 260, the answer of a storage that is closed for new logs, end the step.
-  if ((left <= 0)) || ! code=$(curl --proto '=https' --silent --show-error --max-time $((left < try_seconds ? left : try_seconds)) \
+  # a refusal, a redirect and 260, the answer of a storage that is closed for new logs, end the step. The storage may have taken an earlier try
+  # whose answer was lost, so the message does not say that nothing came.
+  if ! code=$(curl --proto '=https' --silent --show-error --max-time $((left < try_seconds ? left : try_seconds)) \
     --retry 4 --retry-delay 15 --retry-max-time "$left" --retry-connrefused --output "$work/answer" --write-out '%{http_code}' \
     --user "$LOGS_USER:$LOGS_KEY" --header 'Content-Type: application/json' --data-binary "@$work/body" "$LOGS_URL/loki/api/v1/push") \
     || [[ "$code" != 204 ]]; then
-    echo "The storage did not take the logs; lines sent before that: $sent of $(wc -l < "$work/values"). Its code: $code. Its answer: $(head -c 500 "$work/answer")"
+    echo "The storage did not confirm that it took the logs; lines confirmed before that: $sent of $(wc -l < "$work/values"), the next ones may have come. Its last code: $code. Its answer: $(head -c 500 "$work/answer")"
     exit 1
   fi
   sent=$((sent + $(wc -l < "$part")))

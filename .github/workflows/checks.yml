@@ -39,12 +39,17 @@ jobs:
           REQUEST_HEAD: ${{ github.event.pull_request.head.sha }}
         # The job Pipeline steps tests the script.
         run: bash .github/scripts/changed-files.sh
+      - name: Compare what README says about Docker with the text that was checked
+        id: readme
+        # In this job, because a change of .md files alone skips the job Pipeline steps, which tests the script.
+        run: bash .github/scripts/check-readme.sh
       - name: Write the results to the summary of the run and to the log
         if: always()
         # bash with pipefail: tee must not hide a failure of the script
         shell: bash
         env:
           READ: ${{ steps.read.outcome }}
+          README: ${{ steps.readme.outcome }}
           MARKDOWN_ONLY: ${{ steps.read.outputs.markdown-only }}
           REASON: ${{ steps.read.outputs.reason }}
         run: java .github/scripts/RunSummary.java changes | tee -a "$GITHUB_STEP_SUMMARY"
@@ -425,8 +430,8 @@ jobs:
       # The other parts go on when one has failed, so the log names every copy that the tests miss.
       fail-fast: false
       matrix:
-        # Three machines: each one runs all the tests and then its share of the broken copies, the longest work of the job.
-        part: [1, 2, 3]
+        # Five machines: each one runs all the tests and then its share of the broken copies, the longest work of the job.
+        part: [1, 2, 3, 4, 5]
     env:
       # Fixed versions: a version once published on npm cannot be replaced.
       BATS_VERSION: 1.13.0
@@ -469,7 +474,7 @@ jobs:
         # These tests need no WireMock, so they run before it is downloaded.
         run: |
           mkdir -p build/pipeline-tests/fake-commands
-          bats --print-output-on-failure --report-formatter junit --output build/pipeline-tests/fake-commands .github/tests/registry.bats .github/tests/find-image.bats .github/tests/publish-image.bats .github/tests/choose-image.bats .github/tests/deploy.bats .github/tests/move-develop-tag.bats .github/tests/new-issues.bats .github/tests/pull-images.bats .github/tests/local-environment.bats .github/tests/pipeline-logs.bats .github/tests/workflow.bats
+          bats --print-output-on-failure --report-formatter junit --output build/pipeline-tests/fake-commands .github/tests/registry.bats .github/tests/find-image.bats .github/tests/publish-image.bats .github/tests/choose-image.bats .github/tests/deploy.bats .github/tests/move-develop-tag.bats .github/tests/new-issues.bats .github/tests/pull-images.bats .github/tests/local-environment.bats .github/tests/pipeline-logs.bats .github/tests/teams-message.bats .github/tests/workflow.bats
       - name: Test the choice of the jobs with real git, the rule of All checks, the names of vulnerabilities, the summary, the parts of the broken copies and the Compose file
         id: run-rules
         # These tests start no container and need no WireMock; they run also when the tests before them have failed.
@@ -508,7 +513,7 @@ jobs:
         env:
           PART: ${{ matrix.part }}
           # As many as there are machines in the matrix above; workflow.bats compares the two.
-          PARTS: 3
+          PARTS: 5
         run: bash .github/tests/broken-copies.sh
       - name: Write the results to the summary of the run and to the log
         if: always()
