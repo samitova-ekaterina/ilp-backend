@@ -55,6 +55,16 @@ decision() {
   assert_line '  docs/new\ notes.md'
 }
 
+@test "a command that fails without a word is named, and no decision is written" {
+  PUSH_BEFORE=$(git rev-parse HEAD)
+  change README.md
+  GITHUB_SHA=$(git rev-parse HEAD)
+  export PUSH_BEFORE GITHUB_SHA
+  run_failing mktemp 1 '*' "$CHANGED_FILES"
+  assert_named changed-files.sh
+  assert_equal "$(cat "$GITHUB_OUTPUT")" ""
+}
+
 @test "a push of a .md file together with code runs the checks of the code" {
   before=$(git rev-parse HEAD)
   change README.md src/Main.java

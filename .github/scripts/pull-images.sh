@@ -3,6 +3,8 @@
 # publishes the same images. Docker Hub counts the downloads by the address of the machine, and the machines of GitHub are shared.
 # Usage: pull-images.sh <name:tag>... Tested by the job Pipeline steps: .github/tests/pull-images.bats.
 set -eu
+# A command can fail without a word; its text goes to the log as it stands here, without the values.
+trap 'echo "A command of pull-images.sh failed, in the line $LINENO: $BASH_COMMAND"' ERR
 
 second=public.ecr.aws/docker/library
 # The names are read from the files that use the images; an empty list means that they were not found there.

@@ -305,6 +305,28 @@ images_step() {
   esac | sed -n -e 's/^        run: \([^|]\)/\1/p' -e 's/^          //p'
 }
 
+@test "the check of the built image fails when a class is missing from it, when it does not start, and when its log cannot be searched" {
+  local commands log="$FAKE_DOCKER/start.log"
+  commands=$(step_text image 'Check that the image starts the application' | sed '1,/^        run: |$/d; s/^          //')
+  # A container that has stopped with an error, as it must without settings, and left this log.
+  # shellcheck disable=SC2016 # the line of the fake command keeps its $ signs
+  printf '%s\n' '#!/usr/bin/env bash' 'case "$1" in wait) echo 1 ;; logs) cat "$FAKE_DOCKER/start.log" ;; esac' > "$FAKE_DOCKER/bin/docker"
+  echo 'Starting IlpApplication' > "$log"
+  run bash -e -c "$commands"
+  assert_success
+  # The first search is for the start, the second one for a missing class.
+  run_failing grep 1 '*' -e -c "$commands"
+  assert_failure 1
+  assert_line --partial "The image did not start the application"
+  run_failing grep 2 '*' -e -c "$commands"
+  assert_failure 1
+  assert_line --partial "A class is missing from the image, or the log could not be searched"
+  echo 'java.lang.NoClassDefFoundError: a/B' >> "$log"
+  run bash -e -c "$commands"
+  assert_failure 1
+  assert_line --partial "A class is missing from the image, or the log could not be searched"
+}
+
 @test "each job takes the images that it uses itself, before it uses them" {
   assert_equal "$(step_text tests 'Take the image of PostgreSQL')" "$(cat << 'TEXT'
       - name: Take the image of PostgreSQL
@@ -394,6 +416,15 @@ TEXT
         run: ./gradlew integrationTest
 TEXT
   )"
+}
+
+@test "ShellCheck finds no command whose failure Bash passes over: its output right in a test or in the text of another command, or a chain without pipefail" {
+  # It looks at every script of the folder, also at a new one. It does not see a command that is the condition itself, one after case and one inside
+  # $(( )): no script has the last two, and a failure of the first must choose the safe side: stop, ask again, run every check or say that the answer is
+  # not known.
+  run shellcheck --norc --enable=check-extra-masked-returns --include=SC2155,SC2312 --format=gcc "$(dirname "$FIND_IMAGE")"/*.sh
+  assert_success
+  assert_output ""
 }
 
 @test "the machines of the job Pipeline steps take every part of the broken copies once" {

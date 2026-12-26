@@ -211,7 +211,8 @@ jobs:
         run: |
           start=$(date +%s)
           docker build --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" --tag "$IMAGE:$GITHUB_SHA" .
-          echo "seconds=$(( $(date +%s) - start ))" >> "$GITHUB_OUTPUT"
+          end=$(date +%s)
+          echo "seconds=$((end - start))" >> "$GITHUB_OUTPUT"
       - name: Check that the image starts the application
         id: start
         run: |
@@ -228,8 +229,10 @@ jobs:
             echo "The image did not start the application: the log above has no line of its start."
             exit 1
           fi
-          if grep -q -e 'ClassNotFoundException' -e 'NoClassDefFoundError' "$RUNNER_TEMP/start.log"; then
-            echo "A class is missing from the image: see the log above."
+          searched=0
+          grep -q -e 'ClassNotFoundException' -e 'NoClassDefFoundError' "$RUNNER_TEMP/start.log" || searched=$?
+          if [ "$searched" -ne 1 ]; then
+            echo "A class is missing from the image, or the log could not be searched: see the log above."
             exit 1
           fi
           echo "The image started the application; without settings it stopped, as expected."

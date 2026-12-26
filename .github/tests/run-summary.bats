@@ -332,6 +332,14 @@ damaged() {
   assert_line "| Fast tests | 4 passed, 2 failed, 3 skipped |"
 }
 
+@test "a deployment: the image is that of this commit or of another one, and nobody has compared which of the two is newer" {
+  export GITHUB_SHA=2222222 ADDRESS=ghcr.io/a@sha256:b CHOOSE=success
+  run env COMMIT=2222222 "${SUMMARY[@]}" deploy
+  assert_line '| Image to deploy | `ghcr.io/a@sha256:b`, the image of this commit `2222222` |'
+  run env COMMIT=1111111 "${SUMMARY[@]}" deploy
+  assert_line '| Image to deploy | `ghcr.io/a@sha256:b`, the image of another commit of develop `1111111` |'
+}
+
 # return_rows: the results of the first two rows of a return.
 return_rows() { "${SUMMARY[@]}" return 2> /dev/null | sed -n 's/.* | \(.*\) |$/\1/p' | sed -n '3,4p'; }
 
@@ -380,7 +388,7 @@ return_rows() { "${SUMMARY[@]}" return 2> /dev/null | sed -n 's/.* | \(.*\) |$/\
     assert_line --partial "| New version answers | not within 20 minutes;"
     run env DEPLOY=failure REQUEST=$request LATE= "${SUMMARY[@]}" deploy
     assert_success
-    assert_line "| New version answers | not found out: a command failed while the step waited, the log says which |"
+    assert_line "| New version answers | not found out: a command of the step failed, the log says which |"
   done
 }
 

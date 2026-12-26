@@ -35,6 +35,13 @@ teardown() {
   assert_equal "$(calls_of '^push ')" 1
 }
 
+@test "a command that fails without a word before the push is named, and nothing is pushed" {
+  FOUND=false run_failing docker 1 'load*' "$PUBLISH_IMAGE"
+  assert_named publish-image.sh
+  assert_equal "$(step_output)" ""
+  assert_equal "$(calls_of '^push ')" 0
+}
+
 @test "a version on a commit without a published image fails without a push" {
   run env FOUND=false GITHUB_REF_TYPE=tag GITHUB_REF_NAME=v0.1.0 bash "$PUBLISH_IMAGE"
   assert_failure

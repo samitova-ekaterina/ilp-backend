@@ -4,7 +4,9 @@
 # other versions have applied, so the script names the files of the migrations that this one may not know and stops unless the owner has
 # agreed to them.
 # Tested by the job Pipeline steps: .github/tests/earlier-image.bats.
-set -eu
+set -euo pipefail
+# A command can fail without a word; its text goes to the log as it stands here, without the values.
+trap 'echo "A command of earlier-image.sh failed, in the line $LINENO: $BASH_COMMAND"' ERR
 # shellcheck source-path=SCRIPTDIR source=registry.sh
 source "$(dirname "$0")/registry.sh"
 
@@ -45,7 +47,8 @@ if ! git fetch --quiet --no-tags origin refs/heads/develop; then
   echo "GitHub did not say where develop stands now; nothing is deployed."
   exit 1
 fi
-if [[ "$(git rev-parse FETCH_HEAD)" != "$GITHUB_SHA" ]]; then
+tip=$(git rev-parse FETCH_HEAD)
+if [[ "$tip" != "$GITHUB_SHA" ]]; then
   echo "develop has moved on since the form was sent; nothing is deployed. Start the action anew and fill in its form."
   exit 1
 fi
@@ -53,9 +56,11 @@ fi
 # Every file of the migrations that a later commit touched, and every one that was taken away before: the database may have applied them all
 # the same. The list that names the files counts too: a file can lie there first and join the list later.
 newer=$(git log --first-parent --no-renames --format= --name-only "$commit..$GITHUB_SHA" -- "$changelog" ':(exclude)*.md')
-before=$(git log --first-parent --no-renames --format= --name-only "$commit" -- "$changelog" ':(exclude)*.md')
-# Of all the files before, those that the version itself has are known to it.
-gone=$(comm -23 <(sort --unique <<< "$before") <(git ls-tree -r --name-only "$commit" -- "$changelog" | sort))
+before=$(git log --first-parent --no-renames --format= --name-only "$commit" -- "$changelog" ':(exclude)*.md' | sort --unique)
+# Of all the files before, those that the version itself has are known to it. Nothing that can fail stands inside <( ): Bash passes over a failure
+# there, and an empty list would mean that there is nothing to agree to.
+known=$(git ls-tree -r --name-only "$commit" -- "$changelog" | sort)
+gone=$(comm -23 <(echo "$before") <(echo "$known"))
 unknown=$(printf '%s\n' "$newer" "$gone" | sed '/^$/d' | sort --unique)
 count=0
 if [[ -n "$unknown" ]]; then count=$(wc -l <<< "$unknown"); fi

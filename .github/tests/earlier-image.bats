@@ -149,6 +149,38 @@ The version may not work with them; nothing is deployed. To deploy it all the sa
   done
 }
 
+@test "a command that fails without a word before the files of the migrations are counted ends the return, also with the agreement" {
+  local version agreement command number arguments
+  change "$MIGRATIONS/0004_lessons.sql"
+  git revert --no-edit HEAD > /dev/null
+  version=$(git rev-parse HEAD)
+  change src/Main.java
+  GITHUB_SHA=$(git rev-parse HEAD)
+  # The file came and went after the first of these versions and before the second one, so each of the two lists is the one that holds it.
+  for version in "$SECOND" "$version"; do
+    for agreement in false true; do
+      while read -r command number arguments; do
+        : > "$GITHUB_OUTPUT"
+        VERSION="$version" KEEP_MIGRATIONS="$agreement" run_failing "$command" "$number" "$arguments" "$EARLIER_IMAGE"
+        assert_named earlier-image.sh
+        assert_equal "$command $number: $(step_output)" "$command $number: "
+      done << 'CALLS'
+git 1 "rev-parse FETCH_HEAD"
+git 1 log*
+git 2 log*
+git 1 ls-tree*
+sort 1 *
+sort 2 *
+sort 3 *
+comm 1 *
+sed 1 *
+wc 1 *
+CALLS
+    done
+  done
+  assert_equal "$(calls_of 'imagetools')" 0
+}
+
 @test "a migration that was taken away and came back before the version is known to it" {
   change "$MIGRATIONS/0004_lessons.sql"
   git revert --no-edit HEAD > /dev/null

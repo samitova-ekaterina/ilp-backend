@@ -234,14 +234,38 @@ ENCODED="ghcr.io%2Fsamitova-ekaterina%2Filp-backend%40sha256%3A$(printf 'a%.0s' 
   while read -r command number; do
     : > "$GITHUB_OUTPUT"
     run_failing "$command" "$number" '*' "$DEPLOY"
-    assert_failure 43
-    assert_line --regexp '^A command of deploy[.]sh failed, in the line [0-9]+: '
+    assert_named deploy.sh
     assert_equal "$(step_output)" $'deploy=requested\nid=dep-test1'
   done << 'CALLS'
 date 1
 date 3
 sleep 1
 CALLS
+  # The version answers at once, and the time that it took cannot be read: the calls stand before the wait, in each of the two questions and after it.
+  : > "$GITHUB_OUTPUT"
+  : > "$FAKE_DOCKER/curl-calls"
+  service_says info 1 "$(info_naming "$GITHUB_SHA")"
+  run_failing date 4 '*' "$DEPLOY"
+  assert_named deploy.sh
+  assert_equal "$(step_output)" 'deploy=already'
+}
+
+@test "a request that Render has accepted is told to the summary also when its number cannot be read, and one that was not sent is not" {
+  local always
+  service_says info 1 "$(info_naming "$GITHUB_SHA")"
+  for always in true ''; do
+    if [[ -z "$always" ]]; then service_says info 1 "$(info_naming "$OLDER")"; fi
+    : > "$GITHUB_OUTPUT"
+    : > "$FAKE_DOCKER/curl-calls"
+    ASK_ALWAYS="$always" run_failing jq 1 '"-r .deploy"*' "$DEPLOY"
+    assert_named deploy.sh
+    assert_equal "$(curl_calls '^POST ') $(step_output)" "1 deploy=requested"
+    : > "$GITHUB_OUTPUT"
+    : > "$FAKE_DOCKER/curl-calls"
+    ASK_ALWAYS="$always" run_failing jq 1 '-rn*' "$DEPLOY"
+    assert_named deploy.sh
+    assert_equal "$(curl_calls '^POST ') $(step_output)" "0 "
+  done
 }
 
 @test "a refusal of Render fails the step and says that the deployment is not confirmed" {

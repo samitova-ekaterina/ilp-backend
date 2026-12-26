@@ -109,6 +109,14 @@ results() {
   assert_line "The result of the job Changed files is missing."
 }
 
+@test "a command that fails without a word ends the check and is named: a decision that was not read is not taken for another one" {
+  results true success skipped
+  # jq lists the results, looks for the job Changed files and reads its decision.
+  run_failing jq 1 '"-r .changes"*' "$ALL_CHECKS"
+  assert_named all-checks.sh
+  refute_line "Every job must be green."
+}
+
 @test "results that are not JSON fail the check" {
   export RESULTS='not json'
   run bash "$ALL_CHECKS"

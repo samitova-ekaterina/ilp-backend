@@ -42,8 +42,8 @@ jobs:
         continue-on-error: ${{ github.repository != 'samitova-ekaterina/ilp-backend' }}
         uses: actions/checkout@v6
         with:
-          # The scripts lie here, whichever repository the run belongs to. The commit is that of this file, so the two fit each other also when the job is
-          # started again later. It is never the commit of the finished run: its scripts must not run next to the key.
+          # The scripts lie here, whichever repository the run belongs to. The commit is the one from which GitHub took this file, so the two fit each other also
+          # when the job is started again later. It is not read from the finished run: the scripts of another branch must not run next to the key.
           repository: samitova-ekaterina/ilp-backend
           ref: ${{ job.workflow_sha }}
           persist-credentials: false

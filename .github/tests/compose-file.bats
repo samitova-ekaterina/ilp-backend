@@ -184,7 +184,28 @@ $(diff <(jq -S . <<< "$expected") <(jq -S 'del(.description, .tabs[].label)' "$f
   echo 'Docker is needed.' > "$BATS_TEST_TMPDIR/checked.txt"
   compare
   assert_failure
-  assert_output 'README has no section with the title that check-readme.sh names.'
+  assert_output 'README has no section with the title that check-readme.sh names.
+What README says about Docker is not read whole, so nothing is compared.'
+}
+
+@test "a README or a checked text that is not read whole is not compared, and the log says so" {
+  local files=("$CHECK_README" "$readme" "$root/.github/tests/readme-docker.txt") command
+  for command in mktemp 'tr 2'; do
+    # shellcheck disable=SC2086 # the command and the number of its call
+    run_failing ${command/mktemp/mktemp 1} '*' "${files[@]}"
+    assert_named check-readme.sh
+  done
+  for command in tr awk; do
+    run_failing "$command" 1 '*' "${files[@]}"
+    assert_failure 1
+    assert_line "What README says about Docker is not read whole, so nothing is compared."
+  done
+  # A command can also fail after it has given a text: nobody knows whether that was all of it.
+  printf '#!/usr/bin/env bash\n%s "$@"\nexit 43\n' "$(command -v tr)" > "$BATS_TEST_TMPDIR/tr"
+  chmod +x "$BATS_TEST_TMPDIR/tr"
+  run env PATH="$BATS_TEST_TMPDIR:$PATH" bash "${files[@]}"
+  assert_failure 1
+  assert_output "What README says about Docker is not read whole, so nothing is compared."
 }
 
 # told <words>: what README writes from these words to the end of the line or to the sign `, each text once; two spaces are one, as in a command.

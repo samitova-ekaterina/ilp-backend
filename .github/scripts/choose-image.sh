@@ -4,6 +4,8 @@
 # The deploy job runs one at a time and this script picks the commit anew each time, so neither a late run of an older commit
 # nor a red newer commit deploys an older image. Tested by the job Pipeline steps: .github/tests/choose-image.bats.
 set -eu
+# A command can fail without a word; its text goes to the log as it stands here, without the values.
+trap 'echo "A command of choose-image.sh failed, in the line $LINENO: $BASH_COMMAND"' ERR
 # shellcheck source-path=SCRIPTDIR source=registry.sh
 source "$(dirname "$0")/registry.sh"
 
@@ -30,10 +32,19 @@ while IFS= read -r commit; do
     echo "The registry gave no clear answer about the image of $commit; nothing is deployed."
     exit 1
   fi
-  if [[ "$(cat "$answer")" = found=true ]]; then
-    target="$commit"
-    break
-  fi
+  found=$(cat "$answer")
+  case "$found" in
+    found=true)
+      target="$commit"
+      break
+      ;;
+    # Only this answer lets the commit before it take the place.
+    found=false) ;;
+    *)
+      echo "The lookup did not say whether the image of $commit exists: '$found'; nothing is deployed."
+      exit 1
+      ;;
+  esac
 done <<< "$history"
 
 if [[ -z "$target" ]]; then

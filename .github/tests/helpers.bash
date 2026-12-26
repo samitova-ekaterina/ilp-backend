@@ -162,10 +162,10 @@ calls_of() { grep -c -e "$1" "$FAKE_DOCKER/calls" || true; }
 git_calls() { grep -c -e "$1" "$FAKE_DOCKER/git-calls" || true; }
 step_output() { cat "$GITHUB_OUTPUT"; }
 
-# run_failing <command> <call number> <pattern of its arguments> <script>: runs the script with a command that fails without a text at that call.
-# Only the calls that fit the pattern count, and every other call gets the command as it was.
+# run_failing <command> <call number> <pattern of its arguments> <script> [<argument>...]: runs the script with a command that fails without a text at
+# that call. Only the calls that fit the pattern count, and every other call gets the command as it was.
 run_failing() {
-  local folder="$FAKE_DOCKER/failing" usual
+  local folder="$BATS_TEST_TMPDIR/failing" usual
   usual=$(command -v "$1")
   rm -rf "$folder"
   mkdir "$folder"
@@ -173,12 +173,20 @@ run_failing() {
 #!/usr/bin/env bash
 if [[ "\$*" == $3 ]]; then
   echo >> "$folder/calls"
-  if [[ "\$(wc -l < "$folder/calls")" -eq $2 ]]; then exit 43; fi
+  # Bash counts by itself: the command that fails can be the one that counts lines.
+  mapfile -t calls < "$folder/calls"
+  if [[ "\${#calls[@]}" -eq $2 ]]; then exit 43; fi
 fi
 exec "$usual" "\$@"
 FAKE
   chmod +x "$folder/$1"
-  run env PATH="$folder:$PATH" bash "$4"
+  run env PATH="$folder:$PATH" bash "${@:4}"
+}
+
+# assert_named <script> [<end of the line>]: the failure of run_failing has ended the script, and the log names the line and the command.
+assert_named() {
+  assert_failure 43
+  assert_line --regexp "^A command of ${1//./[.]} failed, in the line [0-9]+: .*${2:-}\$"
 }
 
 # After every test: a question about an address the test did not expect fails the test, also a test that waits for a failure,

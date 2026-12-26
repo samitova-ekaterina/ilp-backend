@@ -56,7 +56,7 @@ public class RunSummary {
                             new Row("Start of the image without settings", outcome("START")));
                     case "local-environment" -> localEnvironment();
                     case "publish" -> List.of(new Row("Image in the registry", publish()));
-                    case "deploy" -> deployed("a newer commit of develop");
+                    case "deploy" -> deployed("another commit of develop");
                     case "return" -> Stream.concat(
                             Stream.of(new Row("Files of the migrations that this version may not know", keptMigrations())),
                             deployed("an earlier commit of develop").stream()).toList();
@@ -278,7 +278,7 @@ public class RunSummary {
         return "`" + address + "`, the image of " + which + " `" + commit + "`";
     }
 
-    /** A service that already runs the chosen commit is not deployed again; a request that Render did not confirm is named. */
+    /** Only a return deploys a commit that the service already runs; a request that Render did not confirm is named. */
     private static String deployment() {
         if (lost("DEPLOY", "REQUEST")) {
             return NO_RESULT;
@@ -310,7 +310,7 @@ public class RunSummary {
             case "failure" ->
                 "true".equals(System.getenv("LATE"))
                         ? "not within 20 minutes; when the new version does not start, Render keeps the version before"
-                        : "not found out: a command failed while the step waited, the log says which";
+                        : "not found out: a command of the step failed, the log says which";
             case "cancelled" -> "cancelled: the step was stopped while it waited";
             default -> NOT_CHECKED;
         };

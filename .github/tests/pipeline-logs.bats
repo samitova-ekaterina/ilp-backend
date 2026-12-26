@@ -544,13 +544,53 @@ EOT
   assert_output "Logs taken: 1; not given by GitHub: 0."
 }
 
-@test "a clock that fails before the sending is not taken for logs that were sent" {
-  taken 1 Build '2026-12-23T00:00:01.0000000Z one\n'
-  # The first call gives the end of the time, the second one stands before the first part.
-  run_failing date 2 '*' "$SEND_LOGS"
-  assert_failure
-  assert_output ""
-  assert_equal "$(curl_calls .)" 0
+@test "a clock that fails before the pause does not end the tries: the next question reads the time again" {
+  run_has "$(job 1 Build success)"
+  log_of 1 one
+  echo 1 > "$FAKE_DOCKER/github/runs_77_attempts_2_jobs.fails"
+  # The first call gives the end of the time, the second one stands in the first question, the third one before the pause.
+  run_failing date 3 '*' "$TAKE_LOGS"
+  assert_success
+  assert_equal "${lines[-1]}" "Logs taken: 1; not given by GitHub: 0."
+  assert_equal "$(cat "$FAKE_DOCKER/sleeps")" 10
+}
+
+@test "a command that fails without a word while the logs are taken is named" {
+  local command number
+  run_has "$(job 1 Build success)"
+  log_of 1 one
+  while read -r command number; do
+    run_failing "$command" "$number" '*' "$TAKE_LOGS"
+    assert_named take-logs.sh
+  done << 'CALLS'
+mkdir 1
+date 1
+jq 2
+jq 3
+CALLS
+}
+
+@test "a command that fails without a word before a part of the logs is not taken for logs that were sent, and the lines that were are told" {
+  local command number parts sent
+  taken 1 Build "$(for i in {10..59}; do printf '2026-12-23T00:00:%s.0000000Z %060000d\\n' "$i" 0; done)"
+  # wc counts all the lines and then those of each of the two parts; date gives the end of the time and stands before each part.
+  while read -r command number parts sent; do
+    : > "$FAKE_DOCKER/curl-calls"
+    run_failing "$command" "$number" '*' "$SEND_LOGS"
+    assert_named send-logs.sh "[.] Lines that the storage has taken: ${sent}[.]"
+    refute_output --partial "Lines sent to Grafana Cloud Logs"
+    assert_equal "$command $number: $(curl_calls 'POST https://logs-prod-1.grafana.net/')" "$command $number: $parts"
+  done << 'CALLS'
+sort 1 0 0
+split 1 0 0
+wc 1 0 0
+date 1 0 0
+wc 2 0 0
+date 2 0 0
+sleep 1 1 3[0-9]
+wc 3 1 3[0-9]
+date 3 1 3[0-9]
+CALLS
 }
 
 @test "nothing taken or only empty logs: the step fails and sends nothing" {

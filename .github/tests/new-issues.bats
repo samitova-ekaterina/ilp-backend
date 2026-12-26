@@ -48,6 +48,19 @@ issue() { jq -n -c --arg message "$1" '{severity: "MAJOR", rule: "java:S106", co
   assert_equal "$(step_output)" "issues=2"
 }
 
+@test "a command that fails without a word is named, also in a function, and no number goes to the summary before it is whole" {
+  local number
+  measures_of 7 2
+  issues_are 2 "$(issue one)" "$(issue two)"
+  # jq reads with -r the number of the measure, the number of the list, the length of the list and then the issues themselves.
+  for number in 1 2 3 4; do
+    : > "$GITHUB_OUTPUT"
+    run_failing jq "$number" '-r*' "$NEW_ISSUES"
+    assert_named new-issues.sh
+    assert_equal "$(step_output)" ""
+  done
+}
+
 @test "issues only in the list fail the pull request" {
   issues_are 1 "$(issue text)"
   run bash "$NEW_ISSUES"

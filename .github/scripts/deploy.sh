@@ -3,7 +3,7 @@
 # and the readiness check must answer UP, asked every 30 seconds for up to 20 minutes after Render accepts the request.
 # A service that already runs the commit is not deployed again, except by a return. Writes how it went to the step output. Tested by the job
 # Pipeline steps: .github/tests/deploy.bats.
-set -eu
+set -euo pipefail
 # A command can fail without a word; its text goes to the log as it stands here, without the values.
 trap 'echo "A command of deploy.sh failed, in the line $LINENO: $BASH_COMMAND"' ERR
 
@@ -25,7 +25,7 @@ one_object() { jq -e -s 'length == 1 and (.[0] | type == "object")' > /dev/null 
 # Bash drops a zero byte without a word, so tr puts another sign in its place and a damaged answer stays different from a right one.
 json_of() {
   local out code body
-  out=$(set -o pipefail; curl --silent --max-time "$2" --write-out '\n%{http_code}' "$SERVICE$1" | tr '\000' '\001') || return 1
+  out=$(curl --silent --max-time "$2" --write-out '\n%{http_code}' "$SERVICE$1" | tr '\000' '\001') || return 1
   code=${out##*$'\n'}
   body=${out%$'\n'*}
   [[ " $3 " == *" $code "* ]] || return 1
@@ -80,7 +80,7 @@ else
   encoded=$(jq -rn --arg value "$address" '$value | @uri')
   # curl retries 408, 429, 500, 502, 503, 504, a timeout and a refused connection, no try after 5 minutes: a repeat does no harm.
   status=0
-  answer=$(set -o pipefail; curl --silent --show-error --fail --max-time "$try_seconds" --retry 3 --retry-delay 30 \
+  answer=$(curl --silent --show-error --fail --max-time "$try_seconds" --retry 3 --retry-delay 30 \
     --retry-max-time "$retry_seconds" --retry-connrefused --write-out '\n%{http_code}' --data '' "$DEPLOY_HOOK&imgURL=$encoded" | tr '\000' '\001') || status=$?
   # curl calls an answer below 400 a success, also a redirect, which it does not follow here.
   code=${answer##*$'\n'}
@@ -90,13 +90,14 @@ else
     echo "deploy=unconfirmed" >> "$GITHUB_OUTPUT"
     exit 1
   fi
+  # Render has the request from here on, also when the reading of its number fails below.
+  echo "deploy=requested" >> "$GITHUB_OUTPUT"
   # Only a number of the form that Render gives, from an answer that is one JSON object, goes to the log and the summary.
   id=""
   if one_object <<< "$answer"; then
     id=$(jq -r '.deploy | objects | .id | strings | select(test("\\Adep-[a-z0-9]+\\z"))' <<< "$answer")
   fi
   echo "Render accepted the deployment of $address${id:+ as $id}."
-  echo "deploy=requested" >> "$GITHUB_OUTPUT"
   if [[ -n "$id" ]]; then
     echo "id=$id" >> "$GITHUB_OUTPUT"
   fi
@@ -118,7 +119,8 @@ until ready; do
   fi
   sleep $((left < pause ? left : pause))
 done
-waited=$(($(date +%s) - start))
+now=$(date +%s)
+waited=$((now - start))
 # A question that curl started late can still end after the 20 minutes: such an answer does not count.
 if ((waited > wait_seconds)); then
   echo "The new version answered only after $waited s, later than 20 minutes: the answer does not count, and the tag develop stays."

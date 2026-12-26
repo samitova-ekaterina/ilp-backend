@@ -3,6 +3,8 @@
 # A skipped job has no log; a job that ended before its first step has none either and is named. A log that GitHub does not give is named and fails the
 # step after the others are taken. Tested by the job Pipeline steps: .github/tests/pipeline-logs.bats.
 set -eu
+# A command can fail without a word; its text goes to the log as it stands here, without the values.
+trap 'echo "A command of take-logs.sh failed, in the line $LINENO: $BASH_COMMAND"' ERR
 
 # RUN, ATTEMPT and COMMIT: the finished run; FOLDER: where the logs go; GITHUB_KEY: the key of this run, which only reads.
 if [[ ! "${RUN:-}" =~ ^[0-9]+$ || ! "${ATTEMPT:-}" =~ ^[1-9][0-9]*$ || ! "${COMMIT:-}" =~ ^[0-9a-f]{40}$ ]]; then
@@ -17,7 +19,8 @@ mkdir -p "$FOLDER"
 # All the questions together take eight minutes at most, a single one two: the rest of the time of the job is for the sending.
 take_seconds=480
 try_seconds=120
-deadline=$(($(date +%s) + take_seconds))
+start=$(date +%s)
+deadline=$((start + take_seconds))
 
 # from_github <address> <file>: one question with the time left; only a whole answer that is not empty stays in the file.
 from_github() {
@@ -34,9 +37,12 @@ from_github() {
   return 1
 }
 
-# try_again <try>: right after a run its last logs can be late, so there are six tries, ten seconds apart, while there is time.
+# try_again <try>: right after a run its last logs can be late, so there are six tries, ten seconds apart, while there is time. A clock that fails
+# here ends nothing: the next question reads the time again.
 try_again() {
-  if (($1 >= 6 || $(date +%s) + 10 >= deadline)); then return 1; fi
+  local now
+  now=$(date +%s) || now=0
+  if (($1 >= 6 || now + 10 >= deadline)); then return 1; fi
   sleep 10
 }
 

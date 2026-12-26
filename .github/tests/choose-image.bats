@@ -58,6 +58,28 @@ OLDER=2222222222222222222222222222222222222222
   assert_equal "$(step_output)" ""
 }
 
+@test "an answer of the lookup that cannot be read, or that is neither yes nor no, does not let an older image take the place of the newest one" {
+  local said scripts="$BATS_TEST_TMPDIR/scripts"
+  develop_history "$GITHUB_SHA" "$OLDER"
+  answer 1 0 "$(description "$DIGEST_A")" "$IMAGE:$GITHUB_SHA"
+  run_failing cat 1 '*/lookup-1' "$CHOOSE_IMAGE"
+  assert_named choose-image.sh
+  assert_equal "$(step_output)" ""
+  # The choice takes the lookup that lies next to it: here one that writes what the test wants.
+  mkdir "$scripts"
+  cp "$CHOOSE_IMAGE" "$scripts/choose-image.sh"
+  cp "$REGISTRY" "$scripts/registry.sh"
+  # shellcheck disable=SC2016 # the line of the lookup keeps its $ signs
+  echo 'printf %s "$SAID" > "$GITHUB_OUTPUT"' > "$scripts/find-image.sh"
+  for said in '' found= found=yes found=TRUE $'found=false\nfound=true'; do
+    SAID="$said" run bash "$scripts/choose-image.sh"
+    assert_failure 1
+    assert_output "The lookup did not say whether the image of $GITHUB_SHA exists: '$said'; nothing is deployed."
+    assert_equal "$(step_output)" ""
+  done
+  assert_equal "$(calls_of 'imagetools inspect')" 1
+}
+
 @test "no image among the newest commits of develop fails the step" {
   develop_history "$NEWER" "$GITHUB_SHA" "$OLDER"
   answer 1 1 "$(missing "$IMAGE:$NEWER")" "$IMAGE:$NEWER"

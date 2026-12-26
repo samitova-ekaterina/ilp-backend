@@ -347,7 +347,7 @@ breaks "the summary does not get the names of the vulnerabilities" checks.yml "$
 breaks "only the vulnerabilities of the first part of the report are counted" critical-libraries.sh "$tests/critical-libraries.bats" \
   "critical=\$(jq '[.Results[]?" "critical=\$(jq '[.Results[0]?"
 breaks "a critical vulnerability passes" critical-libraries.sh "$tests/critical-libraries.bats" \
-  '[[ "$critical" -eq 0 ]]' 'true'
+  'if [[ "$critical" -gt 0 ]]; then exit 1; fi' ''
 breaks "a report without the libraries passes" critical-libraries.sh "$tests/critical-libraries.bats" \
   'if [[ "$libraries" -lt 50 ]]; then' 'if false; then'
 breaks "the vulnerabilities are not named" critical-libraries.sh "$tests/critical-libraries.bats" \
@@ -484,7 +484,7 @@ breaks "the time loses its last digits" send-logs.sh "$tests/pipeline-logs.bats"
 breaks "the end of a long line is lost without a word" send-logs.sh "$tests/pipeline-logs.bats" \
   ' + " [the rest of the line is cut]"' ''
 breaks "only the first part of the logs is sent" send-logs.sh "$tests/pipeline-logs.bats" \
-  '  sent=$((sent + $(wc -l < "$part")))' '  sent=$((sent + $(wc -l < "$part"))); break'
+  '  sent=$((sent + lines))' '  sent=$((sent + lines)); break'
 breaks "a refusal of the storage counts as sent" send-logs.sh "$tests/pipeline-logs.bats" \
   '|| [[ "$code" != 204 ]]; then' '|| false; then'
 breaks "a log without any time is lost without a word" send-logs.sh "$tests/pipeline-logs.bats" \
@@ -923,7 +923,7 @@ breaks "the card names the commit of develop and not that of the run" write-to-t
 breaks "the second try sends an empty message" write-to-teams.sh "$tests/teams-message.bats" \
   '  sleep "$pause"' '  : > "$work/message"; sleep "$pause"'
 breaks "the time of the pause before a try is not counted" write-to-teams.sh "$tests/teams-message.bats" \
-  '$(date +%s) + pause > deadline' '$(date +%s) >= deadline'
+  '! time_for "$pause"' '! time_for 0'
 breaks "the sending to Teams ends some seconds too late" write-to-teams.sh "$tests/teams-message.bats" \
   '+ send_seconds))' '+ send_seconds + 14))'
 breaks "an address that curl does not take is said to have been reached perhaps" write-to-teams.sh "$tests/teams-message.bats" \
@@ -933,9 +933,9 @@ breaks "a curl that does not start is said to have reached Teams perhaps" write-
 breaks "a missing curl is said to have reached Teams perhaps" write-to-teams.sh "$tests/teams-message.bats" \
   ' | 126 | 127)' ')'
 breaks "a pause that ends late moves the last try beyond its time" write-to-teams.sh "$tests/teams-message.bats" \
-  'if (($(date +%s) > deadline)); then break; fi' ''
+  'if ! time_for 0; then break; fi' ''
 breaks "a try right at the end of its time is given up" write-to-teams.sh "$tests/teams-message.bats" \
-  'if (($(date +%s) > deadline)); then break; fi' 'if (($(date +%s) >= deadline)); then break; fi'
+  'if ! time_for 0; then break; fi' 'if ! time_for 1; then break; fi'
 breaks "the card of a red run has no version" write-to-teams.sh "$tests/teams-message.bats" \
   'title: "Open the run", url: $url}]}}]}' 'title: "Open the run", url: $url}]}}]} | if $red == "true" then del(.attachments[0].content.version) else . end'
 breaks "a deployment that is not known makes a red run green" write-to-teams.sh "$tests/teams-message.bats" \
@@ -973,7 +973,7 @@ breaks "a refusal of Teams is sent again" write-to-teams.sh "$tests/teams-messag
 breaks "a busy Teams is not asked again" write-to-teams.sh "$tests/teams-message.bats" \
   '408 | 429 | 500' '408 | 500'
 breaks "the sending to Teams has no end" write-to-teams.sh "$tests/teams-message.bats" \
-  'try >= 5 || $(date +%s) + pause > deadline' 'try >= 50'
+  '((try >= 5)) || ! time_for "$pause"' '((try >= 50))'
 breaks "the outcome of another job is taken for the deployment" write-to-teams.sh "$tests/teams-message.bats" \
   '.name == "Deploy to Render"' '.name != ""'
 breaks "the card holds the whole number of the commit" write-to-teams.sh "$tests/teams-message.bats" \
@@ -1134,7 +1134,7 @@ breaks "a version older than the first one is taken" earlier-image.sh "$tests/ea
 breaks "the first version itself is refused" earlier-image.sh "$tests/earlier-image.bats" \
   '"refs/tags/$oldest" "$commit"; then' '"refs/tags/$oldest" "$commit^"; then'
 breaks "a return goes on although develop has moved on since the form was sent" earlier-image.sh "$tests/earlier-image.bats" \
-  '[[ "$(git rev-parse FETCH_HEAD)" != "$GITHUB_SHA" ]]' 'false'
+  '[[ "$tip" != "$GITHUB_SHA" ]]' 'false'
 breaks "a return asks only its own copy where develop stands" earlier-image.sh "$tests/earlier-image.bats" \
   '$(git rev-parse FETCH_HEAD)' '$(git rev-parse HEAD)'
 breaks "a return goes on when GitHub does not say where develop stands" earlier-image.sh "$tests/earlier-image.bats" \
@@ -1148,7 +1148,9 @@ breaks "the migrations are compared with the version itself" earlier-image.sh "$
 breaks "a migration that was taken away again is not named" earlier-image.sh "$tests/earlier-image.bats" \
   'git log --first-parent --no-renames --format= --name-only "$commit..$GITHUB_SHA"' 'git diff --no-renames --name-only "$commit" "$GITHUB_SHA"'
 breaks "a migration that two commits touched counts twice" earlier-image.sh "$tests/earlier-image.bats" \
-  ' | sort --unique)' ')'
+  "'/^\$/d' | sort --unique)" "'/^\$/d')"
+breaks "a migration that two commits before the version touched is called unknown to it" earlier-image.sh "$tests/earlier-image.bats" \
+  "md' | sort --unique)" "md' | sort)"
 breaks "every new file counts as a migration" earlier-image.sh "$tests/earlier-image.bats" \
   '"$commit..$GITHUB_SHA" -- "$changelog" ' '"$commit..$GITHUB_SHA" -- . '
 breaks "a text next to the migrations counts as one" earlier-image.sh "$tests/earlier-image.bats" \
@@ -1156,7 +1158,7 @@ breaks "a text next to the migrations counts as one" earlier-image.sh "$tests/ea
 breaks "a migration that was taken away before the version is not named" earlier-image.sh "$tests/earlier-image.bats" \
   '"$newer" "$gone"' '"$newer"'
 breaks "the migrations that the version itself has are named" earlier-image.sh "$tests/earlier-image.bats" \
-  '<(git ls-tree -r --name-only "$commit" -- "$changelog" | sort)' '/dev/null'
+  '<(echo "$known")' '/dev/null'
 breaks "a file that joins the list of the migrations later is not noticed" earlier-image.sh "$tests/earlier-image.bats" \
   'changelog=src/main/resources/db/changelog' 'changelog=src/main/resources/db/changelog/migrations'
 breaks "the list of the migrations is looked for in a folder that the application does not have" earlier-image.sh "$tests/earlier-image.bats" \
@@ -1269,6 +1271,97 @@ breaks "a number of the migrations below zero is taken" RunSummary.java "$tests/
   'count.matches("\\d+")' 'count.matches("-?\\d+")'
 breaks "a return that nobody has agreed to is called a good one" RunSummary.java "$tests/run-summary.bats" \
   'if (chosen && !agreed) {' 'if (false) {'
+# A command that fails without a word: its missing answer must not pass for a right one, and the log must name it.
+breaks "a list of the migrations that broke off is taken for a whole one" earlier-image.sh "$tests/earlier-image.bats" \
+  'set -euo pipefail' 'set -eu'
+breaks "the files of the version are read where Bash passes over a failure" earlier-image.sh "$tests/earlier-image.bats" \
+  'gone=$(comm -23 <(echo "$before") <(echo "$known"))' 'gone=$(comm -23 <(echo "$before") <(git ls-tree -r --name-only "$commit" -- "$changelog" | sort))'
+breaks "the files before the version are sorted where Bash passes over a failure" earlier-image.sh "$tests/earlier-image.bats" \
+  'gone=$(comm -23 <(echo "$before") <(echo "$known"))' 'gone=$(comm -23 <(sort <<< "$before") <(echo "$known"))'
+breaks "a git that fails is called a develop that has moved on" earlier-image.sh "$tests/earlier-image.bats" \
+  'tip=$(git rev-parse FETCH_HEAD)
+if [[ "$tip" != "$GITHUB_SHA" ]]; then' 'if [[ "$(git rev-parse FETCH_HEAD)" != "$GITHUB_SHA" ]]; then'
+breaks "a command of the return that fails without a word is not named" earlier-image.sh "$tests/earlier-image.bats" \
+  "trap 'echo \"A command of earlier-image.sh failed, in the line \$LINENO: \$BASH_COMMAND\"' ERR
+" ''
+breaks "an empty answer about the newest image lets an older one take its place" choose-image.sh "$tests/choose-image.bats" \
+  "found=false) ;;" "found=false | '') ;;"
+breaks "any answer but yes about the newest image lets an older one take its place" choose-image.sh "$tests/choose-image.bats" \
+  'found=false) ;;
+    *)' 'found=*) ;;
+    *)'
+breaks "an answer about the newest image that cannot be read lets an older one take its place" choose-image.sh "$tests/choose-image.bats" \
+  'found=$(cat "$answer")' 'found=$(cat "$answer") || found=found=false'
+breaks "a command of the choice that fails without a word is not named" choose-image.sh "$tests/choose-image.bats" \
+  "trap 'echo \"A command of choose-image.sh failed, in the line \$LINENO: \$BASH_COMMAND\"' ERR
+" ''
+breaks "a request that Render has accepted is told to the summary only with its number" deploy.sh "$tests/deploy.bats" \
+  '  echo "deploy=requested" >> "$GITHUB_OUTPUT"' '  jq -r .deploy <<< "$answer" > /dev/null; echo "deploy=requested" >> "$GITHUB_OUTPUT"'
+breaks "an answer of Render that was cut counts as accepted" deploy.sh "$tests/deploy.bats" \
+  'set -euo pipefail' 'set -eu'
+breaks "an answer of the local server that was cut counts as whole" local-environment.sh "$tests/local-environment.bats" \
+  'set -euo pipefail' 'set -eu'
+breaks "an answer of SonarQube Cloud that was cut counts as whole" new-issues.sh "$tests/new-issues.bats" \
+  'set -Eeuo pipefail' 'set -Eeu'
+breaks "a command of a function that fails without a word is not named" new-issues.sh "$tests/new-issues.bats" \
+  'set -Eeuo pipefail' 'set -euo pipefail'
+breaks "a command of the new issues that fails without a word is not named" new-issues.sh "$tests/new-issues.bats" \
+  "trap 'echo \"A command of new-issues.sh failed, in the line \$LINENO: \$BASH_COMMAND\"' ERR
+" ''
+breaks "a command of the publishing that fails without a word is not named" publish-image.sh "$tests/publish-image.bats" \
+  "trap 'echo \"A command of publish-image.sh failed, in the line \$LINENO: \$BASH_COMMAND\"' ERR
+" ''
+breaks "a command of the lookup that fails without a word is not named" find-image.sh "$tests/find-image.bats" \
+  "trap 'echo \"A command of find-image.sh failed, in the line \$LINENO: \$BASH_COMMAND\"' ERR
+" ''
+breaks "a command of the taking of the images that fails without a word is not named" pull-images.sh "$tests/pull-images.bats" \
+  "trap 'echo \"A command of pull-images.sh failed, in the line \$LINENO: \$BASH_COMMAND\"' ERR
+" ''
+breaks "a command of the comparison with README that fails without a word is not named" check-readme.sh "$tests/compose-file.bats" \
+  "trap 'echo \"A command of check-readme.sh failed, in the line \$LINENO: \$BASH_COMMAND\"' ERR
+" ''
+breaks "a README that is not read whole is compared" check-readme.sh "$tests/compose-file.bats" \
+  'set -euo pipefail' 'set -eu'
+breaks "a command that fails without a word before the changed files are read is not named" changed-files.sh "$tests/changed-files.bats" \
+  "trap 'echo \"A command of changed-files.sh failed, in the line \$LINENO: \$BASH_COMMAND\"' ERR
+" ''
+breaks "a count of the lines that fails after the last part counts as sent" send-logs.sh "$tests/pipeline-logs.bats" \
+  '  sent=$((sent + lines))' '  sent=$((sent + $(wc -l < "$part")))'
+breaks "a command of the sending that fails without a word is not named" send-logs.sh "$tests/pipeline-logs.bats" \
+  "trap 'echo \"A command of send-logs.sh failed, in the line \$LINENO: \$BASH_COMMAND. Lines that the storage has taken: \$sent.\"' ERR
+" ''
+breaks "a failure of the sending does not say what the storage has taken" send-logs.sh "$tests/pipeline-logs.bats" \
+  ' Lines that the storage has taken: $sent."' '"'
+breaks "a clock that fails before a pause ends the tries to take a log" take-logs.sh "$tests/pipeline-logs.bats" \
+  'now=$(date +%s) || now=0' 'now=$(date +%s) || return 1'
+breaks "a command of the taking that fails without a word is not named" take-logs.sh "$tests/pipeline-logs.bats" \
+  "trap 'echo \"A command of take-logs.sh failed, in the line \$LINENO: \$BASH_COMMAND\"' ERR
+" ''
+breaks "a clock that fails leaves time for one more message to Teams" write-to-teams.sh "$tests/teams-message.bats" \
+  '  now=$(date +%s) || return 1
+  ((now + $1 <= deadline))' '  (($(date +%s) + $1 <= deadline))'
+breaks "a command of the message that fails without a word is not named" write-to-teams.sh "$tests/teams-message.bats" \
+  "trap 'echo \"A command of write-to-teams.sh failed, in the line \$LINENO: \$BASH_COMMAND\"' ERR
+" ''
+breaks "a vulnerability is told without its name when the name cannot be read" critical-libraries.sh "$tests/critical-libraries.bats" \
+  'set -euo pipefail' 'set -eu'
+breaks "a command of the libraries that fails without a word is not named" critical-libraries.sh "$tests/critical-libraries.bats" \
+  "trap 'echo \"A command of critical-libraries.sh failed, in the line \$LINENO: \$BASH_COMMAND\"' ERR
+" ''
+breaks "a decision about the .md files that cannot be read is taken for the other one" all-checks.sh "$tests/all-checks.bats" \
+  $'<<< "$RESULTS")\nif [[ "$markdown_only"' $'<<< "$RESULTS") || markdown_only=""\nif [[ "$markdown_only"'
+breaks "a command of the last check that fails without a word is not named" all-checks.sh "$tests/all-checks.bats" \
+  "trap 'echo \"A command of all-checks.sh failed, in the line \$LINENO: \$BASH_COMMAND\"' ERR
+" ''
+breaks "a command goes back into a condition" take-logs.sh "$tests/workflow.bats" \
+  '  now=$(date +%s) || now=0
+  if (($1 >= 6 || now + 10 >= deadline)); then' '  if (($1 >= 6 || $(date +%s) + 10 >= deadline)); then'
+breaks "a command goes back into the text of another one" send-logs.sh "$tests/workflow.bats" \
+  'the storage has taken: $sent of $all, the others' 'the storage has taken: $sent of $(wc -l < "$work/values"), the others'
+breaks "a chain has no pipefail" new-issues.sh "$tests/workflow.bats" \
+  'set -Eeuo pipefail' 'set -Eeu'
+breaks "the summary of a deployment guesses that the other commit is a newer one" RunSummary.java "$tests/run-summary.bats" \
+  'deployed("another commit of develop")' 'deployed("a newer commit of develop")'
 # The end of the list.
 
 wait

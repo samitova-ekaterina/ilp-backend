@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # Reads the report of Trivy about the libraries of the application: fails on a critical vulnerability and names each one.
 # Usage: critical-libraries.sh <report.json>. Tested by the job Pipeline steps: .github/tests/critical-libraries.bats.
-set -eu
+set -euo pipefail
+# A command can fail without a word; its text goes to the log as it stands here, without the values.
+trap 'echo "A command of critical-libraries.sh failed, in the line $LINENO: $BASH_COMMAND"' ERR
 
 report="$1"
 libraries=$(jq '[.Results[]?.Packages[]?] | length' "$report")
@@ -17,11 +19,11 @@ fi
 {
   echo "libraries=$libraries"
   echo "critical=$critical"
-  echo "names=$(paste -s -d ';' <<< "$names" | sed 's/;/; /g')"
+  echo "names=${names//$'\n'/; }"
 } >> "$GITHUB_OUTPUT"
 # Fewer than this means that Trivy did not read the libraries inside the application file.
 if [[ "$libraries" -lt 50 ]]; then
   echo "Too few libraries: Trivy did not read the libraries inside the application file."
   exit 1
 fi
-[[ "$critical" -eq 0 ]]
+if [[ "$critical" -gt 0 ]]; then exit 1; fi

@@ -454,6 +454,34 @@ EOT
 EOT
 }
 
+@test "a clock that fails before a pause or after it ends the tries: nobody knows whether there is time for one more" {
+  local number pauses
+  # The calls of date: the end of the time, then one before each pause and one after it. The last answer would be a success.
+  while read -r number pauses; do
+    printf '%s\n' '000 28' '000 28' 503 503 202 > "$FAKE_DOCKER/teams.answers"
+    : > "$FAKE_DOCKER/curl-calls"
+    : > "$FAKE_DOCKER/sleeps"
+    run_failing date "$number" '*' "$WRITE_TO_TEAMS"
+    assert_failure 1
+    assert_output "Teams did not confirm that it took the message, but the message may have come. Its answers: none (curl 28), none (curl 28), 503, 503"
+    assert_equal "$number: $(curl_calls 'POST ') $(pauses)" "$number: 4 $pauses"
+  done << 'CALLS'
+8 3
+9 4
+CALLS
+}
+
+@test "a command that fails without a word before the message is sent is named, and nothing is sent" {
+  local command
+  for command in mktemp date; do
+    run_failing "$command" 1 '*' "$WRITE_TO_TEAMS"
+    assert_named write-to-teams.sh
+  done
+  run_failing jq 1 '-n*' "$WRITE_TO_TEAMS"
+  assert_named write-to-teams.sh
+  assert_equal "$(curl_calls 'POST ')" 0
+}
+
 @test "the fake curl fails the test when an option has a wrong value, a header is cut in two, something is given twice or the page of the jobs has no size" {
   local curl="$FAKE_DOCKER/bin/curl" jobs="https://api.github.com/repos/$GITHUB_REPOSITORY/actions/runs/77/attempts/2/jobs"
   local right=(--silent --retry 3 --retry-delay 5 --max-time 20 --header 'Content-Type: application/json' --output "$BATS_TEST_TMPDIR/list")

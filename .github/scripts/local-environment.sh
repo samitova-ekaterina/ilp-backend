@@ -2,7 +2,7 @@
 # Starts the database and the server of docker-compose.yml with an image that is already on the machine and with passwords made for this run, waits
 # until the server says that it, the database and the folder of the files work, asks it for the languages and removes the set.
 # Run from the root of the repository. Tested by the job Pipeline steps: .github/tests/local-environment.bats.
-set -eu
+set -euo pipefail
 
 wait_seconds=180
 pause=3
@@ -61,7 +61,7 @@ finish() {
 # Bash drops a zero byte without a word, so tr puts another sign in its place and a damaged answer stays different from a right one.
 ask() {
   local out code
-  if ! out=$(set -o pipefail; curl --silent --max-time "$2" --write-out '\n%{http_code}' "$address$1" | tr '\000' '\001'); then
+  if ! out=$(curl --silent --max-time "$2" --write-out '\n%{http_code}' "$address$1" | tr '\000' '\001'); then
     echo "No whole answer from $1." >&2
     return 1
   fi
@@ -107,7 +107,8 @@ until healthy; do
   fi
   sleep $((left < pause ? left : pause))
 done
-waited=$(($(date +%s) - start))
+now=$(date +%s)
+waited=$((now - start))
 # A question that curl started late can still end after the time: such an answer does not count.
 if ((waited > wait_seconds)); then stop "The server was healthy only after $waited s, later than $wait_seconds seconds: the answer does not count."; fi
 echo "The server is healthy after $waited s."
