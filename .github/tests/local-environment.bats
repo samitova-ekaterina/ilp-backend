@@ -17,7 +17,7 @@ teardown() { check_fake_commands; }
 
 TWO='[{"code":"en","name":"English"},{"code":"ru","name":"Russian"}]'
 UP='compose --file docker-compose.yml up --detach --pull never database server'
-WRITTEN='compose --file docker-compose.yml exec -T server sh -c if test -s logs/server.log; then echo written; else echo missing; fi'
+WRITTEN='compose --file docker-compose.yml exec -T server sh -c if test -f logs/server.log && test -s logs/server.log; then echo written; else echo missing; fi'
 DOWN='compose --file docker-compose.yml down --volumes'
 LOGS='compose --file docker-compose.yml ps --all
 compose --file docker-compose.yml logs --no-color'
@@ -262,7 +262,7 @@ all_calls() { cat "$FAKE_DOCKER/calls"; }
 CASES
 }
 
-@test "the question about the log looks at the file: a missing one and an empty one are no log" {
+@test "the question about the log looks at the file: a missing one, an empty one and a folder in its place are no log" {
   local question said
   run bash "$LOCAL_ENVIRONMENT"
   assert_success
@@ -270,6 +270,10 @@ CASES
   mkdir -p "$BATS_TEST_TMPDIR/home/logs"
   cd "$BATS_TEST_TMPDIR/home"
   assert_equal "$(sh -c "$question")" missing
+  # A folder has a size too, and no line can be written into it.
+  mkdir -p logs/server.log/inside
+  assert_equal "$(sh -c "$question")" missing
+  rm -r logs/server.log
   : > logs/server.log
   assert_equal "$(sh -c "$question")" missing
   echo '{}' > logs/server.log
@@ -278,7 +282,36 @@ CASES
   refute_regex " $(sed -n '/ exec /p' "$FAKE_DOCKER/calls")" ' /'
 }
 
-@test "the script ends with a failure in one place only, the one that names the reason" {
+@test "a command that fails without a word gives the summary its reason too, and a set that has started is removed" {
+  local command number arguments started
+  service_says health 1 down
+  service_says health 2 '{"status":"UP"}'
+  while IFS='|' read -r command number arguments started; do
+    : > "$GITHUB_OUTPUT"
+    : > "$FAKE_DOCKER/calls"
+    : > "$FAKE_DOCKER/curl-calls"
+    echo 1000 > "$FAKE_DOCKER/clock"
+    run_failing "$command" "$number" "$arguments" "$LOCAL_ENVIRONMENT"
+    assert_failure
+    assert_line --regexp '^A command of local-environment[.]sh failed, in the line [0-9]+: .'
+    assert_regex "$(sed -n 's/^why=//p' "$GITHUB_OUTPUT")" '^A command of local-environment[.]sh failed, in the line [0-9]+$'
+    if [[ "$started" = yes ]]; then
+      assert_equal "$(tail -n 1 "$FAKE_DOCKER/calls")" "$DOWN"
+      assert_equal "$(tail -n 1 "$GITHUB_OUTPUT")" removed=true
+    else
+      assert_equal "$(all_calls)" ""
+    fi
+  done << 'CALLS'
+openssl|1|"rand -hex 6"|no
+openssl|1|"rand -hex 24"|no
+date|1|*|yes
+date|3|*|yes
+sleep|1|*|yes
+jq|1|length|yes
+CALLS
+}
+
+@test "every failure that the script looks for before the removal ends in one place, the one that names the reason" {
   assert_equal "$(grep -c -E '(^|[^a-z])exit [1-9]' "$LOCAL_ENVIRONMENT")" 1
   assert_equal "$(sed -n '/^stop() {$/,/^}$/p' "$LOCAL_ENVIRONMENT" | grep -c -x '  exit 1')" 1
 }

@@ -1,0 +1,109 @@
+name: Return to an earlier version
+
+# The way back on the platform: the owner names a version, and Render gets the image of that version again. Started by hand: Actions,
+# Return to an earlier version, Run workflow. A file of its own: a return checks no code, and a green run of Checks must mean green checks.
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'The version, v0.1.0 or later: its tag, like v0.1.0, or a commit of develop, all 40 characters'
+        type: string
+        required: true
+      keep-migrations:
+        description: 'Deploy it also when the database keeps migrations that this version may not know; the log names their files'
+        type: boolean
+        default: false
+
+# The job names its own rights.
+permissions: {}
+
+jobs:
+  return:
+    name: Deploy an earlier version to Render
+    # The same group as the job Deploy to Render of the workflow Checks: two deployments never run at once, and each waits for its turn.
+    # With one place to wait even a return that is refused then would take it from a deployment.
+    concurrency:
+      group: deploy-develop
+      cancel-in-progress: false
+      queue: max
+    runs-on: ubuntu-latest
+    # The environment refuses a run that was not started from develop.
+    environment:
+      name: deployed
+      url: ${{ env.SERVICE }}
+    # Up to 6 minutes for the request to Render, 20 for the version to answer, a few for the choice and the tag.
+    timeout-minutes: 40
+    # Writes only the tag develop in the registry of GitHub.
+    permissions:
+      contents: read
+      packages: write
+    env:
+      IMAGE: ghcr.io/${{ github.repository }}
+      SERVICE: https://ilp-backend-7jv7.onrender.com
+    steps:
+      - name: Check out the code
+        uses: actions/checkout@v6
+        with:
+          # The whole history with the tags: the script looks for the named version in it and for what has changed since.
+          fetch-depth: 0
+      - name: Set up Java 25
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '25'
+      - name: Find the image of the named version
+        id: choose
+        # The key of this run is given only to this step and to the step that sets the tag; GitHub creates it for every run.
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ inputs.version }}
+          KEEP_MIGRATIONS: ${{ inputs.keep-migrations }}
+        run: |
+          echo "$TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          # The login is removed when the step ends, also after an error.
+          trap 'docker logout ghcr.io > /dev/null || true' EXIT
+          # The job Pipeline steps of the workflow Checks tests the script.
+          bash .github/scripts/earlier-image.sh
+      - name: Deploy the image on Render and wait for the new version
+        id: deploy
+        env:
+          COMMIT: ${{ steps.choose.outputs.commit }}
+          ADDRESS: ${{ steps.choose.outputs.address }}
+          # Render is asked also when the server already names the version: another deployment can still be under way.
+          ASK_ALWAYS: true
+          # The deploy address of Render holds a key: it is given only to this step, which runs no action of anyone else.
+          DEPLOY_HOOK: ${{ secrets.RENDER_DEPLOY_HOOK }}
+        # The job Pipeline steps tests the script.
+        run: bash .github/scripts/deploy.sh
+      - name: Set the tag develop on the deployed image
+        id: tag
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          COMMIT: ${{ steps.choose.outputs.commit }}
+          ADDRESS: ${{ steps.choose.outputs.address }}
+        run: |
+          echo "$TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          # The login is removed when the step ends, also after an error.
+          trap 'docker logout ghcr.io > /dev/null || true' EXIT
+          # Only after the new version answers: the tag names an image that has started on Render. The job Pipeline steps tests the script.
+          bash .github/scripts/move-develop-tag.sh
+      - name: Write the results to the summary of the run and to the log
+        if: always()
+        # bash with pipefail: tee must not hide a failure of the script
+        shell: bash
+        env:
+          MIGRATIONS: ${{ steps.choose.outputs.migrations }}
+          KEEP_MIGRATIONS: ${{ inputs.keep-migrations }}
+          CHOOSE: ${{ steps.choose.outcome }}
+          COMMIT: ${{ steps.choose.outputs.commit }}
+          ADDRESS: ${{ steps.choose.outputs.address }}
+          DEPLOY: ${{ steps.deploy.outcome }}
+          REQUEST: ${{ steps.deploy.outputs.deploy }}
+          DEPLOY_ID: ${{ steps.deploy.outputs.id }}
+          WAITED: ${{ steps.deploy.outputs.waited }}
+          LATE: ${{ steps.deploy.outputs.late }}
+          HEALTH: ${{ steps.deploy.outputs.health }}
+          TAG: ${{ steps.tag.outcome }}
+          ATTEMPT: ${{ steps.tag.outputs.attempt }}
+          DEVELOP: ${{ steps.tag.outputs.develop }}
+        run: java .github/scripts/RunSummary.java return | tee -a "$GITHUB_STEP_SUMMARY"

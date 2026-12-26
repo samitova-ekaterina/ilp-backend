@@ -3,10 +3,13 @@
 # A pull request from develop to main is a run of its own kind and not a run of develop.
 # A message can come twice when Teams took it but its answer was lost: a try that was not answered in time is repeated. Tested by the job Pipeline steps: .github/tests/teams-message.bats.
 set -euo pipefail
+# A command can fail without a word; its text goes to the log as it stands here, without the values.
+trap 'echo "A command of write-to-teams.sh failed, in the line $LINENO: $BASH_COMMAND"' ERR
 # shellcheck source-path=SCRIPTDIR source=job-list.sh
 source "$(dirname "$0")/job-list.sh"
 
 # RUN, ATTEMPT, EVENT, BRANCH, COMMIT, CONCLUSION and RUN_URL: the finished run; GITHUB_KEY: the key of this run, which only reads.
+# DEPLOYS: false when the runs of the repository deploy nothing, as those of ilp-frontend; then the message does not speak of a deployment.
 # TEAMS_WEBHOOK_URL: the address that takes the messages. It is a secret and is never printed, also not in an error of curl.
 CONCLUSION="${CONCLUSION:-unknown}"
 main_branch=false
@@ -28,11 +31,11 @@ if [[ ! "$TEAMS_WEBHOOK_URL" =~ ^https://[^[:space:]]+$ ]]; then
   exit 1
 fi
 work=$(mktemp -d)
-trap 'rm -rf "$work"' EXIT
+trap 'rm -rf "$work" || true' EXIT
 
 # The outcome of the job Deploy to Render. Without the list of the jobs the message still goes, and says that the outcome is not known.
 deployment=""
-if [[ "$main_branch" = true ]]; then
+if [[ "$main_branch" = true && "${DEPLOYS:-true}" != false ]]; then
   deployment=unknown
   # --fail lets a redirect through, so the code is compared too. GitHub lists a skipped job as well: when the job is missing, its outcome
   # is not known, except in a run that could not start and has no jobs at all.
@@ -68,7 +71,14 @@ jq -n --arg repository "$GITHUB_REPOSITORY" --arg branch "$BRANCH" --arg commit 
 send_seconds=120
 try_seconds=30
 pause=15
-deadline=$(($(date +%s) + send_seconds))
+start=$(date +%s)
+deadline=$((start + send_seconds))
+# time_for <seconds>: succeeds when a try that starts so many seconds from now is not too late; a clock that cannot be read leaves no time for one.
+time_for() {
+  local now
+  now=$(date +%s) || return 1
+  ((now + $1 <= deadline))
+}
 answers=""
 # reached: Teams may have got one of the tries.
 reached=false
@@ -98,10 +108,10 @@ for ((try = 1; ; try++)); do
       ;;
     *) reached=true; break ;;
   esac
-  if ((try >= 5 || $(date +%s) + pause > deadline)); then break; fi
+  if ((try >= 5)) || ! time_for "$pause"; then break; fi
   sleep "$pause"
   # On a busy machine the pause can end late.
-  if (($(date +%s) > deadline)); then break; fi
+  if ! time_for 0; then break; fi
 done
 if [[ "$reached" = true ]]; then
   echo "Teams did not confirm that it took the message, but the message may have come. Its answers: $answers"

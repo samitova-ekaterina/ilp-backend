@@ -4,6 +4,10 @@
 # A part that is sent twice, after a cut answer or a rerun of this job, can show twice in the storage.
 # Tested by the job Pipeline steps: .github/tests/pipeline-logs.bats.
 set -euo pipefail
+# sent: the lines that the storage has taken, for the words about a failure. A command can fail without a word; its text goes to the log as it stands
+# here, without the values.
+sent=0
+trap 'echo "A command of send-logs.sh failed, in the line $LINENO: $BASH_COMMAND. Lines that the storage has taken: $sent."' ERR
 
 # LOGS_URL, LOGS_USER and LOGS_KEY: the address, the user number and the key of the storage; FOLDER: the taken logs.
 # RUN, ATTEMPT, WORKFLOW_NAME and BRANCH: the finished run that the logs belong to.
@@ -16,7 +20,7 @@ if [[ ! -s "$FOLDER/jobs.json" ]]; then
   exit 1
 fi
 work=$(mktemp -d)
-trap 'rm -rf "$work"' EXIT
+trap 'rm -rf "$work" || true' EXIT
 
 # One line of the log becomes "<time><tab><JSON>", the time in units of 100 nanoseconds. GitHub begins every line with the time; a line
 # without it keeps the time before, and the first lines take the first time of the log. A log without any time,
@@ -73,16 +77,20 @@ LC_ALL=C sort -s -t $'\t' -k 1,1 "$work/lines" \
 # No try starts later than about nine minutes after the first one, and the last one may take a minute more.
 send_seconds=540
 try_seconds=60
-deadline=$(($(date +%s) + send_seconds))
+start=$(date +%s)
+deadline=$((start + send_seconds))
 split --line-bytes=2000000 --numeric-suffixes --suffix-length=4 "$work/values" "$work/part-"
-sent=0
+all=$(wc -l < "$work/values")
 for part in "$work"/part-*; do
   if [[ "$sent" -gt 0 ]]; then sleep 1; fi
   jq -s -c --arg repository "${GITHUB_REPOSITORY#*/}" --arg workflow "$WORKFLOW_NAME" --arg run "$RUN" --arg attempt "$ATTEMPT" \
     '{streams: [{stream: {service_name: "pipeline", repository: $repository, workflow: $workflow, run: $run, attempt: $attempt}, values: .}]}' "$part" > "$work/body"
-  left=$((deadline - $(date +%s)))
+  # Every command on a line of its own: when one fails inside a calculation, Bash leaves the loop and goes on as if all was sent.
+  lines=$(wc -l < "$part")
+  now=$(date +%s)
+  left=$((deadline - now))
   if ((left <= 0)); then
-    echo "The time is over; lines that the storage has taken: $sent of $(wc -l < "$work/values"), the others are not sent."
+    echo "The time is over; lines that the storage has taken: $sent of $all, the others are not sent."
     exit 1
   fi
   : > "$work/answer"
@@ -93,10 +101,10 @@ for part in "$work"/part-*; do
     --retry 4 --retry-delay 15 --retry-max-time "$left" --retry-connrefused --output "$work/answer" --write-out '%{http_code}' \
     --user "$LOGS_USER:$LOGS_KEY" --header 'Content-Type: application/json' --data-binary "@$work/body" "$LOGS_URL/loki/api/v1/push") \
     || [[ "$code" != 204 ]]; then
-    echo "The storage did not confirm that it took the logs; lines confirmed before that: $sent of $(wc -l < "$work/values"), the next ones may have come. Its last code: $code. Its answer: $(head -c 500 "$work/answer")"
+    echo "The storage did not confirm that it took the logs; lines confirmed before that: $sent of $all, the next ones may have come. Its last code: $code. Its answer: $(head -c 500 "$work/answer" || true)"
     exit 1
   fi
-  sent=$((sent + $(wc -l < "$part")))
+  sent=$((sent + lines))
 done
 echo "Lines sent to Grafana Cloud Logs: $sent. To read them: {repository=\"${GITHUB_REPOSITORY#*/}\", run=\"$RUN\"}"
 if [[ "$lost" -gt 0 ]]; then exit 1; fi

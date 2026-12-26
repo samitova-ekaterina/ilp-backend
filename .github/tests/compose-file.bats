@@ -112,18 +112,35 @@ $output"
 }
 
 @test "the stand opens with the saved search of the file, and it looks for the number of a request where the server writes it" {
-  local key address
+  local key address expected edit file="$root/local/request-by-number.json" other="$BATS_TEST_TMPDIR/search.json"
   key=$(sed -n 's/.*MDC_KEY = "\(.*\)";.*/\1/p' "$root/src/main/java/io/github/samitovaekaterina/ilp/common/web/RequestIdFilter.java")
-  # Every field but two texts: Kibana refuses a file with an unknown one, and nothing tells of it before the start of the stand.
-  assert_equal "$(jq -cS 'del(.description, .tabs[].label)' "$root/local/request-by-number.json")" "$(jq -cnS --arg key "$key" '{title: "A request by its number", tabs: [{
+  # The whole search without its two free texts.
+  expected=$(jq -n --arg key "$key" '{title: "A request by its number", tabs: [{
     id: "request", data_source: {type: "data_view_spec", name: "The log of the server", index_pattern: "filebeat-*", time_field: "@timestamp"},
     time_range: {from: "now-7d", to: "now"}, query: {language: "kql", expression: "\($key) : *"}, hide_chart: true,
     column_order: ["log.level", $key, "message"], column_settings: {"log.level": {width: 90}, ($key): {width: 330}},
-    sort: [{name: "@timestamp", direction: "asc"}]}]}')"
-  # The documents open it at the address where the stand puts it, at the port of the sample.
+    sort: [{name: "@timestamp", direction: "asc"}]}]}')
+  # search_is_right <file>: Kibana takes strict JSON only, and jq also reads +90 and 090; it refuses an unknown field, a longer text and a tab
+  # without a label, and a search without a description is a right one.
+  search_is_right() {
+    python3 -c 'import json, sys; json.load(open(sys.argv[1], encoding="utf-8"))' "$1" 2> /dev/null && jq -e --argjson expected "$expected" '
+      ((has("description") | not) or (.description | type == "string" and length <= 10000)) and all(.tabs[].label; type == "string" and length <= 120)
+      and del(.description, .tabs[].label) == $expected' "$1" > /dev/null
+  }
+  search_is_right "$file" || fail "It is another search, or its texts do not fit:
+$(diff <(jq -S . <<< "$expected") <(jq -S 'del(.description, .tabs[].label)' "$file"))"
+  for edit in '/"description"/d' 's/ 90 / 90.0 /'; do
+    sed "$edit" "$file" > "$other"
+    search_is_right "$other" || fail "Kibana takes the search after this edit: $edit"
+  done
+  for edit in 's/ 90 / +90 /' 's/ 330 / 0330 /' 's/ 90 / 91 /' '$s/$/}/' '/"label"/d' 's/hide_chart/hide_charts/'; do
+    sed "$edit" "$file" > "$other"
+    if search_is_right "$other"; then fail "Kibana does not take the search after this edit, or it is another one: $edit"; fi
+  done
+  # README opens it at the address where the stand puts it, at the port of the sample.
   address=$(searched '.services["saved-search"].command[-1]' | tr -d '"')
   address="http://localhost:$(sed -n 's/^ILP_KIBANA_PORT=//p' "$sample")/app/discover#/view/${address#http://kibana:5601/api/discover_sessions/}"
-  assert_equal "$(grep -c -F "($address)" "$root/README.md" "$root/docs/pipeline.md" | cut -d : -f 2 | sort -u)" 1
+  grep -q -F -e "]($address)" "$readme" || fail "README does not open the saved search at $address."
 }
 
 @test "each set has volumes of its own, so removing one leaves the data of the others" {
@@ -167,32 +184,55 @@ $output"
   echo 'Docker is needed.' > "$BATS_TEST_TMPDIR/checked.txt"
   compare
   assert_failure
-  assert_output 'README has no section with the title that check-readme.sh names.'
+  assert_output 'README has no section with the title that check-readme.sh names.
+What README says about Docker is not read whole, so nothing is compared.'
 }
 
-@test "every command of README names the file, the set, the settings and the profile, and another project does not choose what it acts on" {
-  local start='docker compose --file docker-compose.yml --project-name ilp --env-file .env --profile' usual search profile command
-  # foreign <text>: its commands of Compose that do not begin with these words and one of the two profiles.
-  foreign() {
-    local line
-    sed 's/`/\n/g; s/docker[ -]compose /\n&/g' <<< "$1" | grep '^docker[ -]compose ' | while IFS= read -r line; do
-      if [[ "$line" != "$start none "* && "$line" != "$start log-search "* || "$line" = *--profile*--profile* ]]; then echo "$line"; fi
-    done
-  }
-  assert_equal "$(foreign "$(cat "$readme")")" ''
-  for command in 'docker compose up -d' 'docker-compose down --volumes' "${start% --profile} down --volumes" "${start/name ilp/name other} none up -d" \
-    "$start other up -d" "$start none --profile log-search down --volumes"; do
-    assert_equal "$(foreign "$start none pull, then \`$command\`.")" "$command"
+@test "a README or a checked text that is not read whole is not compared, and the log says so" {
+  local files=("$CHECK_README" "$readme" "$root/.github/tests/readme-docker.txt") command
+  for command in mktemp 'tr 2'; do
+    # shellcheck disable=SC2086 # the command and the number of its call
+    run_failing ${command/mktemp/mktemp 1} '*' "${files[@]}"
+    assert_named check-readme.sh
   done
-  # README starts and erases both sets.
-  for command in "$start none up -d" "$start log-search up -d" "$start none down --volumes" "$start log-search down --volumes"; do
-    grep -q -F -e "$command" "$readme" || fail "README does not have the command: $command"
+  for command in tr awk; do
+    run_failing "$command" 1 '*' "${files[@]}"
+    assert_failure 1
+    assert_line "What README says about Docker is not read whole, so nothing is compared."
   done
+  # A command can also fail after it has given a text: nobody knows whether that was all of it.
+  printf '#!/usr/bin/env bash\n%s "$@"\nexit 43\n' "$(command -v tr)" > "$BATS_TEST_TMPDIR/tr"
+  chmod +x "$BATS_TEST_TMPDIR/tr"
+  run env PATH="$BATS_TEST_TMPDIR:$PATH" bash "${files[@]}"
+  assert_failure 1
+  assert_output "What README says about Docker is not read whole, so nothing is compared."
+}
+
+# told <words>: what README writes from these words to the end of the line or to the sign `, each text once; two spaces are one, as in a command.
+told() { tr -s '[:blank:]' ' ' < "$readme" | sed "s/\`/\n/g; s|$1 |\n&|g" | grep "^$1 " | sort -u; }
+
+@test "README has these commands and no others, wherever each of them stands, and another project does not choose what they act on" {
+  local set='docker compose --file docker-compose.yml --project-name ilp --env-file .env --profile' usual search profile
+  # Whole commands: one word more or less, or another profile, acts on other data.
+  assert_equal "$(told 'docker[ -]compose')" "$(sort << TEXT
+$set none pull
+$set none up -d
+$set none up -d --build
+$set none up -d database server
+$set none logs server
+$set none exec database psql -U postgres -d ilp
+$set none down
+$set none down --volumes
+$set log-search up -d
+$set log-search down
+$set log-search down --volumes
+TEXT
+  )"
   usual='["ilp",["database","server","site"],["ilp_database","ilp_files","ilp_logs"]]'
   search='["ilp",["database","elasticsearch","filebeat","kibana","saved-search","server","site"],["ilp_database","ilp_files","ilp_log-position","ilp_log-search","ilp_logs"]]'
   # chosen <profile>: the set, the services and the volumes of a command of README with this profile.
   # shellcheck disable=SC2086 # the words of the command
-  chosen() { $start "$1" config --format json | jq -c '[.name, (.services | keys), ([.volumes[].name] | sort)]'; }
+  chosen() { $set "$1" config --format json | jq -c '[.name, (.services | keys), ([.volumes[].name] | sort)]'; }
   # The settings of the other project stand in the file .env, and then in the window too.
   mkdir "$BATS_TEST_TMPDIR/here"
   cp "$COMPOSE" "$BATS_TEST_TMPDIR/here/docker-compose.yml"
@@ -237,8 +277,8 @@ $output"
   assert_equal "$(ILP_FRONTEND_FOLDER=/front value '.services.site | [.build, .image, .environment]')" \
     '[{"context":"/front","dockerfile":"Dockerfile"},null,{"ILP_SERVER_ADDRESS":"http://server:8080"}]'
   # Every example of README puts the front end into the folder of the sample; README opens Kibana and the site at the ports of the sample.
-  assert_equal "$(grep -F 'ilp-frontend.git' "$readme" | sed 's/^ *//' | sort -u)" \
-    "git clone https://github.com/samitova-ekaterina/ilp-frontend.git $(sed -n 's/^ILP_FRONTEND_FOLDER=//p' "$sample")"
+  local clone='git clone https://github.com/samitova-ekaterina/ilp-frontend.git'
+  assert_equal "$(told 'git clone' | grep -F ilp-frontend)" "$clone $(sed -n 's/^ILP_FRONTEND_FOLDER=//p' "$sample")"
   for name in ILP_SITE_PORT ILP_KIBANA_PORT; do
     address="http://localhost:$(sed -n "s/^$name=//p" "$sample")"
     grep -q -F -e "[\`$address\`]($address)" "$readme" || fail "README does not open $address."

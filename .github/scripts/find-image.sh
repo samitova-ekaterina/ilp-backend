@@ -2,6 +2,8 @@
 # Asks the registry whether the image of this commit exists and writes found=true or found=false to the step output.
 # Tested by the job Pipeline steps: .github/tests/find-image.bats and .github/tests/registry-answers.bats.
 set -eu
+# A command can fail without a word; its text goes to the log as it stands here, without the values.
+trap 'echo "A command of find-image.sh failed, in the line $LINENO: $BASH_COMMAND"' ERR
 # shellcheck source-path=SCRIPTDIR source=registry.sh
 source "$(dirname "$0")/registry.sh"
 

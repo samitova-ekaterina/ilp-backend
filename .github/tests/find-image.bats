@@ -147,6 +147,14 @@ silent_message="The registry did not answer whether the image of this commit exi
   assert_equal "$(cat "$FAKE_DOCKER/sleeps")" $'30\n30'
 }
 
+@test "a command that fails without a word is named, and it is no answer about the image" {
+  answer 1 1 "$(status_error '503 Service Unavailable')" "$IMAGE:$GITHUB_SHA"
+  run_failing sleep 1 '*' "$FIND_IMAGE"
+  assert_failure 43
+  assert_output --partial "A command of find-image.sh failed, in the line "
+  assert_equal "$(step_output)" ""
+}
+
 @test "the registry is asked exactly three times when it keeps failing" {
   answer 1 1 "$(status_error '502 Bad Gateway')" "$IMAGE:$GITHUB_SHA"
   run bash "$FIND_IMAGE"

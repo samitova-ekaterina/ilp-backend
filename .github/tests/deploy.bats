@@ -42,6 +42,14 @@ ENCODED="ghcr.io%2Fsamitova-ekaterina%2Filp-backend%40sha256%3A$(printf 'a%.0s' 
   assert_equal "$(step_output)" $'deploy=already\nwaited=0\nhealth=UP'
 }
 
+@test "a return asks Render also when the service already runs the chosen commit: another deployment can still be under way" {
+  service_says info 1 "$(info_naming "$GITHUB_SHA")"
+  ASK_ALWAYS=true run bash "$DEPLOY"
+  assert_success
+  assert_equal "$(curl_calls '^POST ')" 1
+  assert_equal "$(step_output)" $'deploy=requested\nid=dep-test1\nwaited=0\nhealth=UP'
+}
+
 @test "a service that runs the commit but is not ready yet is waited for, not deployed again" {
   service_says info 1 "$(info_naming "$GITHUB_SHA")"
   service_says readiness 1 '{"status":"OUT_OF_SERVICE"}'
@@ -59,7 +67,7 @@ ENCODED="ghcr.io%2Fsamitova-ekaterina%2Filp-backend%40sha256%3A$(printf 'a%.0s' 
   assert_equal "$(curl_calls '^POST ')" 1
   assert_equal "$(pauses)" 40
   assert_equal "$(grep -c -v -x 30 "$FAKE_DOCKER/sleeps")" 0
-  assert_equal "$(step_output)" $'deploy=requested\nid=dep-test1'
+  assert_equal "$(step_output)" $'deploy=requested\nid=dep-test1\nlate=true'
 }
 
 @test "the 20 minutes count from the request that Render accepted, not from the time before the retries of curl" {
@@ -162,7 +170,7 @@ ENCODED="ghcr.io%2Fsamitova-ekaterina%2Filp-backend%40sha256%3A$(printf 'a%.0s' 
   assert_failure
   assert_output --partial "The new version did not answer within 20 minutes"
   assert_equal "$(cat "$FAKE_DOCKER/clock")" 2212
-  assert_equal "$(step_output)" $'deploy=requested\nid=dep-test1'
+  assert_equal "$(step_output)" $'deploy=requested\nid=dep-test1\nlate=true'
 }
 
 @test "an answer that comes right before the end of the 20 minutes counts" {
@@ -184,7 +192,7 @@ ENCODED="ghcr.io%2Fsamitova-ekaterina%2Filp-backend%40sha256%3A$(printf 'a%.0s' 
   assert_output --partial "The new version answered only after 1201 s, later than 20 minutes: the answer does not count, and the tag develop stays."
   assert_equal "$(grep -e '/actuator/health/readiness$' "$FAKE_DOCKER/curl-arguments" | grep -c -e '--max-time 5 ')" 1
   assert_equal "$(cat "$FAKE_DOCKER/clock")" 2206
-  assert_equal "$(step_output)" $'deploy=requested\nid=dep-test1'
+  assert_equal "$(step_output)" $'deploy=requested\nid=dep-test1\nlate=true'
 }
 
 @test "an answer of /actuator/info that ends after the 20 minutes because curl started the question late does not count" {
@@ -197,7 +205,7 @@ ENCODED="ghcr.io%2Fsamitova-ekaterina%2Filp-backend%40sha256%3A$(printf 'a%.0s' 
   assert_output --partial "The new version did not answer within 20 minutes"
   assert_equal "$(curl_calls '/actuator/health/readiness$')" 0
   assert_equal "$(cat "$FAKE_DOCKER/clock")" 2206
-  assert_equal "$(step_output)" $'deploy=requested\nid=dep-test1'
+  assert_equal "$(step_output)" $'deploy=requested\nid=dep-test1\nlate=true'
 }
 
 @test "an answer that ends exactly at the end of the 20 minutes counts, also after a late start of curl" {
@@ -218,6 +226,46 @@ ENCODED="ghcr.io%2Fsamitova-ekaterina%2Filp-backend%40sha256%3A$(printf 'a%.0s' 
   assert_equal "$(tail -n 1 "$FAKE_DOCKER/sleeps")" 21
   assert_equal "$(curl_calls '/actuator/info$')" 40
   assert_equal "$(cat "$FAKE_DOCKER/clock")" 2201
+}
+
+@test "a command that fails without a word while the step waits ends the step: it is neither an answer nor the end of the 20 minutes" {
+  local command number
+  # The first call of date stands before the first question, the second one in it, the third one after it.
+  while read -r command number; do
+    : > "$GITHUB_OUTPUT"
+    run_failing "$command" "$number" '*' "$DEPLOY"
+    assert_named deploy.sh
+    assert_equal "$(step_output)" $'deploy=requested\nid=dep-test1'
+  done << 'CALLS'
+date 1
+date 3
+sleep 1
+CALLS
+  # The version answers at once, and the time that it took cannot be read: the calls stand before the wait, in each of the two questions and after it.
+  : > "$GITHUB_OUTPUT"
+  : > "$FAKE_DOCKER/curl-calls"
+  service_says info 1 "$(info_naming "$GITHUB_SHA")"
+  run_failing date 4 '*' "$DEPLOY"
+  assert_named deploy.sh
+  assert_equal "$(step_output)" 'deploy=already'
+}
+
+@test "a request that Render has accepted is told to the summary also when its number cannot be read, and one that was not sent is not" {
+  local always
+  service_says info 1 "$(info_naming "$GITHUB_SHA")"
+  for always in true ''; do
+    if [[ -z "$always" ]]; then service_says info 1 "$(info_naming "$OLDER")"; fi
+    : > "$GITHUB_OUTPUT"
+    : > "$FAKE_DOCKER/curl-calls"
+    ASK_ALWAYS="$always" run_failing jq 1 '"-r .deploy"*' "$DEPLOY"
+    assert_named deploy.sh
+    assert_equal "$(curl_calls '^POST ') $(step_output)" "1 deploy=requested"
+    : > "$GITHUB_OUTPUT"
+    : > "$FAKE_DOCKER/curl-calls"
+    ASK_ALWAYS="$always" run_failing jq 1 '-rn*' "$DEPLOY"
+    assert_named deploy.sh
+    assert_equal "$(curl_calls '^POST ') $(step_output)" "0 "
+  done
 }
 
 @test "a refusal of Render fails the step and says that the deployment is not confirmed" {

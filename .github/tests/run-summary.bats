@@ -11,7 +11,8 @@ setup() {
   load helpers
   SUMMARY=(java -XX:TieredStopAtLevel=1 -cp "$BATS_FILE_TMPDIR" RunSummary)
   unset TESTS INTEGRATION_TESTS COVERAGE MUTATION TRIVY FAKE_COMMANDS FAKE_REGISTRY RUN_RULES BROKEN_COPIES FOUND WIREMOCK_JAR GITHUB_REF_TYPE
-  unset READ README MARKDOWN_ONLY REASON BUILD_SECONDS START PUBLISH ADDRESS AGAIN ATTEMPT VERSION_NAME LOOKUP TAKE CHOOSE COMMIT DEPLOY REQUEST DEPLOY_ID HEALTH TAG DEVELOP
+  unset READ README MARKDOWN_ONLY REASON BUILD_SECONDS START PUBLISH ADDRESS AGAIN ATTEMPT VERSION_NAME LOOKUP TAKE CHOOSE COMMIT DEPLOY REQUEST DEPLOY_ID LATE HEALTH TAG DEVELOP
+  unset MIGRATIONS KEEP_MIGRATIONS
   unset BUILD CHECK WAITED LANGUAGES REMOVED WHY ANALYSIS NEW_ISSUES ISSUES CRITICAL VULNERABILITIES LIBRARIES LICENCES COPIES CAUGHT UNCHECKED PART
   cd "$BATS_TEST_TMPDIR" || return 1
 }
@@ -58,28 +59,31 @@ row() { "${SUMMARY[@]}" "$1" 2> /dev/null | grep -F "| $2 |"; }
 # local_rows: the results of the rows of the local environment: four, and after a failure a fifth with its reason.
 local_rows() { "${SUMMARY[@]}" local-environment 2> /dev/null | tail -n +3 | sed 's/.* | \(.*\) |$/\1/'; }
 
-@test "the local environment: a right answer, a failure with the reason that the script names, a set that was not removed or not reached" {
+@test "the local environment: a right answer, a failure with the reason that the script names, and no guess about an action without a result" {
   assert_equal "$(BUILD=success CHECK=success WAITED=27 LANGUAGES=2 REMOVED=true local_rows)" $'passed\nhealthy after 27 s\n2 languages\nremoved with its data'
-  # The reason is the text of the script and nothing else, whatever results are there: no result stands for a reason.
-  assert_equal "$(BUILD=success CHECK=failure WAITED=27 REMOVED=true WHY='No log.' local_rows)" $'passed\nhealthy after 27 s\nno right answer\nremoved with its data\nNo log.'
-  assert_equal "$(BUILD=success CHECK=failure REMOVED=true WHY='No start.' local_rows)" $'passed\nfailed\nno right answer\nremoved with its data\nNo start.'
+  # The reason is the text of the script; an action without a result may have failed or not begun.
+  assert_equal "$(BUILD=success CHECK=failure WAITED=27 REMOVED=true WHY='No log.' local_rows)" $'passed\nhealthy after 27 s\nno result\nremoved with its data\nNo log.'
+  assert_equal "$(BUILD=success CHECK=failure REMOVED=true WHY='No start.' local_rows)" $'passed\nno result\nno result\nremoved with its data\nNo start.'
   assert_equal "$(BUILD=success CHECK=failure WAITED=27 LANGUAGES=2 REMOVED=false WHY='Not removed.' local_rows)" $'passed\nhealthy after 27 s\n2 languages\nnot confirmed: the log says why\nNot removed.'
-  assert_equal "$(BUILD=success CHECK=failure WAITED=27 REMOVED=true local_rows)" $'passed\nhealthy after 27 s\nno right answer\nremoved with its data\nnot named: the log says what happened'
-  # Nothing was started, so there was nothing to remove.
-  assert_equal "$(BUILD=success CHECK=failure WHY='No program.' local_rows)" $'passed\nfailed\nno right answer\nnot reached\nNo program.'
+  assert_equal "$(BUILD=success CHECK=failure WAITED=27 REMOVED=true local_rows)" $'passed\nhealthy after 27 s\nno result\nremoved with its data\nnot named: the log says what happened'
+  assert_equal "$(BUILD=success CHECK=failure WHY='No program.' local_rows)" $'passed\nno result\nno result\nno result\nNo program.'
   assert_equal "$(BUILD=failure CHECK=skipped local_rows)" $'failed\nnot run\nnot run\nnot run'
   assert_equal "$(BUILD=success CHECK=cancelled local_rows)" $'passed\ncancelled\ncancelled\ncancelled'
   assert_equal "$(BUILD=success CHECK=cancelled WAITED=27 local_rows)" $'passed\nhealthy after 27 s\ncancelled\ncancelled'
 }
 
 @test "the local environment: a result that got lost is not called passed and fails the step" {
-  local lost="the result is missing"
+  local lost="the result is missing" removed
   assert_equal "$(BUILD=success CHECK=success local_rows)" "passed"$'\n'"$lost"$'\n'"$lost"$'\n'"$lost"
   assert_equal "$(BUILD=success CHECK=success LANGUAGES=2 REMOVED=true local_rows)" "passed"$'\n'"$lost"$'\n2 languages\nremoved with its data'
   assert_equal "$(BUILD=success CHECK=success WAITED=27 REMOVED=true local_rows)" $'passed\nhealthy after 27 s\n'"$lost"$'\nremoved with its data'
   assert_equal "$(BUILD=success CHECK=success WAITED=27 LANGUAGES=2 local_rows)" $'passed\nhealthy after 27 s\n2 languages\n'"$lost"
-  BUILD=success CHECK=success WAITED=27 LANGUAGES=2 run "${SUMMARY[@]}" local-environment
-  assert_failure
+  # The script does not pass when the set is not removed, so such a word was not written by it.
+  assert_equal "$(BUILD=success CHECK=success WAITED=27 LANGUAGES=2 REMOVED=false local_rows)" $'passed\nhealthy after 27 s\n2 languages\n'"$lost"
+  for removed in '' false; do
+    BUILD=success CHECK=success WAITED=27 LANGUAGES=2 REMOVED="$removed" run "${SUMMARY[@]}" local-environment
+    assert_failure 1
+  done
   BUILD=success CHECK=success WAITED=27 LANGUAGES=2 REMOVED=true run "${SUMMARY[@]}" local-environment
   assert_success
 }
@@ -328,6 +332,41 @@ damaged() {
   assert_line "| Fast tests | 4 passed, 2 failed, 3 skipped |"
 }
 
+@test "a deployment: the image is that of this commit or of another one, and nobody has compared which of the two is newer" {
+  export GITHUB_SHA=2222222 ADDRESS=ghcr.io/a@sha256:b CHOOSE=success
+  run env COMMIT=2222222 "${SUMMARY[@]}" deploy
+  assert_line '| Image to deploy | `ghcr.io/a@sha256:b`, the image of this commit `2222222` |'
+  run env COMMIT=1111111 "${SUMMARY[@]}" deploy
+  assert_line '| Image to deploy | `ghcr.io/a@sha256:b`, the image of another commit of develop `1111111` |'
+}
+
+# return_rows: the results of the first two rows of a return.
+return_rows() { "${SUMMARY[@]}" return 2> /dev/null | sed -n 's/.* | \(.*\) |$/\1/p' | sed -n '3,4p'; }
+
+@test "a return: how many files of the migrations the version may not know, whether the owner has agreed to them, and which image it is" {
+  local image='`ghcr.io/a@sha256:b`'
+  export GITHUB_SHA=2222222 COMMIT=1111111 ADDRESS=ghcr.io/a@sha256:b
+  assert_equal "$(CHOOSE=success MIGRATIONS=0 KEEP_MIGRATIONS=false return_rows)" "none"$'\n'"$image, the image of an earlier commit of develop \`1111111\`"
+  assert_equal "$(CHOOSE=success MIGRATIONS=3 KEEP_MIGRATIONS=true return_rows | head -n 1)" "3, agreed to in the form; the log names them"
+  assert_equal "$(CHOOSE=success MIGRATIONS=0 COMMIT=2222222 return_rows | tail -n 1)" "$image, the image of this commit \`2222222\`"
+  assert_equal "$(CHOOSE=failure MIGRATIONS=3 KEEP_MIGRATIONS=false return_rows)" $'3, not agreed to in the form; the log names them\nnot chosen: the log says why'
+  assert_equal "$(CHOOSE=failure MIGRATIONS='' return_rows)" $'not counted\nnot chosen: the log says why'
+  # The script passes only with a whole number, and with changed files only with the agreement.
+  local results
+  for results in 'MIGRATIONS= KEEP_MIGRATIONS=true' 'MIGRATIONS=x KEEP_MIGRATIONS=true' 'MIGRATIONS=-1 KEEP_MIGRATIONS=true' \
+    'MIGRATIONS=7 KEEP_MIGRATIONS=' 'MIGRATIONS=7 KEEP_MIGRATIONS=false' MIGRATIONS=7; do
+    # shellcheck disable=SC2086 # the words are the results
+    run env CHOOSE=success $results "${SUMMARY[@]}" return
+    assert_failure 1
+    assert_line "| Files of the migrations that this version may not know | the result is missing |"
+  done
+  # The other rows are those of every deployment.
+  run env CHOOSE=success MIGRATIONS=0 DEPLOY=success REQUEST=requested DEPLOY_ID=dep-1 WAITED=70 HEALTH=UP TAG=success DEVELOP=moved "${SUMMARY[@]}" return
+  assert_success
+  assert_line "| New version answers | after 70 s |"
+  assert_line "| Tag develop | moved to the deployed image |"
+}
+
 @test "a deployment that did not end: not confirmed by Render, stopped while it waited, too late" {
   run env DEPLOY=failure REQUEST=unconfirmed "${SUMMARY[@]}" deploy
   assert_success
@@ -341,8 +380,16 @@ damaged() {
   run env DEPLOY=cancelled REQUEST= "${SUMMARY[@]}" deploy
   assert_line "| Deployment on Render | cancelled |"
   assert_line "| New version answers | not checked |"
-  run env DEPLOY=failure REQUEST=requested "${SUMMARY[@]}" deploy
-  assert_line --partial "| New version answers | not within 20 minutes;"
+  # Only the script knows whether the time was over: the same failure can come from a command that failed at once.
+  local request
+  for request in requested already; do
+    run env DEPLOY=failure REQUEST=$request LATE=true "${SUMMARY[@]}" deploy
+    assert_success
+    assert_line --partial "| New version answers | not within 20 minutes;"
+    run env DEPLOY=failure REQUEST=$request LATE= "${SUMMARY[@]}" deploy
+    assert_success
+    assert_line "| New version answers | not found out: a command of the step failed, the log says which |"
+  done
 }
 
 @test "a deployment that was stopped or failed after the new version had answered says when it answered" {

@@ -144,7 +144,7 @@ case "$method $url" in
     ;;
   # The folder github holds the answers of GitHub; <name>.fails holds how many questions about it fail first, <name>.takes how many
   # seconds an answer takes: past the limit of --max-time curl stops with code 28 and leaves the beginning of the text in the file.
-  "GET https://api.github.com/repos/samitova-ekaterina/ilp-backend/actions/"*)
+  "GET https://api.github.com/repos/${GITHUB_REPOSITORY:-}/actions/"*)
     name=${url#*/actions/}
     # The number of the jobs on one page belongs to the address: without it or with another one GitHub gives another list.
     case "$name" in

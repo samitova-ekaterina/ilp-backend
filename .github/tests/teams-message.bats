@@ -39,11 +39,11 @@ write_to_teams() {
 the_card_is() {
   local colour=Warning wanted
   case "$1" in success) colour=Good ;; failure | timed_out | startup_failure) colour=Attention ;; esac
-  wanted=$(command jq -S -n --arg words "${1//_/ }" --arg colour "$colour" --arg branch "$2" --arg deployment "$3" --arg url "$RUN_URL" '
+  wanted=$(command jq -S -n --arg words "${1//_/ }" --arg colour "$colour" --arg branch "$2" --arg deployment "$3" --arg url "$RUN_URL" --arg repository "$GITHUB_REPOSITORY" '
     {type: "message", attachments: [{contentType: "application/vnd.microsoft.card.adaptive", contentUrl: null, content: {
       "$schema": "https://adaptivecards.io/schemas/adaptive-card.json", type: "AdaptiveCard", version: "1.4",
       body: [{type: "TextBlock", size: "Medium", weight: "Bolder", wrap: true, text: ("Pipeline: " + $words), color: $colour},
-        {type: "FactSet", facts: ([["Repository", "samitova-ekaterina/ilp-backend"], ["Branch", $branch], ["Commit", "5e0c1b7"], ["Outcome", $words], ["Deployment", $deployment]]
+        {type: "FactSet", facts: ([["Repository", $repository], ["Branch", $branch], ["Commit", "5e0c1b7"], ["Outcome", $words], ["Deployment", $deployment]]
           | map(select(.[1] != "") | {title: .[0], value: .[1]}))}],
       actions: [{type: "Action.OpenUrl", title: "Open the run", url: $url}]}}]}')
   assert_equal "$(jq -S . "$FAKE_DOCKER/teams")" "$wanted"
@@ -158,6 +158,18 @@ EOT
   jobs_are '{"name":"Deploy to Render","conclusion":"skipped","steps":[]}'
   write_to_teams CONCLUSION=failure
   the_card_is failure develop "no deployment"
+}
+
+@test "a repository whose runs deploy nothing gets a message with its own name and without a deployment, and GitHub is not asked about it" {
+  local branch
+  export GITHUB_REPOSITORY=samitova-ekaterina/ilp-frontend RUN_URL=https://github.com/samitova-ekaterina/ilp-frontend/actions/runs/77
+  for branch in develop main; do
+    write_to_teams DEPLOYS=false BRANCH="$branch"
+    the_card_is success "$branch" ""
+    assert_equal "$(curl_calls 'GET ')" 0
+  done
+  write_to_teams DEPLOYS=true
+  the_card_is success develop success
 }
 
 @test "the outcome of the deployment is unknown when GitHub does not tell it or tells it of something else" {
@@ -440,6 +452,34 @@ EOT
 1 1 4
 2 5 4
 EOT
+}
+
+@test "a clock that fails before a pause or after it ends the tries: nobody knows whether there is time for one more" {
+  local number pauses
+  # The calls of date: the end of the time, then one before each pause and one after it. The last answer would be a success.
+  while read -r number pauses; do
+    printf '%s\n' '000 28' '000 28' 503 503 202 > "$FAKE_DOCKER/teams.answers"
+    : > "$FAKE_DOCKER/curl-calls"
+    : > "$FAKE_DOCKER/sleeps"
+    run_failing date "$number" '*' "$WRITE_TO_TEAMS"
+    assert_failure 1
+    assert_output "Teams did not confirm that it took the message, but the message may have come. Its answers: none (curl 28), none (curl 28), 503, 503"
+    assert_equal "$number: $(curl_calls 'POST ') $(pauses)" "$number: 4 $pauses"
+  done << 'CALLS'
+8 3
+9 4
+CALLS
+}
+
+@test "a command that fails without a word before the message is sent is named, and nothing is sent" {
+  local command
+  for command in mktemp date; do
+    run_failing "$command" 1 '*' "$WRITE_TO_TEAMS"
+    assert_named write-to-teams.sh
+  done
+  run_failing jq 1 '-n*' "$WRITE_TO_TEAMS"
+  assert_named write-to-teams.sh
+  assert_equal "$(curl_calls 'POST ')" 0
 }
 
 @test "the fake curl fails the test when an option has a wrong value, a header is cut in two, something is given twice or the page of the jobs has no size" {

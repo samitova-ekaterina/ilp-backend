@@ -211,7 +211,8 @@ jobs:
         run: |
           start=$(date +%s)
           docker build --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" --tag "$IMAGE:$GITHUB_SHA" .
-          echo "seconds=$(( $(date +%s) - start ))" >> "$GITHUB_OUTPUT"
+          end=$(date +%s)
+          echo "seconds=$((end - start))" >> "$GITHUB_OUTPUT"
       - name: Check that the image starts the application
         id: start
         run: |
@@ -228,8 +229,10 @@ jobs:
             echo "The image did not start the application: the log above has no line of its start."
             exit 1
           fi
-          if grep -q -e 'ClassNotFoundException' -e 'NoClassDefFoundError' "$RUNNER_TEMP/start.log"; then
-            echo "A class is missing from the image: see the log above."
+          searched=0
+          grep -q -e 'ClassNotFoundException' -e 'NoClassDefFoundError' "$RUNNER_TEMP/start.log" || searched=$?
+          if [ "$searched" -ne 1 ]; then
+            echo "A class is missing from the image, or the log could not be searched: see the log above."
             exit 1
           fi
           echo "The image started the application; without settings it stopped, as expected."
@@ -330,7 +333,7 @@ jobs:
         if: ${{ !cancelled() }}
         run: |
           mkdir -p build/pipeline-tests/run-rules
-          bats --print-output-on-failure --report-formatter junit --output build/pipeline-tests/run-rules .github/tests/changed-files.bats .github/tests/all-checks.bats .github/tests/critical-libraries.bats .github/tests/run-summary.bats .github/tests/broken-copies.bats .github/tests/compose-file.bats
+          bats --print-output-on-failure --report-formatter junit --output build/pipeline-tests/run-rules .github/tests/changed-files.bats .github/tests/earlier-image.bats .github/tests/all-checks.bats .github/tests/critical-libraries.bats .github/tests/run-summary.bats .github/tests/broken-copies.bats .github/tests/compose-file.bats
       - name: Download WireMock
         id: wiremock
         if: ${{ !cancelled() && env.WIREMOCK_VERSION != '' }}
@@ -449,6 +452,7 @@ jobs:
     concurrency:
       group: deploy-develop
       cancel-in-progress: false
+      queue: max
     runs-on: ubuntu-latest
     environment:
       name: deployed
@@ -501,6 +505,7 @@ jobs:
           REQUEST: ${{ steps.deploy.outputs.deploy }}
           DEPLOY_ID: ${{ steps.deploy.outputs.id }}
           WAITED: ${{ steps.deploy.outputs.waited }}
+          LATE: ${{ steps.deploy.outputs.late }}
           HEALTH: ${{ steps.deploy.outputs.health }}
           TAG: ${{ steps.tag.outcome }}
           ATTEMPT: ${{ steps.tag.outputs.attempt }}

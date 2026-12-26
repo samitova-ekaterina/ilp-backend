@@ -80,6 +80,22 @@ tomcat='{"VulnerabilityID":"CVE-2026-118028","PkgName":"org.apache.tomcat.embed:
   assert_equal "$(step_output)" ""
 }
 
+@test "a command that fails without a word ends the check and is named: a vulnerability is not told without its name" {
+  local command number
+  report_with 113 "$tomcat"
+  # jq counts the libraries, counts the vulnerabilities and names them.
+  while read -r command number; do
+    run_failing "$command" "$number" '*' "$CRITICAL_LIBRARIES" "$report"
+    assert_named critical-libraries.sh
+    assert_equal "$(step_output)" ""
+  done << 'CALLS'
+jq 1
+jq 2
+jq 3
+sort 1
+CALLS
+}
+
 @test "the text of the report breaks neither the log nor the table of the summary" {
   report_with 60 '{"VulnerabilityID":"CVE-3","PkgName":"a|b\n::error::c ##[error]d","InstalledVersion":"`1`<b>"}'
   run bash "$CRITICAL_LIBRARIES" "$report"

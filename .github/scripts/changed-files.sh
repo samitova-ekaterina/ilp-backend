@@ -3,6 +3,8 @@
 # are not needed; a manual run, a tag and anything unclear need them. They start when the whole job has passed.
 # Writes markdown-only=true or false and the reason to the step output. Tested by the job Pipeline steps: .github/tests/changed-files.bats.
 set -eu
+# A command can fail without a word; its text goes to the log as it stands here, without the values.
+trap 'echo "A command of changed-files.sh failed, in the line $LINENO: $BASH_COMMAND"' ERR
 
 # full <reason>: the checks of the code are needed.
 full() {
@@ -46,7 +48,7 @@ if ! git cat-file -e "$from^{commit}" 2> /dev/null; then
   full "$missing"
 fi
 list=$(mktemp)
-trap 'rm -f "$list"' EXIT
+trap 'rm -f "$list" || true' EXIT
 # -z gives every name as it is, --no-renames lists both names of a moved file.
 if ! git diff --no-renames --name-only -z "$range" > "$list"; then
   full "git could not list the changed files"

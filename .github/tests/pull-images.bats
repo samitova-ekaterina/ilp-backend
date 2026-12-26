@@ -47,6 +47,13 @@ tag $second/postgres:17.5 postgres:17.5"
   refute_output --partial "is taken from"
 }
 
+@test "a command that fails without a word is named, and the image does not count as taken" {
+  refuses postgres:17.5
+  run_failing docker 1 'tag*' "$PULL_IMAGES" postgres:17.5
+  assert_named pull-images.sh
+  refute_output --partial "is taken from"
+}
+
 @test "every image is taken, each from the registry that gives it" {
   refuses eclipse-temurin:25-jre
   run bash "$PULL_IMAGES" eclipse-temurin:25-jre postgres:17.5

@@ -6,6 +6,7 @@ import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Locale;
+import java.util.function.UnaryOperator;
 import java.util.stream.Stream;
 import javax.xml.stream.XMLInputFactory;
 import javax.xml.stream.XMLStreamConstants;
@@ -22,6 +23,7 @@ public class RunSummary {
     private static final String SUCCESS = "success";
     private static final String NO_RESULT = "the result is missing";
     private static final String DAMAGED = "the report is damaged";
+    private static final String NOT_CHECKED = "not checked";
     private static final String GRADLE_REPORT = "TEST-";
     private static final Path COVERAGE_REPORT = Path.of("build/reports/jacoco/test/jacocoTestReport.xml");
     private static final String PROJECT_PAGE =
@@ -54,12 +56,10 @@ public class RunSummary {
                             new Row("Start of the image without settings", outcome("START")));
                     case "local-environment" -> localEnvironment();
                     case "publish" -> List.of(new Row("Image in the registry", publish()));
-                    case "deploy" -> List.of(
-                            new Row("Image to deploy", chosenImage()),
-                            new Row("Deployment on Render", deployment()),
-                            new Row("New version answers", newVersion()),
-                            new Row("Overall health of the server", health()),
-                            new Row("Tag develop", developTag()));
+                    case "deploy" -> deployed("another commit of develop");
+                    case "return" -> Stream.concat(
+                            Stream.of(new Row("Files of the migrations that this version may not know", keptMigrations())),
+                            deployed("an earlier commit of develop").stream()).toList();
                     case "pipeline-steps" -> List.of(
                             new Row(
                                     "Tests of the steps with fake docker, git and curl commands",
@@ -71,7 +71,7 @@ public class RunSummary {
                             new Row("Broken copies of the steps caught by the tests", caught()));
                     default -> throw new IllegalArgumentException(
                             "Unknown part of the summary: changes, style, tests, mutation, libraries, image, "
-                                    + "local-environment, publish, deploy or pipeline-steps is expected.");
+                                    + "local-environment, publish, deploy, return or pipeline-steps is expected.");
                 };
         System.out.println("| Check | Result |");
         System.out.println("| --- | --- |");
@@ -160,9 +160,11 @@ public class RunSummary {
     private static List<Row> localEnvironment() {
         List<Row> rows = List.of(
                 new Row("Image build", outcome("BUILD")),
-                new Row("Start of the database and the server", localStart()),
-                new Row("Answer of /api/v1/languages", localAnswer()),
-                new Row("Removal of the set", localRemoval()));
+                new Row(
+                        "Start of the database and the server",
+                        written("WAITED", waited -> "healthy after " + waited + " s")),
+                new Row("Answer of /api/v1/languages", written("LANGUAGES", languages -> languages + " languages")),
+                new Row("Removal of the set", written("REMOVED", RunSummary::localRemoval)));
         if (!"failure".equals(System.getenv("CHECK"))) {
             return rows;
         }
@@ -171,28 +173,21 @@ public class RunSummary {
         return Stream.concat(rows.stream(), Stream.of(new Row("Why the check failed", reason))).toList();
     }
 
-    private static String localStart() {
-        String waited = System.getenv("WAITED");
-        return waited == null || waited.isBlank() ? passedOnlyWithResult() : "healthy after " + waited + " s";
-    }
-
-    private static String localAnswer() {
-        String languages = System.getenv("LANGUAGES");
-        if (languages != null && !languages.isBlank()) {
-            return languages + " languages";
+    /** What the script wrote about one of its actions; without it the row does not guess whether the action failed or was not reached. */
+    private static String written(String result, UnaryOperator<String> words) {
+        String value = System.getenv(result);
+        if (value == null || value.isBlank()) {
+            return "failure".equals(System.getenv("CHECK")) ? "no result" : passedOnlyWithResult();
         }
-        return "failure".equals(System.getenv("CHECK")) ? "no right answer" : passedOnlyWithResult();
+        return words.apply(value);
     }
 
-    private static String localRemoval() {
-        String removed = System.getenv("REMOVED");
+    private static String localRemoval(String removed) {
         if ("true".equals(removed)) {
             return "removed with its data";
         }
-        if ("false".equals(removed)) {
-            return "not confirmed: the log says why";
-        }
-        return "failure".equals(System.getenv("CHECK")) ? "not reached" : passedOnlyWithResult();
+        // The script does not pass without the removal: a check that has passed got this word from another place.
+        return SUCCESS.equals(System.getenv("CHECK")) ? NO_RESULT : "not confirmed: the log says why";
     }
 
     /** A step that has passed writes its results; GitHub gives a result that was not written as an empty value. */
@@ -241,8 +236,36 @@ public class RunSummary {
                 : address + ", tagged with the commit `" + System.getenv("GITHUB_SHA") + "`";
     }
 
-    /** The job deploys the image of the newest commit of develop with an image, which is not always the commit of this run. */
-    private static String chosenImage() {
+    /** The rows of a deployment; another says which commit it is when the image is not of the commit of the run. */
+    private static List<Row> deployed(String another) {
+        return List.of(
+                new Row("Image to deploy", chosenImage(another)),
+                new Row("Deployment on Render", deployment()),
+                new Row("New version answers", newVersion()),
+                new Row("Overall health of the server", health()),
+                new Row("Tag develop", developTag()));
+    }
+
+    /** The database keeps what newer versions have applied; the owner agrees to it in the form, otherwise nothing is deployed. */
+    private static String keptMigrations() {
+        boolean chosen = SUCCESS.equals(System.getenv("CHOOSE"));
+        String count = String.valueOf(System.getenv("MIGRATIONS"));
+        if (!count.matches("\\d+")) {
+            return chosen ? NO_RESULT : "not counted";
+        }
+        if ("0".equals(count)) {
+            return "none";
+        }
+        boolean agreed = "true".equals(System.getenv("KEEP_MIGRATIONS"));
+        if (chosen && !agreed) {
+            // The script does not pass without the agreement: a choice that has passed got another word from another place.
+            return NO_RESULT;
+        }
+        return count + ", " + (agreed ? "agreed to" : "not agreed to") + " in the form; the log names them";
+    }
+
+    /** The image is not always that of the commit of this run: the job Deploy to Render takes the newest one, a return an earlier one. */
+    private static String chosenImage(String another) {
         if (!SUCCESS.equals(System.getenv("CHOOSE"))) {
             return "failure".equals(System.getenv("CHOOSE")) ? "not chosen: the log says why" : outcome("CHOOSE");
         }
@@ -251,11 +274,11 @@ public class RunSummary {
         }
         String commit = System.getenv("COMMIT");
         String address = System.getenv("ADDRESS");
-        String which = commit.equals(System.getenv("GITHUB_SHA")) ? "this commit" : "a newer commit of develop";
+        String which = commit.equals(System.getenv("GITHUB_SHA")) ? "this commit" : another;
         return "`" + address + "`, the image of " + which + " `" + commit + "`";
     }
 
-    /** A service that already runs the chosen commit is not deployed again; a request that Render did not confirm is named. */
+    /** Only a return deploys a commit that the service already runs; a request that Render did not confirm is named. */
     private static String deployment() {
         if (lost("DEPLOY", "REQUEST")) {
             return NO_RESULT;
@@ -280,12 +303,17 @@ public class RunSummary {
             return "after " + waited + " s";
         }
         String request = String.valueOf(System.getenv("REQUEST"));
-        if ("failure".equals(System.getenv("DEPLOY")) && ("requested".equals(request) || "already".equals(request))) {
-            return "not within 20 minutes; when the new version does not start, Render keeps the version before";
+        if (!"requested".equals(request) && !"already".equals(request)) {
+            return NOT_CHECKED;
         }
-        return "cancelled".equals(System.getenv("DEPLOY")) && ("requested".equals(request) || "already".equals(request))
-                ? "cancelled: the step was stopped while it waited"
-                : "not checked";
+        return switch (String.valueOf(System.getenv("DEPLOY"))) {
+            case "failure" ->
+                "true".equals(System.getenv("LATE"))
+                        ? "not within 20 minutes; when the new version does not start, Render keeps the version before"
+                        : "not found out: a command of the step failed, the log says which";
+            case "cancelled" -> "cancelled: the step was stopped while it waited";
+            default -> NOT_CHECKED;
+        };
     }
 
     /** The overall health is reported and not judged: from step 4 on it holds the check of the file storage. */
@@ -295,7 +323,7 @@ public class RunSummary {
         }
         String health = System.getenv("HEALTH");
         if (health == null || health.isBlank()) {
-            return "not checked";
+            return NOT_CHECKED;
         }
         return "unknown".equals(health) ? "not read" : "`" + health + "`";
     }

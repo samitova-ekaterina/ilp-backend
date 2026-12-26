@@ -21,9 +21,11 @@ SEND_LOGS="${SEND_LOGS:-$BATS_TEST_DIRNAME/../scripts/send-logs.sh}"
 LOCAL_ENVIRONMENT="${LOCAL_ENVIRONMENT:-$BATS_TEST_DIRNAME/../scripts/local-environment.sh}"
 COMPOSE="${COMPOSE:-$BATS_TEST_DIRNAME/../../docker-compose.yml}"
 WRITE_TO_TEAMS="${WRITE_TO_TEAMS:-$BATS_TEST_DIRNAME/../scripts/write-to-teams.sh}"
+EARLIER_IMAGE="${EARLIER_IMAGE:-$BATS_TEST_DIRNAME/../scripts/earlier-image.sh}"
 RUN_SUMMARY="${RUN_SUMMARY:-$BATS_TEST_DIRNAME/../scripts/RunSummary.java}"
 WORKFLOW="${WORKFLOW:-$BATS_TEST_DIRNAME/../workflows/checks.yml}"
 LOGS_WORKFLOW="${LOGS_WORKFLOW:-$BATS_TEST_DIRNAME/../workflows/send-logs.yml}"
+RETURN_WORKFLOW="${RETURN_WORKFLOW:-$BATS_TEST_DIRNAME/../workflows/return.yml}"
 
 DIGEST_A="sha256:$(printf 'a%.0s' {1..64})"
 DIGEST_B="sha256:$(printf 'b%.0s' {1..64})"
@@ -159,6 +161,33 @@ status_error() {
 calls_of() { grep -c -e "$1" "$FAKE_DOCKER/calls" || true; }
 git_calls() { grep -c -e "$1" "$FAKE_DOCKER/git-calls" || true; }
 step_output() { cat "$GITHUB_OUTPUT"; }
+
+# run_failing <command> <call number> <pattern of its arguments> <script> [<argument>...]: runs the script with a command that fails without a text at
+# that call. Only the calls that fit the pattern count, and every other call gets the command as it was.
+run_failing() {
+  local folder="$BATS_TEST_TMPDIR/failing" usual
+  usual=$(command -v "$1")
+  rm -rf "$folder"
+  mkdir "$folder"
+  cat > "$folder/$1" << FAKE
+#!/usr/bin/env bash
+if [[ "\$*" == $3 ]]; then
+  echo >> "$folder/calls"
+  # Bash counts by itself: the command that fails can be the one that counts lines.
+  mapfile -t calls < "$folder/calls"
+  if [[ "\${#calls[@]}" -eq $2 ]]; then exit 43; fi
+fi
+exec "$usual" "\$@"
+FAKE
+  chmod +x "$folder/$1"
+  run env PATH="$folder:$PATH" bash "${@:4}"
+}
+
+# assert_named <script> [<end of the line>]: the failure of run_failing has ended the script, and the log names the line and the command.
+assert_named() {
+  assert_failure 43
+  assert_line --regexp "^A command of ${1//./[.]} failed, in the line [0-9]+: .*${2:-}\$"
+}
 
 # After every test: a question about an address the test did not expect fails the test, also a test that waits for a failure,
 # so a failure of the fake command itself never passes for a failure of the script.

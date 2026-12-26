@@ -2,7 +2,9 @@
 # Fails a pull request in which SonarQube Cloud found new issues, and lists them in the log. The quality gate of the free plan
 # judges ratings and percentages, so it lets single issues pass. An issue that is accepted in the service is not counted.
 # No key is needed: the project is public. Tested by the job Pipeline steps: .github/tests/new-issues.bats.
-set -eu
+set -Eeuo pipefail
+# A command can fail without a word, also in a function (-E); its text goes to the log as it stands here, without the values.
+trap 'echo "A command of new-issues.sh failed, in the line $LINENO: $BASH_COMMAND"' ERR
 
 # PROJECT: the key of the project in SonarQube Cloud. PULL_REQUEST: the number of the pull request.
 if [[ ! "${PROJECT:-}" =~ ^[A-Za-z0-9_.:-]+$ || ! "${PULL_REQUEST:-}" =~ ^[0-9]+$ ]]; then
@@ -21,7 +23,7 @@ json_of() {
   local body out try
   for try in 1 2 3 4 5; do
     if [[ "$try" -gt 1 ]]; then sleep 15; fi
-    if out=$(set -o pipefail; curl --proto '=https' --silent --show-error --fail --max-time 30 --write-out '\n%{http_code}' "$service$1" | tr '\000' '\001') \
+    if out=$(curl --proto '=https' --silent --show-error --fail --max-time 30 --write-out '\n%{http_code}' "$service$1" | tr '\000' '\001') \
       && [[ "${out##*$'\n'}" = 200 ]] && body=${out%$'\n'*} \
       && jq -e -s 'length == 1 and (.[0] | type == "object")' <<< "$body" > /dev/null 2>&1; then
       printf '%s\n' "$body"

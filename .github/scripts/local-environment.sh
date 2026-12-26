@@ -2,7 +2,7 @@
 # Starts the database and the server of docker-compose.yml with an image that is already on the machine and with passwords made for this run, waits
 # until the server says that it, the database and the folder of the files work, asks it for the languages and removes the set.
 # Run from the root of the repository. Tested by the job Pipeline steps: .github/tests/local-environment.bats.
-set -eu
+set -euo pipefail
 
 wait_seconds=180
 pause=3
@@ -13,13 +13,17 @@ address="http://127.0.0.1:$ILP_SERVER_PORT"
 # On the computer of a developer there is no step output.
 GITHUB_OUTPUT="${GITHUB_OUTPUT:-/dev/null}"
 
-# stop <reason> [<what only the log says>]: every failure of the check goes through here, so the summary of the run names its reason and does
-# not guess it from the results that are missing.
+# because <reason>: the summary of the run names it.
+because() { echo "why=$1" >> "$GITHUB_OUTPUT"; }
+
+# stop <reason> [<what only the log says>]: every failure before the removal ends here.
 stop() {
   echo "$1${2:-}"
-  echo "why=$1" >> "$GITHUB_OUTPUT"
+  because "$1"
   exit 1
 }
+# Also one that the check does not look for: a command can fail without a word.
+trap 'stop "A command of local-environment.sh failed, in the line $LINENO" ": $BASH_COMMAND"' ERR
 
 for tool in curl jq openssl; do
   if ! command -v "$tool" > /dev/null; then stop "The program $tool is needed for this check; nothing is started."; fi
@@ -47,7 +51,7 @@ finish() {
   else
     echo "The removal of the set $COMPOSE_PROJECT_NAME is not confirmed."
     echo "removed=false" >> "$GITHUB_OUTPUT"
-    if [[ "$status" -eq 0 ]]; then echo "why=The removal of the set is not confirmed." >> "$GITHUB_OUTPUT"; fi
+    if [[ "$status" -eq 0 ]]; then because "The removal of the set is not confirmed."; fi
     status=1
   fi
   exit "$status"
@@ -57,7 +61,7 @@ finish() {
 # Bash drops a zero byte without a word, so tr puts another sign in its place and a damaged answer stays different from a right one.
 ask() {
   local out code
-  if ! out=$(set -o pipefail; curl --silent --max-time "$2" --write-out '\n%{http_code}' "$address$1" | tr '\000' '\001'); then
+  if ! out=$(curl --silent --max-time "$2" --write-out '\n%{http_code}' "$address$1" | tr '\000' '\001'); then
     echo "No whole answer from $1." >&2
     return 1
   fi
@@ -72,7 +76,9 @@ ask() {
 # healthy: the general health counts the database and the folder of the files, the readiness counts neither. A question gets the time
 # left at most.
 healthy() {
-  local body left=$((deadline - $(date +%s)))
+  local body now left
+  now=$(date +%s) || return 1
+  left=$((deadline - now))
   if ((left <= 0)); then return 1; fi
   body=$(ask /actuator/health $((left < ask_seconds ? left : ask_seconds)) 2> /dev/null) || return 1
   jq -e -s 'length == 1 and (.[0] | type == "object" and .status == "UP")' <<< "$body" > /dev/null 2>&1
@@ -91,7 +97,9 @@ if ! set_of_services up --detach --pull never database server; then stop "The da
 start=$(date +%s)
 deadline=$((start + wait_seconds))
 until healthy; do
-  left=$((deadline - $(date +%s)))
+  # The time on a line of its own: when date fails inside the calculation, Bash leaves the loop and goes on as if the server were healthy.
+  now=$(date +%s)
+  left=$((deadline - now))
   if ((left <= 0)); then
     echo "The last answer of the server:"
     ask /actuator/health "$ask_seconds" || true
@@ -99,7 +107,8 @@ until healthy; do
   fi
   sleep $((left < pause ? left : pause))
 done
-waited=$(($(date +%s) - start))
+now=$(date +%s)
+waited=$((now - start))
 # A question that curl started late can still end after the time: such an answer does not count.
 if ((waited > wait_seconds)); then stop "The server was healthy only after $waited s, later than $wait_seconds seconds: the answer does not count."; fi
 echo "The server is healthy after $waited s."
@@ -107,7 +116,7 @@ echo "waited=$waited" >> "$GITHUB_OUTPUT"
 
 # The search reads the log from this file; a server that cannot write there goes on without a word. The answer is a word and not a code: a
 # command that could not run at all has a code too. The path starts from the home folder of the server: Git Bash rewrites one that starts with /.
-log=$(set_of_services exec -T server sh -c 'if test -s logs/server.log; then echo written; else echo missing; fi') || log=""
+log=$(set_of_services exec -T server sh -c 'if test -f logs/server.log && test -s logs/server.log; then echo written; else echo missing; fi') || log=""
 if [[ "$log" = missing ]]; then stop "The server has written no log into logs/server.log, so the search would find nothing."; fi
 if [[ "$log" != written ]]; then stop "Whether the server writes its log into logs/server.log could not be found out."; fi
 
