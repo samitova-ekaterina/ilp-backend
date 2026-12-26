@@ -282,6 +282,35 @@ CASES
   refute_regex " $(sed -n '/ exec /p' "$FAKE_DOCKER/calls")" ' /'
 }
 
+@test "a command that fails without a word gives the summary its reason too, and a set that has started is removed" {
+  local command number arguments started
+  service_says health 1 down
+  service_says health 2 '{"status":"UP"}'
+  while IFS='|' read -r command number arguments started; do
+    : > "$GITHUB_OUTPUT"
+    : > "$FAKE_DOCKER/calls"
+    : > "$FAKE_DOCKER/curl-calls"
+    echo 1000 > "$FAKE_DOCKER/clock"
+    run_failing "$command" "$number" "$arguments" "$LOCAL_ENVIRONMENT"
+    assert_failure
+    assert_line --regexp '^A command of local-environment[.]sh failed, in the line [0-9]+: .'
+    assert_regex "$(sed -n 's/^why=//p' "$GITHUB_OUTPUT")" '^A command of local-environment[.]sh failed, in the line [0-9]+$'
+    if [[ "$started" = yes ]]; then
+      assert_equal "$(tail -n 1 "$FAKE_DOCKER/calls")" "$DOWN"
+      assert_equal "$(tail -n 1 "$GITHUB_OUTPUT")" removed=true
+    else
+      assert_equal "$(all_calls)" ""
+    fi
+  done << 'CALLS'
+openssl|1|"rand -hex 6"|no
+openssl|1|"rand -hex 24"|no
+date|1|*|yes
+date|3|*|yes
+sleep|1|*|yes
+jq|1|length|yes
+CALLS
+}
+
 @test "every failure that the script looks for before the removal ends in one place, the one that names the reason" {
   assert_equal "$(grep -c -E '(^|[^a-z])exit [1-9]' "$LOCAL_ENVIRONMENT")" 1
   assert_equal "$(sed -n '/^stop() {$/,/^}$/p' "$LOCAL_ENVIRONMENT" | grep -c -x '  exit 1')" 1

@@ -132,7 +132,7 @@ TEXT
 @test "every value of a summary comes from a step of its job, and has the name of the step or of the output" {
   # The outline is written again after an intended change, so a wrong source could stay in it, and a failed check would be called passed.
   other_names() {
-    local job name source origin step
+    local job name source origin step output
     for job in $(sed -n 's/^  \([a-z-]*\):$/\1/p' "$WORKFLOW"); do
       step_text "$job" 'Write the results to the summary of the run and to the log' | sed -n -E 's/^          ([A-Z0-9_]+): /\1 /p' | while read -r name source; do
         origin=$(sed -E 's/^\$\{\{ steps\.([a-z-]+)\.outcome \}\}$/\1/; s/^\$\{\{ steps\.[a-z-]+\.outputs\.([a-z-]+) \}\}$/\1/; s/-/_/g' <<< "$source")
@@ -140,7 +140,21 @@ TEXT
         # GitHub gives an empty value for a step that the job does not have, and the summary would say "not run".
         step=$(sed -n -E 's/^\$\{\{ steps\.([a-z-]+)\..*$/\1/p' <<< "$source")
         if [[ -n "$step" ]] && ! job_text "$job" | grep -q -x -F "        id: $step"; then echo "$name: the job $job has no step $step"; fi
+        # An output that the step does not write stays empty for ever.
+        output=$(sed -n -E 's/^\$\{\{ steps\.[a-z-]+\.outputs\.([a-z-]+) \}\}$/\1/p' <<< "$source")
+        if [[ -n "$output" ]] && ! work_of "$job" "$step" | grep -q -F -e "echo \"$output="; then echo "$name: the step $step of the job $job does not write $output"; fi
       done
+    done
+  }
+  # work_of <job> <id of a step>: the lines of the step with the scripts that it starts; the shared write_tag writes its output for them.
+  work_of() {
+    local text script
+    text=$(job_text "$1" | awk -v id="        id: $2" '/^      - / { if (found) exit; step = "" } { step = step $0 "\n" } $0 == id { found = 1 } END { if (found) printf "%s", step }')
+    echo "$text"
+    for script in $(grep -o '\.github/[a-z]*/[a-z-]*\.sh' <<< "$text"); do
+      case "$script" in .github/scripts/*) script="$(dirname "$RUN_SUMMARY")/$(basename "$script")" ;; *) script="$BATS_TEST_DIRNAME/$(basename "$script")" ;; esac
+      cat "$script"
+      if grep -q 'write_tag ' "$script"; then cat "$(dirname "$RUN_SUMMARY")/registry.sh"; fi
     done
   }
   assert_equal "$(other_names)" "$(cat << 'TEXT'
@@ -151,6 +165,15 @@ REQUEST: ${{ steps.deploy.outputs.deploy }}
 DEPLOY_ID: ${{ steps.deploy.outputs.id }}
 TEXT
   )"
+}
+
+@test "the steps give the summaries every value that the program reads, and no other" {
+  # A value that no step gives is empty for the program, and the row about it says less than is known. The names in quotes are the values;
+  # LINE belongs to the report of the coverage, the rest is given by GitHub or by the step before.
+  assert_equal "$(cat "$WORKFLOW" "$RETURN_WORKFLOW" | sed -n '/ name: Write the results to the summary/,/ run: java /s/^          \([A-Z0-9_]*\): .*/\1/p' | sort -u)" \
+    "$(grep -o '"[A-Z][A-Z0-9_]*"' "$RUN_SUMMARY" | tr -d '"' | grep -v -x -e LINE -e WIREMOCK_JAR -e 'GITHUB_.*' | sort -u)"
+  # A name of two summaries that one of them loses is still among those above.
+  assert_equal "$(sed -n '/ name: Write the results to the summary/,/ run: java /s/^          \([A-Z0-9_]*\): .*/\1/p' "$WORKFLOW" | sort | uniq -d | paste -s -d ' ')" 'ADDRESS ATTEMPT BUILD WAITED'
 }
 
 @test "All checks waits for every job before it, runs always and lets its script decide" {

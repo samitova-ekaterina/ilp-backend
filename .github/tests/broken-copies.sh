@@ -163,7 +163,7 @@ breaks "the commit of the run is deployed instead of the newest commit with an i
 breaks "the commits of merged branches are walked too" choose-image.sh "$tests/choose-image.bats" \
   'git rev-list --first-parent --max-count=' 'git rev-list --max-count='
 breaks "a failed fetch of develop is passed over" choose-image.sh "$tests/choose-image.bats" \
-  'git fetch --quiet --no-tags --depth="$limit" origin develop' 'git fetch --quiet --no-tags --depth="$limit" origin develop || true'
+  'git fetch --quiet --no-tags --depth="$limit" origin refs/heads/develop' 'git fetch --quiet --no-tags --depth="$limit" origin refs/heads/develop || true'
 breaks "a line that is not a commit is asked about" choose-image.sh "$tests/choose-image.bats" \
   'if [[ ! "$commit" =~ ^[0-9a-f]{40}$ ]]; then' 'if false; then'
 breaks "a refusal on the way is taken for a commit without an image" choose-image.sh "$tests/choose-image.bats" \
@@ -192,7 +192,7 @@ breaks "an answer that ends after the 20 minutes counts" deploy.sh "$tests/deplo
 breaks "an answer that ends exactly at the end of the 20 minutes does not count" deploy.sh "$tests/deploy.bats" \
   'if ((waited > wait_seconds)); then' 'if ((waited >= wait_seconds)); then'
 breaks "a service that runs the chosen commit is deployed again" deploy.sh "$tests/deploy.bats" \
-  'if names_commit "$ask_seconds"; then' 'if false; then'
+  '&& names_commit "$ask_seconds"; then' '&& false; then'
 breaks "the deploy address is not checked by its form" deploy.sh "$tests/deploy.bats" \
   'if [[ ! "${DEPLOY_HOOK:-}" =~' 'if false && [[ ! "${DEPLOY_HOOK:-}" =~'
 breaks "the image is named by its tag instead of its checksum" deploy.sh "$tests/deploy.bats" \
@@ -802,7 +802,7 @@ breaks "a passed step with failed tests counts" RunSummary.java "$tests/run-summ
 breaks "a group without tests hides behind the others" RunSummary.java "$tests/run-summary.bats" \
   'number(xml, "tests") == 0 || ' ''
 breaks "a deployment stopped while it waited is called not checked" RunSummary.java "$tests/run-summary.bats" \
-  'return "cancelled".equals(System.getenv("DEPLOY")) &&' 'return false &&'
+  'case "cancelled" -> "cancelled: the step was stopped while it waited";' 'case "cancelled" -> "not checked";'
 breaks "a version that has answered is said not to have answered when the step ends badly" RunSummary.java "$tests/run-summary.bats" \
   'if (waited != null && !waited.isBlank()) {' 'if (SUCCESS.equals(System.getenv("DEPLOY"))) {'
 breaks "the row of the tag says that no version answered when one did" RunSummary.java "$tests/run-summary.bats" \
@@ -1057,7 +1057,7 @@ breaks "a question about the log that failed is called a missing log" local-envi
 breaks "Git Bash rewrites the path to the log" local-environment.sh "$tests/local-environment.bats" \
   "sh -c 'if test -f logs/server.log && test -s logs/server.log; then echo written; else echo missing; fi'" "test -s /home/ilp/logs/server.log && echo written"
 breaks "the reason of a failure does not reach the summary" local-environment.sh "$tests/local-environment.bats" \
-  '  echo "why=$1" >> "$GITHUB_OUTPUT"
+  '  because "$1"
 ' ''
 breaks "a failure of the check names no reason" local-environment.sh "$tests/local-environment.bats" \
   '|| stop "The server gave no right answer to /api/v1/languages."' '|| exit 1'
@@ -1067,9 +1067,16 @@ breaks "a removal that failed is not told to the summary" local-environment.sh "
 breaks "a check that has passed without the removal of its set is called passed" RunSummary.java "$tests/run-summary.bats" \
   'SUCCESS.equals(System.getenv("CHECK")) ? NO_RESULT : "not confirmed' 'false ? NO_RESULT : "not confirmed'
 breaks "a set that is not removed hides the reason of the failure before it" local-environment.sh "$tests/local-environment.bats" \
-  'if [[ "$status" -eq 0 ]]; then echo "why=The removal' 'if true; then echo "why=The removal'
+  'if [[ "$status" -eq 0 ]]; then because' 'if true; then because'
 breaks "the summary does not get the reason of the failure of the local environment" checks.yml "$tests/workflow.bats" \
   '          WHY: ${{ steps.check.outputs.why }}
+' ''
+breaks "the summary gets the reason of the local environment from the step that builds the image" checks.yml "$tests/workflow.bats" \
+  'steps.check.outputs.why' 'steps.build.outputs.why'
+breaks "the script writes the reason under a name that the summary does not get" local-environment.sh "$tests/workflow.bats" \
+  'echo "why=$1"' 'echo "reason=$1"'
+breaks "the summary does not get the result of the mutation tests" checks.yml "$tests/workflow.bats" \
+  '          MUTATION: ${{ steps.mutation.outcome }}
 ' ''
 breaks "the summary leaves out why the local environment failed" RunSummary.java "$tests/run-summary.bats" \
   'if (!"failure".equals(System.getenv("CHECK"))) {
@@ -1114,26 +1121,48 @@ breaks "the server writes its log where Filebeat does not look" docker-compose.y
   '/home/ilp/logs/server.log' '/home/ilp/logs/ilp.log'
 breaks "the log for the search is not JSON" docker-compose.yml "$tests/compose-file.bats" \
   'LOGGING_STRUCTURED_FORMAT_FILE: ecs' 'LOGGING_STRUCTURED_FORMAT_FILE: ""'
-breaks "a return deploys a version although the database keeps migrations that it does not know" earlier-image.sh "$tests/earlier-image.bats" \
+breaks "a return deploys a version although the migrations have changed since" earlier-image.sh "$tests/earlier-image.bats" \
   '  if [[ "${KEEP_MIGRATIONS:-}" != true ]]; then' '  if false; then'
 breaks "any value of the second field counts as the agreement of the owner" earlier-image.sh "$tests/earlier-image.bats" \
   '[[ "${KEEP_MIGRATIONS:-}" != true ]]' '[[ -z "${KEEP_MIGRATIONS:-}" ]]'
+breaks "an empty second field counts as the agreement of the owner" earlier-image.sh "$tests/earlier-image.bats" \
+  '[[ "${KEEP_MIGRATIONS:-}" != true ]]' '[[ "${KEEP_MIGRATIONS:-true}" != true ]]'
+breaks "a return without its second field counts as agreed to" earlier-image.sh "$tests/earlier-image.bats" \
+  '[[ "${KEEP_MIGRATIONS:-}" != true ]]' '[[ "${KEEP_MIGRATIONS-true}" != true ]]'
+breaks "a version older than the first one is taken" earlier-image.sh "$tests/earlier-image.bats" \
+  'if ! git merge-base --is-ancestor "refs/tags/$oldest" "$commit"; then' 'if false; then'
+breaks "the first version itself is refused" earlier-image.sh "$tests/earlier-image.bats" \
+  '"refs/tags/$oldest" "$commit"; then' '"refs/tags/$oldest" "$commit^"; then'
+breaks "a return goes on although develop has moved on since the form was sent" earlier-image.sh "$tests/earlier-image.bats" \
+  '[[ "$(git rev-parse FETCH_HEAD)" != "$GITHUB_SHA" ]]' 'false'
+breaks "a return asks only its own copy where develop stands" earlier-image.sh "$tests/earlier-image.bats" \
+  '$(git rev-parse FETCH_HEAD)' '$(git rev-parse HEAD)'
+breaks "a return goes on when GitHub does not say where develop stands" earlier-image.sh "$tests/earlier-image.bats" \
+  'if ! git fetch --quiet --no-tags origin refs/heads/develop; then' 'git fetch --quiet --no-tags origin refs/heads/develop || git fetch --quiet . HEAD
+if false; then'
 breaks "the migrations that the database keeps are not named" earlier-image.sh "$tests/earlier-image.bats" \
-  '  echo "$newer"
+  '  echo "$unknown"
 ' ''
 breaks "the migrations are compared with the version itself" earlier-image.sh "$tests/earlier-image.bats" \
   '"$commit..$GITHUB_SHA"' '"$commit..$commit"'
 breaks "a migration that was taken away again is not named" earlier-image.sh "$tests/earlier-image.bats" \
   'git log --first-parent --no-renames --format= --name-only "$commit..$GITHUB_SHA"' 'git diff --no-renames --name-only "$commit" "$GITHUB_SHA"'
 breaks "a migration that two commits touched counts twice" earlier-image.sh "$tests/earlier-image.bats" \
-  'newer=$(sort --unique <<< "$newer")
-' ''
-breaks "a return that is started again is taken with its old agreement" earlier-image.sh "$tests/earlier-image.bats" \
-  '[[ "${GITHUB_RUN_ATTEMPT:-}" != 1 ]]' '[[ "${GITHUB_RUN_ATTEMPT:-}" = 0 ]]'
+  ' | sort --unique)' ')'
 breaks "every new file counts as a migration" earlier-image.sh "$tests/earlier-image.bats" \
-  ' -- "$migrations")' ')'
+  '"$commit..$GITHUB_SHA" -- "$changelog" ' '"$commit..$GITHUB_SHA" -- . '
+breaks "a text next to the migrations counts as one" earlier-image.sh "$tests/earlier-image.bats" \
+  "\"\$commit..\$GITHUB_SHA\" -- \"\$changelog\" ':(exclude)*.md'" '"$commit..$GITHUB_SHA" -- "$changelog"'
+breaks "a migration that was taken away before the version is not named" earlier-image.sh "$tests/earlier-image.bats" \
+  '"$newer" "$gone"' '"$newer"'
+breaks "the migrations that the version itself has are named" earlier-image.sh "$tests/earlier-image.bats" \
+  '<(git ls-tree -r --name-only "$commit" -- "$changelog" | sort)' '/dev/null'
+breaks "a file that joins the list of the migrations later is not noticed" earlier-image.sh "$tests/earlier-image.bats" \
+  'changelog=src/main/resources/db/changelog' 'changelog=src/main/resources/db/changelog/migrations'
+breaks "the list of the migrations is looked for in a folder that the application does not have" earlier-image.sh "$tests/earlier-image.bats" \
+  'changelog=src/main/resources/db/changelog' 'changelog=src/main/resources/db/changes'
 breaks "a renamed migration counts once" earlier-image.sh "$tests/earlier-image.bats" \
-  ' --no-renames' ' --find-renames'
+  'newer=$(git log --first-parent --no-renames' 'newer=$(git log --first-parent --find-renames'
 breaks "a commit of a merged branch is taken for a version" earlier-image.sh "$tests/earlier-image.bats" \
   'git rev-list --first-parent' 'git rev-list'
 breaks "a part of a commit is enough for a return" earlier-image.sh "$tests/earlier-image.bats" \
@@ -1150,9 +1179,77 @@ breaks "a return gets only the last commit of develop" return.yml "$tests/earlie
   '          fetch-depth: 0' '          fetch-depth: 1'
 breaks "a return can run next to a deployment" return.yml "$tests/earlier-image.bats" \
   'group: deploy-develop' 'group: return'
-breaks "more than one deployment waits in front of a return" return.yml "$tests/earlier-image.bats" \
-  '      cancel-in-progress: false' '      cancel-in-progress: false
-      queue: max'
+breaks "a return takes the place of the deployment that waits" return.yml "$tests/earlier-image.bats" \
+  '      queue: max
+' ''
+breaks "a deployment takes the place of the return that waits" checks.yml "$tests/earlier-image.bats" \
+  '      group: deploy-develop
+      cancel-in-progress: false
+      queue: max
+' '      group: deploy-develop
+      cancel-in-progress: false
+'
+breaks "a return does not ask Render when the server already names the version" return.yml "$tests/earlier-image.bats" \
+  '          ASK_ALWAYS: true
+' ''
+breaks "the running version is taken for the end of another deployment" deploy.sh "$tests/deploy.bats" \
+  '[[ "${ASK_ALWAYS:-}" != true ]] && ' ''
+breaks "the end of the 20 minutes is not told to the summary" deploy.sh "$tests/deploy.bats" \
+  '    echo "late=true" >> "$GITHUB_OUTPUT"
+' ''
+breaks "an answer after the 20 minutes is not told to the summary" deploy.sh "$tests/deploy.bats" \
+  'the tag develop stays."
+  echo "late=true" >> "$GITHUB_OUTPUT"
+' 'the tag develop stays."
+'
+breaks "a clock that fails during the wait counts as an answer of the new version" deploy.sh "$tests/deploy.bats" \
+  '  now=$(date +%s)
+  left=$((deadline - now))
+  if' '  left=$((deadline - $(date +%s)))
+  if'
+breaks "a command of the deployment that fails without a word is not named" deploy.sh "$tests/deploy.bats" \
+  "trap 'echo \"A command of deploy.sh failed, in the line \$LINENO: \$BASH_COMMAND\"' ERR
+" ''
+breaks "every failure of the wait is called the end of the 20 minutes" RunSummary.java "$tests/run-summary.bats" \
+  '"true".equals(System.getenv("LATE"))' 'true'
+breaks "the summary of a return does not get the end of the 20 minutes" return.yml "$tests/earlier-image.bats" \
+  '          LATE: ${{ steps.deploy.outputs.late }}
+' ''
+breaks "a command of the local environment that fails without a word leaves the summary without a reason" local-environment.sh "$tests/local-environment.bats" \
+  "trap 'stop \"A command of local-environment.sh failed, in the line \$LINENO\" \": \$BASH_COMMAND\"' ERR
+" ''
+breaks "a clock that fails during the wait counts as a healthy server" local-environment.sh "$tests/local-environment.bats" \
+  '  now=$(date +%s)
+  left=$((deadline - now))
+  if ((left <= 0)); then
+    echo' '  left=$((deadline - $(date +%s)))
+  if ((left <= 0)); then
+    echo'
+breaks "a clock that fails is called a list that GitHub did not give" take-logs.sh "$tests/pipeline-logs.bats" \
+  '  now=$(date +%s) || return 1
+  left=$((deadline - now))' '  left=$((deadline - $(date +%s)))'
+breaks "a summary loses a value whose name another summary has too" checks.yml "$tests/workflow.bats" \
+  '          BUILD: ${{ steps.build.outcome }}
+          BUILD_SECONDS:' '          BUILD_SECONDS:'
+breaks "a clock that fails counts as logs that were sent" send-logs.sh "$tests/pipeline-logs.bats" \
+  '  now=$(date +%s)
+  left=$((deadline - now))' '  left=$((deadline - $(date +%s)))'
+breaks "the logs are always taken from the back end" take-logs.sh "$tests/pipeline-logs.bats" \
+  '/repos/$GITHUB_REPOSITORY/actions' '/repos/samitova-ekaterina/ilp-backend/actions'
+breaks "the logs always go under the name of the back end" send-logs.sh "$tests/pipeline-logs.bats" \
+  '--arg repository "${GITHUB_REPOSITORY#*/}"' '--arg repository ilp-backend'
+breaks "the message always names the back end" write-to-teams.sh "$tests/teams-message.bats" \
+  '--arg repository "$GITHUB_REPOSITORY"' '--arg repository samitova-ekaterina/ilp-backend'
+breaks "the scripts of the logs come from another commit than their workflow" send-logs.yml "$tests/pipeline-logs.bats" \
+  '          ref: ${{ job.workflow_sha }}
+          persist-credentials: false
+      - name: Take' '          persist-credentials: false
+      - name: Take'
+breaks "the script of the message comes from another commit than its workflow" send-logs.yml "$tests/pipeline-logs.bats" \
+  '          ref: ${{ job.workflow_sha }}
+          persist-credentials: false
+      - name: Write' '          persist-credentials: false
+      - name: Write'
 breaks "a return leaves the environment that only develop may use" return.yml "$tests/earlier-image.bats" \
   'name: deployed' 'name: return'
 breaks "a return moves the tag develop before the version answers" return.yml "$tests/earlier-image.bats" \
@@ -1167,7 +1264,11 @@ breaks "the summary of a return calls the version a newer one" RunSummary.java "
 breaks "the summary of a return leaves out whether the owner has agreed" RunSummary.java "$tests/run-summary.bats" \
   '"agreed to" : "not agreed to"' '"agreed to" : "agreed to"'
 breaks "the number of the migrations that got lost is called not counted" RunSummary.java "$tests/run-summary.bats" \
-  'if (lost("CHOOSE", "MIGRATIONS")) {' 'if (false) {'
+  'return chosen ? NO_RESULT : "not counted";' 'return "not counted";'
+breaks "a number of the migrations below zero is taken" RunSummary.java "$tests/run-summary.bats" \
+  'count.matches("\\d+")' 'count.matches("-?\\d+")'
+breaks "a return that nobody has agreed to is called a good one" RunSummary.java "$tests/run-summary.bats" \
+  'if (chosen && !agreed) {' 'if (false) {'
 # The end of the list.
 
 wait

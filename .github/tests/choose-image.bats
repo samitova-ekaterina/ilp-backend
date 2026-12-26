@@ -21,7 +21,7 @@ OLDER=2222222222222222222222222222222222222222
   answer 2 0 "$(description "$DIGEST_A")" "$IMAGE:$GITHUB_SHA"
   run bash "$CHOOSE_IMAGE"
   assert_success
-  assert_equal "$(git_calls '^fetch --quiet --no-tags --depth=30 origin develop$')" 1
+  assert_equal "$(git_calls '^fetch --quiet --no-tags --depth=30 origin refs/heads/develop$')" 1
   assert_equal "$(git_calls '^rev-list --first-parent --max-count=30 FETCH_HEAD$')" 1
   assert_equal "$(calls_of 'imagetools inspect')" 2
   assert_equal "$(calls_of 'imagetools create')" 0

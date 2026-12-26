@@ -61,6 +61,20 @@ stored() { jq -s -r "$1" "$FAKE_DOCKER/storage"; }
   assert_equal "$(grep -c -e '--proto =https --proto-redir =https .*--fail --location --max-time 120 --header Authorization: Bearer key-of-github --write-out %{http_code} ' "$FAKE_DOCKER/curl-arguments")" 3
 }
 
+@test "the jobs work for the repository that has called them: its logs are taken, and the stream carries its name" {
+  # Not a name that the scripts know: a constant in its place would fit one of the two repositories.
+  export GITHUB_REPOSITORY=samitova-ekaterina/ilp-frontend
+  run_has "$(job 1 Build success)"
+  log_of 1 '2026-12-23T00:00:01.0000000Z one\n'
+  run bash "$TAKE_LOGS"
+  assert_success
+  assert_equal "$(curl_calls 'GET https://api.github.com/repos/samitova-ekaterina/ilp-frontend/actions/')" 2
+  run bash "$SEND_LOGS"
+  assert_success
+  assert_output 'Lines sent to Grafana Cloud Logs: 1. To read them: {repository="ilp-frontend", run="77"}'
+  assert_equal "$(stored '.[].streams[].stream.repository')" ilp-frontend
+}
+
 @test "a job of the list that cannot be read stops both steps, and no job is lost without a word" {
   local steps
   for steps in true '{}' '""' 0 null '[]'; do
@@ -521,6 +535,24 @@ EOT
   assert_equal "$(curl_calls .)" 0
 }
 
+@test "a clock that fails before a question costs only this try" {
+  run_has "$(job 1 Build success)"
+  log_of 1 one
+  # The first call gives the end of the time, the second one stands in the first question.
+  run_failing date 2 '*' "$TAKE_LOGS"
+  assert_success
+  assert_output "Logs taken: 1; not given by GitHub: 0."
+}
+
+@test "a clock that fails before the sending is not taken for logs that were sent" {
+  taken 1 Build '2026-12-23T00:00:01.0000000Z one\n'
+  # The first call gives the end of the time, the second one stands before the first part.
+  run_failing date 2 '*' "$SEND_LOGS"
+  assert_failure
+  assert_output ""
+  assert_equal "$(curl_calls .)" 0
+}
+
 @test "nothing taken or only empty logs: the step fails and sends nothing" {
   run bash "$SEND_LOGS"
   assert_failure
@@ -541,15 +573,17 @@ EOT
   assert_equal "$(stored '.[].streams[].values[][1]')" two
 }
 
-@test "the key of the logs and the address of Teams stand next to the scripts of develop only" {
+@test "the key of the logs and the address of Teams stand next to the scripts of the same commit as their workflow only" {
   # The outline leaves out the settings of the actions, so this one is checked by itself.
   local job
   for job in send write; do
     run job_of "$job"
-    # The whole step up to the next one: the scripts are those of develop of this repository also when ilp-frontend calls the job.
+    # The whole step up to the next one: the scripts are those of this repository also when ilp-frontend calls the job, and of the commit
+    # of this very file: a job that is started again keeps its file, and newer scripts could ask it for a value that it does not give.
     assert_equal "$(sed -n '/^        uses: /,/^      - /p' <<< "$output" | sed '$d; /^ *#/d; s/checkout@.*/checkout/')" "        uses: actions/checkout
         with:
           repository: samitova-ekaterina/ilp-backend
+          ref: \${{ job.workflow_sha }}
           persist-credentials: false"
     assert_equal "$(grep -c 'uses: ' <<< "$output")" 1
   done

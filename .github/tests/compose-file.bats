@@ -112,15 +112,31 @@ $output"
 }
 
 @test "the stand opens with the saved search of the file, and it looks for the number of a request where the server writes it" {
-  local key address
+  local key address expected edit file="$root/local/request-by-number.json" other="$BATS_TEST_TMPDIR/search.json"
   key=$(sed -n 's/.*MDC_KEY = "\(.*\)";.*/\1/p' "$root/src/main/java/io/github/samitovaekaterina/ilp/common/web/RequestIdFilter.java")
-  # The whole file, read to its end: Kibana refuses an unknown field. Two texts are free within its limits.
-  assert_equal "$(jq -cS -s 'map(.description |= (type == "string" and length <= 10000) | .tabs[].label |= (type == "string" and length <= 120))' "$root/local/request-by-number.json")" \
-    "$(jq -cnS --arg key "$key" '[{title: "A request by its number", description: true, tabs: [{
-    id: "request", label: true, data_source: {type: "data_view_spec", name: "The log of the server", index_pattern: "filebeat-*", time_field: "@timestamp"},
+  # The whole search without its two free texts.
+  expected=$(jq -n --arg key "$key" '{title: "A request by its number", tabs: [{
+    id: "request", data_source: {type: "data_view_spec", name: "The log of the server", index_pattern: "filebeat-*", time_field: "@timestamp"},
     time_range: {from: "now-7d", to: "now"}, query: {language: "kql", expression: "\($key) : *"}, hide_chart: true,
     column_order: ["log.level", $key, "message"], column_settings: {"log.level": {width: 90}, ($key): {width: 330}},
-    sort: [{name: "@timestamp", direction: "asc"}]}]}]')"
+    sort: [{name: "@timestamp", direction: "asc"}]}]}')
+  # search_is_right <file>: Kibana takes strict JSON only, and jq also reads +90 and 090; it refuses an unknown field, a longer text and a tab
+  # without a label, and a search without a description is a right one.
+  search_is_right() {
+    python3 -c 'import json, sys; json.load(open(sys.argv[1], encoding="utf-8"))' "$1" 2> /dev/null && jq -e --argjson expected "$expected" '
+      ((has("description") | not) or (.description | type == "string" and length <= 10000)) and all(.tabs[].label; type == "string" and length <= 120)
+      and del(.description, .tabs[].label) == $expected' "$1" > /dev/null
+  }
+  search_is_right "$file" || fail "It is another search, or its texts do not fit:
+$(diff <(jq -S . <<< "$expected") <(jq -S 'del(.description, .tabs[].label)' "$file"))"
+  for edit in '/"description"/d' 's/ 90 / 90.0 /'; do
+    sed "$edit" "$file" > "$other"
+    search_is_right "$other" || fail "Kibana takes the search after this edit: $edit"
+  done
+  for edit in 's/ 90 / +90 /' 's/ 330 / 0330 /' 's/ 90 / 91 /' '$s/$/}/' '/"label"/d' 's/hide_chart/hide_charts/'; do
+    sed "$edit" "$file" > "$other"
+    if search_is_right "$other"; then fail "Kibana does not take the search after this edit, or it is another one: $edit"; fi
+  done
   # README opens it at the address where the stand puts it, at the port of the sample.
   address=$(searched '.services["saved-search"].command[-1]' | tr -d '"')
   address="http://localhost:$(sed -n 's/^ILP_KIBANA_PORT=//p' "$sample")/app/discover#/view/${address#http://kibana:5601/api/discover_sessions/}"
@@ -171,10 +187,10 @@ $output"
   assert_output 'README has no section with the title that check-readme.sh names.'
 }
 
-# told <words>: what README writes from these words to the end of the line or to the sign `, each text once.
-told() { sed "s/\`/\n/g; s|$1 |\n&|g" "$readme" | grep "^$1 " | sort -u; }
+# told <words>: what README writes from these words to the end of the line or to the sign `, each text once; two spaces are one, as in a command.
+told() { tr -s '[:blank:]' ' ' < "$readme" | sed "s/\`/\n/g; s|$1 |\n&|g" | grep "^$1 " | sort -u; }
 
-@test "the commands of README are these and no others, and another project does not choose what they act on" {
+@test "README has these commands and no others, wherever each of them stands, and another project does not choose what they act on" {
   local set='docker compose --file docker-compose.yml --project-name ilp --env-file .env --profile' usual search profile
   # Whole commands: one word more or less, or another profile, acts on other data.
   assert_equal "$(told 'docker[ -]compose')" "$(sort << TEXT

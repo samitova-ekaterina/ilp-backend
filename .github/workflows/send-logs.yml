@@ -1,7 +1,7 @@
 name: Send the logs
 
 # A workflow of its own: the log of a run is whole only when the run has ended, and a failure here does not turn that run red.
-# GitHub starts it from the file and the scripts of develop, whatever branch the finished run belongs to.
+# GitHub starts it from the file and the scripts of develop, whatever branch the finished run belongs to. A return to an earlier version is another workflow: its log is not sent.
 on:
   workflow_run:
     workflows: [Checks]
@@ -42,8 +42,10 @@ jobs:
         continue-on-error: ${{ github.repository != 'samitova-ekaterina/ilp-backend' }}
         uses: actions/checkout@v6
         with:
-          # The scripts lie here, whichever repository the run belongs to. No ref: the scripts of the finished run must never run next to the key.
+          # The scripts lie here, whichever repository the run belongs to. The commit is that of this file, so the two fit each other also when the job is
+          # started again later. It is never the commit of the finished run: its scripts must not run next to the key.
           repository: samitova-ekaterina/ilp-backend
+          ref: ${{ job.workflow_sha }}
           persist-credentials: false
       - name: Take the logs of the run from GitHub
         id: take
@@ -88,6 +90,7 @@ jobs:
         with:
           # As above.
           repository: samitova-ekaterina/ilp-backend
+          ref: ${{ job.workflow_sha }}
           persist-credentials: false
       - name: Write about the run to Teams
         continue-on-error: ${{ github.repository != 'samitova-ekaterina/ilp-backend' }}

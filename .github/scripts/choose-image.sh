@@ -10,8 +10,9 @@ source "$(dirname "$0")/registry.sh"
 limit=30
 lookup="$(dirname "$0")/find-image.sh"
 
-# Only the commits of develop itself, newest first: the commits of merged branches have no image of their own.
-git fetch --quiet --no-tags --depth="$limit" origin develop
+# Only the commits of develop itself, newest first: the commits of merged branches have no image of their own. The whole name of the branch:
+# a tag with the name develop would be taken before it.
+git fetch --quiet --no-tags --depth="$limit" origin refs/heads/develop
 history=$(git rev-list --first-parent --max-count="$limit" FETCH_HEAD)
 
 target=""

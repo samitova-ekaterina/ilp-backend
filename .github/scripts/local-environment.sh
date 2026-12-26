@@ -13,12 +13,17 @@ address="http://127.0.0.1:$ILP_SERVER_PORT"
 # On the computer of a developer there is no step output.
 GITHUB_OUTPUT="${GITHUB_OUTPUT:-/dev/null}"
 
-# stop <reason> [<what only the log says>]: every failure that the check looks for before the removal ends here, so the summary of the run names its reason.
+# because <reason>: the summary of the run names it.
+because() { echo "why=$1" >> "$GITHUB_OUTPUT"; }
+
+# stop <reason> [<what only the log says>]: every failure before the removal ends here.
 stop() {
   echo "$1${2:-}"
-  echo "why=$1" >> "$GITHUB_OUTPUT"
+  because "$1"
   exit 1
 }
+# Also one that the check does not look for: a command can fail without a word.
+trap 'stop "A command of local-environment.sh failed, in the line $LINENO" ": $BASH_COMMAND"' ERR
 
 for tool in curl jq openssl; do
   if ! command -v "$tool" > /dev/null; then stop "The program $tool is needed for this check; nothing is started."; fi
@@ -46,7 +51,7 @@ finish() {
   else
     echo "The removal of the set $COMPOSE_PROJECT_NAME is not confirmed."
     echo "removed=false" >> "$GITHUB_OUTPUT"
-    if [[ "$status" -eq 0 ]]; then echo "why=The removal of the set is not confirmed." >> "$GITHUB_OUTPUT"; fi
+    if [[ "$status" -eq 0 ]]; then because "The removal of the set is not confirmed."; fi
     status=1
   fi
   exit "$status"
@@ -71,7 +76,9 @@ ask() {
 # healthy: the general health counts the database and the folder of the files, the readiness counts neither. A question gets the time
 # left at most.
 healthy() {
-  local body left=$((deadline - $(date +%s)))
+  local body now left
+  now=$(date +%s) || return 1
+  left=$((deadline - now))
   if ((left <= 0)); then return 1; fi
   body=$(ask /actuator/health $((left < ask_seconds ? left : ask_seconds)) 2> /dev/null) || return 1
   jq -e -s 'length == 1 and (.[0] | type == "object" and .status == "UP")' <<< "$body" > /dev/null 2>&1
@@ -90,7 +97,9 @@ if ! set_of_services up --detach --pull never database server; then stop "The da
 start=$(date +%s)
 deadline=$((start + wait_seconds))
 until healthy; do
-  left=$((deadline - $(date +%s)))
+  # The time on a line of its own: when date fails inside the calculation, Bash leaves the loop and goes on as if the server were healthy.
+  now=$(date +%s)
+  left=$((deadline - now))
   if ((left <= 0)); then
     echo "The last answer of the server:"
     ask /actuator/health "$ask_seconds" || true

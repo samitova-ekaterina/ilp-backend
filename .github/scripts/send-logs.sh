@@ -80,7 +80,9 @@ for part in "$work"/part-*; do
   if [[ "$sent" -gt 0 ]]; then sleep 1; fi
   jq -s -c --arg repository "${GITHUB_REPOSITORY#*/}" --arg workflow "$WORKFLOW_NAME" --arg run "$RUN" --arg attempt "$ATTEMPT" \
     '{streams: [{stream: {service_name: "pipeline", repository: $repository, workflow: $workflow, run: $run, attempt: $attempt}, values: .}]}' "$part" > "$work/body"
-  left=$((deadline - $(date +%s)))
+  # The time on a line of its own: when date fails inside the calculation, Bash leaves the loop and goes on as if all was sent.
+  now=$(date +%s)
+  left=$((deadline - now))
   if ((left <= 0)); then
     echo "The time is over; lines that the storage has taken: $sent of $(wc -l < "$work/values"), the others are not sent."
     exit 1

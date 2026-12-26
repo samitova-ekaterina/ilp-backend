@@ -3,11 +3,11 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: 'The version: a commit of develop, all 40 characters, or a version tag like v0.1.0'
+        description: 'The version, v0.1.0 or later: its tag, like v0.1.0, or a commit of develop, all 40 characters'
         type: string
         required: true
       keep-migrations:
-        description: 'Deploy it also when the database keeps migrations that this version does not know; the log names them'
+        description: 'Deploy it also when the database keeps migrations that this version may not know; the log names their files'
         type: boolean
         default: false
 permissions: {}
@@ -17,6 +17,7 @@ jobs:
     concurrency:
       group: deploy-develop
       cancel-in-progress: false
+      queue: max
     runs-on: ubuntu-latest
     environment:
       name: deployed
@@ -48,6 +49,7 @@ jobs:
         env:
           COMMIT: ${{ steps.choose.outputs.commit }}
           ADDRESS: ${{ steps.choose.outputs.address }}
+          ASK_ALWAYS: true
           DEPLOY_HOOK: ${{ secrets.RENDER_DEPLOY_HOOK }}
         run: bash .github/scripts/deploy.sh
       - name: Set the tag develop on the deployed image
@@ -73,6 +75,7 @@ jobs:
           REQUEST: ${{ steps.deploy.outputs.deploy }}
           DEPLOY_ID: ${{ steps.deploy.outputs.id }}
           WAITED: ${{ steps.deploy.outputs.waited }}
+          LATE: ${{ steps.deploy.outputs.late }}
           HEALTH: ${{ steps.deploy.outputs.health }}
           TAG: ${{ steps.tag.outcome }}
           ATTEMPT: ${{ steps.tag.outputs.attempt }}

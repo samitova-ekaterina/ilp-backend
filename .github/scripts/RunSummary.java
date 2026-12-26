@@ -23,6 +23,7 @@ public class RunSummary {
     private static final String SUCCESS = "success";
     private static final String NO_RESULT = "the result is missing";
     private static final String DAMAGED = "the report is damaged";
+    private static final String NOT_CHECKED = "not checked";
     private static final String GRADLE_REPORT = "TEST-";
     private static final Path COVERAGE_REPORT = Path.of("build/reports/jacoco/test/jacocoTestReport.xml");
     private static final String PROJECT_PAGE =
@@ -57,7 +58,7 @@ public class RunSummary {
                     case "publish" -> List.of(new Row("Image in the registry", publish()));
                     case "deploy" -> deployed("a newer commit of develop");
                     case "return" -> Stream.concat(
-                            Stream.of(new Row("Migrations of the database that this version does not know", keptMigrations())),
+                            Stream.of(new Row("Files of the migrations that this version may not know", keptMigrations())),
                             deployed("an earlier commit of develop").stream()).toList();
                     case "pipeline-steps" -> List.of(
                             new Row(
@@ -245,19 +246,22 @@ public class RunSummary {
                 new Row("Tag develop", developTag()));
     }
 
-    /** The database keeps the migrations of newer versions; the owner agrees to them in the form, otherwise nothing is deployed. */
+    /** The database keeps what newer versions have applied; the owner agrees to it in the form, otherwise nothing is deployed. */
     private static String keptMigrations() {
-        if (lost("CHOOSE", "MIGRATIONS")) {
-            return NO_RESULT;
-        }
-        String count = System.getenv("MIGRATIONS");
-        if (count == null || count.isBlank()) {
-            return "not counted";
+        boolean chosen = SUCCESS.equals(System.getenv("CHOOSE"));
+        String count = String.valueOf(System.getenv("MIGRATIONS"));
+        if (!count.matches("\\d+")) {
+            return chosen ? NO_RESULT : "not counted";
         }
         if ("0".equals(count)) {
             return "none";
         }
-        return count + ", " + ("true".equals(System.getenv("KEEP_MIGRATIONS")) ? "agreed to" : "not agreed to") + " in the form; the log names them";
+        boolean agreed = "true".equals(System.getenv("KEEP_MIGRATIONS"));
+        if (chosen && !agreed) {
+            // The script does not pass without the agreement: a choice that has passed got another word from another place.
+            return NO_RESULT;
+        }
+        return count + ", " + (agreed ? "agreed to" : "not agreed to") + " in the form; the log names them";
     }
 
     /** The image is not always that of the commit of this run: the job Deploy to Render takes the newest one, a return an earlier one. */
@@ -299,12 +303,17 @@ public class RunSummary {
             return "after " + waited + " s";
         }
         String request = String.valueOf(System.getenv("REQUEST"));
-        if ("failure".equals(System.getenv("DEPLOY")) && ("requested".equals(request) || "already".equals(request))) {
-            return "not within 20 minutes; when the new version does not start, Render keeps the version before";
+        if (!"requested".equals(request) && !"already".equals(request)) {
+            return NOT_CHECKED;
         }
-        return "cancelled".equals(System.getenv("DEPLOY")) && ("requested".equals(request) || "already".equals(request))
-                ? "cancelled: the step was stopped while it waited"
-                : "not checked";
+        return switch (String.valueOf(System.getenv("DEPLOY"))) {
+            case "failure" ->
+                "true".equals(System.getenv("LATE"))
+                        ? "not within 20 minutes; when the new version does not start, Render keeps the version before"
+                        : "not found out: a command failed while the step waited, the log says which";
+            case "cancelled" -> "cancelled: the step was stopped while it waited";
+            default -> NOT_CHECKED;
+        };
     }
 
     /** The overall health is reported and not judged: from step 4 on it holds the check of the file storage. */
@@ -314,7 +323,7 @@ public class RunSummary {
         }
         String health = System.getenv("HEALTH");
         if (health == null || health.isBlank()) {
-            return "not checked";
+            return NOT_CHECKED;
         }
         return "unknown".equals(health) ? "not read" : "`" + health + "`";
     }

@@ -39,11 +39,11 @@ write_to_teams() {
 the_card_is() {
   local colour=Warning wanted
   case "$1" in success) colour=Good ;; failure | timed_out | startup_failure) colour=Attention ;; esac
-  wanted=$(command jq -S -n --arg words "${1//_/ }" --arg colour "$colour" --arg branch "$2" --arg deployment "$3" --arg url "$RUN_URL" '
+  wanted=$(command jq -S -n --arg words "${1//_/ }" --arg colour "$colour" --arg branch "$2" --arg deployment "$3" --arg url "$RUN_URL" --arg repository "$GITHUB_REPOSITORY" '
     {type: "message", attachments: [{contentType: "application/vnd.microsoft.card.adaptive", contentUrl: null, content: {
       "$schema": "https://adaptivecards.io/schemas/adaptive-card.json", type: "AdaptiveCard", version: "1.4",
       body: [{type: "TextBlock", size: "Medium", weight: "Bolder", wrap: true, text: ("Pipeline: " + $words), color: $colour},
-        {type: "FactSet", facts: ([["Repository", "samitova-ekaterina/ilp-backend"], ["Branch", $branch], ["Commit", "5e0c1b7"], ["Outcome", $words], ["Deployment", $deployment]]
+        {type: "FactSet", facts: ([["Repository", $repository], ["Branch", $branch], ["Commit", "5e0c1b7"], ["Outcome", $words], ["Deployment", $deployment]]
           | map(select(.[1] != "") | {title: .[0], value: .[1]}))}],
       actions: [{type: "Action.OpenUrl", title: "Open the run", url: $url}]}}]}')
   assert_equal "$(jq -S . "$FAKE_DOCKER/teams")" "$wanted"
@@ -160,8 +160,9 @@ EOT
   the_card_is failure develop "no deployment"
 }
 
-@test "a repository whose runs deploy nothing gets a message without a deployment, and GitHub is not asked about it" {
+@test "a repository whose runs deploy nothing gets a message with its own name and without a deployment, and GitHub is not asked about it" {
   local branch
+  export GITHUB_REPOSITORY=samitova-ekaterina/ilp-frontend RUN_URL=https://github.com/samitova-ekaterina/ilp-frontend/actions/runs/77
   for branch in develop main; do
     write_to_teams DEPLOYS=false BRANCH="$branch"
     the_card_is success "$branch" ""

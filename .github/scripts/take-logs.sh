@@ -21,7 +21,9 @@ deadline=$(($(date +%s) + take_seconds))
 
 # from_github <address> <file>: one question with the time left; only a whole answer that is not empty stays in the file.
 from_github() {
-  local left=$((deadline - $(date +%s))) code
+  local now left code
+  now=$(date +%s) || return 1
+  left=$((deadline - now))
   # The log itself lies at another address; curl does not send the key there.
   if ((left > 0)) && code=$(curl --proto '=https' --proto-redir '=https' --silent --show-error --fail --location \
     --max-time $((left < try_seconds ? left : try_seconds)) --header "Authorization: Bearer $GITHUB_KEY" --write-out '%{http_code}' --output "$2" "$1") \

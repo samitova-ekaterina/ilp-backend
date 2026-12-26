@@ -6,7 +6,7 @@ set -eu
 # shellcheck source-path=SCRIPTDIR source=registry.sh
 source "$(dirname "$0")/registry.sh"
 
-# COMMIT and ADDRESS: the commit and the image with its checksum that .github/scripts/choose-image.sh picked.
+# COMMIT and ADDRESS: the commit and the image with its checksum that choose-image.sh or earlier-image.sh picked.
 commit="${COMMIT:-}"
 address="${ADDRESS:-}"
 if [[ ! "$commit" =~ ^[0-9a-f]{40}$ || ! "$address" =~ ^"$IMAGE"@sha256:[0-9a-f]{64}$ ]]; then

@@ -162,6 +162,25 @@ calls_of() { grep -c -e "$1" "$FAKE_DOCKER/calls" || true; }
 git_calls() { grep -c -e "$1" "$FAKE_DOCKER/git-calls" || true; }
 step_output() { cat "$GITHUB_OUTPUT"; }
 
+# run_failing <command> <call number> <pattern of its arguments> <script>: runs the script with a command that fails without a text at that call.
+# Only the calls that fit the pattern count, and every other call gets the command as it was.
+run_failing() {
+  local folder="$FAKE_DOCKER/failing" usual
+  usual=$(command -v "$1")
+  rm -rf "$folder"
+  mkdir "$folder"
+  cat > "$folder/$1" << FAKE
+#!/usr/bin/env bash
+if [[ "\$*" == $3 ]]; then
+  echo >> "$folder/calls"
+  if [[ "\$(wc -l < "$folder/calls")" -eq $2 ]]; then exit 43; fi
+fi
+exec "$usual" "\$@"
+FAKE
+  chmod +x "$folder/$1"
+  run env PATH="$folder:$PATH" bash "$4"
+}
+
 # After every test: a question about an address the test did not expect fails the test, also a test that waits for a failure,
 # so a failure of the fake command itself never passes for a failure of the script.
 check_fake_commands() {

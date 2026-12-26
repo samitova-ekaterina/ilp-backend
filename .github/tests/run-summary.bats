@@ -11,7 +11,8 @@ setup() {
   load helpers
   SUMMARY=(java -XX:TieredStopAtLevel=1 -cp "$BATS_FILE_TMPDIR" RunSummary)
   unset TESTS INTEGRATION_TESTS COVERAGE MUTATION TRIVY FAKE_COMMANDS FAKE_REGISTRY RUN_RULES BROKEN_COPIES FOUND WIREMOCK_JAR GITHUB_REF_TYPE
-  unset READ README MARKDOWN_ONLY REASON BUILD_SECONDS START PUBLISH ADDRESS AGAIN ATTEMPT VERSION_NAME LOOKUP TAKE CHOOSE COMMIT DEPLOY REQUEST DEPLOY_ID HEALTH TAG DEVELOP
+  unset READ README MARKDOWN_ONLY REASON BUILD_SECONDS START PUBLISH ADDRESS AGAIN ATTEMPT VERSION_NAME LOOKUP TAKE CHOOSE COMMIT DEPLOY REQUEST DEPLOY_ID LATE HEALTH TAG DEVELOP
+  unset MIGRATIONS KEEP_MIGRATIONS
   unset BUILD CHECK WAITED LANGUAGES REMOVED WHY ANALYSIS NEW_ISSUES ISSUES CRITICAL VULNERABILITIES LIBRARIES LICENCES COPIES CAUGHT UNCHECKED PART
   cd "$BATS_TEST_TMPDIR" || return 1
 }
@@ -334,7 +335,7 @@ damaged() {
 # return_rows: the results of the first two rows of a return.
 return_rows() { "${SUMMARY[@]}" return 2> /dev/null | sed -n 's/.* | \(.*\) |$/\1/p' | sed -n '3,4p'; }
 
-@test "a return: how many migrations the version does not know, whether the owner has agreed to them, and which image it is" {
+@test "a return: how many files of the migrations the version may not know, whether the owner has agreed to them, and which image it is" {
   local image='`ghcr.io/a@sha256:b`'
   export GITHUB_SHA=2222222 COMMIT=1111111 ADDRESS=ghcr.io/a@sha256:b
   assert_equal "$(CHOOSE=success MIGRATIONS=0 KEEP_MIGRATIONS=false return_rows)" "none"$'\n'"$image, the image of an earlier commit of develop \`1111111\`"
@@ -342,9 +343,15 @@ return_rows() { "${SUMMARY[@]}" return 2> /dev/null | sed -n 's/.* | \(.*\) |$/\
   assert_equal "$(CHOOSE=success MIGRATIONS=0 COMMIT=2222222 return_rows | tail -n 1)" "$image, the image of this commit \`2222222\`"
   assert_equal "$(CHOOSE=failure MIGRATIONS=3 KEEP_MIGRATIONS=false return_rows)" $'3, not agreed to in the form; the log names them\nnot chosen: the log says why'
   assert_equal "$(CHOOSE=failure MIGRATIONS='' return_rows)" $'not counted\nnot chosen: the log says why'
-  run env CHOOSE=success MIGRATIONS= "${SUMMARY[@]}" return
-  assert_failure 1
-  assert_line --partial "| Migrations of the database that this version does not know | the result is missing |"
+  # The script passes only with a whole number, and with changed files only with the agreement.
+  local results
+  for results in 'MIGRATIONS= KEEP_MIGRATIONS=true' 'MIGRATIONS=x KEEP_MIGRATIONS=true' 'MIGRATIONS=-1 KEEP_MIGRATIONS=true' \
+    'MIGRATIONS=7 KEEP_MIGRATIONS=' 'MIGRATIONS=7 KEEP_MIGRATIONS=false' MIGRATIONS=7; do
+    # shellcheck disable=SC2086 # the words are the results
+    run env CHOOSE=success $results "${SUMMARY[@]}" return
+    assert_failure 1
+    assert_line "| Files of the migrations that this version may not know | the result is missing |"
+  done
   # The other rows are those of every deployment.
   run env CHOOSE=success MIGRATIONS=0 DEPLOY=success REQUEST=requested DEPLOY_ID=dep-1 WAITED=70 HEALTH=UP TAG=success DEVELOP=moved "${SUMMARY[@]}" return
   assert_success
@@ -365,8 +372,16 @@ return_rows() { "${SUMMARY[@]}" return 2> /dev/null | sed -n 's/.* | \(.*\) |$/\
   run env DEPLOY=cancelled REQUEST= "${SUMMARY[@]}" deploy
   assert_line "| Deployment on Render | cancelled |"
   assert_line "| New version answers | not checked |"
-  run env DEPLOY=failure REQUEST=requested "${SUMMARY[@]}" deploy
-  assert_line --partial "| New version answers | not within 20 minutes;"
+  # Only the script knows whether the time was over: the same failure can come from a command that failed at once.
+  local request
+  for request in requested already; do
+    run env DEPLOY=failure REQUEST=$request LATE=true "${SUMMARY[@]}" deploy
+    assert_success
+    assert_line --partial "| New version answers | not within 20 minutes;"
+    run env DEPLOY=failure REQUEST=$request LATE= "${SUMMARY[@]}" deploy
+    assert_success
+    assert_line "| New version answers | not found out: a command failed while the step waited, the log says which |"
+  done
 }
 
 @test "a deployment that was stopped or failed after the new version had answered says when it answered" {

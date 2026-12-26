@@ -1,22 +1,20 @@
 #!/usr/bin/env bash
 # Finds the image of the version that the owner names for a return, a commit of develop or a version tag like v0.1.0, and writes the
 # commit and the address with the checksum for deploy.sh. A return changes the server only: the database keeps every migration that
-# newer versions have applied, so the script names those that this version does not know and stops unless the owner has agreed to them.
+# other versions have applied, so the script names the files of the migrations that this one may not know and stops unless the owner has
+# agreed to them.
 # Tested by the job Pipeline steps: .github/tests/earlier-image.bats.
 set -eu
 # shellcheck source-path=SCRIPTDIR source=registry.sh
 source "$(dirname "$0")/registry.sh"
 
-# VERSION and KEEP_MIGRATIONS: the two fields of the form; GITHUB_SHA: the newest commit of develop at the start of the run, whose whole
+# VERSION and KEEP_MIGRATIONS: the two fields of the form; GITHUB_SHA: the newest commit of develop when the form was sent, whose whole
 # history is at hand.
 version="${VERSION:-}"
-migrations=src/main/resources/db/changelog/migrations
-
-# A run that is started again keeps the commit and the agreement of its first start, and neither knows the migrations that came since.
-if [[ "${GITHUB_RUN_ATTEMPT:-}" != 1 ]]; then
-  echo "A return is not repeated with the button Re-run: start the action anew and fill in its form. Nothing is deployed."
-  exit 1
-fi
+# The first version. The images before it do not say which commit they are, or lack what the site of today asks the server for.
+oldest=v0.1.0
+# All that Liquibase reads: the list of the migrations and their files.
+changelog=src/main/resources/db/changelog
 
 if [[ "$version" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
   if ! commit=$(git rev-parse --quiet --verify "refs/tags/$version^{commit}"); then
@@ -36,16 +34,35 @@ if ! grep -q -x -F -e "$commit" <<< "$history"; then
   echo "$commit is not a commit of develop itself; nothing is deployed."
   exit 1
 fi
+if ! git merge-base --is-ancestor "refs/tags/$oldest" "$commit"; then
+  echo "$commit is older than $oldest, the first version that a return can bring back; nothing is deployed."
+  exit 1
+fi
 
-# Every migration that a later commit touched, also one that was taken away again: the database has applied it all the same.
-newer=$(git log --first-parent --no-renames --format= --name-only "$commit..$GITHUB_SHA" -- "$migrations")
-newer=$(sort --unique <<< "$newer")
+# A run can wait long for its turn, and one that is started again keeps its first commit. A version that was deployed in between may have
+# brought migrations of which neither the list below nor the agreement in the form knows.
+if ! git fetch --quiet --no-tags origin refs/heads/develop; then
+  echo "GitHub did not say where develop stands now; nothing is deployed."
+  exit 1
+fi
+if [[ "$(git rev-parse FETCH_HEAD)" != "$GITHUB_SHA" ]]; then
+  echo "develop has moved on since the form was sent; nothing is deployed. Start the action anew and fill in its form."
+  exit 1
+fi
+
+# Every file of the migrations that a later commit touched, and every one that was taken away before: the database may have applied them all
+# the same. The list that names the files counts too: a file can lie there first and join the list later.
+newer=$(git log --first-parent --no-renames --format= --name-only "$commit..$GITHUB_SHA" -- "$changelog" ':(exclude)*.md')
+before=$(git log --first-parent --no-renames --format= --name-only "$commit" -- "$changelog" ':(exclude)*.md')
+# Of all the files before, those that the version itself has are known to it.
+gone=$(comm -23 <(sort --unique <<< "$before") <(git ls-tree -r --name-only "$commit" -- "$changelog" | sort))
+unknown=$(printf '%s\n' "$newer" "$gone" | sed '/^$/d' | sort --unique)
 count=0
-if [[ -n "$newer" ]]; then count=$(wc -l <<< "$newer"); fi
+if [[ -n "$unknown" ]]; then count=$(wc -l <<< "$unknown"); fi
 echo "migrations=$count" >> "$GITHUB_OUTPUT"
 if ((count > 0)); then
-  echo "The database keeps migrations that the version $commit does not know, $count in all:"
-  echo "$newer"
+  echo "The database keeps what other versions have applied. Files of the migrations changed after $commit or taken away before it, $count in all:"
+  echo "$unknown"
   if [[ "${KEEP_MIGRATIONS:-}" != true ]]; then
     echo "The version may not work with them; nothing is deployed. To deploy it all the same, start the action again and tick the second field."
     exit 1
