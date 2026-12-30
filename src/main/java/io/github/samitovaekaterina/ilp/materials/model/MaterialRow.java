@@ -14,4 +14,8 @@ public record MaterialRow(
         ParsingOutcome lastOutcome,
         int sizeBytes,
         int pageCount,
-        Instant uploadedAt) {}
+        Instant uploadedAt,
+        long exerciseCount,
+        long pendingFlagCount,
+        long approvedExerciseCount,
+        boolean canBeDeleted) {}

@@ -24,7 +24,7 @@ An integration test registers and signs in its users through the API with `TestU
 
 A test that needs a language besides the ones of the migrations, or a second language of materials, takes `AddedLanguages`. It adds a language, gives one its recognition words, and after the test removes only what it has added.
 
-A test that needs a material in a state no request can bring about yet, such as one with a failed run of parsing, writes it with `LibraryData`, past the application. Its rows go away with the user who owns them, and it stores no file.
+A test that needs a material in a state no request can bring about yet, such as one with a failed run of parsing or with approved exercises, writes it with `LibraryData`, past the application. Its rows go away with the user who owns them, and it stores no file.
 
 A test that checks that a request waits for a row locked by another uses `TestLocks`. The first request stops in the middle of its operation and holds the rows it has locked. That another request waits is told by the database: `waitUntilWaiting` counts the locks asked for and not got in `pg_locks`. Such a test never waits a fixed time; `TestLocks.AT_MOST` only ends a test that has gone wrong.
 

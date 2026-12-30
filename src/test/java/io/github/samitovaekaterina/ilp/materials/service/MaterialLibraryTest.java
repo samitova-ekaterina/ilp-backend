@@ -7,16 +7,25 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowableOfType;
 
 import io.github.samitovaekaterina.ilp.common.error.ErrorCode;
+import io.github.samitovaekaterina.ilp.common.error.InvalidInputException;
+import io.github.samitovaekaterina.ilp.common.error.InvalidInputException.Violation;
 import io.github.samitovaekaterina.ilp.common.error.RefusalException;
 import io.github.samitovaekaterina.ilp.common.log.CapturedLog;
 import io.github.samitovaekaterina.ilp.materials.TestLibrary;
+import io.github.samitovaekaterina.ilp.materials.model.LevelCount;
+import io.github.samitovaekaterina.ilp.materials.model.MaterialRow;
 import io.github.samitovaekaterina.ilp.materials.model.ParsingOutcome;
 import io.github.samitovaekaterina.ilp.materials.model.ProcessingStatus;
+import java.util.Arrays;
+import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Sort;
 
 class MaterialLibraryTest {
 
@@ -138,5 +147,168 @@ class MaterialLibraryTest {
 
         assertThat(refusal.getErrorCode()).isEqualTo(ErrorCode.MATERIAL_NOT_FOUND);
         assertThat(rows.questions).isEmpty();
+    }
+
+    @Test
+    void aPageIsGivenWithEveryFieldOfItsRowsAndTheNumberOfAllMaterials() {
+        rows.before = 40;
+        rows.page.add(listed("Unit 5", ProcessingStatus.PARSED, false, ParsingOutcome.COMPLETED, 6, 2, 4, false));
+        rows.page.add(listed("Unit 6", ProcessingStatus.PROCESSING, true, ParsingOutcome.FAILED, 0, 0, 0, false));
+        rows.page.add(listed("Unit 7", ProcessingStatus.NOT_PARSED, false, ParsingOutcome.TIMED_OUT, 0, 0, 0, true));
+
+        // The order of the page is not the one of the request: the rows are asked for by the level alone.
+        Page<LibraryMaterial> page =
+                library.ownMaterials(ANNA, new LibraryQuery(null, null), PageRequest.of(2, 20, Sort.by("name")));
+
+        assertThat(page.getContent())
+                .containsExactly(
+                        new LibraryMaterial(CODE, "Unit 5", "B1", "parsed", null, null, 6, 2, 4, false),
+                        new LibraryMaterial(CODE, "Unit 6", "B1", "processing", "parsing", null, 0, 0, 0, false),
+                        new LibraryMaterial(CODE, "Unit 7", "B1", "not_parsed", null, "timed_out", 0, 0, 0, true));
+        assertThat(page.getTotalElements()).isEqualTo(43);
+        assertThat(page.getNumber()).isEqualTo(2);
+        assertThat(page.getSize()).isEqualTo(20);
+        assertThat(page.getSort().isSorted()).isFalse();
+        // The number first: the rows of a page after the last one are not asked for.
+        assertThat(rows.questions)
+                .containsExactly(
+                        "number in a course outside a course",
+                        "rows in a course outside a course up, page 2 of 20, sorted false");
+    }
+
+    @ParameterizedTest
+    @CsvSource(
+            delimiter = '|',
+            value = {
+                "students | level      | ' outside a course' | up",
+                "self     | level,asc  | ' in a course'      | up",
+                "students | level,desc | ' outside a course' | down",
+                "self     | level,DESC | ' in a course'      | down"
+            })
+    void theAudienceAndTheOrderOfARequestChooseTheRowsOfAPage(String audience, String sort, String shelf, String way) {
+        rows.page.add(listed("Unit 5", ProcessingStatus.PARSED, false, null, 0, 0, 0, true));
+
+        library.ownMaterials(ANNA, new LibraryQuery(List.of(audience), List.of(sort)), PageRequest.of(0, 5));
+
+        assertThat(rows.questions)
+                .containsExactly("number" + shelf, "rows" + shelf + " " + way + ", page 0 of 5, sorted false");
+    }
+
+    @ParameterizedTest
+    @CsvSource({"1, 20, 1", "1, 1, 1", "3, 1, 3", "4, 5, 20", "2147483647, 100, 0", "2147483647, 100, 5"})
+    void aPageAfterTheLastOneIsEmptyAndItsRowsAreNotAskedFor(int number, int size, int materials) {
+        rows.before = materials;
+
+        Page<LibraryMaterial> page =
+                library.ownMaterials(ANNA, new LibraryQuery(null, null), PageRequest.of(number, size));
+
+        assertThat(page.getContent()).isEmpty();
+        assertThat(page.getTotalElements()).isEqualTo(materials);
+        assertThat(rows.questions).containsExactly("number in a course outside a course");
+    }
+
+    @Test
+    void theLastPageWithARowIsAskedFor() {
+        rows.before = 20;
+        rows.page.add(listed("Unit 5", ProcessingStatus.PARSED, false, null, 0, 0, 0, true));
+
+        Page<LibraryMaterial> page = library.ownMaterials(ANNA, new LibraryQuery(null, null), PageRequest.of(1, 20));
+
+        assertThat(page.getContent()).hasSize(1);
+        assertThat(page.getTotalElements()).isEqualTo(21);
+    }
+
+    @ParameterizedTest
+    @CsvSource(
+            delimiter = '|',
+            nullValues = "none",
+            value = {
+                "friends  | none  | audience",
+                "''       | level | audience",
+                "Students | none  | audience",
+                "none     | name  | sort",
+                "self     | ''    | sort",
+                "friends  | name  | audience sort"
+            })
+    void anAudienceAndAnOrderThatAreNotKnownAreRefusedTogetherBeforeAnyQuestion(
+            String audience, String sort, String fields) {
+        LibraryQuery query =
+                new LibraryQuery(audience == null ? null : List.of(audience), sort == null ? null : List.of(sort));
+
+        InvalidInputException refusal = catchThrowableOfType(
+                InvalidInputException.class, () -> library.ownMaterials(ANNA, query, PageRequest.of(0, 20)));
+
+        assertThat(refusal.getViolations())
+                .extracting(violation -> violation.field() + " " + violation.code())
+                .containsExactlyElementsOf(Arrays.stream(fields.split(" "))
+                        .map(field -> field + " unknown")
+                        .toList());
+        assertThat(rows.questions).isEmpty();
+    }
+
+    @Test
+    void anAudienceNamedTwiceIsNotKnown() {
+        LibraryQuery twice = new LibraryQuery(List.of("self", "self"), null);
+
+        InvalidInputException refusal = catchThrowableOfType(
+                InvalidInputException.class, () -> library.ownMaterials(ANNA, twice, PageRequest.of(0, 20)));
+
+        assertThat(refusal.getViolations()).containsExactly(new Violation("audience", "unknown"));
+        assertThat(catchThrowableOfType(InvalidInputException.class, () -> library.ownMaterialsByLevel(ANNA, List.of()))
+                        .getViolations())
+                .containsExactly(new Violation("audience", "unknown"));
+    }
+
+    @ParameterizedTest
+    @CsvSource(
+            delimiter = '|',
+            nullValues = "none",
+            value = {"none | ' in a course outside a course'", "students | ' outside a course'", "self | ' in a course'"
+            })
+    void theMaterialsOfAnAudienceAreCountedByTheLevelWithOneQuestion(String audience, String shelf) {
+        rows.levels.add(new LevelCount("A1", 2));
+        rows.levels.add(new LevelCount(null, 1));
+
+        List<LevelCount> counts = library.ownMaterialsByLevel(ANNA, audience == null ? null : List.of(audience));
+
+        assertThat(counts).containsExactly(new LevelCount("A1", 2), new LevelCount(null, 1));
+        assertThat(rows.questions).containsExactly("levels" + shelf);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"", "friends", "SELF", " self"})
+    void theCountingRefusesAnAudienceThatIsNotKnownBeforeAnyQuestion(String audience) {
+        InvalidInputException refusal = catchThrowableOfType(
+                InvalidInputException.class, () -> library.ownMaterialsByLevel(ANNA, List.of(audience)));
+
+        assertThat(refusal.getViolations()).containsExactly(new Violation("audience", "unknown"));
+        assertThat(rows.questions).isEmpty();
+    }
+
+    private static MaterialRow listed(
+            String name,
+            ProcessingStatus status,
+            boolean isBeingParsed,
+            ParsingOutcome lastOutcome,
+            long exercises,
+            long flags,
+            long approved,
+            boolean canBeDeleted) {
+        return new MaterialRow(
+                CODE,
+                name,
+                "B1",
+                "en",
+                null,
+                status,
+                isBeingParsed,
+                lastOutcome,
+                2048,
+                7,
+                UPLOADED,
+                exercises,
+                flags,
+                approved,
+                canBeDeleted);
     }
 }

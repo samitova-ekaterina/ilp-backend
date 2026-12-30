@@ -18,6 +18,8 @@ import io.github.samitovaekaterina.ilp.common.security.SignedInUser;
 import io.github.samitovaekaterina.ilp.common.web.Refuses;
 import io.github.samitovaekaterina.ilp.materials.TestLibrary;
 import io.github.samitovaekaterina.ilp.materials.TestMaterials;
+import io.github.samitovaekaterina.ilp.materials.model.LevelCount;
+import io.github.samitovaekaterina.ilp.materials.model.MaterialRow;
 import io.github.samitovaekaterina.ilp.materials.model.ParsingOutcome;
 import io.github.samitovaekaterina.ilp.materials.model.ProcessingStatus;
 import io.github.samitovaekaterina.ilp.materials.service.UploadSettings;
@@ -33,11 +35,16 @@ import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.NullSource;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.web.PagedModel;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.security.core.Authentication;
+import org.springframework.util.LinkedMultiValueMap;
+import org.springframework.util.MultiValueMap;
 import org.springframework.util.unit.DataSize;
 
 class MaterialControllerTest {
@@ -147,6 +154,92 @@ class MaterialControllerTest {
         assertThat(answer.getBody())
                 .isEqualTo(new MaterialResponse(
                         CODE, "Unit 5", "B1", "en", "self", "not_parsed", null, "timed_out", 2048, 7, UPLOADED));
+    }
+
+    @Test
+    void theListOfMaterialsNamesTheRefusalOfAWrongParameterAndNoOther() throws NoSuchMethodException {
+        Refuses named = MaterialController.class
+                .getMethod("ownMaterials", MultiValueMap.class, Pageable.class, Authentication.class)
+                .getAnnotation(Refuses.class);
+
+        assertThat(named.value()).containsExactly(ErrorCode.BAD_REQUEST);
+    }
+
+    @Test
+    void aPageOfMaterialsIsAnsweredWithItsRowsAndTheNumbersOfThePage() {
+        library.before = 40;
+        library.page.add(new MaterialRow(
+                CODE,
+                "Unit 5",
+                "B1",
+                "en",
+                null,
+                ProcessingStatus.PARSED,
+                false,
+                ParsingOutcome.COMPLETED,
+                2048,
+                7,
+                UPLOADED,
+                6,
+                2,
+                4,
+                false));
+
+        PagedModel<MaterialSummaryResponse> answer =
+                controller.ownMaterials(new LinkedMultiValueMap<>(), PageRequest.of(2, 20), ANNA);
+
+        assertThat(answer.getContent())
+                .containsExactly(
+                        new MaterialSummaryResponse(CODE, "Unit 5", "B1", "parsed", null, null, 6, 2, 4, false));
+        assertThat(answer.getMetadata()).isEqualTo(new PagedModel.PageMetadata(20, 2, 41, 3));
+        assertThat(library.questions)
+                .containsExactly(
+                        "number in a course outside a course",
+                        "rows in a course outside a course up, page 2 of 20, sorted false");
+    }
+
+    @Test
+    void theAudienceAndTheOrderOfARequestAreTakenAsTheyWereTyped() {
+        library.page.add(row(ProcessingStatus.PARSED, false, null, null));
+        MultiValueMap<String, String> parameters = new LinkedMultiValueMap<>();
+        parameters.add("audience", "self");
+        parameters.add("sort", "level,desc");
+        parameters.add("size", "5");
+
+        controller.ownMaterials(parameters, PageRequest.of(0, 5), ANNA);
+
+        assertThat(library.questions)
+                .containsExactly("number in a course", "rows in a course down, page 0 of 5, sorted false");
+    }
+
+    @Test
+    void everyValueOfARepeatedParameterReachesTheLibrary() {
+        MultiValueMap<String, String> parameters = new LinkedMultiValueMap<>();
+        parameters.add("sort", "level,asc");
+        parameters.add("sort", "level,desc");
+
+        InvalidInputException refusal = catchThrowableOfType(
+                InvalidInputException.class, () -> controller.ownMaterials(parameters, PageRequest.of(0, 20), ANNA));
+
+        assertThat(refusal.getViolations()).containsExactly(new Violation("sort", "unknown"));
+    }
+
+    @Test
+    void theNumbersByTheLevelAreAnsweredInTheOrderOfTheLibrary() throws NoSuchMethodException {
+        library.levels.add(new LevelCount("A1", 2));
+        library.levels.add(new LevelCount(null, 1));
+        MaterialLevelCountController counts = new MaterialLevelCountController(library.library());
+        MultiValueMap<String, String> parameters = new LinkedMultiValueMap<>();
+        parameters.add("audience", "students");
+
+        assertThat(counts.ownMaterialsByLevel(parameters, ANNA))
+                .containsExactly(new MaterialLevelCountResponse("A1", 2), new MaterialLevelCountResponse(null, 1));
+        assertThat(library.questions).containsExactly("levels outside a course");
+        assertThat(MaterialLevelCountController.class
+                        .getMethod("ownMaterialsByLevel", MultiValueMap.class, Authentication.class)
+                        .getAnnotation(Refuses.class)
+                        .value())
+                .containsExactly(ErrorCode.BAD_REQUEST);
     }
 
     @Test

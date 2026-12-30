@@ -3,6 +3,7 @@ package io.github.samitovaekaterina.ilp.materials;
 import io.github.samitovaekaterina.ilp.common.code.RandomCodes;
 import io.github.samitovaekaterina.ilp.common.time.TestClock;
 import io.github.samitovaekaterina.ilp.groups.TestGroups;
+import io.github.samitovaekaterina.ilp.materials.model.LevelCount;
 import io.github.samitovaekaterina.ilp.materials.model.Material;
 import io.github.samitovaekaterina.ilp.materials.model.MaterialRow;
 import io.github.samitovaekaterina.ilp.materials.pdf.PdfBoxReader;
@@ -37,6 +38,7 @@ import java.util.Random;
 import java.util.function.Consumer;
 import org.springframework.core.io.Resource;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.data.domain.Pageable;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
@@ -154,6 +156,22 @@ public final class TestMaterials {
         @Override
         public Optional<MaterialRow> findOwnRow(String publicCode, Long ownerUserId) {
             throw new AssertionError("The upload reads no row of the library");
+        }
+
+        @Override
+        public List<MaterialRow> findOwnRows(
+                Long ownerUserId, boolean inCourse, boolean outsideCourse, boolean descending, Pageable page) {
+            throw new AssertionError("The upload reads no row of the library");
+        }
+
+        @Override
+        public long countOwn(Long ownerUserId, boolean inCourse, boolean outsideCourse) {
+            throw new AssertionError("The upload counts no materials");
+        }
+
+        @Override
+        public List<LevelCount> countOwnByLevel(Long ownerUserId, boolean inCourse, boolean outsideCourse) {
+            throw new AssertionError("The upload counts no materials");
         }
     }
 

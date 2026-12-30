@@ -25,6 +25,11 @@ spring:
       data-source-properties:
         # A database error names the broken rule only: its detail would repeat stored values, such as an address.
         logServerErrorDetail: false
+  data:
+    web:
+      pageable:
+        # A page of a list never holds more rows than this, whatever size the request names.
+        max-page-size: 100
   messages:
     # A language without texts of its own gets the English ones, not the language of the server.
     fallback-to-system-locale: false

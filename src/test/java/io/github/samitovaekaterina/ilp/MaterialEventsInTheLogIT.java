@@ -49,6 +49,13 @@ class MaterialEventsInTheLogIT extends IntegrationTestBase {
 
     private static final String WORD_OF_THE_FILE = "Moonquartz";
 
+    private static final String LEVEL_COUNTS = "/api/v1/material-level-counts";
+
+    // Words that nothing else writes: values of parameters as a user could type them.
+    private static final String TYPED_AUDIENCE = "Quillfeather";
+
+    private static final String TYPED_ORDER = "Marrowdusk,desc";
+
     // A value that may be the code of a material and is the code of none.
     private static final String MISSING = "ZZZZZZZZZZ";
 
@@ -112,6 +119,8 @@ class MaterialEventsInTheLogIT extends IntegrationTestBase {
                 .doesNotContain(FILE_NAME)
                 .doesNotContain(WORD_OF_THE_FILE)
                 .doesNotContain(MISSING)
+                .doesNotContain(TYPED_AUDIENCE)
+                .doesNotContain("Marrowdusk")
                 .doesNotContainIgnoringCase(values.getFirst())
                 .doesNotContainIgnoringCase(values.getLast())
                 .doesNotContain(files.getFirst())
@@ -164,6 +173,18 @@ class MaterialEventsInTheLogIT extends IntegrationTestBase {
         read(anna, MISSING).andExpect(status().isNotFound());
         // In small letters a code is no code: the value is refused before the database is asked.
         read(anna, codeOfTheMaterialOf("boris").toLowerCase(Locale.ROOT)).andExpect(status().isNotFound());
+
+        mockMvc.perform(get(MATERIALS).cookie(anna))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content[0].name").value(FILE_NAME));
+        mockMvc.perform(get(LEVEL_COUNTS).cookie(anna)).andExpect(status().isOk());
+        mockMvc.perform(get(MATERIALS)
+                        .queryParam("audience", TYPED_AUDIENCE)
+                        .queryParam("sort", TYPED_ORDER)
+                        .cookie(anna))
+                .andExpect(status().isBadRequest());
+        mockMvc.perform(get(LEVEL_COUNTS).queryParam("audience", TYPED_AUDIENCE).cookie(anna))
+                .andExpect(status().isBadRequest());
     }
 
     private ResultActions read(Cookie session, String code) throws Exception {
