@@ -4,6 +4,7 @@ import io.github.samitovaekaterina.ilp.common.code.RandomCodes;
 import io.github.samitovaekaterina.ilp.common.time.TestClock;
 import io.github.samitovaekaterina.ilp.groups.TestGroups;
 import io.github.samitovaekaterina.ilp.materials.model.Material;
+import io.github.samitovaekaterina.ilp.materials.model.MaterialRow;
 import io.github.samitovaekaterina.ilp.materials.pdf.PdfBoxReader;
 import io.github.samitovaekaterina.ilp.materials.repository.MaterialRepository;
 import io.github.samitovaekaterina.ilp.materials.service.MaterialUpload;
@@ -143,6 +144,16 @@ public final class TestMaterials {
         public boolean existsByPublicCode(String publicCode) {
             return savedMaterials.stream()
                     .anyMatch(material -> material.getPublicCode().equals(publicCode));
+        }
+
+        @Override
+        public boolean existsByPublicCodeAndOwnerUserIdNot(String publicCode, Long ownerUserId) {
+            throw new AssertionError("The upload asks about no material of another user");
+        }
+
+        @Override
+        public Optional<MaterialRow> findOwnRow(String publicCode, Long ownerUserId) {
+            throw new AssertionError("The upload reads no row of the library");
         }
     }
 

@@ -85,6 +85,8 @@ ilp:
       connect-timeout: 2s
       read-timeout: 5s
   materials:
+    # While a material is processed, the answer about it tells the front end to ask again after this many seconds.
+    poll-after-seconds: ${ILP_MATERIALS_POLL_AFTER_SECONDS:1}
     upload:
       # One place for both limits: the server, the check of a file and the answer to the screen take them from here.
       max-file-size: ${ILP_UPLOAD_MAX_FILE_SIZE:50MB}

@@ -25,6 +25,8 @@ public class RandomCodes {
     private static final Pattern INVITATION_CODE =
             Pattern.compile("[" + ALPHABET + "]{" + INVITATION_CODE_LENGTH + "}");
 
+    private static final Pattern PUBLIC_CODE = Pattern.compile("[" + ALPHABET + "]{" + PUBLIC_CODE_LENGTH + "}");
+
     private final RandomGenerator random;
 
     public RandomCodes(RandomGenerator random) {
@@ -53,6 +55,11 @@ public class RandomCodes {
     /** Tells whether a value is an invitation code. Expects the stored form, see {@link #normalize(String)}. */
     public static boolean isInvitationCode(String value) {
         return value != null && INVITATION_CODE.matcher(value).matches();
+    }
+
+    /** Tells whether a value from an address can be the public code of a row at all. */
+    public static boolean isPublicCode(String value) {
+        return value != null && PUBLIC_CODE.matcher(value).matches();
     }
 
     /**

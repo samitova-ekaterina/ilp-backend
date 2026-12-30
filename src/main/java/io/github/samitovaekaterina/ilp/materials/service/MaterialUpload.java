@@ -232,6 +232,9 @@ public class MaterialUpload {
                 language.code(),
                 audience.getWord(),
                 material.getProcessingStatus().getWord(),
+                // No run of parsing can have begun before the upload is answered.
+                ParsingState.QUEUED.getWord(),
+                null,
                 material.getFile().sizeBytes(),
                 material.getFile().pageCount(),
                 material.getUploadedAt());

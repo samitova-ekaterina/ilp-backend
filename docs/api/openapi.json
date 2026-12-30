@@ -250,10 +250,15 @@
             "type" : "string"
           },
           "level" : {
-            "type" : "string"
+            "description" : "Null for a material without a level.",
+            "type" : [ "string", "null" ]
           },
           "name" : {
             "type" : "string"
+          },
+          "outcome" : {
+            "description" : "Null unless the status is not_parsed and the last parsing run ended timed_out or failed, then that word.",
+            "type" : [ "string", "null" ]
           },
           "pageCount" : {
             "format" : "int32",
@@ -262,6 +267,10 @@
           "sizeBytes" : {
             "format" : "int32",
             "type" : "integer"
+          },
+          "state" : {
+            "description" : "While the status is processing, one of the words queued and parsing, otherwise null.",
+            "type" : [ "string", "null" ]
           },
           "status" : {
             "description" : "One of the words processing, parsed, text_not_extracted and not_parsed.",
@@ -275,7 +284,7 @@
             "type" : "string"
           }
         },
-        "required" : [ "audience", "id", "level", "name", "pageCount", "sizeBytes", "status", "studyLanguage", "uploadedAt" ],
+        "required" : [ "audience", "id", "level", "name", "outcome", "pageCount", "sizeBytes", "state", "status", "studyLanguage", "uploadedAt" ],
         "type" : "object"
       },
       "MaterialUploadRequest" : {
@@ -2518,6 +2527,127 @@
           }
         },
         "summary" : "Upload a material",
+        "tags" : [ "Materials" ]
+      }
+    },
+    "/api/v1/materials/{id}" : {
+      "get" : {
+        "description" : "Returns a material of the signed-in user with the state of its parsing. While the material is processed, the answer tells after how many seconds to ask again. Only the user's own materials that are not archived are found.",
+        "operationId" : "ownMaterial",
+        "parameters" : [ {
+          "description" : "The short value that stands for the material in addresses.",
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MaterialResponse"
+                }
+              }
+            },
+            "description" : "The material with the state of its parsing.",
+            "headers" : {
+              "Retry-After" : {
+                "description" : "The number of seconds to wait before the next reading, sent only while the material is processed.",
+                "schema" : {
+                  "type" : "integer"
+                },
+                "style" : "simple"
+              },
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "401" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "auth.unauthenticated: Sign in to continue.",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "403" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "auth.forbidden: This action is not allowed for the account.",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "404" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "material.not-found: The user has no such material.",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any error, with the same body for every status.",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          }
+        },
+        "summary" : "Show a material",
         "tags" : [ "Materials" ]
       }
     },
