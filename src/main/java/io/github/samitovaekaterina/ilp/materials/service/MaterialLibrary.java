@@ -82,7 +82,8 @@ public class MaterialLibrary {
         if (order.isEmpty()) {
             faults.add(new Violation(SORT, UNKNOWN));
         }
-        if (!faults.isEmpty()) {
+        // The list of faults decides. The values are asked as well: a code analyser cannot tie them to the list.
+        if (!faults.isEmpty() || named.isEmpty() || order.isEmpty()) {
             throw new InvalidInputException(faults);
         }
         Shelf shelf = named.get();
