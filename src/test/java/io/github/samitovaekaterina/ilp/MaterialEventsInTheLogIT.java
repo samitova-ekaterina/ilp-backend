@@ -85,7 +85,8 @@ class MaterialEventsInTheLogIT extends IntegrationTestBase {
                 .containsOnlyOnce("material-upload: user " + users.idOf("anna"))
                 .containsOnlyOnce("course-create: user " + users.idOf("anna"))
                 .containsOnlyOnce("material-upload: user " + users.idOf("boris"))
-                .containsOnlyOnce("material-access")
+                // The whole phrase: in the log written as JSON the name of an action alone stands twice in one event.
+                .containsOnlyOnce("material-access refused")
                 .containsOnlyOnce("material-access refused: auth.forbidden" + anna)
                 .containsOnlyOnce("material-upload refused: common.bad-request" + anna)
                 .containsOnlyOnce("material-upload refused: common.unsupported-media-type" + anna)
