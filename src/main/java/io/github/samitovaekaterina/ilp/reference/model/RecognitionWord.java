@@ -28,6 +28,11 @@ public class RecognitionWord extends BaseEntity {
     @Column(nullable = false)
     private String phrase;
 
+    // Filled only for a word that names a scale.
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "scale_id")
+    private Scale scale;
+
     protected RecognitionWord() {}
 
     public Language getLanguage() {
@@ -40,5 +45,9 @@ public class RecognitionWord extends BaseEntity {
 
     public String getPhrase() {
         return phrase;
+    }
+
+    public Scale getScale() {
+        return scale;
     }
 }
