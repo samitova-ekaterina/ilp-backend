@@ -1,6 +1,6 @@
 # Data dictionary
 
-This file is generated from the database catalogue after all migrations (`0001`-`0063`) by the program in [`tools/database-docs`](../../tools/database-docs/README.md): it writes the sections of the tables, while the text above them and the introductions of the blocks are written by hand. Table and column descriptions are the comments stored in the database itself (`COMMENT ON`), so the dictionary and the database cannot drift apart: when a migration changes a comment, the dictionary is regenerated with `./gradlew databaseDocs`.
+This file is generated from the database catalogue after all migrations (`0001`-`0064`) by the program in [`tools/database-docs`](../../tools/database-docs/README.md): it writes the sections of the tables, while the text above them and the introductions of the blocks are written by hand. Table and column descriptions are the comments stored in the database itself (`COMMENT ON`), so the dictionary and the database cannot drift apart: when a migration changes a comment, the dictionary is regenerated with `./gradlew databaseDocs`.
 
 The database has 67 tables in two schemas: `core` (66 tables: operational data and the two service tables of the session library) and `stats` (1 table, anonymous statistics). Views, functions and procedures are described in [database-objects.md](database-objects.md).
 

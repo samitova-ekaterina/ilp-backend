@@ -12,6 +12,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.function.Predicate;
 import java.util.stream.Collectors;
 import javax.sql.DataSource;
 import liquibase.Liquibase;
@@ -37,6 +38,7 @@ class ExerciseScaleTablesIT {
 
     // The migration that moves the scales; the file names start with the number, so a later one has a greater name.
     private static final String THE_MIGRATION = "0063";
+    private static final String THE_MIGRATION_OF_THE_DATA = "0064";
 
     private static final String ACCEPTED = "accepted";
     private static final String REFUSED_BY_THE_RULE = "refused 23514";
@@ -74,6 +76,137 @@ class ExerciseScaleTablesIT {
     private static final String THE_CHART_PUT_BACK =
             "UPDATE core.scale SET display_order = display_order - 100 WHERE code <> 'writing'";
     private static final String THE_CHART = "SELECT code FROM core.scale ORDER BY display_order";
+
+    // The accepted table of the scales a type gives by itself, before the instruction of an exercise is read: a lost
+    // or a changed pair is seen by name.
+    private static final List<String> SCALES_OF_TYPES = List.of(
+            "spoken_answer: speech",
+            "single_choice: vocabulary",
+            "multiple_choice: vocabulary",
+            "inline_choice: vocabulary",
+            "matching: vocabulary",
+            "grouping: vocabulary",
+            "gap_bank: vocabulary",
+            "image_labels_bank: vocabulary",
+            "hotspot: vocabulary",
+            "word_search: vocabulary",
+            "true_false: vocabulary",
+            "ordering: vocabulary",
+            "drawing: vocabulary",
+            "composite: vocabulary",
+            "composite_reviewed: vocabulary",
+            "mark_in_text: vocabulary",
+            "gap_bank_typed: vocabulary",
+            "gap_bank_typed: writing",
+            "image_labels_bank_typed: vocabulary",
+            "image_labels_bank_typed: writing",
+            "grouping_typed: vocabulary",
+            "grouping_typed: writing",
+            "single_choice_typed: vocabulary",
+            "single_choice_typed: writing",
+            "inline_choice_typed: vocabulary",
+            "inline_choice_typed: writing",
+            "multiple_choice_typed: vocabulary",
+            "multiple_choice_typed: writing",
+            "matching_typed: vocabulary",
+            "matching_typed: writing",
+            "gap_no_bank: vocabulary",
+            "gap_no_bank: writing",
+            "word: vocabulary",
+            "word: writing",
+            "word_list: vocabulary",
+            "word_list: writing",
+            "image_labels_no_bank: vocabulary",
+            "image_labels_no_bank: writing",
+            "table_completion: vocabulary",
+            "table_completion: writing",
+            "diagram_completion: vocabulary",
+            "diagram_completion: writing",
+            "crossword: vocabulary",
+            "crossword: writing",
+            "replace_marked: vocabulary",
+            "replace_marked: writing",
+            "free_text: writing",
+            "find_and_correct: grammar",
+            "find_and_correct: writing",
+            "sentence_transformation: grammar",
+            "sentence_transformation: writing");
+
+    // The six English words that name a scale, each with its scale.
+    private static final List<String> WORDS_THAT_NAME_A_SCALE = List.of(
+            "scale_named: grammar -> grammar",
+            "scale_named: vocabulary -> vocabulary",
+            "scale_named: writing -> writing",
+            "scale_named: spelling -> writing",
+            "scale_named: speaking -> speech",
+            "scale_named: pronunciation -> speech");
+
+    // The 55 English words that name a grammatical construction; they add grammar and have no scale of their own.
+    private static final List<String> WORDS_OF_CONSTRUCTIONS = List.of(
+            "grammar_construction: tense",
+            "grammar_construction: past simple",
+            "grammar_construction: simple past",
+            "grammar_construction: present simple",
+            "grammar_construction: simple present",
+            "grammar_construction: present perfect",
+            "grammar_construction: past perfect",
+            "grammar_construction: continuous",
+            "grammar_construction: progressive",
+            "grammar_construction: future",
+            "grammar_construction: gerund",
+            "grammar_construction: infinitive",
+            "grammar_construction: participle",
+            "grammar_construction: passive",
+            "grammar_construction: conditional",
+            "grammar_construction: modal",
+            "grammar_construction: negative",
+            "grammar_construction: question form",
+            "grammar_construction: correct form",
+            "grammar_construction: form of the verb",
+            "grammar_construction: in brackets",
+            "grammar_construction: in parentheses",
+            "grammar_construction: plural",
+            "grammar_construction: singular",
+            "grammar_construction: comparative",
+            "grammar_construction: superlative",
+            "grammar_construction: article",
+            "grammar_construction: preposition",
+            "grammar_construction: pronoun",
+            "grammar_construction: verb",
+            "grammar_construction: noun",
+            "grammar_construction: adjective",
+            "grammar_construction: adverb",
+            "grammar_construction: subject",
+            "grammar_construction: object",
+            "grammar_construction: clause",
+            "grammar_construction: phrase",
+            "grammar_construction: possessive",
+            "grammar_construction: reported speech",
+            "grammar_construction: indirect speech",
+            "grammar_construction: to questions",
+            "grammar_construction: yes/no questions",
+            "grammar_construction: wh questions",
+            "grammar_construction: wh-questions",
+            "grammar_construction: make questions",
+            "grammar_construction: verbs",
+            "grammar_construction: nouns",
+            "grammar_construction: adjectives",
+            "grammar_construction: adverbs",
+            "grammar_construction: subjects",
+            "grammar_construction: objects",
+            "grammar_construction: clauses",
+            "grammar_construction: phrases",
+            "grammar_construction: prepositions",
+            "grammar_construction: pronouns");
+
+    // A word of a construction in another language, added before the data is rolled back.
+    private static final String A_RUSSIAN_WORD = "INSERT INTO core.recognition_word (language_id, purpose, phrase)"
+            + " SELECT id, 'grammar_construction', 'zz падеж' FROM core.language WHERE code = 'ru'";
+
+    private static final String WORDS =
+            "SELECT w.purpose || ': ' || w.phrase || coalesce(' -> ' || s.code, '') FROM core.recognition_word w"
+                    + " JOIN core.language l ON l.id = w.language_id LEFT JOIN core.scale s ON s.id = w.scale_id"
+                    + " WHERE l.code = ? ORDER BY 1";
 
     /** Where the scales of an exercise are kept: the steps of the rule differ only in these statements. */
     private enum Scales {
@@ -145,6 +278,10 @@ class ExerciseScaleTablesIT {
     private static String withEveryScale;
     private static String firstInTheChart;
     private static List<String> theChartBefore;
+    private static List<String> wordsBefore;
+    private static List<String> wordsAfterTheRollback;
+    private static List<String> russianAfterTheRollbackOfTheData;
+    private static Integer pairsAfterTheRollbackOfTheData;
     private static Map<String, Said> saidBefore;
     private static Map<String, Said> saidAfter;
     private static Map<String, Said> saidAfterTheRollback;
@@ -159,11 +296,16 @@ class ExerciseScaleTablesIT {
         // exercises that existed before it.
         DataSource database = TestDatabase.start().ownerDataSource();
         owner = new JdbcTemplate(database);
-        int earlier = changeSets(true);
-        int ofTheBranch = changeSets(false);
+        int earlier = changeSetsBeforeTheBranch();
+        // A rollback takes the last change sets of all, so the data goes back with whatever is written after it.
+        int ofTheStructure = changeSetsOfTheFiles(name -> name.startsWith(THE_MIGRATION));
+        int fromTheData = changeSetsOfTheFiles(name -> name.compareTo(THE_MIGRATION_OF_THE_DATA) >= 0);
+        assertThat(ofTheStructure).isPositive();
+        assertThat(fromTheData).isPositive();
 
         run(database, liquibase -> liquibase.update(earlier, ""));
         inTheColumnBefore = owner.queryForList(Scales.IN_THE_COLUMN.kept, String.class);
+        wordsBefore = owner.queryForList(WORDS, String.class, "en");
         saidBefore = tryTheRule(Scales.IN_THE_COLUMN);
         columnsBefore = columnsOfTheExercise();
         constraintsBefore = constraintsOfTheExercise();
@@ -174,8 +316,17 @@ class ExerciseScaleTablesIT {
         columnsAfter = columnsOfTheExercise();
         constraintsAfter = constraintsOfTheExercise();
 
+        // The data goes back first and alone: together with the structure, the table of the pairs would be dropped
+        // whatever the rollback of its rows does. A word of another language must stay.
+        owner.update(A_RUSSIAN_WORD);
+        run(database, liquibase -> liquibase.rollback(fromTheData, ""));
+        pairsAfterTheRollbackOfTheData = rowsWhere("core.exercise_type_scale x", "true");
+        wordsAfterTheRollback = owner.queryForList(WORDS, String.class, "en");
+        russianAfterTheRollbackOfTheData = owner.queryForList(WORDS, String.class, "ru");
+        owner.update("DELETE FROM core.recognition_word WHERE phrase = 'zz падеж'");
+
         giveOneExerciseEveryScaleAndChangeTheChart();
-        run(database, liquibase -> liquibase.rollback(ofTheBranch, ""));
+        run(database, liquibase -> liquibase.rollback(ofTheStructure, ""));
         inTheColumnAfterTheRollback = owner.queryForList(Scales.IN_THE_COLUMN.kept, String.class);
         saidAfterTheRollback = tryTheRule(Scales.IN_THE_COLUMN);
         owner.update(THE_CHART_PUT_BACK);
@@ -332,6 +483,42 @@ class ExerciseScaleTablesIT {
                         REFUSED_BY_THE_RULE,
                         AT_THE_END,
                         THE_REFUSAL + THE_FIRST + " | core.exercise trg_exercise__approved_has_scale"));
+    }
+
+    @Test
+    void everyTypeOfTheCatalogueHasAScaleAndTheScalesAreThoseOfTheAcceptedTable() {
+        assertThat(rowsWhere("core.exercise_type t", "true")).isEqualTo(34);
+        assertThat(owner.queryForList(
+                        "SELECT code FROM core.exercise_type t WHERE NOT EXISTS"
+                                + " (SELECT 1 FROM core.exercise_type_scale x WHERE x.exercise_type_id = t.id)",
+                        String.class))
+                .isEmpty();
+        assertThat(owner.queryForList(
+                        "SELECT t.code || ': ' || s.code FROM core.exercise_type_scale x"
+                                + " JOIN core.exercise_type t ON t.id = x.exercise_type_id"
+                                + " JOIN core.scale s ON s.id = x.scale_id",
+                        String.class))
+                .containsExactlyInAnyOrderElementsOf(SCALES_OF_TYPES);
+        // Rolled back alone, the migration of the data left no pair behind.
+        assertThat(pairsAfterTheRollbackOfTheData).isZero();
+    }
+
+    @Test
+    void englishHasTheWordsOfTheScalesBesidesItsWordsOfParsingAndRussianHasNone() {
+        List<String> ofScales = new ArrayList<>(WORDS_THAT_NAME_A_SCALE);
+        ofScales.addAll(WORDS_OF_CONSTRUCTIONS);
+        List<String> now = owner.queryForList(WORDS, String.class, "en");
+
+        assertThat(ofScales).hasSize(61).doesNotHaveDuplicates();
+        assertThat(now.stream()
+                        .filter(word -> word.startsWith("scale_named: ") || word.startsWith("grammar_construction: ")))
+                .containsExactlyInAnyOrderElementsOf(ofScales);
+        // The words of parsing are the same rows as before, and the rollback takes away only the words of the scales.
+        assertThat(wordsBefore).hasSize(31);
+        assertThat(now).hasSize(92).containsAll(wordsBefore);
+        assertThat(wordsAfterTheRollback).isEqualTo(wordsBefore);
+        assertThat(russianAfterTheRollbackOfTheData).containsExactly("grammar_construction: zz падеж");
+        assertThat(owner.queryForList(WORDS, String.class, "ru")).isEmpty();
     }
 
     @Test
@@ -526,18 +713,26 @@ class ExerciseScaleTablesIT {
         return owner.queryForObject("SELECT has_table_privilege(?, ?, ?)", Boolean.class, role, table, action);
     }
 
-    // The change sets written before the migration of the scales, or from it on; the test data is counted too.
-    private static int changeSets(boolean earlier) throws IOException {
+    // The change sets written before the migration of the scales; the test data is counted too.
+    private static int changeSetsBeforeTheBranch() throws IOException {
+        return changeSetsOfTheFiles(name -> name.compareTo(THE_MIGRATION) < 0);
+    }
+
+    private static int changeSetsOfTheFiles(Predicate<String> named) throws IOException {
         int count = 0;
         for (Resource file : new PathMatchingResourcePatternResolver().getResources(MIGRATION_FILES)) {
-            if (file.getFilename().compareTo(THE_MIGRATION) < 0 == earlier) {
-                count += (int) file.getContentAsString(StandardCharsets.UTF_8)
-                        .lines()
-                        .filter(line -> line.startsWith("--changeset"))
-                        .count();
+            if (named.test(file.getFilename())) {
+                count += changeSetsIn(file);
             }
         }
         return count;
+    }
+
+    private static int changeSetsIn(Resource file) throws IOException {
+        return (int) file.getContentAsString(StandardCharsets.UTF_8)
+                .lines()
+                .filter(line -> line.startsWith("--changeset"))
+                .count();
     }
 
     /** One command to Liquibase, prepared the way the application prepares it. */
