@@ -2,6 +2,7 @@ package io.github.samitovaekaterina.ilp.materials.web;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.contains;
+import static org.hamcrest.Matchers.hasSize;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -180,6 +181,39 @@ class ParsingReportIT extends IntegrationTestBase {
         report(material)
                 .andExpect(jsonPath("$.approvedExerciseCount").value(0))
                 .andExpect(jsonPath("$.canDelete").value(false));
+    }
+
+    // Two flags on one task are two places and one flagged task.
+    @Test
+    void theLibraryTheReportThePlacesAndTheExercisesGiveOneNumberOfPlaces() throws Exception {
+        long material = material("parsed");
+        long exercise = data.typedExercise(data.run(material, UPLOADED, "completed"), "draft");
+        data.flagOnExercise(
+                data.typedExercise(data.run(material, UPLOADED.minusSeconds(9), "completed"), "draft"), "pending");
+        long task = data.task(exercise);
+        data.flagOnTask(task, pending("multiple_answers"));
+        data.flagOnTask(task, pending("key_not_matched"));
+        long third = data.flagOnTask(task, pending("bank_word_repeated"));
+        data.task(exercise);
+
+        everyAnswerCounts(material, 3);
+
+        asOwner().update("UPDATE core.flag SET status = 'confirmed' WHERE id = ?", third);
+        everyAnswerCounts(material, 2);
+    }
+
+    private void everyAnswerCounts(long material, int places) throws Exception {
+        String address = "/api/v1/materials/" + data.codeOf(material);
+        report(material)
+                .andExpect(jsonPath("$.pendingFlagCount").value(places))
+                .andExpect(jsonPath("$.tasks.flagged").value(1));
+        mockMvc.perform(get("/api/v1/materials").cookie(anna))
+                .andExpect(jsonPath("$.content[0].pendingFlagCount").value(places));
+        mockMvc.perform(get(address + "/flagged-places").cookie(anna))
+                .andExpect(jsonPath("$.pendingFlagCount").value(places))
+                .andExpect(jsonPath("$.places[?(@.checked == false)]").value(hasSize(places)));
+        mockMvc.perform(get(address + "/exercises").cookie(anna))
+                .andExpect(jsonPath("$[0].pendingFlagCount").value(places));
     }
 
     // Without this number the screen would show nothing left to do, and the exercise would never reach a learner.

@@ -158,6 +158,7 @@ class FlaggedPlacesIT extends IntegrationTestBase {
 
         places().andExpect(jsonPath("$.pendingFlagCount").value(0))
                 .andExpect(jsonPath("$.places.length()").value(2))
+                .andExpect(jsonPath("$.places[0].content.tasks[*].number").value(contains(1, 2)))
                 .andExpect(jsonPath("$.places[1].content.tasks").isEmpty())
                 .andExpect(jsonPath("$.places[1].content.sharedBody").value((Object) null))
                 .andExpect(content().json("""
@@ -180,6 +181,7 @@ class FlaggedPlacesIT extends IntegrationTestBase {
 
         places().andExpect(jsonPath("$.pendingFlagCount").value(1))
                 .andExpect(jsonPath("$.places[0].actions").value(contains("exclude")))
+                .andExpect(jsonPath("$.places[0].exercise.hasType").value(true))
                 .andExpect(jsonPath("$.places[0].content.sharedBody.bank[0]").value("boots"));
     }
 
@@ -192,6 +194,7 @@ class FlaggedPlacesIT extends IntegrationTestBase {
         String corrected = place(task, new Details("key_not_matched", "corrected", null, "bots", null));
         place(task, new Details("multiple_answers", "corrected", null, "shoes", users.idOf("anna")));
         String reported = place(task, new Details("reported_as_wrong", "pending", null, null, users.idOf("anna")));
+        place(task, new Details("reported_as_wrong", "corrected", null, null, users.idOf("anna")));
         String answered = place(task, new Details("reported_as_wrong", "confirmed", null, null, users.idOf("anna")));
 
         places().andExpect(jsonPath("$.pendingFlagCount").value(1))

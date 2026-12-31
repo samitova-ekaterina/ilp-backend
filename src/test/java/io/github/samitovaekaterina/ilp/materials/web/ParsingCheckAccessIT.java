@@ -89,6 +89,22 @@ class ParsingCheckAccessIT extends IntegrationTestBase {
         }
     }
 
+    // The own material: one of another user is answered 404 also when the letters are not told apart.
+    @ParameterizedTest
+    @ValueSource(strings = {REPORT, PLACES, EXERCISES})
+    void aCodeWithASmallLetterIsNotTheCodeOfTheOwnMaterial(String part) throws Exception {
+        Cookie anna = users.learner("anna");
+        asOwner()
+                .update(
+                        "UPDATE core.material SET public_code = '23456789AB' WHERE public_code = ?",
+                        parsedMaterialOf("anna"));
+
+        mockMvc.perform(get(address("23456789AB", part)).cookie(anna)).andExpect(status().isOk());
+        mockMvc.perform(get(address("23456789aB", part)).cookie(anna))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("material.not-found"));
+    }
+
     @ParameterizedTest
     @ValueSource(strings = {REPORT, PLACES, EXERCISES})
     void aMaterialThatIsStillProcessedHasNothingToCheckYet(String part) throws Exception {
