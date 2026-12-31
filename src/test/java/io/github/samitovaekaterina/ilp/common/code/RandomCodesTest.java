@@ -7,6 +7,7 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
 import java.util.List;
+import java.util.Random;
 import java.util.Set;
 import java.util.random.RandomGenerator;
 import org.junit.jupiter.api.Test;
@@ -102,6 +103,42 @@ class RandomCodesTest {
     @Test
     void noValueAtAllIsNotAnInvitationCode() {
         assertThat(RandomCodes.isInvitationCode(null)).isFalse();
+    }
+
+    @Test
+    void tenCharactersOfTheAlphabetAreAPublicCode() {
+        assertThat(RandomCodes.isPublicCode("K7WQM2XR9A")).isTrue();
+        assertThat(RandomCodes.isPublicCode("23456789AB")).isTrue();
+        assertThat(RandomCodes.isPublicCode(new RandomCodes(new Random(7)).publicCode()))
+                .isTrue();
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+            strings = {
+                "",
+                "K7WQM2XR9",
+                "K7WQM2XR9AB",
+                "K7WQM-2XR9",
+                " K7WQM2XR9",
+                "K7WQM2XR9 ",
+                "K7WQM2XR9\n",
+                "k7wqm2xr9a",
+                "K7WQM2XR90",
+                "K7WQM2XR91",
+                "K7WQM2XR9I",
+                "K7WQM2XR9L",
+                "K7WQM2XR9O",
+                "K7WQM2XR9\u0416",
+                "K7WQM\u00002XR9"
+            })
+    void anythingElseIsNotAPublicCode(String value) {
+        assertThat(RandomCodes.isPublicCode(value)).isFalse();
+    }
+
+    @Test
+    void noValueAtAllIsNotAPublicCode() {
+        assertThat(RandomCodes.isPublicCode(null)).isFalse();
     }
 
     @Test

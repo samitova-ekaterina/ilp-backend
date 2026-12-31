@@ -118,6 +118,8 @@ class MaterialUploadIT extends IntegrationTestBase {
                         "studyLanguage",
                         "audience",
                         "status",
+                        "state",
+                        "outcome",
                         "sizeBytes",
                         "pageCount",
                         "uploadedAt");
@@ -125,6 +127,8 @@ class MaterialUploadIT extends IntegrationTestBase {
         assertThat(material.path("level").asText()).isEqualTo("B1");
         assertThat(material.path("studyLanguage").asText()).isEqualTo("en");
         assertThat(material.path("status").asText()).isEqualTo("processing");
+        assertThat(material.path("state").asText()).isEqualTo("queued");
+        assertThat(material.path("outcome").isNull()).isTrue();
         assertThat(material.path("sizeBytes").asInt()).isEqualTo(lesson.length);
         assertThat(material.path("pageCount").asInt()).isEqualTo(2);
 

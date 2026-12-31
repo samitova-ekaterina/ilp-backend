@@ -101,7 +101,17 @@ class MaterialUploadTest {
         assertThat(materials.storedFiles.get(key)).isEqualTo(lesson);
         assertThat(answer)
                 .isEqualTo(new OwnMaterial(
-                        saved.getPublicCode(), "Unit 5", "B1", "en", "students", "processing", lesson.length, 2, NOW));
+                        saved.getPublicCode(),
+                        "Unit 5",
+                        "B1",
+                        "en",
+                        "students",
+                        "processing",
+                        "queued",
+                        null,
+                        lesson.length,
+                        2,
+                        NOW));
         assertThat(workingFolder).isEmptyDirectory();
     }
 

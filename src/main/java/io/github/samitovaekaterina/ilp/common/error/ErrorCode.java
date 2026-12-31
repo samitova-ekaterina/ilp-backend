@@ -22,6 +22,7 @@ public enum ErrorCode {
     FORBIDDEN(HttpStatus.FORBIDDEN, "auth.forbidden", "This action is not allowed for the account."),
     CSRF(HttpStatus.FORBIDDEN, "auth.csrf", "The request has no valid anti-forgery token."),
     NOT_FOUND(HttpStatus.NOT_FOUND, "common.not-found", "The requested address does not exist."),
+    MATERIAL_NOT_FOUND(HttpStatus.NOT_FOUND, "material.not-found", "The user has no such material."),
     METHOD_NOT_ALLOWED(
             HttpStatus.METHOD_NOT_ALLOWED,
             "common.method-not-allowed",
