@@ -4,15 +4,15 @@ The diagrams are generated from the database catalogue after all migrations by t
 
 ## Overview
 
-The database has 65 tables. The 63 tables of the product are grouped into nine blocks; the two service tables of the library that keeps sessions stand apart and are described [at the end](#service-tables-of-the-session-library). A block is a group of tables that serve one part of the product, and its colour is the same in every diagram below. Each box lists the tables of the block. An arrow from one block to another means that tables of the first refer to tables of the second, and the number on the arrow says how many foreign keys do so. Arrows to the reference data are drawn in light grey so that the main structure stays visible. The relationships between individual tables are shown in the diagrams of the blocks further down.
+The database has 67 tables. The 65 tables of the product are grouped into nine blocks; the two service tables of the library that keeps sessions stand apart and are described [at the end](#service-tables-of-the-session-library). A block is a group of tables that serve one part of the product, and its colour is the same in every diagram below. Each box lists the tables of the block. An arrow from one block to another means that tables of the first refer to tables of the second, and the number on the arrow says how many foreign keys do so. Arrows to the reference data are drawn in light grey so that the main structure stays visible. The relationships between individual tables are shown in the diagrams of the blocks further down.
 
 ![Overview](img/schema-overview.svg)
 
 | Colour | Block | Tables | What it holds |
 |---|---|---|---|
-| `#FFF2CC` | Reference data | 12 | Fixed lists filled by migrations. The application only reads them. |
+| `#FFF2CC` | Reference data | 13 | Fixed lists filled by migrations. The application only reads them. |
 | `#DAE8FC` | Users and access | 17 | Accounts, consents, groups and the learning link: the pair of a learner and a teacher, or a learner and their own course. Almost everything a learner does hangs on a learning link. |
-| `#D5E8D4` | Materials and parsing | 16 | Uploaded PDF materials and what parsing produced from them: exercises, their tasks, flags on doubtful places, supporting texts and recordings, images and words. |
+| `#D5E8D4` | Materials and parsing | 17 | Uploaded PDF materials and what parsing produced from them: exercises, their tasks, the scales the exercises train, flags on doubtful places, supporting texts and recordings, images and words. |
 | `#E1D5E7` | Lessons and homework | 6 | What a teacher shows in a lesson and assigns as homework. |
 | `#F8CECC` | Practice and revision | 3 | Answers of learners and the state of spaced repetition. |
 | `#FFE6CC` | History and level | 4 | The level of a learner on four scales, its changes, errors noticed in speech and notes of the teacher. |
@@ -32,7 +32,7 @@ The database has 65 tables. The 63 tables of the product are grouped into nine b
 | Kind | Example | How it is stored |
 |---|---|---|
 | One to many | `material` → `parsing_run` → `exercise` → `task` → `answer` | A foreign key in the child table |
-| Many to many, plain pair | `homework` and `exercise` through `homework_exercise`; `task` and `word` through `task_target_word` | A link table whose primary key is the pair of foreign keys |
+| Many to many, plain pair | `homework` and `exercise` through `homework_exercise`; `task` and `word` through `task_target_word`; `exercise` and `scale` through `exercise_scale` | A link table whose primary key is the pair of foreign keys |
 | Many to many with history | `learning_link` and `study_group` through `group_membership`: a learner may leave a group and come back | A link table with its own `id`, dates and a partial unique index on the open membership |
 | One to one | `learning_link` and `course` for a self-directed learner; `learning_link` and `learning_link_pseudonym` | A foreign key with a unique constraint |
 | One of two parents | `flag` belongs to a `task` or to an `exercise`; `lesson` belongs to a `study_group` or to a `learning_link` | Two nullable foreign keys and a `CHECK` that exactly one is filled |
@@ -55,7 +55,7 @@ Accounts, consents, groups and the learning link: the pair of a learner and a te
 
 ## Materials and parsing
 
-Uploaded PDF materials and what parsing produced from them: exercises, their tasks, flags on doubtful places, supporting texts and recordings, images and words.
+Uploaded PDF materials and what parsing produced from them: exercises, their tasks, the scales the exercises train, flags on doubtful places, supporting texts and recordings, images and words.
 
 ![Materials and parsing](img/schema-materials.svg)
 

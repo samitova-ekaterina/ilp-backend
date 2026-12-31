@@ -16,11 +16,11 @@ No index was added "just in case" on text, dates or flags.
 
 | What | How many |
 |---|---|
-| Foreign keys in the database | 127 |
-| Already served by the index of a primary key or a unique constraint whose first column is the foreign key | 24 |
+| Foreign keys in the database | 130 |
+| Already served by the index of a primary key or a unique constraint whose first column is the foreign key | 26 |
 | Indexed by an `ix_` index | 70 |
 | Served by a unique index besides the constraints whose first column is the foreign key: `uq_recognition_word__phrase` serves `recognition_word.language_id` | 1 |
-| Left without an index on purpose: references to reference tables | 32 |
+| Left without an index on purpose: references to reference tables | 33 |
 | Indexes for queries | 8 |
 | All `ix_` indexes | 77 |
 

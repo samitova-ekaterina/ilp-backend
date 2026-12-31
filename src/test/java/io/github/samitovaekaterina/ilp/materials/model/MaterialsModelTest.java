@@ -68,6 +68,43 @@ class MaterialsModelTest {
     }
 
     @Test
+    void aNewScaleOfAnExerciseIsEqualOnlyToItselfAndASavedOneToEveryReadingOfItsRow() {
+        ExerciseScale first = scaleOf(1L, 2L);
+        ExerciseScale second = scaleOf(1L, 2L);
+        ExerciseScale saved = saved(scaleOf(1L, 2L));
+        ExerciseScale readAgain = saved(scaleOf(1L, 2L));
+        ExerciseScale same = first;
+
+        assertThat(first).isEqualTo(same).isNotEqualTo(second).isNotEqualTo(saved);
+        assertThat(saved).isNotEqualTo(first).isEqualTo(readAgain).hasSameHashCodeAs(readAgain);
+        assertThat(saved).isNotEqualTo(saved(scaleOf(1L, 3L))).isNotEqualTo(saved(scaleOf(3L, 2L)));
+    }
+
+    @Test
+    void aScaleOfAnExerciseKeepsTheNumbersOfBothAndIsNewUntilItIsWritten() {
+        ExerciseScale link = scaleOf(1L, 2L);
+
+        assertThat(link.getId()).isEqualTo(new ExerciseScale.Key(1L, 2L));
+        assertThat(link.getExercise().getId()).isEqualTo(1L);
+        assertThat(link.getScaleId()).isEqualTo(2L);
+        assertThat(link.isNew()).isTrue();
+        assertThat(saved(link).isNew()).isFalse();
+    }
+
+    @Test
+    void aScaleIsNotGivenToAnExerciseThatIsNotSavedNorWithoutItsOwnNumber() {
+        Exercise notSaved = new Exercise(run, 1L, null, null, 3, "CODE");
+        Exercise saved = scaleOf(1L, 2L).getExercise();
+
+        assertThatThrownBy(() -> new ExerciseScale(notSaved, 2L))
+                .isInstanceOf(NullPointerException.class)
+                .hasMessage("The exercise is not saved");
+        assertThatThrownBy(() -> new ExerciseScale(saved, null))
+                .isInstanceOf(NullPointerException.class)
+                .hasMessage("The scale is not named");
+    }
+
+    @Test
     void aLinkToATextIsRefused() {
         assertRefused(
                 () -> SupportMaterial.link(run, SupportKind.TEXT, null, "https://example.org", 1),
@@ -137,6 +174,17 @@ class MaterialsModelTest {
 
     // The library calls this method after a link is written or read.
     private static ExerciseSupportMaterial saved(ExerciseSupportMaterial link) {
+        link.remember();
+        return link;
+    }
+
+    private ExerciseScale scaleOf(Long exerciseId, Long scaleId) {
+        Exercise exercise = new Exercise(run, 1L, null, null, 3, "CODE");
+        ReflectionTestUtils.setField(exercise, "id", exerciseId);
+        return new ExerciseScale(exercise, scaleId);
+    }
+
+    private static ExerciseScale saved(ExerciseScale link) {
         link.remember();
         return link;
     }

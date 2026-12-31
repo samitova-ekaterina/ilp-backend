@@ -12,7 +12,7 @@ Tests live in `src/test/java`, in the same package as the class they test. The n
 | `...IT` | Integration test | The assembled application and a real PostgreSQL, or a stand-in for an outside service in a container |
 | `...Trial` | Trial, run only by hand | A real outside service |
 
-A fast test that checks a property on generated values instead of single examples is named `...PropertyTest` and is written with jqwik: a failing property prints the smallest value that breaks it.
+A fast test that checks a property on generated values instead of single examples is named `...PropertyTest`. A new one is a plain JUnit test with its own generator on a fixed seed: when it fails, it prints the seed, the number of the case and the generated value, so the case is repeated. The older ones are written with jqwik, where a failing property prints the smallest value that breaks it; issue #588 moves them to the same form.
 
 An integration test extends `IntegrationTestBase`. The base class starts one PostgreSQL 17.5 in a Docker container for the whole run, creates the database accounts in it with passwords generated for this run, and starts the application against it. The test of the migrations, `MigrationsIT`, starts its own empty database. `S3FileStorageIT` needs neither the application nor the database and starts only S3Mock.
 

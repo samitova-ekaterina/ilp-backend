@@ -185,3 +185,9 @@ databaseChangeLog:
   - include:
       file: migrations/0062_exercise_dependency_one_run.sql
       relativeToChangelogFile: true
+  - include:
+      file: migrations/0063_exercise_scales.sql
+      relativeToChangelogFile: true
+  - include:
+      file: migrations/0064_exercise_type_scales_and_scale_words.sql
+      relativeToChangelogFile: true

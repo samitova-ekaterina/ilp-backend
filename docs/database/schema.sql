@@ -46,6 +46,44 @@ COMMENT ON SCHEMA stats IS 'Anonymised usage statistics. Contains no personal da
 
 
 --
+-- Name: check_approved_exercise_has_scale(); Type: FUNCTION; Schema: core; Owner: -
+--
+
+CREATE FUNCTION core.check_approved_exercise_has_scale() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+DECLARE
+    judged_exercise_id bigint;
+    judged_status text;
+BEGIN
+    IF TG_TABLE_NAME = 'exercise' THEN
+        judged_exercise_id := NEW.id;
+    ELSE
+        judged_exercise_id := OLD.exercise_id;
+    END IF;
+    SELECT status INTO judged_status FROM core.exercise WHERE id = judged_exercise_id FOR NO KEY UPDATE;
+    IF FOUND AND current_setting('transaction_isolation') IN ('repeatable read', 'serializable') THEN
+        RAISE EXCEPTION 'The scales of an exercise are judged only in a READ COMMITTED transaction: exercise %',
+            judged_exercise_id USING ERRCODE = 'feature_not_supported';
+    END IF;
+    IF judged_status = 'approved'
+       AND NOT EXISTS (SELECT 1 FROM core.exercise_scale WHERE exercise_id = judged_exercise_id) THEN
+        RAISE EXCEPTION 'An approved exercise must have a scale: exercise %', judged_exercise_id
+            USING ERRCODE = 'check_violation', SCHEMA = TG_TABLE_SCHEMA, TABLE = TG_TABLE_NAME, CONSTRAINT = TG_NAME;
+    END IF;
+    RETURN NULL;
+END
+$$;
+
+
+--
+-- Name: FUNCTION check_approved_exercise_has_scale(); Type: COMMENT; Schema: core; Owner: -
+--
+
+COMMENT ON FUNCTION core.check_approved_exercise_has_scale() IS 'Trigger function: refuses a transaction that leaves an approved exercise without a scale in core.exercise_scale. Judges only in a READ COMMITTED transaction.';
+
+
+--
 -- Name: erase_personal_data(bigint); Type: PROCEDURE; Schema: core; Owner: -
 --
 
@@ -1470,13 +1508,11 @@ CREATE TABLE core.exercise (
     shared_body jsonb,
     source_page integer NOT NULL,
     excluded_at timestamp with time zone,
-    scale_id bigint,
     source_exercise_id bigint,
     archived_at timestamp with time zone,
     is_typo_tolerated boolean DEFAULT false NOT NULL,
     title text,
     public_code text NOT NULL,
-    CONSTRAINT ck_exercise__approved_has_scale CHECK (((status <> 'approved'::text) OR (scale_id IS NOT NULL))),
     CONSTRAINT ck_exercise__public_code CHECK ((public_code ~ '^[2-9A-HJKMNP-Z]{10}$'::text)),
     CONSTRAINT ck_exercise__source_page_positive CHECK ((source_page > 0)),
     CONSTRAINT ck_exercise__status CHECK ((status = ANY (ARRAY['draft'::text, 'approved'::text]))),
@@ -1559,13 +1595,6 @@ COMMENT ON COLUMN core.exercise.source_page IS 'Page of the document where the e
 --
 
 COMMENT ON COLUMN core.exercise.excluded_at IS 'Moment the exercise was excluded. NULL while not excluded. Cleared on return; the status stays as it was.';
-
-
---
--- Name: COLUMN exercise.scale_id; Type: COMMENT; Schema: core; Owner: -
---
-
-COMMENT ON COLUMN core.exercise.scale_id IS 'Scale the exercise trains. Must be filled before approval.';
 
 
 --
@@ -1677,6 +1706,37 @@ ALTER TABLE core.exercise ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
     NO MAXVALUE
     CACHE 1
 );
+
+
+--
+-- Name: exercise_scale; Type: TABLE; Schema: core; Owner: -
+--
+
+CREATE TABLE core.exercise_scale (
+    exercise_id bigint NOT NULL,
+    scale_id bigint NOT NULL
+);
+
+
+--
+-- Name: TABLE exercise_scale; Type: COMMENT; Schema: core; Owner: -
+--
+
+COMMENT ON TABLE core.exercise_scale IS 'Scale an exercise trains. An exercise may train several scales; an approved exercise has at least one.';
+
+
+--
+-- Name: COLUMN exercise_scale.exercise_id; Type: COMMENT; Schema: core; Owner: -
+--
+
+COMMENT ON COLUMN core.exercise_scale.exercise_id IS 'The exercise.';
+
+
+--
+-- Name: COLUMN exercise_scale.scale_id; Type: COMMENT; Schema: core; Owner: -
+--
+
+COMMENT ON COLUMN core.exercise_scale.scale_id IS 'A scale the exercise trains.';
 
 
 --
@@ -1905,6 +1965,37 @@ ALTER TABLE core.exercise_type ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY 
     NO MAXVALUE
     CACHE 1
 );
+
+
+--
+-- Name: exercise_type_scale; Type: TABLE; Schema: core; Owner: -
+--
+
+CREATE TABLE core.exercise_type_scale (
+    exercise_type_id bigint NOT NULL,
+    scale_id bigint NOT NULL
+);
+
+
+--
+-- Name: TABLE exercise_type_scale; Type: COMMENT; Schema: core; Owner: -
+--
+
+COMMENT ON TABLE core.exercise_type_scale IS 'Scale an exercise of a type trains by the type alone, before its instruction is read. Every type has at least one.';
+
+
+--
+-- Name: COLUMN exercise_type_scale.exercise_type_id; Type: COMMENT; Schema: core; Owner: -
+--
+
+COMMENT ON COLUMN core.exercise_type_scale.exercise_type_id IS 'The type of exercises.';
+
+
+--
+-- Name: COLUMN exercise_type_scale.scale_id; Type: COMMENT; Schema: core; Owner: -
+--
+
+COMMENT ON COLUMN core.exercise_type_scale.scale_id IS 'A scale the type gives.';
 
 
 --
@@ -5924,6 +6015,14 @@ ALTER TABLE ONLY core.exercise_dependency
 
 
 --
+-- Name: exercise_scale pk_exercise_scale; Type: CONSTRAINT; Schema: core; Owner: -
+--
+
+ALTER TABLE ONLY core.exercise_scale
+    ADD CONSTRAINT pk_exercise_scale PRIMARY KEY (exercise_id, scale_id);
+
+
+--
 -- Name: exercise_support_material pk_exercise_support_material; Type: CONSTRAINT; Schema: core; Owner: -
 --
 
@@ -5953,6 +6052,14 @@ ALTER TABLE ONLY core.exercise_type
 
 ALTER TABLE ONLY core.exercise_type_compatibility
     ADD CONSTRAINT pk_exercise_type_compatibility PRIMARY KEY (id);
+
+
+--
+-- Name: exercise_type_scale pk_exercise_type_scale; Type: CONSTRAINT; Schema: core; Owner: -
+--
+
+ALTER TABLE ONLY core.exercise_type_scale
+    ADD CONSTRAINT pk_exercise_type_scale PRIMARY KEY (exercise_type_id, scale_id);
 
 
 --
@@ -7395,6 +7502,34 @@ CREATE UNIQUE INDEX uq_mv_statistics_summary__key ON stats.mv_statistics_summary
 
 
 --
+-- Name: exercise trg_exercise__approved_has_scale; Type: TRIGGER; Schema: core; Owner: -
+--
+
+CREATE CONSTRAINT TRIGGER trg_exercise__approved_has_scale AFTER INSERT OR UPDATE OF status, id ON core.exercise DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN ((new.status = 'approved'::text)) EXECUTE FUNCTION core.check_approved_exercise_has_scale();
+
+
+--
+-- Name: TRIGGER trg_exercise__approved_has_scale ON exercise; Type: COMMENT; Schema: core; Owner: -
+--
+
+COMMENT ON TRIGGER trg_exercise__approved_has_scale ON core.exercise IS 'At the end of the transaction checks an exercise that was added as approved, whose status became approved or that got another number while approved.';
+
+
+--
+-- Name: exercise_scale trg_exercise_scale__approved_has_scale; Type: TRIGGER; Schema: core; Owner: -
+--
+
+CREATE CONSTRAINT TRIGGER trg_exercise_scale__approved_has_scale AFTER DELETE OR UPDATE OF exercise_id ON core.exercise_scale DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION core.check_approved_exercise_has_scale();
+
+
+--
+-- Name: TRIGGER trg_exercise_scale__approved_has_scale ON exercise_scale; Type: COMMENT; Schema: core; Owner: -
+--
+
+COMMENT ON TRIGGER trg_exercise_scale__approved_has_scale ON core.exercise_scale IS 'At the end of the transaction checks the exercise that lost a scale: its link was removed or moved to another exercise.';
+
+
+--
 -- Name: scale_level trg_scale_level__log_level_change; Type: TRIGGER; Schema: core; Owner: -
 --
 
@@ -7634,14 +7769,6 @@ ALTER TABLE ONLY core.exercise
 
 
 --
--- Name: exercise fk_exercise__scale; Type: FK CONSTRAINT; Schema: core; Owner: -
---
-
-ALTER TABLE ONLY core.exercise
-    ADD CONSTRAINT fk_exercise__scale FOREIGN KEY (scale_id) REFERENCES core.scale(id) ON DELETE RESTRICT;
-
-
---
 -- Name: exercise fk_exercise__source_exercise; Type: FK CONSTRAINT; Schema: core; Owner: -
 --
 
@@ -7671,6 +7798,22 @@ ALTER TABLE ONLY core.exercise_dependency
 
 ALTER TABLE ONLY core.exercise_dependency
     ADD CONSTRAINT fk_exercise_dependency__prerequisite_exercise FOREIGN KEY (prerequisite_exercise_id, parsing_run_id) REFERENCES core.exercise(id, parsing_run_id) ON DELETE CASCADE;
+
+
+--
+-- Name: exercise_scale fk_exercise_scale__exercise; Type: FK CONSTRAINT; Schema: core; Owner: -
+--
+
+ALTER TABLE ONLY core.exercise_scale
+    ADD CONSTRAINT fk_exercise_scale__exercise FOREIGN KEY (exercise_id) REFERENCES core.exercise(id) ON DELETE CASCADE;
+
+
+--
+-- Name: exercise_scale fk_exercise_scale__scale; Type: FK CONSTRAINT; Schema: core; Owner: -
+--
+
+ALTER TABLE ONLY core.exercise_scale
+    ADD CONSTRAINT fk_exercise_scale__scale FOREIGN KEY (scale_id) REFERENCES core.scale(id) ON DELETE RESTRICT;
 
 
 --
@@ -7719,6 +7862,22 @@ ALTER TABLE ONLY core.exercise_type_compatibility
 
 ALTER TABLE ONLY core.exercise_type_compatibility
     ADD CONSTRAINT fk_exercise_type_compatibility__target_type FOREIGN KEY (target_type_id) REFERENCES core.exercise_type(id) ON DELETE CASCADE;
+
+
+--
+-- Name: exercise_type_scale fk_exercise_type_scale__exercise_type; Type: FK CONSTRAINT; Schema: core; Owner: -
+--
+
+ALTER TABLE ONLY core.exercise_type_scale
+    ADD CONSTRAINT fk_exercise_type_scale__exercise_type FOREIGN KEY (exercise_type_id) REFERENCES core.exercise_type(id) ON DELETE RESTRICT;
+
+
+--
+-- Name: exercise_type_scale fk_exercise_type_scale__scale; Type: FK CONSTRAINT; Schema: core; Owner: -
+--
+
+ALTER TABLE ONLY core.exercise_type_scale
+    ADD CONSTRAINT fk_exercise_type_scale__scale FOREIGN KEY (scale_id) REFERENCES core.scale(id) ON DELETE RESTRICT;
 
 
 --
@@ -8769,6 +8928,15 @@ GRANT ALL ON TABLE core.exercise_dependency TO ilp_admin;
 
 
 --
+-- Name: TABLE exercise_scale; Type: ACL; Schema: core; Owner: -
+--
+
+GRANT ALL ON TABLE core.exercise_scale TO ilp_admin;
+GRANT SELECT ON TABLE core.exercise_scale TO ilp_read;
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE core.exercise_scale TO ilp_write;
+
+
+--
 -- Name: TABLE exercise_support_material; Type: ACL; Schema: core; Owner: -
 --
 
@@ -8802,6 +8970,15 @@ GRANT ALL ON TABLE core.exercise_type TO ilp_admin;
 GRANT SELECT ON TABLE core.exercise_type_compatibility TO ilp_read;
 GRANT SELECT ON TABLE core.exercise_type_compatibility TO ilp_write;
 GRANT ALL ON TABLE core.exercise_type_compatibility TO ilp_admin;
+
+
+--
+-- Name: TABLE exercise_type_scale; Type: ACL; Schema: core; Owner: -
+--
+
+GRANT ALL ON TABLE core.exercise_type_scale TO ilp_admin;
+GRANT SELECT ON TABLE core.exercise_type_scale TO ilp_read;
+GRANT SELECT ON TABLE core.exercise_type_scale TO ilp_write;
 
 
 --

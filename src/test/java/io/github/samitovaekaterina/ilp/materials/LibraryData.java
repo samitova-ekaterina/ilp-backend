@@ -73,12 +73,18 @@ public final class LibraryData {
                 materialId);
     }
 
-    /** Writes an exercise of a run and gives the number of its row. The status is a word of the database. */
+    /**
+     * Writes an exercise of a run with the scale of grammar and gives the number of its row. The status is a word of
+     * the database. The scale is written by the same statement, as the database refuses an approved exercise without
+     * one when the statement ends.
+     */
     public long exercise(long runId, String status) {
         return owner.queryForObject(
-                "INSERT INTO core.exercise (parsing_run_id, status, instruction_text, source_page, scale_id,"
-                        + " public_code) VALUES (?, ?, 'Fill in the gaps.', 1,"
-                        + " (SELECT id FROM core.scale WHERE code = 'grammar'), ?) RETURNING id",
+                "WITH written AS (INSERT INTO core.exercise (parsing_run_id, status, instruction_text, source_page,"
+                        + " public_code) VALUES (?, ?, 'Fill in the gaps.', 1, ?) RETURNING id),"
+                        + " scaled AS (INSERT INTO core.exercise_scale (exercise_id, scale_id)"
+                        + " SELECT id, (SELECT id FROM core.scale WHERE code = 'grammar') FROM written)"
+                        + " SELECT id FROM written",
                 Long.class,
                 runId,
                 status,
