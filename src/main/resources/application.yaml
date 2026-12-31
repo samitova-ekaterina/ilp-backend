@@ -33,6 +33,11 @@ spring:
   messages:
     # A language without texts of its own gets the English ones, not the language of the server.
     fallback-to-system-locale: false
+  mvc:
+    formcontent:
+      filter:
+        # No address reads a form from the body of PUT, PATCH or DELETE, and a broken one got the answer 500.
+        enabled: false
   liquibase:
     change-log: classpath:db/changelog/db.changelog-master.yaml
     user: ilp_owner
