@@ -6,7 +6,9 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Predicate;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 
 /** Gives the text of the pages without their running lines, such as a running title or a page number. */
 final class TextPages {
@@ -37,22 +39,24 @@ final class TextPages {
                         .filter(line -> !line.words().isEmpty())
                         .toList())
                 .toList();
-        List<End> ends = new ArrayList<>();
+        List<List<End>> ends = new ArrayList<>();
         for (int page = 0; page < lines.size(); page++) {
-            ends.addAll(endsOf(lines.get(page), page));
+            ends.add(endsOf(lines.get(page), page));
         }
+        Map<String, List<End>> endsOfTheWords =
+                ends.stream().flatMap(List::stream).collect(Collectors.groupingBy(End::words));
         List<Float> mainSizes = new ArrayList<>();
         float mainSizeBefore = 0;
         for (int page = 0; page < lines.size(); page++) {
-            float mainSize = mainSizeOf(lines.get(page), page, ends, mainSizeBefore);
+            float mainSize = mainSizeOf(lines.get(page), ends.get(page), endsOfTheWords, mainSizeBefore);
             mainSizes.add(mainSize);
             mainSizeBefore = lines.get(page).isEmpty() ? mainSizeBefore : mainSize;
         }
         List<TextPage> text = new ArrayList<>();
         for (int page = 0; page < lines.size(); page++) {
             List<PdfLine> left = new ArrayList<>(lines.get(page));
-            for (End end : ends) {
-                if (end.page() == page && isRunning(end, ends, mainSizes)) {
+            for (End end : ends.get(page)) {
+                if (isRunning(end, endsOfTheWords, mainSizes)) {
                     left.remove(end.isFirst() ? 0 : left.size() - 1);
                 }
             }
@@ -61,21 +65,21 @@ final class TextPages {
         return text;
     }
 
-    private static boolean isRunning(End end, List<End> ends, List<Float> mainSizes) {
-        List<End> onOtherPages = onOtherPages(end, ends);
-        boolean isSmallerSomewhere = !onOtherPages.isEmpty() && end.isSmallerThan(mainSizes)
-                || onOtherPages.stream().anyMatch(other -> other.isSmallerThan(mainSizes));
-        boolean growsWithThePages = onOtherPages.stream()
-                .anyMatch(other -> (long) other.number() - end.number() == other.page() - end.page());
-        return isSmallerSomewhere || growsWithThePages;
+    private static boolean isRunning(End end, Map<String, List<End>> endsOfTheWords, List<Float> mainSizes) {
+        return anotherPageHas(
+                end,
+                endsOfTheWords,
+                other -> end.isSmallerThan(mainSizes)
+                        || other.isSmallerThan(mainSizes)
+                        || (long) other.number() - end.number() == other.page() - end.page());
     }
 
-    private static List<End> onOtherPages(End end, List<End> ends) {
-        return ends.stream()
-                .filter(other -> other.page() != end.page()
-                        && other.words().equals(end.words())
-                        && Math.abs(other.top() - end.top()) < SAME_HEIGHT)
-                .toList();
+    // Only the ends with the same words are looked at: the words are looked up, not compared with every other end.
+    private static boolean anotherPageHas(End end, Map<String, List<End>> endsOfTheWords, Predicate<End> suchAnEnd) {
+        return endsOfTheWords.get(end.words()).stream()
+                .anyMatch(other -> other.page() != end.page()
+                        && Math.abs(other.top() - end.top()) < SAME_HEIGHT
+                        && suchAnEnd.test(other));
     }
 
     // A page with one line has one end, and the line is the first one.
@@ -100,10 +104,11 @@ final class TextPages {
     }
 
     // An end that other pages have too has no say; on a tie the size of the page before wins, then the largest.
-    private static float mainSizeOf(List<PdfLine> lines, int page, List<End> ends, float mainSizeBefore) {
+    private static float mainSizeOf(
+            List<PdfLine> lines, List<End> ends, Map<String, List<End>> endsOfTheWords, float mainSizeBefore) {
         List<PdfLine> counted = new ArrayList<>(lines);
         for (End end : ends) {
-            if (end.page() == page && !onOtherPages(end, ends).isEmpty()) {
+            if (anotherPageHas(end, endsOfTheWords, other -> true)) {
                 counted.remove(end.isFirst() ? 0 : counted.size() - 1);
             }
         }

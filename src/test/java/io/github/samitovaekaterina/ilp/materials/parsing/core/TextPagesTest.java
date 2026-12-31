@@ -238,6 +238,28 @@ class TextPagesTest {
     }
 
     @Test
+    void theWordsOfARunningLineAreTheSameSignForSign() {
+        List<List<String>> lastLines = List.of(List.of("Page", "PAGE"), List.of("Page 3", "Page"), List.of("Aa", "BB"));
+
+        for (List<String> pair : lastLines) {
+            PdfPage first = page(1, line(100, 10, "One"), line(114, 10, "Two"), line(700, 8, pair.get(0)));
+            PdfPage second = page(2, line(100, 10, "Three"), line(114, 10, "Four"), line(700, 8, pair.get(1)));
+
+            List<TextPage> pages = TextPages.of(new PdfDocument(List.of(first, second)));
+
+            assertThat(textOf(pages.get(0))).containsExactly("One", "Two", pair.get(0));
+            assertThat(textOf(pages.get(1))).containsExactly("Three", "Four", pair.get(1));
+        }
+    }
+
+    @Test
+    void theOtherEndOfTheSamePageDoesNotMakeALineRunning() {
+        PdfPage page = page(1, line(700, 8, "3"), line(100, 10, "One"), line(114, 10, "Two"), line(700.5f, 8, "4"));
+
+        assertThat(textOf(page)).containsExactly("3", "One", "Two", "4");
+    }
+
+    @Test
     void aLineInsideAnotherPageDoesNotMakeALineRunning() {
         PdfPage page = page(1, line(680, 12, "One"), line(707, 12, "Two"), line(728, 11, "See page 5"));
         PdfPage other = page(
@@ -336,6 +358,20 @@ class TextPagesTest {
         assertThat(textOf(pages.get(0))).containsExactly("One");
         assertThat(textOf(pages.get(1))).containsExactly("Two", "Three");
         assertThat(pages.get(2).lines()).isEmpty();
+    }
+
+    @Test
+    void theMainSizeOfAPageCountsWithoutItsOwnRepeatedEndsAndNotThoseOfAnotherPage() {
+        PdfPage first = page(1, line(35, 8, "Header"), line(100, 8, "a note"), line(114, 10, "One"));
+        PdfPage second = page(2, line(100, 10, "Two"), line(114, 10, "Three"));
+        PdfPage third = page(3, line(35, 8, "Header"), line(100, 8, "a note"), line(114, 10, "Four"));
+        PdfPage fourth = page(4, line(100, 10, "Five"), line(114, 10, "Six"));
+
+        List<TextPage> pages = TextPages.of(new PdfDocument(List.of(first, second, third, fourth)));
+
+        assertThat(pages.get(0).mainSize()).isEqualTo(10f);
+        assertThat(textOf(pages.get(0))).containsExactly("a note", "One");
+        assertThat(textOf(pages.get(2))).containsExactly("a note", "Four");
     }
 
     @Test
