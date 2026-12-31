@@ -203,6 +203,7 @@ tasks.register('pitest', JavaExec) {
 	def mutationThreads = providers.gradleProperty('mutationThreads').orElse('2')
 	inputs.files(testClasspath)
 	inputs.property('mutationPart', mutationPart)
+	inputs.property('mutationThreads', mutationThreads)
 	outputs.dir(reportDir)
 	doFirst {
 		// A file instead of an argument: the list of libraries is longer than a Windows command line allows.
@@ -234,6 +235,8 @@ tasks.register('pitest', JavaExec) {
 			'--outputFormats', 'HTML,XML',
 			'--timestampedReports=false',
 			'--threads', mutationThreads.get(),
+			// Without it PIT compares whole numbers, and 79.5 % passes as 80.
+			'--thresholdPrecision', '2',
 			// The threshold of a part is checked when the reports of all the parts are joined: .github/scripts/JoinMutation.java.
 			'--mutationThreshold', part.isEmpty() ? '80' : '0'
 	}

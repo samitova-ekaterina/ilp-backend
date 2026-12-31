@@ -343,6 +343,9 @@ breaks "a part of the mutation tests checks the threshold by itself" build.gradl
   "part.isEmpty() ? '80' : '0'" "'80'"
 breaks "a run of all the mutation tests has no threshold" build.gradle "$tests/workflow.bats" \
   "part.isEmpty() ? '80' : '0'" "'0'"
+breaks "the threshold of a run of all the mutation tests is rounded" build.gradle "$tests/workflow.bats" \
+  "			'--thresholdPrecision', '2',
+" ''
 breaks "the report of one part is saved as the report of all of them" checks.yml "$tests/workflow.bats" \
   '          name: mutation-report
           path: build/reports/pitest

@@ -94,8 +94,8 @@ What a file storage must do is written once, in `FileStorageContract`: `DiskFile
 ## Mutation tests
 
 - PIT changes the code of the application in small ways, one change at a time, and runs the fast tests against every change. A change that no test notices shows a place where the tests check too little.
-- The threshold is 80 % of noticed changes; `./gradlew pitest` fails below it. The class that starts the application and the table classes are not changed.
-- The report is written to `build/reports/pitest/index.html`.
+- The threshold is 80 % of noticed changes; `./gradlew pitest` fails below it, also at 79.99 %. The class that starts the application and the table classes are not changed.
+- The report of `./gradlew pitest` is written to `build/reports/pitest/index.html`. The report of a run on GitHub, `mutation-report`, has such a page for each part, in the folders `mutation-part-1` to `mutation-part-3`.
 - On GitHub three machines share the classes (`-PmutationPart=1/3` and so on), and the threshold is checked for all of them together. A new class gets into its part without a change in `build.gradle`.
 - The mutation tests take longer than the other tests, so they are not a part of `./gradlew check`; they run as a job of their own on every push to a pull request and to `develop` that changes more than `.md` files.
 

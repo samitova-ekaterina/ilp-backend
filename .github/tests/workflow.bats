@@ -491,6 +491,7 @@ tasks.register('pitest', JavaExec) {
 	def mutationThreads = providers.gradleProperty('mutationThreads').orElse('2')
 	inputs.files(testClasspath)
 	inputs.property('mutationPart', mutationPart)
+	inputs.property('mutationThreads', mutationThreads)
 	outputs.dir(reportDir)
 	doFirst {
 		classPathFile.get().asFile.parentFile.mkdirs()
@@ -518,6 +519,7 @@ tasks.register('pitest', JavaExec) {
 			'--outputFormats', 'HTML,XML',
 			'--timestampedReports=false',
 			'--threads', mutationThreads.get(),
+			'--thresholdPrecision', '2',
 			'--mutationThreshold', part.isEmpty() ? '80' : '0'
 	}
 }
