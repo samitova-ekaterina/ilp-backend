@@ -14,8 +14,8 @@ final class TextPages {
     // A running line is printed on two pages at heights that differ by less than this, in points.
     private static final float SAME_HEIGHT = 1f;
 
-    // A number with the dots inside it, as the number of a section has them, in the digits of any script.
-    private static final Pattern NUMBER = Pattern.compile("\\p{Nd}+(\\.\\p{Nd}+)*");
+    // The digits of any script and a dot between two of them, so that the number of a section goes whole.
+    private static final Pattern NUMBER = Pattern.compile("\\p{Nd}+(?:\\.(?=\\p{Nd}))?");
 
     // A line that is nothing but a number short enough to be the number of a page.
     private static final Pattern ONLY_A_NUMBER = Pattern.compile("\\p{Nd}{1,9}");

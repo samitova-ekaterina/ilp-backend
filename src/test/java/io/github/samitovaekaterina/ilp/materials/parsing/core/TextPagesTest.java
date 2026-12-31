@@ -200,7 +200,36 @@ class TextPagesTest {
                 2,
                 line(680, 12, "Three"),
                 line(707, 12, "Four"),
-                line(728, 11, "\u0635\u0641\u062d\u0629 \u0661\u0662"));
+                line(728, 11, "\u0635\u0641\u062d\u0629 \u0661\u0662.\u0663"));
+
+        List<TextPage> pages = TextPages.of(new PdfDocument(List.of(first, second)));
+
+        assertThat(textOf(pages.get(0))).containsExactly("One", "Two");
+        assertThat(textOf(pages.get(1))).containsExactly("Three", "Four");
+    }
+
+    @Test
+    void aDotBelongsToANumberOnlyBetweenTwoDigits() {
+        PdfPage first =
+                page(1, line(35, 8, "Part 1."), line(50, 10, "One"), line(64, 10, "Two"), line(700, 8, "Part .5"));
+        PdfPage second =
+                page(2, line(35, 8, "Part 2"), line(50, 10, "Three"), line(64, 10, "Four"), line(700, 8, "Part 6"));
+        PdfPage third = page(3, line(35, 8, "Part 1.x"), line(50, 10, "Five"), line(64, 10, "Six"));
+        PdfPage fourth = page(4, line(35, 8, "Part 2x"), line(50, 10, "Seven"), line(64, 10, "Eight"));
+
+        List<TextPage> pages = TextPages.of(new PdfDocument(List.of(first, second, third, fourth)));
+
+        assertThat(textOf(pages.get(0))).containsExactly("Part 1.", "One", "Two", "Part .5");
+        assertThat(textOf(pages.get(1))).containsExactly("Part 2", "Three", "Four", "Part 6");
+        assertThat(textOf(pages.get(2))).containsExactly("Part 1.x", "Five", "Six");
+        assertThat(textOf(pages.get(3))).containsExactly("Part 2x", "Seven", "Eight");
+    }
+
+    @Test
+    void aNumberOfAHundredThousandPartsIsReadLikeAnyOther() {
+        PdfPage first = page(1, line(35, 8, "Unit 1" + ".1".repeat(100_000)), line(50, 10, "One"), line(64, 10, "Two"));
+        PdfPage second =
+                page(2, line(35, 8, "Unit 2" + ".2".repeat(100_000)), line(50, 10, "Three"), line(64, 10, "Four"));
 
         List<TextPage> pages = TextPages.of(new PdfDocument(List.of(first, second)));
 
