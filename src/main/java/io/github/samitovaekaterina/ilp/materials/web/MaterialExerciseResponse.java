@@ -33,7 +33,7 @@ public record MaterialExerciseResponse(
 
         @Schema(
                 types = {"string", "null"},
-                description = "The code of the type, such as gap_bank, or null when parsing did not recognise it.")
+                description = "The code of the type, such as gap_bank, or null for an exercise without a type.")
         String type,
 
         @Schema(

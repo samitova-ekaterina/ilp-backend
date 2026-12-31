@@ -133,7 +133,7 @@
       "FlaggedPlaceExercise" : {
         "properties" : {
           "hasType" : {
-            "description" : "False when parsing did not recognise the type.",
+            "description" : "False for an exercise without a type.",
             "type" : "boolean"
           },
           "id" : {
@@ -164,7 +164,7 @@
         "properties" : {
           "body" : {
             "additionalProperties" : { },
-            "description" : "The parts of the task with their keys, in the form of the type.",
+            "description" : "The task body as it is saved, with an empty key in a part whose answer is not found.",
             "type" : "object"
           },
           "number" : {
@@ -187,7 +187,7 @@
             "type" : "integer"
           },
           "places" : {
-            "description" : "All places in the order of the document, so there may be more than pendingFlagCount.",
+            "description" : "The places in the order of the document, checked ones too, so there may be more than pendingFlagCount.",
             "items" : {
               "$ref" : "#/components/schemas/FlaggedPlace"
             },
@@ -422,7 +422,7 @@
             "type" : [ "string", "null" ]
           },
           "type" : {
-            "description" : "The code of the type, such as gap_bank, or null when parsing did not recognise it.",
+            "description" : "The code of the type, such as gap_bank, or null for an exercise without a type.",
             "type" : [ "string", "null" ]
           }
         },
@@ -3429,7 +3429,7 @@
     },
     "/api/v1/materials/{id}/flagged-places" : {
       "get" : {
-        "description" : "Returns the flagged places of a material of the signed-in user in the order of the document. Checked places stay in the list, and places of excluded exercises are left out. A place of an exercise without a type is not counted in pendingFlagCount.",
+        "description" : "Returns the flagged places of a material of the signed-in user in the order of the document. Checked places stay in the list, except those a user flagged and the author corrected. Places of excluded exercises are left out. A place of an exercise without a type is not counted in pendingFlagCount.",
         "operationId" : "ownPlaces",
         "parameters" : [ {
           "description" : "The short value that stands for the material in addresses.",
@@ -3449,7 +3449,7 @@
                 }
               }
             },
-            "description" : "All flagged places of the material, without pages.",
+            "description" : "The flagged places of the material, without pages.",
             "headers" : {
               "X-Request-Id" : {
                 "description" : "The number the server gave to this request.",

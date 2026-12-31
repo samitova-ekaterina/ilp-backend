@@ -18,7 +18,9 @@ public record FlaggedPlacesResponse(
         @Schema(description = ParsingCheckController.READY_EXERCISE_COUNT)
         long readyExerciseCount,
 
-        @Schema(description = "All places in the order of the document, so there may be more than pendingFlagCount.")
+        @Schema(
+                description =
+                        "The places in the order of the document, checked ones too, so there may be more than pendingFlagCount.")
         List<Place> places) {
 
     static FlaggedPlacesResponse from(PlacesToCheck toCheck) {
@@ -109,7 +111,7 @@ public record FlaggedPlacesResponse(
             @Schema(description = "One of the words draft and approved.")
             String status,
 
-            @Schema(description = "False when parsing did not recognise the type.")
+            @Schema(description = "False for an exercise without a type.")
             boolean hasType) {
 
         static FlaggedExercise from(ExerciseRow exercise) {
@@ -131,7 +133,9 @@ public record FlaggedPlacesResponse(
 
             String text,
 
-            @Schema(description = "The parts of the task with their keys, in the form of the type.")
+            @Schema(
+                    description =
+                            "The task body as it is saved, with an empty key in a part whose answer is not found.")
             Map<String, Object> body) {
 
         static CheckedTask from(TaskRow task) {
@@ -139,7 +143,7 @@ public record FlaggedPlacesResponse(
         }
     }
 
-    /** All that parsing kept of an exercise without a recognised type. */
+    /** All that parsing kept of an exercise flagged as type_not_recognized. */
     @Schema(name = "FlaggedPlaceContent")
     public record Content(
             @Schema(

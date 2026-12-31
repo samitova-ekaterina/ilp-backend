@@ -58,14 +58,15 @@ public class ParsingCheckController {
     }
 
     @GetMapping("/flagged-places")
-    @ApiResponse(responseCode = "200", description = "All flagged places of the material, without pages.")
+    @ApiResponse(responseCode = "200", description = "The flagged places of the material, without pages.")
     @Refuses({ErrorCode.MATERIAL_NOT_FOUND, ErrorCode.MATERIAL_NOT_PARSED})
     @Operation(
             summary = "List the flagged places",
             description =
                     "Returns the flagged places of a material of the signed-in user in the order of the document. "
-                            + "Checked places stay in the list, and places of excluded exercises are left out. A place of an "
-                            + "exercise without a type is not counted in pendingFlagCount.")
+                            + "Checked places stay in the list, except those a user flagged and the author corrected. "
+                            + "Places of excluded exercises are left out. A place of an exercise without a type is not "
+                            + "counted in pendingFlagCount.")
     public FlaggedPlacesResponse ownPlaces(
             @Parameter(description = MaterialController.MATERIAL) @PathVariable String id,
             Authentication authentication) {
