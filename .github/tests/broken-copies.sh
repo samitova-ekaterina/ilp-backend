@@ -425,10 +425,22 @@ breaks "a result below the threshold leaves no report" JoinMutation.java "$tests
 ' '            long detected = mutants.stream().filter(JoinMutation::detected).count();
             if (detected * 100 >= (long) mutants.size() * THRESHOLD) write(mutants, parts, reports, joined);
 '
-breaks "the report of an earlier start stays when there is no new one" JoinMutation.java "$tests/join-mutation.bats" \
+breaks "the result of an earlier start stays when there is no new one" JoinMutation.java "$tests/join-mutation.bats" \
+  '            removeEarlierResult(joined);
+            List<String> parts = parts(System.getenv("PARTS"), reports);
+            List<Element> mutants = mutants(parts, reports);
+' '            List<String> parts = parts(System.getenv("PARTS"), reports);
+            List<Element> mutants = mutants(parts, reports);
+            removeEarlierResult(joined);
+'
+breaks "the report of an earlier start stops the next one" JoinMutation.java "$tests/join-mutation.bats" \
   'Files.deleteIfExists(joined.resolve(REPORT));' ''
 breaks "the pages of an earlier start stop the next one" JoinMutation.java "$tests/join-mutation.bats" \
-  ', StandardCopyOption.REPLACE_EXISTING' ''
+  'if (name.matches("mutation-part-\\d+")) {' 'if (false) {'
+breaks "files of others next to the result are removed" JoinMutation.java "$tests/join-mutation.bats" \
+  'if (name.matches("mutation-part-\\d+")) {' 'if (true) {'
+breaks "the reports of the parts are removed before they are read" JoinMutation.java "$tests/join-mutation.bats" \
+  'if (joined.toAbsolutePath().normalize().startsWith(reports.toAbsolutePath().normalize())) {' 'if (false) {'
 breaks "the report is written to the folder as an address names it" JoinMutation.java "$tests/join-mutation.bats" \
   'Files.newOutputStream(unfinished)' 'Files.newOutputStream(Path.of(unfinished.toUri().getRawPath()))'
 breaks "an unfinished report has the name of the report" JoinMutation.java "$tests/join-mutation.bats" \

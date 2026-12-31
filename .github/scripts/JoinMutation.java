@@ -2,8 +2,8 @@ import java.io.IOException;
 import java.io.OutputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -39,9 +39,11 @@ public class JoinMutation {
     public static void main(String[] args) throws IOException, ParserConfigurationException {
         Path reports = Path.of(System.getenv("REPORTS"));
         Path joined = Path.of(System.getenv("JOINED"));
-        // The result of an earlier start is not the result of this one.
-        Files.deleteIfExists(joined.resolve(REPORT));
         try {
+            if (joined.toAbsolutePath().normalize().startsWith(reports.toAbsolutePath().normalize())) {
+                throw new RefusedException("JOINED may not lie in REPORTS: the reports would be removed before they are read.");
+            }
+            removeEarlierResult(joined);
             List<String> parts = parts(System.getenv("PARTS"), reports);
             List<Element> mutants = mutants(parts, reports);
             write(mutants, parts, reports, joined);
@@ -54,6 +56,21 @@ public class JoinMutation {
         } catch (RefusedException e) {
             System.out.println(e.getMessage());
             System.exit(1);
+        }
+    }
+
+    /** The report and the pages of an earlier start are not the result of this one. Nothing else in the folder is touched. */
+    private static void removeEarlierResult(Path joined) throws IOException {
+        // The report goes first: when a page cannot be removed, no earlier report may stay.
+        Files.deleteIfExists(joined.resolve(REPORT));
+        for (String name : names(joined)) {
+            if (name.matches("mutation-part-\\d+")) {
+                try (Stream<Path> files = Files.walk(joined.resolve(name))) {
+                    for (Path file : files.sorted(Comparator.reverseOrder()).toList()) {
+                        Files.delete(file);
+                    }
+                }
+            }
         }
     }
 
@@ -207,7 +224,7 @@ public class JoinMutation {
                 if (Files.isDirectory(file)) {
                     Files.createDirectories(copy);
                 } else if (!file.equals(from.resolve(REPORT))) {
-                    Files.copy(file, copy, StandardCopyOption.REPLACE_EXISTING);
+                    Files.copy(file, copy);
                 }
             }
         }

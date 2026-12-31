@@ -120,20 +120,25 @@ refused() {
   assert_line "| Mutants detected by the tests | 5 of 6 |"
 }
 
-@test "the report of an earlier start gives way to the new one, and is gone when there is no new one" {
+@test "nothing of an earlier start stays: neither its report nor its pages, also when there is no new report" {
   three_parts
+  echo "page of a class that is gone at the next start" > "$REPORTS/mutation-part-2/ilp/Parser.java.html"
   run "${JOIN[@]}"
   assert_success
+  assert [ -e "$JOINED/mutation-part-2/ilp/Parser.java.html" ]
+  touch "$JOINED/not-of-this-program"
+  rm "$REPORTS/mutation-part-2/ilp/Parser.java.html"
   part 2 KILLED Printer
   run "${JOIN[@]}"
   assert_success
   assert_output "Mutants detected by the tests in the 3 parts together: 5 of 5."
   assert_equal "$(grep -c '^<mutation ' "$JOINED/mutations.xml")" 5
   assert_equal "$(cat "$JOINED/mutation-part-2/ilp/A.java.html")" "page of KILLED Printer"
+  assert_equal "$(cd "$JOINED" && find . -type f | sort)" "$(printf '%s\n' ./mutation-part-{1,2,3}/ilp/A.java.html ./mutations.xml ./not-of-this-program)"
   rm "$REPORTS/mutation-part-2/mutations.xml"
   run "${JOIN[@]}"
   assert_failure 1
-  assert [ ! -e "$JOINED/mutations.xml" ]
+  assert_equal "$(ls "$JOINED")" not-of-this-program
 }
 
 @test "the folder of the result may have a space and signs that an address writes in another way in its name" {
@@ -142,6 +147,14 @@ refused() {
   JOINED="$folder" run "${JOIN[@]}"
   assert_success
   assert_equal "$(grep -c '^<mutation ' "$folder/mutations.xml")" 6
+}
+
+@test "the result may not lie among the reports: they would be removed before they are read" {
+  three_parts
+  JOINED="$REPORTS" run "${JOIN[@]}"
+  assert_failure 1
+  assert_output "JOINED may not lie in REPORTS: the reports would be removed before they are read."
+  assert_equal "$(find "$REPORTS" -name mutations.xml | wc -l)" 3
 }
 
 @test "a report that could not be written to its end does not get the name of the report" {
