@@ -131,6 +131,31 @@ class ExerciseScaleRuleTest {
                 .isEqualTo("grammar vocabulary writing");
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"(like)", "（like）", "﹙like﹚", "⁽like⁾", "₍like₎", "︵like︶", "（like)", "(like）", "(ｌｉｋｅ)"})
+    void aHintIsReadInBracketsOfAnyFormOfTheRoundOnes(String hint) {
+        assertThat(withAHint("He ___ " + hint + ".", "likes")).isEqualTo("grammar vocabulary writing");
+        assertThat(withAHint("He ___ " + hint + ".", "like")).isEqualTo("vocabulary writing");
+        assertThat(ExerciseScaleRule.isNotFromTheHint(item("He ___ " + hint + ".", "likes")))
+                .isTrue();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"（1）", "⑴", "（b）", "⒝", "（like", "like）", "）like（", "【like】", "［like］"})
+    void bracketsOfAnotherFormHintNothingWhereTheRoundOnesWouldNot(String label) {
+        assertThat(withAHint("He ___ " + label + ".", "likes")).isEqualTo("vocabulary writing");
+    }
+
+    @Test
+    void onlyTheBracketsAreReadInAnotherFormAndTheRestOfATaskIsReadAsItStands() {
+        // A number written as one character with brackets of its own stays a word inside the hint.
+        assertThat(withAHint("He ___ (like ⑴).", "likes")).isEqualTo("grammar vocabulary writing");
+        assertThat(withAHint("He ___ (⑴ like).", "like")).isEqualTo("vocabulary writing");
+        assertThat(withAHint("He ___ （go ⒜ / come ⒝）.", "went")).isEqualTo("grammar vocabulary writing");
+        // One character that holds a word in brackets is no pair of brackets.
+        assertThat(withAHint("He ㈝ ___ it.", "likes")).isEqualTo("vocabulary writing");
+    }
+
     @Test
     void whetherATaskAsksForAFormIsToldForOneTaskToo() {
         assertThat(ExerciseScaleRule.isNotFromTheHint(item("My son ___ (like) to play music.", "likes")))

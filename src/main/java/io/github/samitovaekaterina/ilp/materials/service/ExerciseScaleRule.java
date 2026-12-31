@@ -3,6 +3,7 @@ package io.github.samitovaekaterina.ilp.materials.service;
 import io.github.samitovaekaterina.ilp.common.text.PhraseMatcher;
 import io.github.samitovaekaterina.ilp.materials.service.ExerciseForScales.Item;
 import io.github.samitovaekaterina.ilp.reference.service.ScaleInfo;
+import java.text.Normalizer;
 import java.util.Collection;
 import java.util.HashSet;
 import java.util.List;
@@ -110,7 +111,7 @@ public final class ExerciseScaleRule {
 
     private static Set<String> wordsInBrackets(String text) {
         Set<String> words = new HashSet<>();
-        Matcher brackets = IN_BRACKETS.matcher(text);
+        Matcher brackets = IN_BRACKETS.matcher(withPlainBrackets(text));
         while (brackets.find()) {
             List<String> inside = wordsOf(PhraseMatcher.normalized(brackets.group(1)));
             if (inside.stream().anyMatch(ExerciseScaleRule::isAWordOfAHint)) {
@@ -118,6 +119,17 @@ public final class ExerciseScaleRule {
             }
         }
         return words;
+    }
+
+    // A character whose NFKC form is a round bracket, as a full-width one, becomes it; nothing else changes.
+    private static String withPlainBrackets(String text) {
+        return text.codePoints()
+                .mapToObj(Character::toString)
+                .map(character -> {
+                    String form = Normalizer.normalize(character, Normalizer.Form.NFKC);
+                    return form.equals("(") || form.equals(")") ? form : character;
+                })
+                .collect(Collectors.joining());
     }
 
     // Brackets hint only with a word in them: (1), (b), (iv), (2a) and (1939-1945) number or explain.
