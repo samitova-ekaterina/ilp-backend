@@ -32,6 +32,12 @@ RETURN_WORKFLOW="${RETURN_WORKFLOW:-$BATS_TEST_DIRNAME/../workflows/return.yml}"
 DIGEST_A="sha256:$(printf 'a%.0s' {1..64})"
 DIGEST_B="sha256:$(printf 'b%.0s' {1..64})"
 
+# not_prepared <what has not worked>: the test ends before it has looked at the script; broken-copies.sh knows such an end by these words.
+not_prepared() {
+  echo "NOT PREPARED: $1" >&2
+  return 1
+}
+
 # Every test gets a folder of its own and its own values of the variables that the scripts read from the runner.
 prepare_step() {
   export FAKE_DOCKER="$BATS_TEST_TMPDIR/fake"

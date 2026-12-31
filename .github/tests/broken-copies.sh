@@ -94,9 +94,9 @@ try_copy() {
     EARLIER_IMAGE="$work/$number/earlier-image.sh" \
     bats --abort --formatter tap "${run_files[@]}" 2>&1) || true
   # Only a test that has looked at the copy can catch it. Bats says "not ok" also of a file of tests that it could not read, prepare or close,
-  # and of a test that it could not prepare: then the place of the failure is in the function setup.
+  # and of a test that it could not prepare: then the place of the failure is in the function setup, or the test has said so itself (helpers.bash).
   failed=$(grep '^not ok ' <<< "$out" | grep -m 1 -v -e 'bats-gather-tests$' -e 'setup_file failed' -e 'teardown_file failed' || true)
-  if grep -q -F "from function \`setup' in " <<< "$out"; then failed=''; fi
+  if grep -q -e "from function \`setup' in " -e '^# NOT PREPARED: ' <<< "$out"; then failed=''; fi
   # One failed test is enough, and bats stops at it. Without one the copy is checked only when every test that bats has announced at the start has passed.
   planned=$(sed -n 's/^1\.\.\([0-9][0-9]*\)$/\1/p' <<< "$out" | head -n 1)
   passed=$(grep -c '^ok ' <<< "$out" || true)

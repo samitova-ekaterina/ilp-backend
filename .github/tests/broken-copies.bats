@@ -62,18 +62,21 @@ toy_list() {
 #!/usr/bin/env bash
 printf '%s\n' "$@" >> "$(dirname "$0")/arguments"
 cd "$(dirname "$FIND_IMAGE")" || exit 1
-case "$(grep -h -o -x -e caught -e missed -e closed -e stopped -e unread -e unprepared toy.sh docker-compose.yml)" in
+case "$(grep -h -o -x -e caught -e missed -e closed -e stopped -e unread -e unprepared -e unanswered toy.sh docker-compose.yml)" in
   caught) printf '1..3\nok 1 one\nnot ok 2 two\n# (in test file toy.bats, line 7)\n' ;;
   missed) printf '1..2\nok 1 one\nok 2 two\n' && exit 0 ;;
   closed) printf '1..1\nok 1 one\nnot ok 2 teardown_file failed\n' ;;
   stopped) printf '1..2\nok 1 one\n' ;;
   unread) printf '1..1\nnot ok 1 bats-gather-tests\n' ;;
   unprepared) printf "1..3\nok 1 one\nnot ok 2 two\n# (from function \`setup' in test file toy.bats, line 3)\n" ;;
+  unanswered) printf '1..3\nok 1 one\nnot ok 2 two\n# (in test file toy.bats, line 7)\n# %s\n' "$NOT_PREPARED" ;;
 esac
 # The real bats ends so too when a test has failed or has not run.
 exit 1
 FAKE
   chmod +x "$BATS_TEST_TMPDIR/bin/bats"
+  NOT_PREPARED=$(not_prepared "The fake registry has not answered." 2>&1 || true)
+  export NOT_PREPARED
 }
 
 # try [<part> <parts>]: the copies of one part, or all of them.
@@ -154,11 +157,12 @@ names() { sed -n "s/^Broken copy '\(.*\)': caught\. .*/\1/p" <<< "$output"; }
 }
 
 @test "a test that could not be prepared has not looked at the copy: the copy is not checked" {
-  toy_list caught unprepared
+  toy_list caught unprepared unanswered
   try
   assert_failure 1
   assert_line --partial "Broken copy 'copy 2': NOT CHECKED, its tests broke off: 1 of 3 passed, and none failed on the copy."
-  assert_line 'Broken copies caught by the tests: 1 of 2; not checked: 1.'
+  assert_line --partial "Broken copy 'copy 3': NOT CHECKED, its tests broke off: 1 of 3 passed, and none failed on the copy."
+  assert_line 'Broken copies caught by the tests: 1 of 3; not checked: 2.'
 }
 
 @test "a copy is caught by the first test that fails on it: the tests stop there, and the log names this test" {
