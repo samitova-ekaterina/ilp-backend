@@ -241,19 +241,18 @@ jobs:
         # Four threads: as many as the machine has processors.
         run: ./gradlew pitest -PmutationPart=${{ matrix.part }}/${{ strategy.job-total }} -PmutationThreads=4
       - name: Save the report of this part
-        if: always()
         uses: actions/upload-artifact@v7
         with:
           name: mutation-part-${{ matrix.part }}
           path: build/reports/pitest
-          # A part that runs again replaces its first report.
+          # A part without a report has not passed, and one that runs again replaces its first report.
+          if-no-files-found: error
           overwrite: true
 
   mutation:
     name: Mutation tests
+    # It runs only when every part has passed, so the numbers are never those of a part that has failed or of its earlier try.
     needs: mutation-parts
-    # It runs also when a part has failed, and then names the part that has no report.
-    if: ${{ !cancelled() && needs.mutation-parts.result != 'skipped' }}
     runs-on: ubuntu-latest
     steps:
       - name: Check out the code
@@ -267,13 +266,15 @@ jobs:
         uses: actions/download-artifact@v8
         with:
           pattern: mutation-part-*
-          path: build/reports/pitest
+          path: build/mutation-parts
       - name: Join the reports and check the threshold
         id: mutation
         env:
           # As many as there are machines in the matrix above; workflow.bats compares the two.
           PARTS: 3
-        run: bash .github/scripts/join-mutation.sh
+          REPORTS: build/mutation-parts
+          JOINED: build/reports/pitest
+        run: java .github/scripts/JoinMutation.java
       - name: Save the mutation report
         if: always()
         uses: actions/upload-artifact@v7

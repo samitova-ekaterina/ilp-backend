@@ -444,11 +444,11 @@ TEXT
   assert_equal "$(sed -n "/^		def shares = \[\$/,/^		\]\$/p" "$BUILD_FILE" | tail -n 2 | head -n 1)" "			'io.github.samitovaekaterina.ilp.*'"
   assert_equal "$(step_text mutation-parts 'Save the report of this part')" "$(cat << 'TEXT'
       - name: Save the report of this part
-        if: always()
         uses: actions/upload-artifact@v7
         with:
           name: mutation-part-${{ matrix.part }}
           path: build/reports/pitest
+          if-no-files-found: error
           overwrite: true
 TEXT
   )"
@@ -457,7 +457,7 @@ TEXT
         uses: actions/download-artifact@v8
         with:
           pattern: mutation-part-*
-          path: build/reports/pitest
+          path: build/mutation-parts
 TEXT
   )"
 }

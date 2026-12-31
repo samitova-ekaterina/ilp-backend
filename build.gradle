@@ -234,7 +234,7 @@ tasks.register('pitest', JavaExec) {
 			'--outputFormats', 'HTML,XML',
 			'--timestampedReports=false',
 			'--threads', mutationThreads.get(),
-			// The threshold of a part is checked when the reports of all the parts are joined: .github/scripts/join-mutation.sh.
+			// The threshold of a part is checked when the reports of all the parts are joined: .github/scripts/JoinMutation.java.
 			'--mutationThreshold', part.isEmpty() ? '80' : '0'
 	}
 }

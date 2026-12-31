@@ -150,12 +150,10 @@ jobs:
       - name: Run the mutation tests of this part
         run: ./gradlew pitest -PmutationPart=${{ matrix.part }}/${{ strategy.job-total }} -PmutationThreads=4
       - name: Save the report of this part
-        if: always()
         uses: actions/upload-artifact
   mutation:
     name: Mutation tests
     needs: mutation-parts
-    if: ${{ !cancelled() && needs.mutation-parts.result != 'skipped' }}
     runs-on: ubuntu-latest
     steps:
       - name: Check out the code
@@ -168,7 +166,9 @@ jobs:
         id: mutation
         env:
           PARTS: 3
-        run: bash .github/scripts/join-mutation.sh
+          REPORTS: build/mutation-parts
+          JOINED: build/reports/pitest
+        run: java .github/scripts/JoinMutation.java
       - name: Save the mutation report
         if: always()
         uses: actions/upload-artifact

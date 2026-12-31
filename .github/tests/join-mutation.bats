@@ -1,118 +1,178 @@
 #!/usr/bin/env bats
-# The script that joins the reports of the parts of the mutation tests, with reports written the way PIT writes them.
+# The program that joins the reports of the parts of the mutation tests, with reports written the way PIT writes them.
+
+# Compiled once: each start from the source would compile it again.
+setup_file() {
+  load helpers
+  javac -d "$BATS_FILE_TMPDIR" "$JOIN_MUTATION"
+}
 
 setup() {
   load helpers
-  export FOLDER="$BATS_TEST_TMPDIR/pitest" PARTS=3
+  JOIN=(java -XX:TieredStopAtLevel=1 -cp "$BATS_FILE_TMPDIR" JoinMutation)
+  export REPORTS="$BATS_TEST_TMPDIR/mutation-parts" JOINED="$BATS_TEST_TMPDIR/pitest" PARTS=3
 }
 
-# mutant <true or false> <class>: one line of a report; the signs that XML and the shell read in their own way are those of a real one.
+# mutant <status> <class>: one mutant of a report; the signs that XML and the shell read in their own way are those of a real one.
 mutant() {
-  echo "<mutation detected='$1' status='KILLED' numberOfTestsRun='2'><sourceFile>A.java</sourceFile><mutatedClass>ilp.$2</mutatedClass><mutatedMethod>&lt;init&gt;</mutatedMethod><description>removed call to java/util/List::add \$1</description></mutation>"
+  local detected=true
+  if [[ "$1" = SURVIVED || "$1" = NO_COVERAGE ]]; then detected=false; fi
+  echo "<mutation detected='$detected' status='$1' numberOfTestsRun='2'><sourceFile>A.java</sourceFile><mutatedClass>ilp.$2</mutatedClass><mutatedMethod>&lt;init&gt;</mutatedMethod><description>removed call to java/util/List::add \$1</description></mutation>"
 }
 
-# part <number> [<true or false> <class>]...: the report of one part.
+# part <number> [<status> <class>]...: the report of one part and a page to read.
 part() {
-  local report="$FOLDER/mutation-part-$1/mutations.xml"
+  local folder="$REPORTS/mutation-part-$1"
   shift
-  mkdir -p "$(dirname "$report")"
+  mkdir -p "$folder/ilp"
+  echo "page of $1 $2" > "$folder/ilp/A.java.html"
   {
     echo '<?xml version="1.0" encoding="UTF-8"?>'
     echo '<mutations partial="true">'
     while [[ $# -gt 0 ]]; do mutant "$1" "$2"; shift 2; done
     echo '</mutations>'
-  } > "$report"
+  } > "$folder/mutations.xml"
 }
 
 three_parts() {
-  part 1 true "Reader" true "Reader\$Page"
-  part 2 true "Parser" false "Parser"
-  part 3 true "Accounts" true "Groups"
+  part 1 KILLED "Reader" KILLED "Reader\$Page"
+  part 2 KILLED "Parser" SURVIVED "Parser"
+  part 3 KILLED "Accounts" TIMED_OUT "Groups"
 }
 
-@test "the joined report has every mutant of every part once and as it was" {
+# refused <message>: the job stops with this message, and there is no report that could be taken for the one of all the parts.
+refused() {
+  assert_failure 1
+  assert_output "$1"
+  assert [ ! -e "$JOINED" ]
+}
+
+@test "the pipeline starts it from the source, without a build" {
   three_parts
-  run bash "$JOIN_MUTATION"
+  run java "$JOIN_MUTATION"
+  assert_success
+  assert_line "Mutants detected by the tests in the 3 parts together: 5 of 6."
+}
+
+@test "the joined report has every mutant of every part once, and the pages of each part are next to it without its own report" {
+  local part
+  three_parts
+  run "${JOIN[@]}"
   assert_success
   assert_output "Mutants detected by the tests in the 3 parts together: 5 of 6."
-  assert_equal "$(cat "$FOLDER/mutations.xml")" "$(
-    echo '<?xml version="1.0" encoding="UTF-8"?>'
-    echo '<mutations partial="true">'
-    mutant true Reader; mutant true "Reader\$Page"; mutant true Parser; mutant false Parser; mutant true Accounts; mutant true Groups
+  # Only the signs around the values and the order of the values are other than those of PIT.
+  assert_equal "$(tail -n +2 "$JOINED/mutations.xml")" "$(
+    for part in 1 2 3; do
+      sed -n "s/^<mutation detected='\([a-z]*\)' status='\([A-Z_]*\)' numberOfTestsRun='2'>/<mutation detected=\"\1\" numberOfTestsRun=\"2\" status=\"\2\">/p" "$REPORTS/mutation-part-$part/mutations.xml"
+    done
     echo '</mutations>'
   )"
+  assert_equal "$(cd "$JOINED" && find . -type f | sort)" "$(printf '%s\n' ./mutation-part-{1,2,3}/ilp/A.java.html ./mutations.xml)"
+  assert_equal "$(cat "$JOINED/mutation-part-2/ilp/A.java.html")" "page of KILLED Parser"
 }
 
 @test "the threshold is for all the parts together: 80 % passes, a little less does not, and the report is there also then" {
   local number mutants=()
-  part 1 false Reader
-  part 2 true Parser true Printer
-  part 3 true Accounts true Groups
-  run bash "$JOIN_MUTATION"
+  part 1 SURVIVED Reader
+  part 2 KILLED Parser TIMED_OUT Printer
+  part 3 KILLED Accounts MEMORY_ERROR Groups
+  run "${JOIN[@]}"
   assert_success
-  assert_line "Mutants detected by the tests in the 3 parts together: 4 of 5."
+  assert_output "Mutants detected by the tests in the 3 parts together: 4 of 5."
   # 159 of 200 are 79.5 %.
-  for ((number = 1; number <= 195; number++)); do
-    if ((number <= 155)); then mutants+=(true Accounts); else mutants+=(false Accounts); fi
+  for ((number = 1; number <= 197; number++)); do
+    if ((number <= 157)); then mutants+=(KILLED Accounts); else mutants+=(NO_COVERAGE Accounts); fi
   done
   part 3 "${mutants[@]}"
-  part 2 true Parser true Printer true Parser true Printer
-  rm "$FOLDER/mutations.xml"
-  run bash "$JOIN_MUTATION"
+  rm -r "$JOINED"
+  run "${JOIN[@]}"
   assert_failure 1
-  assert_line "Mutants detected by the tests in the 3 parts together: 159 of 200."
-  assert_line "That is less than 80 %."
-  assert_equal "$(grep -c '^<mutation ' "$FOLDER/mutations.xml")" 200
+  assert_output $'Mutants detected by the tests in the 3 parts together: 159 of 200.\nThat is less than 80 %.'
+  assert_equal "$(grep -c '^<mutation ' "$JOINED/mutations.xml")" 200
 }
 
-@test "a part without a report is named, and nothing is joined, also when another report lies in the folder already" {
+@test "the mutants are counted as XML: the lines, the signs around the values and the order of them do not matter" {
+  local report="$REPORTS/mutation-part-2/mutations.xml"
+  part 1 KILLED Reader
+  part 2 KILLED Parser SURVIVED Printer
+  part 3 KILLED Accounts
+  # All on one line; then the other way round.
+  tr -d '\n' < "$report" > "$report.new"
+  mv "$report.new" "$report"
+  run "${JOIN[@]}"
+  assert_failure 1
+  assert_line "Mutants detected by the tests in the 3 parts together: 3 of 4."
+  part 2 SURVIVED Printer KILLED Parser
+  tr '\n' ' ' < "$report" | tr "'" '"' > "$report.new"
+  mv "$report.new" "$report"
+  rm -r "$JOINED"
+  run "${JOIN[@]}"
+  assert_failure 1
+  assert_line "Mutants detected by the tests in the 3 parts together: 3 of 4."
+}
+
+@test "a part without a report is named, and nothing is joined" {
   three_parts
-  cp "$FOLDER/mutation-part-1/mutations.xml" "$FOLDER/mutations.xml"
-  : > "$FOLDER/mutation-part-3/mutations.xml"
-  run bash "$JOIN_MUTATION"
-  assert_failure 1
-  assert_output "The part 3 of 3 has left no report, so the classes of this part are not checked."
-  rm -r "$FOLDER/mutation-part-2"
-  run bash "$JOIN_MUTATION"
-  assert_failure 1
-  assert_output "The part 2 of 3 has left no report, so the classes of this part are not checked."
-  assert [ ! -e "$FOLDER/mutations.xml" ]
+  rm "$REPORTS/mutation-part-3/mutations.xml"
+  run "${JOIN[@]}"
+  refused "There is no report of mutation-part-3, so the classes of this part are not checked."
+  rm -r "$REPORTS/mutation-part-2"
+  run "${JOIN[@]}"
+  refused "There is no report of mutation-part-2, so the classes of this part are not checked."
+  rm -r "$REPORTS"
+  run "${JOIN[@]}"
+  refused "There is no report of mutation-part-1, so the classes of this part are not checked."
 }
 
-@test "a report that was cut, has no mutants or looks otherwise is not counted" {
-  local report="$FOLDER/mutation-part-2/mutations.xml" change
-  # shellcheck disable=SC2016 # the dollar signs are those of sed
-  for change in '$d' '1d' '2d' '3,4d' '3s/^<mutation /<other /' '3s/<\/mutation>$//' '4{G;}' '$a <mutation detected='"'true'"'></mutation>'; do
+@test "a report that is damaged is not counted, wherever the damage is" {
+  local report="$REPORTS/mutation-part-2/mutations.xml" change
+  # The start, the root, a mutant and the end; a file of another kind and an empty one.
+  for change in '1s/version="1.0"/version="1/' '2d' '3s/<\/mutation>$//' '3s/<mutatedClass>/<mutated/' '$d' '$a more' '2i <!DOCTYPE mutations>' 'd'; do
     three_parts
     sed -i "$change" "$report"
-    run bash "$JOIN_MUTATION"
+    run "${JOIN[@]}"
     assert_failure 1
-    assert_output "The report of the part 2 of 3 is damaged or has no mutants in it."
-    assert [ ! -e "$FOLDER/mutations.xml" ]
+    assert_output --partial "The report of mutation-part-2 is damaged: "
+    assert [ ! -e "$JOINED" ]
   done
 }
 
-@test "a class that is in two parts stops the step: its mutants would be counted twice" {
-  three_parts
-  part 3 true Accounts true "Reader\$Page" true Groups
-  run bash "$JOIN_MUTATION"
-  assert_failure 1
-  assert_output $'The mutants of these classes are in more than one part and would be counted twice:\nilp.Reader$Page'
+@test "a report with something else than mutants with a result and a class is not counted" {
+  local report="$REPORTS/mutation-part-2/mutations.xml" change
+  # No mutant; another root, element or text; no result or an unknown one; no class, an empty one or two of them.
+  for change in '3,4d' '2s/mutations/results/; $s/mutations/results/' '3s/<mutation /<other /; 3s/<\/mutation>/<\/other>/' '3s/$/more/' \
+    "3s/detected='true' //" "3s/detected='true'/detected='yes'/" \
+    '3s/<mutatedClass>.*<\/mutatedClass>//' '3s/<mutatedClass>.*<\/mutatedClass>/<mutatedClass> <\/mutatedClass>/' '3s/<mutatedClass>.*<\/mutatedClass>/&&/'; do
+    three_parts
+    sed -i "$change" "$report"
+    run "${JOIN[@]}"
+    refused "The report of mutation-part-2 has no mutants or something else than mutants with a result and a class."
+  done
 }
 
-@test "a part more than the step waits for is not left out without a word" {
+@test "a class that is in two parts stops the job: its mutants would be counted twice" {
   three_parts
-  PARTS=2 run bash "$JOIN_MUTATION"
-  assert_failure 1
-  assert_output "There are more than 2 parts of the mutation tests, and the report would leave the others out."
+  part 3 KILLED Accounts KILLED "Reader\$Page" KILLED Groups
+  run "${JOIN[@]}"
+  refused "The mutants of ilp.Reader\$Page are in mutation-part-1 and in mutation-part-3 and would be counted twice."
 }
 
-@test "the step does not begin without the number of the parts" {
+@test "a report of a part that the job does not wait for is not left out without a word, whatever its number is" {
+  local other
+  for other in 4 5 0 03; do
+    three_parts
+    part "$other" KILLED Printer
+    run "${JOIN[@]}"
+    refused "The report would leave out mutation-part-$other: the parts are mutation-part-1, mutation-part-2, mutation-part-3."
+    rm -r "$REPORTS"
+  done
+}
+
+@test "the job does not begin without the number of the parts" {
   local wrong
   three_parts
   for wrong in '' 0 three '3 '; do
-    PARTS="$wrong" run bash "$JOIN_MUTATION"
-    assert_failure 1
-    assert_output "The number of the parts of the mutation tests is not given."
+    PARTS="$wrong" run "${JOIN[@]}"
+    refused "The number of the parts of the mutation tests is not given."
   done
 }
