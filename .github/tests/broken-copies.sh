@@ -429,6 +429,8 @@ breaks "the report of an earlier start stays when there is no new one" JoinMutat
   'Files.deleteIfExists(joined.resolve(REPORT));' ''
 breaks "the pages of an earlier start stop the next one" JoinMutation.java "$tests/join-mutation.bats" \
   ', StandardCopyOption.REPLACE_EXISTING' ''
+breaks "the report is written to the folder as an address names it" JoinMutation.java "$tests/join-mutation.bats" \
+  'Files.newOutputStream(unfinished)' 'Files.newOutputStream(Path.of(unfinished.toUri().getRawPath()))'
 breaks "an unfinished report has the name of the report" JoinMutation.java "$tests/join-mutation.bats" \
   'joined.resolve(REPORT + ".unfinished")' 'joined.resolve(REPORT)'
 breaks "the number of the parts of the mutation tests may be missing" JoinMutation.java "$tests/join-mutation.bats" \

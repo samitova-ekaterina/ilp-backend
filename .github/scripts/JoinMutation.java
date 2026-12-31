@@ -1,4 +1,5 @@
 import java.io.IOException;
+import java.io.OutputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
@@ -17,6 +18,7 @@ import org.w3c.dom.NamedNodeMap;
 import org.w3c.dom.Node;
 import org.w3c.dom.NodeList;
 import org.w3c.dom.ls.DOMImplementationLS;
+import org.w3c.dom.ls.LSOutput;
 import org.xml.sax.SAXException;
 import org.xml.sax.helpers.DefaultHandler;
 
@@ -189,7 +191,12 @@ public class JoinMutation {
         // Under its own name only when it is whole: a full disk can break the writing off.
         Path unfinished = joined.resolve(REPORT + ".unfinished");
         DOMImplementationLS writer = (DOMImplementationLS) document.getImplementation();
-        writer.createLSSerializer().writeToURI(document, unfinished.toUri().toString());
+        LSOutput output = writer.createLSOutput();
+        // Closed before the report gets its name: Windows does not rename an open file.
+        try (OutputStream file = Files.newOutputStream(unfinished)) {
+            output.setByteStream(file);
+            writer.createLSSerializer().write(document, output);
+        }
         Files.move(unfinished, joined.resolve(REPORT));
     }
 

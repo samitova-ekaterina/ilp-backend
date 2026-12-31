@@ -136,6 +136,14 @@ refused() {
   assert [ ! -e "$JOINED/mutations.xml" ]
 }
 
+@test "the folder of the result may have a space and signs that an address writes in another way in its name" {
+  local folder="$BATS_TEST_TMPDIR/the results, 100% #3"
+  three_parts
+  JOINED="$folder" run "${JOIN[@]}"
+  assert_success
+  assert_equal "$(grep -c '^<mutation ' "$folder/mutations.xml")" 6
+}
+
 @test "a report that could not be written to its end does not get the name of the report" {
   three_parts
   # A folder in the place of the file: the writing breaks off, as on a full disk.
