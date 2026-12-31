@@ -33,9 +33,7 @@ public record MaterialSummaryResponse(
         @Schema(description = "The exercises of the last completed parsing run, the excluded ones too.")
         long exerciseCount,
 
-        @Schema(
-                description = "The pending flags of the last completed parsing run, except those of exercises that are "
-                        + "excluded or have no type.")
+        @Schema(description = ParsingCheckController.PENDING_FLAG_COUNT)
         long pendingFlagCount,
 
         @Schema(description = "The exercises of the last completed parsing run that are approved and not excluded.")

@@ -63,6 +63,16 @@ public final class LibraryData {
                 outcome);
     }
 
+    /** Moves the end of a run that has an outcome. */
+    public void endRun(long runId, Instant finishedAt) {
+        owner.update("UPDATE core.parsing_run SET finished_at = ? WHERE id = ?", Timestamp.from(finishedAt), runId);
+    }
+
+    /** Names the pages of a completed run where parsing found no text. */
+    public void pagesWithoutText(long runId, Integer... pages) {
+        owner.update("UPDATE core.parsing_run SET pages_without_text = ? WHERE id = ?", pages, runId);
+    }
+
     /** Moves a material into a new course of its owner: such a material is for the owner alone. */
     public void placeInAnOwnCourse(long materialId) {
         owner.update(
