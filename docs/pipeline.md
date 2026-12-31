@@ -166,7 +166,7 @@ Every run that checks the code saves what it has built and its reports; they are
 |---|---|---|
 | ilp-backend | `application` | The application file built by the run |
 | ilp-backend | `test-and-coverage-reports` | The reports of the unit and integration tests and the coverage report |
-| ilp-backend | `mutation-report` | The report of the mutation tests: `mutations.xml` is about all the classes, the pages to read are in the folders `mutation-part-1` to `mutation-part-3` |
+| ilp-backend | `mutation-report` | The report of the mutation tests: `mutations.xml` is about all the classes, the pages to read are in the folders `mutation-part-1` to `mutation-part-3`. When a run is started again and this time a part fails or the reports are refused, the run is red and the report of the earlier try stays: it is about the same commit |
 | ilp-backend | `mutation-part-1` to `mutation-part-3` | The reports of the parts, from which the report above is joined |
 | ilp-backend | `library-reports` | The licence report and the Trivy report |
 | ilp-backend | The image `ghcr.io/samitova-ekaterina/ilp-backend` | Kept in the GitHub registry, not in the block Artifacts: [the page of the image](https://github.com/samitova-ekaterina/ilp-backend/pkgs/container/ilp-backend). Every commit of `develop` whose checks are green and that changes more than `.md` files gets an image tagged with the commit hash; a tag like `v0.1.0` adds the version to the image of its commit. One tag moves: `develop` names the image that runs on Render; the job Deploy to Render sets it after the new version answers. The tag `latest` is not used, and images are not deleted |
