@@ -210,10 +210,16 @@ jobs:
           FROM_FORK: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository }}
         run: java .github/scripts/RunSummary.java tests | tee -a "$GITHUB_STEP_SUMMARY"
 
-  mutation:
-    name: Mutation tests
+  mutation-parts:
+    name: Mutation tests, part ${{ matrix.part }}
     needs: build
     runs-on: ubuntu-latest
+    strategy:
+      # The other parts go on when one has failed, so only the failed one has to run again.
+      fail-fast: false
+      matrix:
+        # Three machines: the class with the longest tests, the rest of its package and all the other classes; build.gradle shares them out.
+        part: [1, 2, 3]
     steps:
       - name: Check out the code
         uses: actions/checkout@v6
@@ -231,15 +237,50 @@ jobs:
           # A cache of its own for every job: each job needs a different set of libraries.
           key: gradle-${{ github.job }}-${{ hashFiles('build.gradle', 'settings.gradle', 'gradle/wrapper/gradle-wrapper.properties') }}
           restore-keys: gradle-${{ github.job }}-
-      - name: Run the mutation tests
+      - name: Run the mutation tests of this part
+        # Four threads: as many as the machine has processors.
+        run: ./gradlew pitest -PmutationPart=${{ matrix.part }}/${{ strategy.job-total }} -PmutationThreads=4
+      - name: Save the report of this part
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: mutation-part-${{ matrix.part }}
+          path: build/reports/pitest
+          # A part that runs again replaces its first report.
+          overwrite: true
+
+  mutation:
+    name: Mutation tests
+    needs: mutation-parts
+    # It runs also when a part has failed, and then names the part that has no report.
+    if: ${{ !cancelled() && needs.mutation-parts.result != 'skipped' }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out the code
+        uses: actions/checkout@v6
+      - name: Set up Java 25
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '25'
+      - name: Take the reports of the parts
+        uses: actions/download-artifact@v8
+        with:
+          pattern: mutation-part-*
+          path: build/reports/pitest
+      - name: Join the reports and check the threshold
         id: mutation
-        run: ./gradlew pitest
+        env:
+          # As many as there are machines in the matrix above; workflow.bats compares the two.
+          PARTS: 3
+        run: bash .github/scripts/join-mutation.sh
       - name: Save the mutation report
         if: always()
         uses: actions/upload-artifact@v7
         with:
           name: mutation-report
           path: build/reports/pitest
+          overwrite: true
       - name: Write the results to the summary of the run and to the log
         if: always()
         # bash with pipefail: tee must not hide a failure of the script
@@ -480,13 +521,13 @@ jobs:
         run: |
           mkdir -p build/pipeline-tests/fake-commands
           bats --print-output-on-failure --report-formatter junit --output build/pipeline-tests/fake-commands .github/tests/registry.bats .github/tests/find-image.bats .github/tests/publish-image.bats .github/tests/choose-image.bats .github/tests/deploy.bats .github/tests/move-develop-tag.bats .github/tests/new-issues.bats .github/tests/pull-images.bats .github/tests/local-environment.bats .github/tests/pipeline-logs.bats .github/tests/teams-message.bats .github/tests/workflow.bats
-      - name: Test the choice of the jobs with real git, the rule of All checks, the names of vulnerabilities, the summary, the parts of the broken copies and the Compose file
+      - name: Test the choice of the jobs with real git, the rule of All checks, the names of vulnerabilities, the joined mutation report, the summary, the parts of the broken copies and the Compose file
         id: run-rules
         # These tests start no container and need no WireMock; they run also when the tests before them have failed.
         if: ${{ !cancelled() }}
         run: |
           mkdir -p build/pipeline-tests/run-rules
-          bats --print-output-on-failure --report-formatter junit --output build/pipeline-tests/run-rules .github/tests/changed-files.bats .github/tests/earlier-image.bats .github/tests/all-checks.bats .github/tests/critical-libraries.bats .github/tests/run-summary.bats .github/tests/broken-copies.bats .github/tests/compose-file.bats
+          bats --print-output-on-failure --report-formatter junit --output build/pipeline-tests/run-rules .github/tests/changed-files.bats .github/tests/earlier-image.bats .github/tests/all-checks.bats .github/tests/critical-libraries.bats .github/tests/join-mutation.bats .github/tests/run-summary.bats .github/tests/broken-copies.bats .github/tests/compose-file.bats
       - name: Download WireMock
         id: wiremock
         if: ${{ !cancelled() && env.WIREMOCK_VERSION != '' }}
@@ -539,7 +580,7 @@ jobs:
     name: All checks
     # The one job a branch rule looks at: it runs also when another job has failed or was skipped.
     if: always()
-    needs: [changes, style, build, tests, mutation, libraries, image, local-environment, pipeline-steps]
+    needs: [changes, style, build, tests, mutation-parts, mutation, libraries, image, local-environment, pipeline-steps]
     runs-on: ubuntu-latest
     steps:
       - name: Check out the code

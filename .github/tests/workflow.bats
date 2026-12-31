@@ -434,6 +434,34 @@ TEXT
   assert_equal "$(job_head pipeline-steps | sed -n '/^    strategy:$/,/^        part: /p')" "$(printf '    strategy:\n      fail-fast: false\n      matrix:\n        part: [%s]' "$(seq -s ', ' "$parts")")"
 }
 
+@test "the machines of the mutation tests take every part once, and each report reaches the step that joins them" {
+  local parts
+  parts=$(job_text mutation | sed -n 's/^          PARTS: \([1-9][0-9]*\)$/\1/p')
+  assert_regex "$parts" '^[0-9]+$'
+  assert_equal "$(job_head mutation-parts | sed -n '/^    strategy:$/,/^        part: /p')" "$(printf '    strategy:\n      fail-fast: false\n      matrix:\n        part: [%s]' "$(seq -s ', ' "$parts")")"
+  # build.gradle has a list of classes for each part; the last one takes every class that the others have left.
+  assert_equal "$(sed -n "/^		def shares = \[\$/,/^		\]\$/p" "$BUILD_FILE" | grep -c "^			'")" "$parts"
+  assert_equal "$(sed -n "/^		def shares = \[\$/,/^		\]\$/p" "$BUILD_FILE" | tail -n 2 | head -n 1)" "			'io.github.samitovaekaterina.ilp.*'"
+  assert_equal "$(step_text mutation-parts 'Save the report of this part')" "$(cat << 'TEXT'
+      - name: Save the report of this part
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: mutation-part-${{ matrix.part }}
+          path: build/reports/pitest
+          overwrite: true
+TEXT
+  )"
+  assert_equal "$(step_text mutation 'Take the reports of the parts')" "$(cat << 'TEXT'
+      - name: Take the reports of the parts
+        uses: actions/download-artifact@v8
+        with:
+          pattern: mutation-part-*
+          path: build/reports/pitest
+TEXT
+  )"
+}
+
 @test "the broken copies are not tried when a file of tests has not passed on the real scripts" {
   local file name reports="$BATS_TEST_TMPDIR/reports" left
   assert_equal "$(step_text pipeline-steps 'Check that the tests fail on broken copies of the steps')" "$(cat << 'TEXT'

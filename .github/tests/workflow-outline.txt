@@ -132,10 +132,14 @@ jobs:
           ISSUES: ${{ steps.new-issues.outputs.issues }}
           FROM_FORK: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository }}
         run: java .github/scripts/RunSummary.java tests | tee -a "$GITHUB_STEP_SUMMARY"
-  mutation:
-    name: Mutation tests
+  mutation-parts:
+    name: Mutation tests, part ${{ matrix.part }}
     needs: build
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3]
     steps:
       - name: Check out the code
         uses: actions/checkout
@@ -143,9 +147,28 @@ jobs:
         uses: actions/setup-java
       - name: Restore the libraries downloaded by earlier runs
         uses: actions/cache
-      - name: Run the mutation tests
+      - name: Run the mutation tests of this part
+        run: ./gradlew pitest -PmutationPart=${{ matrix.part }}/${{ strategy.job-total }} -PmutationThreads=4
+      - name: Save the report of this part
+        if: always()
+        uses: actions/upload-artifact
+  mutation:
+    name: Mutation tests
+    needs: mutation-parts
+    if: ${{ !cancelled() && needs.mutation-parts.result != 'skipped' }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out the code
+        uses: actions/checkout
+      - name: Set up Java 25
+        uses: actions/setup-java
+      - name: Take the reports of the parts
+        uses: actions/download-artifact
+      - name: Join the reports and check the threshold
         id: mutation
-        run: ./gradlew pitest
+        env:
+          PARTS: 3
+        run: bash .github/scripts/join-mutation.sh
       - name: Save the mutation report
         if: always()
         uses: actions/upload-artifact
@@ -328,12 +351,12 @@ jobs:
         run: |
           mkdir -p build/pipeline-tests/fake-commands
           bats --print-output-on-failure --report-formatter junit --output build/pipeline-tests/fake-commands .github/tests/registry.bats .github/tests/find-image.bats .github/tests/publish-image.bats .github/tests/choose-image.bats .github/tests/deploy.bats .github/tests/move-develop-tag.bats .github/tests/new-issues.bats .github/tests/pull-images.bats .github/tests/local-environment.bats .github/tests/pipeline-logs.bats .github/tests/teams-message.bats .github/tests/workflow.bats
-      - name: Test the choice of the jobs with real git, the rule of All checks, the names of vulnerabilities, the summary, the parts of the broken copies and the Compose file
+      - name: Test the choice of the jobs with real git, the rule of All checks, the names of vulnerabilities, the joined mutation report, the summary, the parts of the broken copies and the Compose file
         id: run-rules
         if: ${{ !cancelled() }}
         run: |
           mkdir -p build/pipeline-tests/run-rules
-          bats --print-output-on-failure --report-formatter junit --output build/pipeline-tests/run-rules .github/tests/changed-files.bats .github/tests/earlier-image.bats .github/tests/all-checks.bats .github/tests/critical-libraries.bats .github/tests/run-summary.bats .github/tests/broken-copies.bats .github/tests/compose-file.bats
+          bats --print-output-on-failure --report-formatter junit --output build/pipeline-tests/run-rules .github/tests/changed-files.bats .github/tests/earlier-image.bats .github/tests/all-checks.bats .github/tests/critical-libraries.bats .github/tests/join-mutation.bats .github/tests/run-summary.bats .github/tests/broken-copies.bats .github/tests/compose-file.bats
       - name: Download WireMock
         id: wiremock
         if: ${{ !cancelled() && env.WIREMOCK_VERSION != '' }}
@@ -379,7 +402,7 @@ jobs:
   all-checks:
     name: All checks
     if: always()
-    needs: [changes, style, build, tests, mutation, libraries, image, local-environment, pipeline-steps]
+    needs: [changes, style, build, tests, mutation-parts, mutation, libraries, image, local-environment, pipeline-steps]
     runs-on: ubuntu-latest
     steps:
       - name: Check out the code

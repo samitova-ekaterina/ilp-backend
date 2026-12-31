@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Breaks copies of the scripts, of RunSummary.java, of the workflows and of the Compose file on purpose, one mistake per copy, and checks that the tests fail on every broken copy.
+# Breaks copies of the scripts, of RunSummary.java, of the workflows, of build.gradle and of the Compose file on purpose, one mistake per copy, and checks that the tests fail on every broken copy.
 # The job Pipeline steps runs it after the tests have passed on the real scripts; a copy that the tests miss fails the job.
 # REPORTS: the folder of the reports of those tests; the job writes them to build/pipeline-tests, one report.xml for each of the three groups.
 # AT_ONCE: how many copies are tried at the same time; the machine of the job has four processors.
@@ -64,10 +64,11 @@ try_copy() {
   local number="$1" name="$2" script="$3" files="$4" old="$5" new="$6" copy content without out failed planned ran original run_files no_test
   # Each copy has a folder of its own with the other scripts next to it: the scripts source the shared rules and the lookup.
   mkdir "$work/$number"
-  cp "$scripts"/*.sh "$scripts/RunSummary.java" "$workflow" "$logs_workflow" "$return_workflow" "$compose" "$work/$number/"
+  cp "$scripts"/*.sh "$scripts/RunSummary.java" "$workflow" "$logs_workflow" "$return_workflow" "$compose" "$tests/../../build.gradle" "$work/$number/"
   original="$scripts/$script"
   if [[ "$script" = *.yml ]]; then original="$tests/../workflows/$script"; fi
   if [[ "$script" = docker-compose.yml ]]; then original="$compose"; fi
+  if [[ "$script" = build.gradle ]]; then original="$tests/../../build.gradle"; fi
   copy="$work/$number/$script"
   content=$(cat "$original")
   # The text must stand in the script exactly once, also within one line, otherwise the copy would not be the broken one that is meant.
@@ -86,7 +87,7 @@ try_copy() {
     CHANGED_FILES="$work/$number/changed-files.sh" ALL_CHECKS="$work/$number/all-checks.sh" \
     CHECK_README="$work/$number/check-readme.sh" \
     NEW_ISSUES="$work/$number/new-issues.sh" PULL_IMAGES="$work/$number/pull-images.sh" \
-    CRITICAL_LIBRARIES="$work/$number/critical-libraries.sh" RUN_SUMMARY="$work/$number/RunSummary.java" \
+    CRITICAL_LIBRARIES="$work/$number/critical-libraries.sh" BUILD_FILE="$work/$number/build.gradle" JOIN_MUTATION="$work/$number/join-mutation.sh" RUN_SUMMARY="$work/$number/RunSummary.java" \
     LOCAL_ENVIRONMENT="$work/$number/local-environment.sh" COMPOSE="$work/$number/docker-compose.yml" \
     TAKE_LOGS="$work/$number/take-logs.sh" SEND_LOGS="$work/$number/send-logs.sh" WRITE_TO_TEAMS="$work/$number/write-to-teams.sh" \
     WORKFLOW="$work/$number/checks.yml" LOGS_WORKFLOW="$work/$number/send-logs.yml" RETURN_WORKFLOW="$work/$number/return.yml" \
@@ -319,6 +320,49 @@ breaks "a part of the broken copies is given to no machine" checks.yml "$tests/w
   'PARTS: 8' 'PARTS: 9'
 breaks "two machines take the same part of the broken copies" checks.yml "$tests/workflow.bats" \
   'part: [1, 2, 3, 4, 5, 6, 7, 8]' 'part: [1, 2, 3, 4, 5, 6, 7, 7]'
+# The parts of the mutation tests.
+breaks "a part of the mutation tests is given to no machine" checks.yml "$tests/workflow.bats" \
+  'part: [1, 2, 3]' 'part: [1, 2]'
+breaks "the classes that no part of the mutation tests names are not checked" build.gradle "$tests/workflow.bats" \
+  "			'io.github.samitovaekaterina.ilp.*'
+" "			'io.github.samitovaekaterina.ilp.common.*'
+"
+breaks "build.gradle has more parts of the mutation tests than there are machines" build.gradle "$tests/workflow.bats" \
+  "			'io.github.samitovaekaterina.ilp.materials.pdf.*'," "			'io.github.samitovaekaterina.ilp.materials.pdf.*',
+			'io.github.samitovaekaterina.ilp.users.*',"
+breaks "the joined report waits for fewer parts of the mutation tests than there are" checks.yml "$tests/workflow.bats" \
+  'PARTS: 3' 'PARTS: 2'
+breaks "All checks does not wait for the parts of the mutation tests" checks.yml "$tests/workflow.bats" \
+  'tests, mutation-parts, mutation, libraries' 'tests, mutation, libraries'
+breaks "the reports of the parts are not joined when one of them has failed" checks.yml "$tests/workflow.bats" \
+  "if: \${{ !cancelled() && needs.mutation-parts.result != 'skipped' }}" "if: \${{ needs.mutation-parts.result == 'success' }}"
+breaks "the reports of the parts are saved where the joined report does not look for them" checks.yml "$tests/workflow.bats" \
+  'pattern: mutation-part-*' 'pattern: mutation-report-*'
+breaks "a report that lies in the folder already is taken for the joined one" join-mutation.sh "$tests/join-mutation.bats" \
+  'rm -f "$folder/mutations.xml"' ':'
+breaks "a part of the mutation tests without a report is passed over" join-mutation.sh "$tests/join-mutation.bats" \
+  '    echo "The part $part of $PARTS has left no report, so the classes of this part are not checked."
+    exit 1' '    continue'
+breaks "a report of the mutation tests that was cut is joined" join-mutation.sh "$tests/join-mutation.bats" \
+  'exit !(good && ended && mutants)' 'exit !(good && mutants)'
+breaks "a report of the mutation tests without mutants is joined" join-mutation.sh "$tests/join-mutation.bats" \
+  'exit !(good && ended && mutants)' 'exit !(good && ended)'
+breaks "a line that is not one of a mutant is counted as one" join-mutation.sh "$tests/join-mutation.bats" \
+  '!/^<mutation .*<\/mutation>$/ { good = 0 }' ''
+breaks "a report of the mutation tests that goes on after its end is joined" join-mutation.sh "$tests/join-mutation.bats" \
+  'ended { good = 0 }' ''
+breaks "a class in two parts of the mutation tests is counted twice" join-mutation.sh "$tests/join-mutation.bats" \
+  'uniq -d' 'uniq -u -d'
+breaks "a part of the mutation tests that is not joined is left out without a word" join-mutation.sh "$tests/join-mutation.bats" \
+  'mutation-part-$((PARTS + 1))' 'mutation-part-0'
+breaks "the threshold of the mutation tests is rounded" join-mutation.sh "$tests/join-mutation.bats" \
+  'detected * 100 < all * threshold' '(detected * 100 + all / 2) / all < threshold'
+breaks "the threshold of the mutation tests is not passed at 80 %" join-mutation.sh "$tests/join-mutation.bats" \
+  'detected * 100 < all * threshold' 'detected * 100 <= all * threshold'
+breaks "a mutant that no test has detected counts as detected" join-mutation.sh "$tests/join-mutation.bats" \
+  "/^<mutation detected='true' /" "/^<mutation detected=/"
+breaks "the number of the parts of the mutation tests may be missing" join-mutation.sh "$tests/join-mutation.bats" \
+  '^[1-9][0-9]?$' '^.*$'
 # The images from the second registry.
 breaks "the second registry is not asked" pull-images.sh "$tests/pull-images.bats" \
   'if ! docker pull --quiet "$second/$image"; then' 'if true; then'
