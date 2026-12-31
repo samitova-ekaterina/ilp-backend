@@ -97,6 +97,7 @@ class FlaggedPlacesTest {
                         null,
                         new ExerciseContent(null, List.of()));
         assertThat(places).allSatisfy(place -> assertThat(place.actions()).containsExactly(PlaceAction.EXCLUDE));
+        assertThat(places.getFirst().content().tasks()).isUnmodifiable();
     }
 
     @Test
