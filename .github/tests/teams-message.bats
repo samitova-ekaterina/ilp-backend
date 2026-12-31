@@ -31,7 +31,7 @@ write_to_teams() {
   : > "$FAKE_DOCKER/curl-calls"
   run env "$@" bash "$WRITE_TO_TEAMS"
   assert_success
-  assert_equal "${lines[-1]}" "Teams took the message about the run 77."
+  assert_equal "${output##*$'\n'}" "Teams took the message about the run 77."
   assert_equal "$(curl_calls 'POST https://teams.example.test/')" 1
 }
 

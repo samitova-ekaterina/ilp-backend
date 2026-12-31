@@ -62,14 +62,17 @@ toy_list() {
 #!/usr/bin/env bash
 printf '%s\n' "$@" >> "$(dirname "$0")/arguments"
 cd "$(dirname "$FIND_IMAGE")" || exit 1
-case "$(grep -h -o -x -e caught -e missed -e closed -e stopped -e unread -e unprepared -e unanswered toy.sh docker-compose.yml)" in
-  caught) printf '1..3\nok 1 one\nnot ok 2 two\n# (in test file toy.bats, line 7)\n' ;;
+case "$(grep -h -o -x -e caught -e asked -e missed -e closed -e stopped -e unread -e unprepared -e broken -e bare -e unanswered toy.sh docker-compose.yml)" in
+  caught) printf "1..3\nok 1 one\nnot ok 2 two\n# (from function \`assert_equal' in file assert_equal.bash, line 40,\n#  in test file toy.bats, line 7)\n" ;;
+  asked) printf "1..3\nok 1 one\nnot ok 2 two\n# (from function \`check_fake_commands' in file helpers.bash, line 209,\n#  from function \`teardown' in test file toy.bats, line 5)\n" ;;
   missed) printf '1..2\nok 1 one\nok 2 two\n' && exit 0 ;;
   closed) printf '1..1\nok 1 one\nnot ok 2 teardown_file failed\n' ;;
   stopped) printf '1..2\nok 1 one\n' ;;
   unread) printf '1..1\nnot ok 1 bats-gather-tests\n' ;;
-  unprepared) printf "1..3\nok 1 one\nnot ok 2 two\n# (from function \`setup' in test file toy.bats, line 3)\n" ;;
-  unanswered) printf '1..3\nok 1 one\nnot ok 2 two\n# (in test file toy.bats, line 7)\n# %s\n' "$NOT_PREPARED" ;;
+  unprepared) printf "1..3\nok 1 one\nnot ok 2 two\n# (from function \`assert_success' in file assert_success.bash, line 42,\n#  from function \`setup' in test file toy.bats, line 3)\n" ;;
+  broken) printf "1..3\nok 1 one\nnot ok 2 two\n# (from function \`fail_later' in test file toy.bats, line 3,\n#  in test file toy.bats, line 7)\n#   \`fail_later one' failed\n" ;;
+  bare) printf "1..3\nok 1 one\nnot ok 2 two\n# (in test file toy.bats, line 7)\n#   \`git commit' failed\n" ;;
+  unanswered) printf "1..3\nok 1 one\nnot ok 2 two\n# (from function \`assert_equal' in file assert_equal.bash, line 40,\n#  in test file toy.bats, line 7)\n# %s\n" "$NOT_PREPARED" ;;
 esac
 # The real bats ends so too when a test has failed or has not run.
 exit 1
@@ -156,11 +159,37 @@ names() { sed -n "s/^Broken copy '\(.*\)': caught\. .*/\1/p" <<< "$output"; }
   assert_line 'Broken copies caught by the tests: 1 of 2; not checked: 1.'
 }
 
-@test "a test that could not be prepared has not looked at the copy: the copy is not checked" {
-  toy_list caught unprepared unanswered
+@test "only a failed comparison is a catch: a test that has failed while it prepared its data leaves the copy not checked" {
+  local number
+  toy_list caught asked unprepared broken bare unanswered
   try
   assert_failure 1
-  assert_line --partial "Broken copy 'copy 2': NOT CHECKED, its tests broke off: 1 of 3 passed, and none failed on the copy."
+  for number in 3 4 5 6; do
+    assert_line --partial "Broken copy 'copy $number': NOT CHECKED, its tests broke off: 1 of 3 passed, and none failed on the copy."
+  done
+  assert_line 'Broken copies caught by the tests: 2 of 6; not checked: 4.'
+}
+
+@test "the real bats says of a failed comparison and of a failed command what the script looks for" {
+  toy_list compared first later
+  rm "$BATS_TEST_TMPDIR/bin/bats"
+  cp "$BATS_TEST_DIRNAME/helpers.bash" "$stage/tests/helpers.bash"
+  # What stands in the broken script decides where the test breaks off: at once, after a test that has passed on it, or not at all.
+  cat > "$stage/tests/toy.bats" << 'TOY'
+setup() {
+  load helpers
+  script="$(dirname "$FIND_IMAGE")/toy.sh"
+}
+prepare() { if grep -q "^$1\$" "$script"; then mkdir "$script/folder"; fi; }
+@test "one" { prepare first; run cat "$script"; assert_output --partial line-; }
+@test "two" { prepare later; run cat "$script"; refute_output --partial compared; }
+TOY
+  echo '@test "three" { true; }' > "$stage/tests/other.bats"
+  echo '<testsuite name="other.bats" tests="1" failures="0" errors="0" skipped="0" time="1">' >> "$REPORTS/run-rules/report.xml"
+  try
+  assert_failure 1
+  assert_output --partial $'Broken copy \'copy 1\': caught. The first test that failed on it:\n  - two\n'
+  assert_line --partial "Broken copy 'copy 2': NOT CHECKED, its tests broke off: 0 of 3 passed, and none failed on the copy."
   assert_line --partial "Broken copy 'copy 3': NOT CHECKED, its tests broke off: 1 of 3 passed, and none failed on the copy."
   assert_line 'Broken copies caught by the tests: 1 of 3; not checked: 2.'
 }

@@ -551,7 +551,7 @@ EOT
   # The first call gives the end of the time, the second one stands in the first question, the third one before the pause.
   run_failing date 3 '*' "$TAKE_LOGS"
   assert_success
-  assert_equal "${lines[-1]}" "Logs taken: 1; not given by GitHub: 0."
+  assert_equal "${output##*$'\n'}" "Logs taken: 1; not given by GitHub: 0."
   assert_equal "$(cat "$FAKE_DOCKER/sleeps")" 10
 }
 
