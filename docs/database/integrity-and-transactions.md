@@ -6,12 +6,13 @@ The rule behind this database is that a wrong row should be impossible to store,
 
 | Kind of rule | How many | What it protects | Example |
 |---|---|---|---|
-| Primary key | 65, one per table | Every row can be addressed | `pk_answer` |
-| Foreign key | 127 | A row cannot point to something that does not exist | `fk_answer__task`: an answer always belongs to an existing task |
-| `NOT NULL` | 305 of 434 columns | A value that must be known is known | `answer.answered_at` |
+| Primary key | 67, one per table | Every row can be addressed | `pk_answer` |
+| Foreign key | 130 | A row cannot point to something that does not exist | `fk_answer__task`: an answer always belongs to an existing task |
+| `NOT NULL` | 309 of 437 columns | A value that must be known is known | `answer.answered_at` |
 | Unique constraint | 55 | What is unique by meaning stays unique | `uq_app_user__email` |
 | Partial unique index | 8 | Uniqueness that holds only for some rows | `uq_group_membership__active`: one open membership per learner and group |
-| Check constraint | 125 | Values and combinations of values make sense | `ck_homework__due_after_assigned` |
+| Check constraint | 124 | Values and combinations of values make sense | `ck_homework__due_after_assigned` |
+| Constraint trigger | 2 | A rule that reads another table | `trg_exercise__approved_has_scale`: an approved exercise has a scale |
 
 ### Empty values have a meaning
 
@@ -42,6 +43,10 @@ Many rules concern a combination of columns, and these are the ones an applicati
 | A supporting material holds what its kind and origin need: a text has its text, a video or an audio its address, one that was not found only its name; only one found in the document has a page; the author adds only a link to a video or an audio | `ck_support_material__text_or_address`, `ck_support_material__missing_has_only_a_title`, `ck_support_material__page_from_the_document`, `ck_support_material__author_gives_a_link` | A video without an address shown to a learner, a missing material that pretends to have content, or a text in the place of the link the author was to add |
 | Only a word that names a scale has a scale | `ck_recognition_word__scale_when_named` | A word of parsing that would also change the scales of an exercise |
 
+### A rule about two tables
+
+An approved exercise must have at least one scale, and its scales are rows of another table, `core.exercise_scale`. A check constraint sees only its own row, so this rule is kept by two constraint triggers that call one function. They judge at the end of the transaction: the status and the scales may be written in any order, and the refusal has the SQLSTATE of a check constraint, 23514. How the rule holds when two transactions change one exercise at once is described in [database-objects.md](database-objects.md#the-rule-that-an-approved-exercise-has-a-scale).
+
 ### Uniqueness that depends on a condition
 
 Some rules cannot be written as an ordinary unique constraint, because they hold only for rows in a certain state.
@@ -67,8 +72,8 @@ Every foreign key states what happens when the row it points to is deleted. Ther
 
 | Action | How many | When it is used | Example |
 |---|---|---|---|
-| `CASCADE` | 72 | The child has no meaning without the parent | Tasks go with their exercise, answers with their learning link |
-| `RESTRICT` | 39 | The parent must not disappear while it is in use | A reference value, a word used by a task, a folder with subfolders |
+| `CASCADE` | 73 | The child has no meaning without the parent | Tasks go with their exercise, answers with their learning link |
+| `RESTRICT` | 41 | The parent must not disappear while it is in use | A reference value, a word used by a task, a folder with subfolders |
 | `SET NULL` | 16 | The child keeps its meaning without the parent | An answer stays when its homework assignment is removed; a closed link stays when the teacher erases the account |
 
 In everyday work nothing is deleted at all: an exercise is archived or excluded, an invitation is revoked, a link is closed. Real deletion is performed only by the procedure that erases personal data and by the clean-up of retained materials, both described in [personal-data.md](personal-data.md).
@@ -92,6 +97,7 @@ A constraint protects one row or one relationship. A transaction protects a chan
 |---|---|---|
 | An answer, the update of its revision record and its statistics event | Otherwise the schedule of repetition and the statistics would disagree with the answers | The application writes the three in one transaction; one database makes this possible |
 | A change of the current level and its record in the history | A level must never change without a trace | The trigger `trg_scale_level__log_level_change` writes the record inside the same statement, so no code path can skip it |
+| The approval of an exercise and the rows of its scales | An approved exercise without a scale would count for no scale of the learner | The constraint triggers `trg_exercise__approved_has_scale` and `trg_exercise_scale__approved_has_scale` judge at the end of the transaction, after the function has locked the row of the exercise: of two transactions that would break the rule only together, the second waits for the first and is refused |
 | Erasure of personal data | A half-erased account is worse than an untouched one | The procedure `core.erase_personal_data` runs in the transaction of the caller and contains no commit. A test with a failure injected at the last step left every row in place and the request still marked as confirmed |
 | A migration | A structure changed halfway cannot be repaired by hand reliably | PostgreSQL runs data definition statements inside transactions, and Liquibase applies each changeset in its own transaction. A failed changeset leaves nothing behind |
 | A change of an account: the password, the address, the profile, the mark of a teacher, the answer about statistics | Two requests at once must not write over each other: a copy of the row read before a new password was saved would bring the earlier password back | The application locks the row of the user (`SELECT ... FOR UPDATE`) at the start of every such operation and reads the row under the lock. The operations with one-time links lock the user first and the link after it, always in this order, so two of them never wait for each other. A change asked for in a session is written only when the row under the lock still holds the password and the address the session was let in by: a password set in the meantime by a letter, or an address corrected on another device, is not written over, and the request is refused. A link to confirm an address is given only when the row under the lock holds no confirmation yet. The moment of a change of an account, of a link and of a counted attempt is read after the locks the operation waits for, so the stored history keeps the order the changes were saved in: a consent is never withdrawn before it was given, a link is never closed at a moment before it was made |
@@ -100,7 +106,7 @@ A constraint protects one row or one relationship. A transaction protects a chan
 | A material for the user alone: its row, and with the first one in a language the own course and its learning link | A course without its link would be found by nobody, and a link without a material would show an empty course. Two first uploads at once must not open two courses | The application writes them in one transaction, after the file is saved in the storage. The unique index `uq_learning_link__open_self_directed` refuses the second course; the application then repeats the operation once, finds the course of the other request and puts the material into it. When the database refuses the row or the operation fails before its end, the file is deleted; a file that could not be deleted is written to the log as `orphan-file`. When only the answer to the end of the operation is lost, the row may be there, so the file stays and is written to the log as `possible-orphan-file` |
 | Refreshing the statistics summary | Readers must not see an empty or half-built summary | `REFRESH MATERIALIZED VIEW CONCURRENTLY` replaces the content in one step without blocking readers |
 
-The default isolation level of PostgreSQL, read committed, is sufficient for these cases. Four rules that could be broken by simultaneous sessions, one open link, one open membership, one invitation of a group that is not revoked and one run of parsing without an outcome per material, are also enforced by unique indexes, which hold under any isolation level: if the application ever failed to take its locks, the second session would receive an error instead of creating a duplicate.
+The default isolation level of PostgreSQL, read committed, is sufficient for these cases. The rule of the scales needs exactly this level: in a `REPEATABLE READ` or `SERIALIZABLE` transaction its function refuses to judge, see [database-objects.md](database-objects.md#the-rule-that-an-approved-exercise-has-a-scale). Four rules that could be broken by simultaneous sessions, one open link, one open membership, one invitation of a group that is not revoked and one run of parsing without an outcome per material, are also enforced by unique indexes, which hold under any isolation level: if the application ever failed to take its locks, the second session would receive an error instead of creating a duplicate.
 
 An answer built from several reads is read in one read-only transaction at repeatable read. Such answers are the account of the signed-in user ("who am I", its roles included), the learning links of a learner, a group of a teacher with its members and the list of the groups. All its reads see one snapshot, and the answer never mixes states before and after a change.
 

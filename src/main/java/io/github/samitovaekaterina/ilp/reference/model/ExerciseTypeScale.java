@@ -12,7 +12,7 @@ import jakarta.persistence.Table;
 import java.io.Serializable;
 import org.hibernate.annotations.Immutable;
 
-/** A scale that an exercise of a type trains by the type alone, whatever its instruction says. */
+/** A scale that an exercise of a type trains by the type alone, before its instruction is read. */
 @Entity
 @Immutable
 @Table(schema = "core", name = "exercise_type_scale")

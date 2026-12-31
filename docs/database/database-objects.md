@@ -1,6 +1,6 @@
-# Database objects: views, functions, a trigger and procedures
+# Database objects: views, functions, triggers and procedures
 
-Most of the logic of ILP lives in the application. A small part was placed in the database on purpose, in the cases where the database is the only place that can guarantee the rule: where a change must leave a trace whatever code makes it, where several tables must change together, or where the same calculation would otherwise be repeated in every query. Each object is created by its own migration, which also grants the rights to it.
+Most of the logic of ILP lives in the application. A small part was placed in the database on purpose, in the cases where the database is the only place that can guarantee the rule: where a change must leave a trace whatever code makes it, where several tables must change together, or where the same calculation would otherwise be repeated in every query. Each object is created by a migration, which also grants the rights to it.
 
 | Object | Kind | Migration | In one sentence |
 |---|---|---|---|
@@ -12,6 +12,7 @@ Most of the logic of ILP lives in the application. A small part was placed in th
 | `stats.mv_statistics_summary` | Materialized view | `0046` | Anonymous statistics by month, exercise type, scale and level |
 | `core.next_revision` | Function | `0043` | The next interval and ease factor of spaced repetition |
 | `core.log_level_change` with `trg_scale_level__log_level_change` | Trigger function and trigger | `0044` | Records every change of a level |
+| `core.check_approved_exercise_has_scale` with `trg_exercise__approved_has_scale` and `trg_exercise_scale__approved_has_scale` | Trigger function and two constraint triggers | `0063` | Refuses a transaction that leaves an approved exercise without a scale |
 | `core.erase_personal_data` | Procedure | `0045`, `0048`, `0049`, `0054` | Executes a confirmed erasure request |
 | `core.purge_retained_materials` | Procedure | `0048` | Deletes retained materials whose period is over |
 | `stats.refresh_statistics_summary` | Procedure | `0046` | Refreshes the summary without blocking readers |
@@ -67,6 +68,16 @@ The trigger `trg_scale_level__log_level_change` fires after an update of the cur
 
 The history also says who made the change, the system or a user, and a trigger cannot see who pressed a button. The application therefore states it for the transaction with `SET LOCAL ilp.changed_by = 'user'`; without this setting the change is attributed to the system. A wrong value is rejected by the check constraint of the history table.
 
+## The rule that an approved exercise has a scale
+
+An exercise may train several scales, so its scales are rows of `core.exercise_scale`, and an approved exercise must have at least one. A check constraint sees only its own row and cannot look into another table. The rule is therefore kept by the function `core.check_approved_exercise_has_scale` and two constraint triggers that call it.
+
+`trg_exercise__approved_has_scale` judges an exercise that is added as approved or whose status is written as approved. `trg_exercise_scale__approved_has_scale` judges the exercise that lost a scale: its link was removed or moved to another exercise. Both are deferred to the end of the transaction, so the status and the scales may be written in any order, and the only scale of an exercise may be replaced by another in one transaction. The refusal has SQLSTATE 23514 (`check_violation`), the one a check constraint gives, and carries the name of the trigger and the number of the exercise.
+
+Two transactions can each keep the rule and break it together: each takes away one of the two scales of an approved exercise. The function therefore locks the row of the exercise before it judges it, so the second transaction waits for the first and sees what the first has left. This works in a `READ COMMITTED` transaction, the one the application writes in. A `REPEATABLE READ` or `SERIALIZABLE` transaction keeps the data as it was at its start and would not see what the first has left, so the function refuses to judge in it, with SQLSTATE 0A000. The application writes every column of a row it saves, the status too, so saving an approved exercise in such a transaction is refused as well, and so is taking a scale away from a draft. An exercise removed together with its scales is not judged in any transaction.
+
+Two things get past the rule: `TRUNCATE` on `core.exercise_scale` and switching the triggers off. `TRUNCATE` needs a right that only the administration role `ilp_admin` and the migration account `ilp_owner`, which owns the tables, have. A trigger can be switched off only by the owner of the table, `ilp_owner`, or by the administrator of the server. The roles of the application, `ilp_read` and `ilp_write`, can do neither.
+
 ## The procedure of erasure
 
 `core.erase_personal_data(request)` executes one confirmed request from `core.erasure_request`: a single learning link or the whole account. What it erases, what it retains and for how long is described in [personal-data.md](personal-data.md). Three properties matter here.
@@ -90,14 +101,15 @@ When a whole account is erased, the procedure also deletes the sessions of the u
 
 ## How the objects were checked
 
-Each object was tested on a database with test data, every test inside a transaction that was rolled back afterwards.
+Each object was tested on a database with test data, every test inside a transaction that was rolled back afterwards; the tests of the rule of the scales commit their transactions, because the rule judges at the end of a transaction, and remove what they added.
 
 | Object | What was checked |
 |---|---|
 | Revision queue | A deferred record, an archived exercise and a closed link are left out; a closed link with access stays until the last day and leaves the queue the day after |
 | Masked views | The reading role sees masked values and is refused when it reads the columns directly |
-| Function | The four ratings from the same input give 1, 12, 25 and 33 days; the ease stops at 1.30; an unknown rating is refused |
-| Trigger | A change by the system and a change by a user are recorded with the right author; the first level and an unchanged value add nothing |
+| Function of the next revision | The four ratings from the same input give 1, 12, 25 and 33 days; the ease stops at 1.30; an unknown rating is refused |
+| Trigger of the level | A change by the system and a change by a user are recorded with the right author; the first level and an unchanged value add nothing |
+| Rule of the scales | An approval with its scales in one transaction passes whatever is written first; an approval without a scale and the removal of the last scale are refused at the end of the transaction, and the only scale is replaced by another in one transaction; of two transactions at once that each take away one of two scales, the second waits and is refused; a `REPEATABLE READ` or `SERIALIZABLE` transaction that approves an exercise or takes a scale away is refused, and one that removes an exercise with its scales is not. Tests do this on every run of the checks: `ExerciseScaleTablesIT`, `ExerciseScaleIT` |
 | Erasure | An unconfirmed request is refused; one link is erased while the others stay; a learner with a private topic and a teacher with open links and nested folders are erased, although a plain `DELETE` fails for both; a failure injected at the last step leaves every row in place |
 | Retention | Without a choice the material is kept seven days; with 0 it is erased at once; with 90 and 365 it is kept that long; 366 is refused; after the period the clean-up removes the material and the answers, and the levels remain |
 | Summary | A new event appears after the refresh; the reading role may read and may not refresh |

@@ -12,7 +12,7 @@ ILP recognises 27 kinds of exercises in a PDF and shows them in 34 types, from c
 | A table per type | About a dozen tables for tasks and as many for answers | Every query for "the tasks of this homework" would join all of them, and a new type would need new tables and new code paths |
 | A fixed relational frame and one JSON column for the variable part | The task is a row with its exercise, number, text and page; only the type-dependent body is JSON | Chosen |
 
-So JSON holds only the part that genuinely varies. Everything that is searched, joined or counted stays in ordinary columns with ordinary constraints: which exercise a task belongs to, its type, its topic, its scale, who answered, when, whether the answer was correct.
+So JSON holds only the part that genuinely varies. Everything that is searched, joined or counted stays in ordinary columns and tables with ordinary constraints: which exercise a task belongs to, its type, its topic, its scales, who answered, when, whether the answer was correct.
 
 The design rests on one separation. The **body** describes the content taken from the document; the **type** describes how the learner answers. Because of this the same task can be shown in a harder type without rewriting its body: a gap that the learner first fills by choosing from a bank is later filled by typing, and the body stays as it was.
 

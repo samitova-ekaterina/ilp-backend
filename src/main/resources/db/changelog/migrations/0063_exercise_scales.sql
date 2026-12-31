@@ -27,7 +27,7 @@ CREATE TABLE core.exercise_type_scale (
     CONSTRAINT fk_exercise_type_scale__scale FOREIGN KEY (scale_id)
         REFERENCES core.scale (id) ON DELETE RESTRICT
 );
-COMMENT ON TABLE core.exercise_type_scale IS 'Scale an exercise of a type trains by the type alone, whatever its instruction says. Every type has at least one.';
+COMMENT ON TABLE core.exercise_type_scale IS 'Scale an exercise of a type trains by the type alone, before its instruction is read. Every type has at least one.';
 COMMENT ON COLUMN core.exercise_type_scale.exercise_type_id IS 'The type of exercises.';
 COMMENT ON COLUMN core.exercise_type_scale.scale_id IS 'A scale the type gives.';
 --rollback DROP TABLE core.exercise_type_scale;

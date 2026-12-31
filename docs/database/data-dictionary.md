@@ -2,7 +2,7 @@
 
 This file is generated from the database catalogue after all migrations (`0001`-`0064`) by the program in [`tools/database-docs`](../../tools/database-docs/README.md): it writes the sections of the tables, while the text above them and the introductions of the blocks are written by hand. Table and column descriptions are the comments stored in the database itself (`COMMENT ON`), so the dictionary and the database cannot drift apart: when a migration changes a comment, the dictionary is regenerated with `./gradlew databaseDocs`.
 
-The database has 67 tables in two schemas: `core` (66 tables: operational data and the two service tables of the session library) and `stats` (1 table, anonymous statistics). Views, functions and procedures are described in [database-objects.md](database-objects.md).
+The database has 67 tables in two schemas: `core` (66 tables: operational data and the two service tables of the session library) and `stats` (1 table, anonymous statistics). Views, functions, triggers and procedures are described in [database-objects.md](database-objects.md).
 
 ## How to read it
 
@@ -10,7 +10,7 @@ The database has 67 tables in two schemas: `core` (66 tables: operational data a
 - **Null** says whether the column may be empty. What an empty value means is written in the description.
 - **Key** marks: `PK` primary key, `FK` foreign key (the target and the action on delete are given), `UQ` the column alone is unique.
 - **Constraints** lists every named constraint of the table with its definition. Names follow the pattern `prefix_table__meaning`: `pk_`, `fk_`, `uq_`, `ck_`.
-- **Data quality expectations** are the `CHECK`, `UNIQUE` and `NOT NULL` rules: the database rejects a row that breaks them.
+- **Data quality expectations** are the `CHECK`, `UNIQUE` and `NOT NULL` rules: the database rejects a row that breaks them. One rule is kept by two constraint triggers and is not listed under a table: an approved exercise has at least one scale, see [database-objects.md](database-objects.md#the-rule-that-an-approved-exercise-has-a-scale).
 - Columns whose description starts with *Personal data* are covered in [personal-data.md](personal-data.md).
 
 ## Tables by block
@@ -146,7 +146,7 @@ Constraints:
 
 ### core.exercise_type_scale
 
-Scale an exercise of a type trains by the type alone, whatever its instruction says. Every type has at least one.
+Scale an exercise of a type trains by the type alone, before its instruction is read. Every type has at least one.
 
 | Column | Type | Null | Key | Description |
 |---|---|---|---|---|
@@ -724,7 +724,7 @@ Indexes besides those behind the constraints:
 
 ## Materials and parsing
 
-Uploaded PDF materials and what parsing produced from them: exercises, their tasks, flags on doubtful places, images and words.
+Uploaded PDF materials and what parsing produced from them: exercises, their tasks, the scales the exercises train, flags on doubtful places, supporting texts and recordings, images and words.
 
 ### core.folder
 

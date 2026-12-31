@@ -4,7 +4,7 @@ The database is delivered with two kinds of content, and the migrations keep the
 
 ## Reference data
 
-Reference tables are filled by migrations `0019`-`0024`, `0037`, `0059` and `0061`, never by hand and never by the application, which has no right to change them. A new value is a new migration, so the content of the reference tables has the same history and review as the structure.
+Reference tables are filled by migrations `0019`-`0024`, `0037`, `0059`, `0061` and `0064`, never by hand and never by the application, which has no right to change them. A new value is a new migration, so the content of the reference tables has the same history and review as the structure.
 
 | Table | Rows | Content |
 |---|---|---|
@@ -14,8 +14,9 @@ Reference tables are filled by migrations `0019`-`0024`, `0037`, `0059` and `006
 | `core.scale` | 4 | Vocabulary, Grammar, Writing, Speech: the four scales on which a level is kept |
 | `core.exercise_type` | 34 | The catalogue of exercise types. Each row carries the way the type is shown, whether it is checked automatically or by a reviewer, the features by which the parser recognises it and the JSON Schema of its body |
 | `core.exercise_type_compatibility` | 37 | Which type may be shown as which, and whether the target is harder. This is what lets the system raise the difficulty of an exercise without a new exercise |
+| `core.exercise_type_scale` | 51 | The scales a type of exercises trains by itself, before the instruction of an exercise is read: speech for an answer by voice, vocabulary where a word is chosen from what is given, vocabulary and writing where it is typed, writing for a free text, grammar and writing for a rewritten sentence and for a corrected mistake. 17 types have one scale and 17 have two; a new type gets its scales with new rows |
 | `core.flag_reason` | 11 | Why the parser or a user may flag a place in a material: an example instead of an answer, several acceptable answers, text inside an image, no text layer, dependence on a previous exercise, a key answer not matched, a type not recognised, manual entry needed, reported as wrong, a word of the bank used more than once, a supporting material not found |
-| `core.recognition_word` | 31 | English words and phrases by which parsing recognises places in a document: the start of an exercise, the answer key, a sample, "or" between answers, a word of the bank used more than once, a reference to another exercise, a picture, a supporting text, video or audio. Russian has no rows yet: a studied language opens only after its words and a measurement on a check file. The words of the scales are added with the next step, in the same table |
+| `core.recognition_word` | 92 | 31 English words and phrases by which parsing recognises places in a document: the start of an exercise, the answer key, a sample, "or" between answers, a word of the bank used more than once, a reference to another exercise, a picture, a supporting text, video or audio. The same table holds the 61 English words by which the scales of an exercise are recognised: 6 that name a scale, such as "vocabulary" or "spelling", each with its scale, and 55 that name a grammatical construction, such as "tense" or "in brackets", and add grammar. Russian has no rows yet: a studied language opens only after its words and a measurement on a check file |
 | `core.error_type` | 4 | Spelling, Form, Word choice, Comprehension |
 | `core.policy_version` | 2 | Version 1.0 of the data processing policy and version 1.1, the terms of use and data processing policy with the section about uploaded materials, each with its text. A consent refers to the version it was given to; a user who registered under 1.0 keeps that consent |
 | `core.visual_style` | 1 | The default style. Reward styles that open with progress are part of the product and will be added by a migration once they are named |
@@ -31,7 +32,7 @@ Test data are added by seven migrations, `0026`-`0029`, `0039`, `0040` and `0050
 
 Everything in the test data is invented. No sentence comes from a textbook, the users do not exist and their addresses are in the domain `example.com`, which is reserved for examples. All five users have the password `TestPassword1`, of which the database stores only the Argon2id hash.
 
-After all migrations 58 of the 65 tables contain rows: 136 rows in the reference tables and 176 in the others. The other 7 tables stay empty, because their rows appear only when the application is used: the two session tables, the one-time links, the count of failed attempts, the breaks of learning links, the supporting materials and their links to exercises.
+After all migrations 60 of the 67 tables contain rows: 248 rows in the reference tables and 185 in the others. The other 7 tables stay empty, because their rows appear only when the application is used: the two session tables, the one-time links, the count of failed attempts, the breaks of learning links, the supporting materials and their links to exercises.
 
 ### The users in the test data
 
@@ -94,6 +95,7 @@ Two cases are covered by tests and not by stored rows, because storing them woul
 | Materials and parsing | `task` | 17 |
 | Materials and parsing | `exercise_dependency` | 1 |
 | Materials and parsing | `flag` | 10 |
+| Materials and parsing | `exercise_scale` | 9 |
 | Materials and parsing | `image` | 3 |
 | Materials and parsing | `presentation_item` | 3 |
 | Materials and parsing | `word` | 4 |

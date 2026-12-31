@@ -1981,7 +1981,7 @@ CREATE TABLE core.exercise_type_scale (
 -- Name: TABLE exercise_type_scale; Type: COMMENT; Schema: core; Owner: -
 --
 
-COMMENT ON TABLE core.exercise_type_scale IS 'Scale an exercise of a type trains by the type alone, whatever its instruction says. Every type has at least one.';
+COMMENT ON TABLE core.exercise_type_scale IS 'Scale an exercise of a type trains by the type alone, before its instruction is read. Every type has at least one.';
 
 
 --
