@@ -111,6 +111,17 @@ refused() {
   assert_line "Mutants detected by the tests in the 3 parts together: 3 of 4."
 }
 
+@test "the summary of the run shows the numbers that are compared with the threshold" {
+  three_parts
+  JOINED="$BATS_TEST_TMPDIR/build/reports/pitest" run "${JOIN[@]}"
+  assert_success
+  assert_output "Mutants detected by the tests in the 3 parts together: 5 of 6."
+  cd "$BATS_TEST_TMPDIR"
+  MUTATION=success run java "$RUN_SUMMARY" mutation
+  assert_success
+  assert_line "| Mutants detected by the tests | 5 of 6 |"
+}
+
 @test "a part without a report is named, and nothing is joined" {
   three_parts
   rm "$REPORTS/mutation-part-3/mutations.xml"
@@ -150,9 +161,29 @@ refused() {
   done
 }
 
+@test "a report whose mutants could be counted in two ways is not counted" {
+  local report="$REPORTS/mutation-part-2/mutations.xml" class='<mutatedClass>ilp.Parser<\/mutatedClass>' mutant
+  # A mutant inside another one, also with a prefix; a result with a prefix; a class in another element, and one with an element in its name.
+  for mutant in "<mutation detected='true'><mutation detected='false'>$class<\/mutation><\/mutation>" \
+    "<mutation detected='true'>$class<note><mutation detected='false'\/><\/note><\/mutation>" \
+    "<mutation detected='true'>$class<m:mutation detected='false'\/><\/mutation>" \
+    "<mutation m:detected='false' detected='true'>$class<\/mutation>" \
+    "<mutation detected='true'><note>$class<\/note><\/mutation>" \
+    "<mutation detected='true'><mutatedClass>ilp.<b>Parser<\/b><\/mutatedClass><\/mutation>"; do
+    three_parts
+    sed -i "2s/ partial/ xmlns:m='urn:m' partial/; 3s/.*/$mutant/" "$report"
+    run "${JOIN[@]}"
+    refused "The report of mutation-part-2 has no mutants or something else than mutants with a result and a class."
+  done
+}
+
 @test "a class that is in two parts stops the job: its mutants would be counted twice" {
   three_parts
   part 3 KILLED Accounts KILLED "Reader\$Page" KILLED Groups
+  run "${JOIN[@]}"
+  refused "The mutants of ilp.Reader\$Page are in mutation-part-1 and in mutation-part-3 and would be counted twice."
+  # The spaces around a name do not make it another class.
+  sed -i 's/>ilp\.Reader\$Page</> ilp.Reader$Page </' "$REPORTS/mutation-part-3/mutations.xml"
   run "${JOIN[@]}"
   refused "The mutants of ilp.Reader\$Page are in mutation-part-1 and in mutation-part-3 and would be counted twice."
 }

@@ -12,6 +12,7 @@ import javax.xml.parsers.DocumentBuilderFactory;
 import javax.xml.parsers.ParserConfigurationException;
 import org.w3c.dom.Document;
 import org.w3c.dom.Element;
+import org.w3c.dom.NamedNodeMap;
 import org.w3c.dom.Node;
 import org.w3c.dom.NodeList;
 import org.w3c.dom.ls.DOMImplementationLS;
@@ -98,7 +99,7 @@ public class JoinMutation {
         return all;
     }
 
-    /** The mutants of one part. The whole report is read before anything is counted, and it holds nothing but mutants with a result and a class. */
+    /** The mutants of one part. The whole report is read before anything is counted, and it holds nothing but mutants as PIT writes them. */
     private static List<Element> mutants(String part, Path report) throws IOException, ParserConfigurationException {
         Element root;
         try {
@@ -110,9 +111,7 @@ public class JoinMutation {
         boolean known = root.getTagName().equals("mutations");
         for (Node node = root.getFirstChild(); node != null; node = node.getNextSibling()) {
             if (node instanceof Element element) {
-                known &= element.getTagName().equals("mutation")
-                        && element.getAttribute("detected").matches("true|false")
-                        && !mutatedClass(element).isBlank();
+                known &= isMutant(element);
                 mutants.add(element);
             } else {
                 known &= node.getTextContent().isBlank();
@@ -134,14 +133,40 @@ public class JoinMutation {
         return reader;
     }
 
+    /**
+     * As PIT writes it: with a result and a class, without another mutant inside and without a prefix before a name. The summary of the
+     * run looks for mutants at any depth and passes over the prefixes, so it would show other numbers than those compared here.
+     */
+    private static boolean isMutant(Element element) {
+        List<Element> inside = elements(element.getElementsByTagName("*"));
+        return element.getTagName().equals("mutation")
+                && element.getAttribute("detected").matches("true|false")
+                && !mutatedClass(element).isBlank()
+                && inside.stream().noneMatch(inner -> inner.getTagName().equals("mutation"))
+                && Stream.concat(Stream.of(element), inside.stream()).noneMatch(JoinMutation::hasPrefix);
+    }
+
+    private static List<Element> elements(NodeList nodes) {
+        return IntStream.range(0, nodes.getLength()).mapToObj(number -> (Element) nodes.item(number)).toList();
+    }
+
+    private static boolean hasPrefix(Element element) {
+        NamedNodeMap values = element.getAttributes();
+        return element.getTagName().contains(":")
+                || IntStream.range(0, values.getLength()).anyMatch(number -> values.item(number).getNodeName().contains(":"));
+    }
+
     private static boolean detected(Element mutant) {
         return mutant.getAttribute("detected").equals("true");
     }
 
-    /** Empty when the mutant names no class or more than one. */
+    /** Empty unless the mutant names one class, right inside it and with a text alone. */
     private static String mutatedClass(Element mutant) {
-        NodeList names = mutant.getElementsByTagName("mutatedClass");
-        return names.getLength() == 1 ? names.item(0).getTextContent().strip() : "";
+        List<Element> names = elements(mutant.getElementsByTagName("mutatedClass"));
+        boolean one = names.size() == 1
+                && names.getFirst().getParentNode() == mutant
+                && names.getFirst().getElementsByTagName("*").getLength() == 0;
+        return one ? names.getFirst().getTextContent().strip() : "";
     }
 
     /** One mutations.xml about all the classes, and next to it the pages of each part in a folder of its own. */

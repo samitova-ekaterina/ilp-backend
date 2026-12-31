@@ -384,13 +384,25 @@ breaks "a report of the mutation tests may name other files" JoinMutation.java "
 breaks "a report of another kind is joined with those of the mutation tests" JoinMutation.java "$tests/join-mutation.bats" \
   'boolean known = root.getTagName().equals("mutations");' 'boolean known = true;'
 breaks "an element that is not a mutant is counted as one" JoinMutation.java "$tests/join-mutation.bats" \
-  'known &= element.getTagName().equals("mutation")' 'known &= true'
+  'return element.getTagName().equals("mutation")' 'return true'
 breaks "a mutant without a result is counted" JoinMutation.java "$tests/join-mutation.bats" \
   'element.getAttribute("detected").matches("true|false")' 'true'
 breaks "a mutant without a class is counted" JoinMutation.java "$tests/join-mutation.bats" \
-  '&& !mutatedClass(element).isBlank();' ';'
+  '&& !mutatedClass(element).isBlank()' ''
 breaks "a mutant with two classes is counted for the first of them" JoinMutation.java "$tests/join-mutation.bats" \
-  'names.getLength() == 1 ?' 'names.getLength() > 0 ?'
+  'names.size() == 1' 'names.size() > 0'
+breaks "the class of a mutant is taken from another element" JoinMutation.java "$tests/join-mutation.bats" \
+  '&& names.getFirst().getParentNode() == mutant' ''
+breaks "the class of a mutant may have other elements in its name" JoinMutation.java "$tests/join-mutation.bats" \
+  '&& names.getFirst().getElementsByTagName("*").getLength() == 0' ''
+breaks "the spaces around the class of a mutant make it another class" JoinMutation.java "$tests/join-mutation.bats" \
+  '.getTextContent().strip()' '.getTextContent()'
+breaks "a mutant inside another one is not counted" JoinMutation.java "$tests/join-mutation.bats" \
+  '&& inside.stream().noneMatch(inner -> inner.getTagName().equals("mutation"))' ''
+breaks "a mutant with a prefix is not counted" JoinMutation.java "$tests/join-mutation.bats" \
+  'return element.getTagName().contains(":")' 'return false'
+breaks "a second result of a mutant, with a prefix, is not looked at" JoinMutation.java "$tests/join-mutation.bats" \
+  'values.item(number).getNodeName().contains(":")' 'false'
 breaks "a text between the mutants is passed over" JoinMutation.java "$tests/join-mutation.bats" \
   'known &= node.getTextContent().isBlank();' 'known &= true;'
 breaks "a report of the mutation tests without mutants is joined" JoinMutation.java "$tests/join-mutation.bats" \
