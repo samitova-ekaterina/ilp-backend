@@ -29,6 +29,10 @@ jobs:
       - name: Check out the scripts
         continue-on-error: ${{ github.repository != 'samitova-ekaterina/ilp-backend' }}
         uses: actions/checkout
+        with:
+          repository: samitova-ekaterina/ilp-backend
+          ref: ${{ job.workflow_sha }}
+          persist-credentials: false
       - name: Take the logs of the run from GitHub
         id: take
         continue-on-error: ${{ github.repository != 'samitova-ekaterina/ilp-backend' }}
@@ -63,6 +67,10 @@ jobs:
       - name: Check out the script
         continue-on-error: ${{ github.repository != 'samitova-ekaterina/ilp-backend' }}
         uses: actions/checkout
+        with:
+          repository: samitova-ekaterina/ilp-backend
+          ref: ${{ job.workflow_sha }}
+          persist-credentials: false
       - name: Write about the run to Teams
         continue-on-error: ${{ github.repository != 'samitova-ekaterina/ilp-backend' }}
         env:

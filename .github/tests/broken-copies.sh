@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Breaks copies of the scripts, of RunSummary.java, of the workflows and of the Compose file on purpose, one mistake per copy, and checks that the tests fail on every broken copy.
+# Breaks copies of the scripts, of the Java programs, of the workflows, of build.gradle and of the Compose file on purpose, one mistake per copy, and checks that the tests fail on every broken copy.
 # The job Pipeline steps runs it after the tests have passed on the real scripts; a copy that the tests miss fails the job.
 # REPORTS: the folder of the reports of those tests; the job writes them to build/pipeline-tests, one report.xml for each of the three groups.
 # AT_ONCE: how many copies are tried at the same time; the machine of the job has four processors.
@@ -61,13 +61,14 @@ ends() {
 
 # try_copy <number> <name> <script> <tests to run, one file on a line> <text in the script> <text of the broken copy>
 try_copy() {
-  local number="$1" name="$2" script="$3" files="$4" old="$5" new="$6" copy content without out failed planned ran original run_files
+  local number="$1" name="$2" script="$3" files="$4" old="$5" new="$6" copy content without out failed planned passed original run_files
   # Each copy has a folder of its own with the other scripts next to it: the scripts source the shared rules and the lookup.
   mkdir "$work/$number"
-  cp "$scripts"/*.sh "$scripts/RunSummary.java" "$workflow" "$logs_workflow" "$return_workflow" "$compose" "$work/$number/"
+  cp "$scripts"/*.sh "$scripts"/*.java "$workflow" "$logs_workflow" "$return_workflow" "$compose" "$tests/../../build.gradle" "$work/$number/"
   original="$scripts/$script"
   if [[ "$script" = *.yml ]]; then original="$tests/../workflows/$script"; fi
   if [[ "$script" = docker-compose.yml ]]; then original="$compose"; fi
+  if [[ "$script" = build.gradle ]]; then original="$tests/../../build.gradle"; fi
   copy="$work/$number/$script"
   content=$(cat "$original")
   # The text must stand in the script exactly once, also within one line, otherwise the copy would not be the broken one that is meant.
@@ -86,25 +87,27 @@ try_copy() {
     CHANGED_FILES="$work/$number/changed-files.sh" ALL_CHECKS="$work/$number/all-checks.sh" \
     CHECK_README="$work/$number/check-readme.sh" \
     NEW_ISSUES="$work/$number/new-issues.sh" PULL_IMAGES="$work/$number/pull-images.sh" \
-    CRITICAL_LIBRARIES="$work/$number/critical-libraries.sh" RUN_SUMMARY="$work/$number/RunSummary.java" \
+    CRITICAL_LIBRARIES="$work/$number/critical-libraries.sh" BUILD_FILE="$work/$number/build.gradle" JOIN_MUTATION="$work/$number/JoinMutation.java" RUN_SUMMARY="$work/$number/RunSummary.java" \
     LOCAL_ENVIRONMENT="$work/$number/local-environment.sh" COMPOSE="$work/$number/docker-compose.yml" \
     TAKE_LOGS="$work/$number/take-logs.sh" SEND_LOGS="$work/$number/send-logs.sh" WRITE_TO_TEAMS="$work/$number/write-to-teams.sh" \
     WORKFLOW="$work/$number/checks.yml" LOGS_WORKFLOW="$work/$number/send-logs.yml" RETURN_WORKFLOW="$work/$number/return.yml" \
     EARLIER_IMAGE="$work/$number/earlier-image.sh" \
-    bats --formatter tap "${run_files[@]}" 2>&1) || true
-  # Only the failures of the tests themselves count: a test file that could not be prepared or closed is not a catch.
-  failed=$(grep '^not ok ' <<< "$out" | grep -c -v -e 'setup_file failed' -e 'teardown_file failed' || true)
-  # bats announces the number of the tests first; a copy is checked only when every announced test has run.
+    bats --abort --formatter tap "${run_files[@]}" 2>&1) || true
+  # Only a failed comparison outside setup is a catch; any other failure leaves the copy not checked. A test that WireMock has not answered says so itself (helpers.bash).
+  failed=$(grep '^not ok ' <<< "$out" | grep -m 1 -v -e 'bats-gather-tests$' -e 'setup_file failed' -e 'teardown_file failed' || true)
+  if ! grep -q "^# (from function \`_*\(assert[a-z_]*\|refute[a-z_]*\|fail\|check_fake_commands\)' in " <<< "$out"; then failed=''; fi
+  if grep -q -e "from function \`setup' in " -e '^# NOT PREPARED: ' <<< "$out"; then failed=''; fi
+  # One failed test is enough, and bats stops at it. Without one the copy is checked only when every test that bats has announced at the start has passed.
   planned=$(sed -n 's/^1\.\.\([0-9][0-9]*\)$/\1/p' <<< "$out" | head -n 1)
-  ran=$(grep -E '^(ok|not ok) ' <<< "$out" | grep -c -v -e 'setup_file failed' -e 'teardown_file failed' || true)
-  if [[ -z "$planned" || "$planned" -eq 0 || "$ran" -ne "$planned" ]]; then
-    ends "$number" unchecked
-    echo "Broken copy '$name': NOT CHECKED, its tests did not run to the end: $ran of ${planned:-an unknown number} ran, $failed of them failed. The output of bats follows."
-    echo "$out"
-  elif [[ "$failed" -gt 0 ]]; then
+  passed=$(grep -c '^ok ' <<< "$out" || true)
+  if [[ -n "$failed" ]]; then
     ends "$number" caught
-    echo "Broken copy '$name': caught. Tests that failed on it: $failed"
-    grep '^not ok ' <<< "$out" | sed 's/^not ok [0-9]* /  - /'
+    echo "Broken copy '$name': caught. The first test that failed on it:"
+    echo "  - ${failed#not ok * }"
+  elif [[ -z "$planned" || "$planned" -eq 0 || "$passed" -ne "$planned" ]]; then
+    ends "$number" unchecked
+    echo "Broken copy '$name': NOT CHECKED, its tests broke off: $passed of ${planned:-an unknown number} passed, and none failed on the copy. The output of bats follows."
+    echo "$out"
   else
     ends "$number" missed
     echo "Broken copy '$name': NOT CAUGHT, every test passed on it."
@@ -295,7 +298,7 @@ breaks "the mutation tests are switched off" checks.yml "$tests/workflow.bats" \
   '        run: ./gradlew pitest' '        if: false
         run: ./gradlew pitest'
 breaks "a pipe hides the failure of the mutation tests" checks.yml "$tests/workflow.bats" \
-  'run: ./gradlew pitest' 'run: ./gradlew pitest | tee pitest.log'
+  '-PmutationThreads=4' '-PmutationThreads=4 | tee pitest.log'
 breaks "an image that does not stop passes as started" checks.yml "$tests/workflow.bats" \
   '[ "$code" = timeout ] || [ "$code" = 0 ]' '[ "$code" = timeout ] && [ "$code" = 0 ]'
 breaks "the answer of the lookup does not reach the push" checks.yml "$tests/workflow.bats" \
@@ -315,9 +318,135 @@ breaks "a check of the new issues that did not run counts as none" RunSummary.ja
 breaks "the summary does not say which part of the copies it counts" RunSummary.java "$tests/run-summary.bats" \
   '" in the part " + part' '""'
 breaks "a part of the broken copies is given to no machine" checks.yml "$tests/workflow.bats" \
-  'PARTS: 5' 'PARTS: 6'
+  'PARTS: 8' 'PARTS: 9'
 breaks "two machines take the same part of the broken copies" checks.yml "$tests/workflow.bats" \
-  'part: [1, 2, 3, 4, 5]' 'part: [1, 2, 3, 4, 4]'
+  'part: [1, 2, 3, 4, 5, 6, 7, 8]' 'part: [1, 2, 3, 4, 5, 6, 7, 7]'
+# The parts of the mutation tests.
+breaks "a part of the mutation tests is given to no machine" checks.yml "$tests/workflow.bats" \
+  'part: [1, 2, 3]' 'part: [1, 2]'
+breaks "the classes that no part of the mutation tests names are not checked" build.gradle "$tests/workflow.bats" \
+  "			'io.github.samitovaekaterina.ilp.*'
+" "			'io.github.samitovaekaterina.ilp.common.*'
+"
+breaks "build.gradle has more parts of the mutation tests than there are machines" build.gradle "$tests/workflow.bats" \
+  "			'io.github.samitovaekaterina.ilp.materials.pdf.*'," "			'io.github.samitovaekaterina.ilp.materials.pdf.*',
+			'io.github.samitovaekaterina.ilp.users.*',"
+breaks "a class is left out of the parts of the mutation tests only" build.gradle "$tests/workflow.bats" \
+  'shares.take(place))' "shares.take(place) + ['io.github.samitovaekaterina.ilp.materials.pdf.MeasuringParser'])"
+breaks "some methods are left out of the mutation tests" build.gradle "$tests/workflow.bats" \
+  '	outputs.dir(reportDir)
+' "	outputs.dir(reportDir)
+	args '--excludedMethods', 'read*'
+"
+breaks "a run of the mutation tests without a part takes the first part" build.gradle "$tests/workflow.bats" \
+  "gradleProperty('mutationPart').orElse('')" "gradleProperty('mutationPart').orElse('1/3')"
+breaks "a part of the mutation tests checks the threshold by itself" build.gradle "$tests/workflow.bats" \
+  "part.isEmpty() ? '80' : '0'" "'80'"
+breaks "a run of all the mutation tests has no threshold" build.gradle "$tests/workflow.bats" \
+  "part.isEmpty() ? '80' : '0'" "'0'"
+breaks "the threshold of a run of all the mutation tests is rounded" build.gradle "$tests/workflow.bats" \
+  "			'--thresholdPrecision', '6',
+" ''
+breaks "the report of one part is saved as the report of all of them" checks.yml "$tests/workflow.bats" \
+  '          name: mutation-report
+          path: build/reports/pitest
+' '          name: mutation-report
+          path: build/reports/pitest/mutation-part-1
+'
+breaks "a setting of an action is changed unseen" checks.yml "$tests/workflow.bats" \
+  '            build/reports/dependency-license
+            build/trivy
+' '            build/reports/dependency-license
+'
+breaks "the joined report waits for fewer parts of the mutation tests than there are" checks.yml "$tests/workflow.bats" \
+  'PARTS: 3' 'PARTS: 2'
+breaks "All checks does not wait for the parts of the mutation tests" checks.yml "$tests/workflow.bats" \
+  'tests, mutation-parts, mutation, libraries' 'tests, mutation, libraries'
+breaks "the reports of the parts are joined also when one of them has failed" checks.yml "$tests/workflow.bats" \
+  '    needs: mutation-parts
+' '    needs: mutation-parts
+    if: ${{ !cancelled() }}
+'
+breaks "a part of the mutation tests passes without a report" checks.yml "$tests/workflow.bats" \
+  '          if-no-files-found: error
+          overwrite: true
+' '          overwrite: true
+'
+breaks "the reports of the parts are saved where the joined report does not look for them" checks.yml "$tests/workflow.bats" \
+  'pattern: mutation-part-*' 'pattern: mutation-report-*'
+breaks "a part of the mutation tests without a report is passed over" JoinMutation.java "$tests/join-mutation.bats" \
+  'if (!found.contains(part) || !names(reports.resolve(part)).contains(REPORT)) {' 'if (false) {'
+breaks "a part of the mutation tests that is not joined is left out without a word" JoinMutation.java "$tests/join-mutation.bats" \
+  'if (!expected.contains(name)) {' 'if (false) {'
+breaks "a report of the mutation tests may name other files" JoinMutation.java "$tests/join-mutation.bats" \
+  '        factory.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true);
+' ''
+breaks "a report of another kind is joined with those of the mutation tests" JoinMutation.java "$tests/join-mutation.bats" \
+  'boolean known = root.getTagName().equals("mutations");' 'boolean known = true;'
+breaks "an element that is not a mutant is counted as one" JoinMutation.java "$tests/join-mutation.bats" \
+  'return element.getTagName().equals("mutation")' 'return true'
+breaks "a mutant without a result is counted" JoinMutation.java "$tests/join-mutation.bats" \
+  'element.getAttribute("detected").matches("true|false")' 'true'
+breaks "a mutant without a class is counted" JoinMutation.java "$tests/join-mutation.bats" \
+  '&& !mutatedClass(element).isBlank()' ''
+breaks "a mutant with two classes is counted for the first of them" JoinMutation.java "$tests/join-mutation.bats" \
+  'names.size() == 1' 'names.size() > 0'
+breaks "the class of a mutant is taken from another element" JoinMutation.java "$tests/join-mutation.bats" \
+  '&& names.getFirst().getParentNode() == mutant' ''
+breaks "the class of a mutant may have other elements in its name" JoinMutation.java "$tests/join-mutation.bats" \
+  '&& names.getFirst().getElementsByTagName("*").getLength() == 0' ''
+breaks "the spaces around the class of a mutant make it another class" JoinMutation.java "$tests/join-mutation.bats" \
+  '.getTextContent().strip()' '.getTextContent()'
+breaks "a mutant inside another one is not counted" JoinMutation.java "$tests/join-mutation.bats" \
+  '&& inside.stream().noneMatch(inner -> inner.getTagName().equals("mutation"))' ''
+breaks "a mutant with a prefix is not counted" JoinMutation.java "$tests/join-mutation.bats" \
+  'return element.getTagName().contains(":")' 'return false'
+breaks "a second result of a mutant, with a prefix, is not looked at" JoinMutation.java "$tests/join-mutation.bats" \
+  'values.item(number).getNodeName().contains(":")' 'false'
+breaks "a text between the mutants is passed over" JoinMutation.java "$tests/join-mutation.bats" \
+  'known &= node.getTextContent().isBlank();' 'known &= true;'
+breaks "a report of the mutation tests without mutants is joined" JoinMutation.java "$tests/join-mutation.bats" \
+  'if (!known || mutants.isEmpty()) {' 'if (!known) {'
+breaks "a class in two parts of the mutation tests is counted twice" JoinMutation.java "$tests/join-mutation.bats" \
+  'if (first != null && !first.equals(part)) {' 'if (false) {'
+breaks "the threshold of the mutation tests is rounded" JoinMutation.java "$tests/join-mutation.bats" \
+  'if (detected * 100 < (long) mutants.size() * THRESHOLD) {' 'if (Math.round(detected * 100.0 / mutants.size()) < THRESHOLD) {'
+breaks "the threshold of the mutation tests is not passed at 80 %" JoinMutation.java "$tests/join-mutation.bats" \
+  'if (detected * 100 < (long) mutants.size() * THRESHOLD) {' 'if (detected * 100 <= (long) mutants.size() * THRESHOLD) {'
+breaks "a mutant that no test has detected counts as detected" JoinMutation.java "$tests/join-mutation.bats" \
+  'return mutant.getAttribute("detected").equals("true");' 'return true;'
+breaks "a mutant whose test did not end in time counts as not detected" JoinMutation.java "$tests/join-mutation.bats" \
+  'return mutant.getAttribute("detected").equals("true");' 'return mutant.getAttribute("status").equals("KILLED");'
+breaks "the report of one part lies next to the joined one" JoinMutation.java "$tests/join-mutation.bats" \
+  '} else if (!file.equals(from.resolve(REPORT))) {' '} else {'
+breaks "a result below the threshold leaves no report" JoinMutation.java "$tests/join-mutation.bats" \
+  '            write(mutants, parts, reports, joined);
+            long detected = mutants.stream().filter(JoinMutation::detected).count();
+' '            long detected = mutants.stream().filter(JoinMutation::detected).count();
+            if (detected * 100 >= (long) mutants.size() * THRESHOLD) write(mutants, parts, reports, joined);
+'
+breaks "the result of an earlier start stays when there is no new one" JoinMutation.java "$tests/join-mutation.bats" \
+  '            removeEarlierResult(joined);
+            List<String> parts = parts(System.getenv("PARTS"), reports);
+            List<Element> mutants = mutants(parts, reports);
+' '            List<String> parts = parts(System.getenv("PARTS"), reports);
+            List<Element> mutants = mutants(parts, reports);
+            removeEarlierResult(joined);
+'
+breaks "the report of an earlier start stops the next one" JoinMutation.java "$tests/join-mutation.bats" \
+  'Files.deleteIfExists(joined.resolve(REPORT));' ''
+breaks "the pages of an earlier start stop the next one" JoinMutation.java "$tests/join-mutation.bats" \
+  'if (name.matches("mutation-part-\\d+")) {' 'if (false) {'
+breaks "files of others next to the result are removed" JoinMutation.java "$tests/join-mutation.bats" \
+  'if (name.matches("mutation-part-\\d+")) {' 'if (true) {'
+breaks "the reports of the parts are removed before they are read" JoinMutation.java "$tests/join-mutation.bats" \
+  'if (joined.toAbsolutePath().normalize().startsWith(reports.toAbsolutePath().normalize())) {' 'if (false) {'
+breaks "the report is written to the folder as an address names it" JoinMutation.java "$tests/join-mutation.bats" \
+  'Files.newOutputStream(unfinished)' 'Files.newOutputStream(Path.of(unfinished.toUri().getRawPath()))'
+breaks "an unfinished report has the name of the report" JoinMutation.java "$tests/join-mutation.bats" \
+  'joined.resolve(REPORT + ".unfinished")' 'joined.resolve(REPORT)'
+breaks "the number of the parts of the mutation tests may be missing" JoinMutation.java "$tests/join-mutation.bats" \
+  'if (number == null || !number.matches("[1-9]\\d?")) {' 'if (number == null) {'
 # The images from the second registry.
 breaks "the second registry is not asked" pull-images.sh "$tests/pull-images.bats" \
   'if ! docker pull --quiet "$second/$image"; then' 'if true; then'

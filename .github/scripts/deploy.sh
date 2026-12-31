@@ -129,7 +129,7 @@ if ((waited > wait_seconds)); then
 fi
 echo "The new version answers after $waited s: /actuator/info names $commit and the readiness check answers UP."
 echo "waited=$waited" >> "$GITHUB_OUTPUT"
-# The overall health is reported, not judged (from step 4 on it holds the file storage); its answer 503 with DOWN counts too.
+# The overall health is reported, not judged: it also holds the file storage. Its answer 503 with DOWN counts too.
 health=""
 if body=$(json_of /actuator/health "$ask_seconds" "200 503"); then
   health=$(jq -r '.status | strings | select(test("\\A[A-Z_]+\\z"))' <<< "$body")

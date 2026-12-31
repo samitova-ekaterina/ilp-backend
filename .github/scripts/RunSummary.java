@@ -316,7 +316,7 @@ public class RunSummary {
         };
     }
 
-    /** The overall health is reported and not judged: from step 4 on it holds the check of the file storage. */
+    /** The overall health is reported and not judged: it also holds the check of the file storage. */
     private static String health() {
         if (lost("DEPLOY", "HEALTH")) {
             return NO_RESULT;
@@ -388,7 +388,7 @@ public class RunSummary {
 
     /**
      * Every broken copy of a step must make the tests fail; a copy they miss fails the job. A copy that could not be made,
-     * or whose tests did not run to the end, is not checked: it fails the job too, and the row says how many there are.
+     * or whose tests broke off before a comparison failed, is not checked: it fails the job too, and the row says how many.
      */
     private static String caught() {
         if (lost("BROKEN_COPIES", "COPIES")

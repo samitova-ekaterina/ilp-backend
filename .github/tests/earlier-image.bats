@@ -280,7 +280,7 @@ CALLS
 }
 
 @test "the return gets the whole history with the tags, and the scripts of its own run" {
-  # The outline leaves out the settings of the actions, so this one is checked by itself.
+  # The outline is written again after an intended change, so this setting is checked by itself too.
   assert_equal "$(sed -n '/^        uses: actions\/checkout/,/^      - /p' "$RETURN_WORKFLOW" | sed '$d; /^ *#/d; s/checkout@.*/checkout/')" "        uses: actions/checkout
         with:
           fetch-depth: 0"

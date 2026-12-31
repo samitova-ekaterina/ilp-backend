@@ -36,14 +36,20 @@ setup() {
   printf '%s\n' '#!/usr/bin/env bash' 'echo "$*" >> "$FAKE_DOCKER/calls"' 'exec "$REAL_DOCKER" "$@"' > "$FAKE_DOCKER/bin/docker"
   chmod +x "$FAKE_DOCKER/bin/docker"
   export IMAGE="localhost:$WIREMOCK_PORT/ilp-backend"
-  curl -s -f -X POST "$WIREMOCK/__admin/reset" > /dev/null
+  wiremock reset -X POST > /dev/null
   stub "{\"id\": \"$NO_STUB\", \"priority\": 100, \"request\": {\"method\": \"ANY\", \"urlPattern\": \".*\"}, \"response\": {\"status\": 418}}"
 }
+
+# A registry that is gone by the end of the test may have been gone also when the step asked it.
+teardown() { wiremock health > /dev/null; }
+
+# wiremock <address> [<options of curl>]: a question to WireMock itself, not to the registry it plays.
+wiremock() { curl -s -f "$WIREMOCK/__admin/$1" "${@:2}" || not_prepared "WireMock has not answered to $1."; }
 
 # stub <JSON> or stub with the JSON on the standard input: one more prepared answer of WireMock.
 stub() {
   if [ "$#" -eq 0 ]; then set -- "$(cat)"; fi
-  curl -s -f -X POST "$WIREMOCK/__admin/mappings" -H 'Content-Type: application/json' -d "$1" > /dev/null
+  wiremock mappings -X POST -H 'Content-Type: application/json' -d "$1" > /dev/null
 }
 
 # manifest_answers <status> [headers as JSON] [body]: the answer of the registry to the address of this commit.
@@ -76,12 +82,21 @@ serve_image() {
 # The check after every test: the step asked only what the test prepared.
 assert_no_request_without_stub() {
   local journal
-  journal=$(curl -s -f "$WIREMOCK/__admin/requests")
+  journal=$(wiremock requests)
   assert_equal "$(jq --arg id "$NO_STUB" '[.requests[] | select(.wasMatched == false or .stubMapping.id == $id)] | length' <<< "$journal")" 0
 }
 
 refused_message="The registry refused three times to show the image of this commit; nothing is published."
 silent_message="The registry did not answer whether the image of this commit exists; nothing is published."
+
+@test "a test whose answer WireMock has not taken says that it has not been prepared" {
+  WIREMOCK=http://localhost:1 run stub '{}'
+  assert_failure 1
+  assert_output "NOT PREPARED: WireMock has not answered to mappings."
+  WIREMOCK=http://localhost:1 run teardown
+  assert_failure 1
+  assert_output "NOT PREPARED: WireMock has not answered to health."
+}
 
 @test "the registry has the image: it is found with one question" {
   config='{"architecture":"amd64","os":"linux","config":{},"rootfs":{"type":"layers","diff_ids":[]}}'
@@ -177,10 +192,13 @@ silent_message="The registry did not answer whether the image of this commit exi
   manifest_answers 503
   # The fake sleep runs this between the questions: the registry changes its answer only after the first question.
   {
-    echo "curl -s -f -X DELETE '$WIREMOCK/__admin/mappings/$MANIFEST_STUB' > /dev/null"
-    echo "curl -s -f -X POST '$WIREMOCK/__admin/mappings' -d '{\"request\": {\"method\": \"ANY\", \"url\": \"/v2/ilp-backend/manifests/$GITHUB_SHA\"}, \"response\": {\"status\": 404}}' > /dev/null"
+    declare -f not_prepared wiremock stub
+    echo "exec 2> '$FAKE_DOCKER/not-changed'"
+    echo "stub '{\"request\": {\"method\": \"ANY\", \"url\": \"/v2/ilp-backend/manifests/$GITHUB_SHA\"}, \"response\": {\"status\": 404}}'"
   } > "$FAKE_DOCKER/sleep-hook"
   run bash "$FIND_IMAGE"
+  # A change that WireMock has not taken is said here, where bats shows it: the output of the step holds it back.
+  cat "$FAKE_DOCKER/not-changed" || true
   assert_success
   assert_equal "$(step_output)" "found=false"
   assert_equal "$(calls_of 'imagetools inspect')" 2

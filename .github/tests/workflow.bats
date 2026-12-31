@@ -434,6 +434,99 @@ TEXT
   assert_equal "$(job_head pipeline-steps | sed -n '/^    strategy:$/,/^        part: /p')" "$(printf '    strategy:\n      fail-fast: false\n      matrix:\n        part: [%s]' "$(seq -s ', ' "$parts")")"
 }
 
+@test "the machines of the mutation tests take every part once, and each report reaches the step that joins them" {
+  local parts
+  parts=$(job_text mutation | sed -n 's/^          PARTS: \([1-9][0-9]*\)$/\1/p')
+  assert_regex "$parts" '^[0-9]+$'
+  assert_equal "$(job_head mutation-parts | sed -n '/^    strategy:$/,/^        part: /p')" "$(printf '    strategy:\n      fail-fast: false\n      matrix:\n        part: [%s]' "$(seq -s ', ' "$parts")")"
+  # build.gradle has a list of classes for each part.
+  assert_equal "$(sed -n "/^		def shares = \[\$/,/^		\]\$/p" "$BUILD_FILE" | grep -c "^			'")" "$parts"
+  assert_equal "$(step_text mutation-parts 'Save the report of this part')" "$(cat << 'TEXT'
+      - name: Save the report of this part
+        uses: actions/upload-artifact@v7
+        with:
+          name: mutation-part-${{ matrix.part }}
+          path: build/reports/pitest
+          if-no-files-found: error
+          overwrite: true
+TEXT
+  )"
+  assert_equal "$(step_text mutation 'Take the reports of the parts')" "$(cat << 'TEXT'
+      - name: Take the reports of the parts
+        uses: actions/download-artifact@v8
+        with:
+          pattern: mutation-part-*
+          path: build/mutation-parts
+TEXT
+  )"
+  assert_equal "$(step_text mutation 'Save the mutation report')" "$(cat << 'TEXT'
+      - name: Save the mutation report
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: mutation-report
+          path: build/reports/pitest
+          overwrite: true
+TEXT
+  )"
+}
+
+@test "every class is in one part of the mutation tests, and the threshold is checked once" {
+  # PIT says nothing about a class that no part has taken, so what it is told is compared word for word. Without a part a run takes all the classes
+  # and checks the threshold itself; a part leaves out the classes of the parts before it, the last one takes all the others, and JoinMutation.java checks the threshold.
+  assert_equal "$(sed -n "/^tasks.register('pitest', JavaExec) {\$/,/^}\$/p" "$BUILD_FILE" | grep -v '^	*//')" "$(cat << 'TEXT'
+tasks.register('pitest', JavaExec) {
+	description = 'Runs the mutation tests: changes the code in small ways and checks that the fast tests notice each change.'
+	group = 'verification'
+	dependsOn tasks.named('testClasses')
+	classpath = configurations.pitest
+	mainClass = 'org.pitest.mutationtest.commandline.MutationCoverageReport'
+	javaLauncher = javaToolchains.launcherFor(java.toolchain)
+	def testClasspath = sourceSets.test.runtimeClasspath
+	def mainClasses = sourceSets.main.java.classesDirectory
+	def sources = file('src/main/java')
+	def classPathFile = layout.buildDirectory.file('tmp/pitest/classpath.txt')
+	def reportDir = layout.buildDirectory.dir('reports/pitest')
+	def mutationPart = providers.gradleProperty('mutationPart').orElse('')
+	def mutationThreads = providers.gradleProperty('mutationThreads').orElse('2')
+	inputs.files(testClasspath)
+	inputs.property('mutationPart', mutationPart)
+	inputs.property('mutationThreads', mutationThreads)
+	outputs.dir(reportDir)
+	doFirst {
+		classPathFile.get().asFile.parentFile.mkdirs()
+		classPathFile.get().asFile.text = testClasspath.files.join('\n')
+		def shares = [
+			'io.github.samitovaekaterina.ilp.materials.pdf.PdfBoxReader,io.github.samitovaekaterina.ilp.materials.pdf.PdfBoxReader$*',
+			'io.github.samitovaekaterina.ilp.materials.pdf.*',
+			'io.github.samitovaekaterina.ilp.*'
+		]
+		def names = (1..shares.size()).collect { number -> "${number}/${shares.size()}".toString() }
+		def part = mutationPart.get()
+		def place = part.isEmpty() ? shares.size() - 1 : names.indexOf(part)
+		if (place < 0) {
+			throw new GradleException("The mutation tests have the parts ${names.join(', ')}, not '${part}'.")
+		}
+		def leftOut = ['io.github.samitovaekaterina.ilp.IlpApplication', 'io.github.samitovaekaterina.ilp.*.model.*'] + (part.isEmpty() ? [] : shares.take(place))
+		args '--classPathFile', classPathFile.get().asFile.path,
+			'--mutableCodePaths', mainClasses.get().asFile.path,
+			'--sourceDirs', sources.path,
+			'--reportDir', reportDir.get().asFile.path,
+			'--targetClasses', shares[place],
+			'--excludedClasses', leftOut.join(','),
+			'--targetTests', 'io.github.samitovaekaterina.ilp.*Test',
+			'--excludedTestClasses', 'io.github.samitovaekaterina.ilp.ArchitectureTest',
+			'--outputFormats', 'HTML,XML',
+			'--timestampedReports=false',
+			'--threads', mutationThreads.get(),
+			'--thresholdPrecision', '6',
+			'--mutationThreshold', part.isEmpty() ? '80' : '0'
+	}
+}
+TEXT
+  )"
+}
+
 @test "the broken copies are not tried when a file of tests has not passed on the real scripts" {
   local file name reports="$BATS_TEST_TMPDIR/reports" left
   assert_equal "$(step_text pipeline-steps 'Check that the tests fail on broken copies of the steps')" "$(cat << 'TEXT'
@@ -441,7 +534,7 @@ TEXT
         id: broken-copies
         env:
           PART: ${{ matrix.part }}
-          PARTS: 5
+          PARTS: 8
         run: bash .github/tests/broken-copies.sh
 TEXT
   )"
