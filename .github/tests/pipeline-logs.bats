@@ -614,7 +614,7 @@ CALLS
 }
 
 @test "the key of the logs and the address of Teams stand next to the scripts of the same commit as their workflow only" {
-  # The outline leaves out the settings of the actions, so this one is checked by itself.
+  # The outline is written again after an intended change, so these settings are checked by themselves too.
   local job
   for job in send write; do
     run job_of "$job"

@@ -297,7 +297,7 @@ breaks "the mutation tests are switched off" checks.yml "$tests/workflow.bats" \
   '        run: ./gradlew pitest' '        if: false
         run: ./gradlew pitest'
 breaks "a pipe hides the failure of the mutation tests" checks.yml "$tests/workflow.bats" \
-  'run: ./gradlew pitest' 'run: ./gradlew pitest | tee pitest.log'
+  '-PmutationThreads=4' '-PmutationThreads=4 | tee pitest.log'
 breaks "an image that does not stop passes as started" checks.yml "$tests/workflow.bats" \
   '[ "$code" = timeout ] || [ "$code" = 0 ]' '[ "$code" = timeout ] && [ "$code" = 0 ]'
 breaks "the answer of the lookup does not reach the push" checks.yml "$tests/workflow.bats" \
@@ -330,6 +330,30 @@ breaks "the classes that no part of the mutation tests names are not checked" bu
 breaks "build.gradle has more parts of the mutation tests than there are machines" build.gradle "$tests/workflow.bats" \
   "			'io.github.samitovaekaterina.ilp.materials.pdf.*'," "			'io.github.samitovaekaterina.ilp.materials.pdf.*',
 			'io.github.samitovaekaterina.ilp.users.*',"
+breaks "a class is left out of the parts of the mutation tests only" build.gradle "$tests/workflow.bats" \
+  'shares.take(place))' "shares.take(place) + ['io.github.samitovaekaterina.ilp.materials.pdf.MeasuringParser'])"
+breaks "some methods are left out of the mutation tests" build.gradle "$tests/workflow.bats" \
+  '	outputs.dir(reportDir)
+' "	outputs.dir(reportDir)
+	args '--excludedMethods', 'read*'
+"
+breaks "a run of the mutation tests without a part takes the first part" build.gradle "$tests/workflow.bats" \
+  "gradleProperty('mutationPart').orElse('')" "gradleProperty('mutationPart').orElse('1/3')"
+breaks "a part of the mutation tests checks the threshold by itself" build.gradle "$tests/workflow.bats" \
+  "part.isEmpty() ? '80' : '0'" "'80'"
+breaks "a run of all the mutation tests has no threshold" build.gradle "$tests/workflow.bats" \
+  "part.isEmpty() ? '80' : '0'" "'0'"
+breaks "the report of one part is saved as the report of all of them" checks.yml "$tests/workflow.bats" \
+  '          name: mutation-report
+          path: build/reports/pitest
+' '          name: mutation-report
+          path: build/reports/pitest/mutation-part-1
+'
+breaks "a setting of an action is changed unseen" checks.yml "$tests/workflow.bats" \
+  '            build/reports/dependency-license
+            build/trivy
+' '            build/reports/dependency-license
+'
 breaks "the joined report waits for fewer parts of the mutation tests than there are" checks.yml "$tests/workflow.bats" \
   'PARTS: 3' 'PARTS: 2'
 breaks "All checks does not wait for the parts of the mutation tests" checks.yml "$tests/workflow.bats" \
