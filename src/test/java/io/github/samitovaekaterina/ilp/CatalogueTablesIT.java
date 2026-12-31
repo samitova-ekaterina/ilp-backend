@@ -52,7 +52,8 @@ class CatalogueTablesIT {
             "support_video",
             "support_audio");
 
-    // The 31 English words of the decisions, each with its purpose: a lost or a changed one is seen by name.
+    // The 31 English words of parsing, each with its purpose: a lost or a changed one is seen by name. The words of the
+    // scales came later and are listed in ExerciseScaleTablesIT.
     private static final List<String> ENGLISH_WORDS = List.of(
             "exercise_start: Exercise",
             "exercise_start: EX",
@@ -89,6 +90,8 @@ class CatalogueTablesIT {
     private static final String MIGRATION = "db/changelog/migrations/0059_catalogue_and_recognition_words.sql";
 
     private static final String ENGLISH = "(SELECT id FROM core.language WHERE code = 'en')";
+
+    private static final String OF_PARSING = " AND purpose NOT IN ('scale_named', 'grammar_construction')";
 
     // As the JSON columns are read: a fraction is not rounded, so a value just past a limit does not pass.
     private static final JsonMapper EXACT_JSON = JsonMapper.builder()
@@ -433,17 +436,16 @@ class CatalogueTablesIT {
     @Test
     void englishHasWordsForEveryPurposeOfParsingAndRussianHasNone() {
         assertThat(owner.queryForList(
-                        "SELECT DISTINCT purpose FROM core.recognition_word WHERE language_id = " + ENGLISH,
+                        "SELECT DISTINCT purpose FROM core.recognition_word WHERE language_id = " + ENGLISH
+                                + OF_PARSING,
                         String.class))
                 .containsExactlyInAnyOrderElementsOf(PURPOSES_OF_PARSING);
         assertThat(owner.queryForList(
-                        "SELECT purpose || ': ' || phrase FROM core.recognition_word WHERE language_id = " + ENGLISH,
+                        "SELECT purpose || ': ' || phrase FROM core.recognition_word WHERE language_id = " + ENGLISH
+                                + OF_PARSING,
                         String.class))
                 .containsExactlyInAnyOrderElementsOf(ENGLISH_WORDS);
         assertThat(rowsWhere("core.recognition_word", "language_id = (SELECT id FROM core.language WHERE code = 'ru')"))
-                .isZero();
-        // The words of the scales are rows of the next step; here there is only room for them.
-        assertThat(rowsWhere("core.recognition_word", "purpose IN ('scale_named', 'grammar_construction')"))
                 .isZero();
     }
 
@@ -463,17 +465,18 @@ class CatalogueTablesIT {
     void onlyAWordThatNamesAScaleHasAScaleAndAPurposeComesFromTheList() {
         String grammar = "(SELECT id FROM core.scale WHERE code = 'grammar')";
         assertRejected(word("picture", "drawing", grammar), "ck_recognition_word__scale_when_named");
-        assertRejected(word("scale_named", "grammar", "NULL"), "ck_recognition_word__scale_when_named");
+        assertRejected(word("scale_named", "zz names no scale", "NULL"), "ck_recognition_word__scale_when_named");
         assertRejected(word("title", "Unit", "NULL"), "ck_recognition_word__purpose");
         assertRejected(word("picture", " drawing", "NULL"), "ck_recognition_word__phrase_trimmed");
         assertRejected(word("picture", "", "NULL"), "ck_recognition_word__phrase_trimmed");
 
-        owner.update(word("scale_named", "grammar", grammar));
+        // A word no list has: the words of the scales that are there stay as they are.
+        owner.update(word("scale_named", "zz names grammar", grammar));
         try {
-            assertThat(rowsWhere("core.recognition_word", "purpose = 'scale_named'"))
+            assertThat(rowsWhere("core.recognition_word", "purpose = 'scale_named' AND phrase = 'zz names grammar'"))
                     .isEqualTo(1);
         } finally {
-            owner.update("DELETE FROM core.recognition_word WHERE purpose = 'scale_named'");
+            owner.update("DELETE FROM core.recognition_word WHERE phrase = 'zz names grammar'");
         }
     }
 

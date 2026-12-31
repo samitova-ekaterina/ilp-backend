@@ -12,7 +12,7 @@ Tests live in `src/test/java`, in the same package as the class they test. The n
 | `...IT` | Integration test | The assembled application and a real PostgreSQL, or a stand-in for an outside service in a container |
 | `...Trial` | Trial, run only by hand | A real outside service |
 
-A fast test that checks a property on generated values instead of single examples is named `...PropertyTest` and is written with jqwik: a failing property prints the smallest value that breaks it.
+A fast test that checks a property on generated values instead of single examples is named `...PropertyTest`. A new one is a plain JUnit test with its own generator on a fixed seed: when it fails, it prints the seed, the number of the case and the generated value, so the case is repeated. The older ones are written with jqwik, where a failing property prints the smallest value that breaks it; issue #588 moves them to the same form.
 
 An integration test extends `IntegrationTestBase`. The base class starts one PostgreSQL 17.5 in a Docker container for the whole run, creates the database accounts in it with passwords generated for this run, and starts the application against it. The test of the migrations, `MigrationsIT`, starts its own empty database. `S3FileStorageIT` needs neither the application nor the database and starts only S3Mock.
 
@@ -96,8 +96,9 @@ What a file storage must do is written once, in `FileStorageContract`: `DiskFile
 ## Mutation tests
 
 - PIT changes the code of the application in small ways, one change at a time, and runs the fast tests against every change. A change that no test notices shows a place where the tests check too little.
-- The threshold is 80 % of noticed changes; `./gradlew pitest` fails below it. The class that starts the application and the table classes are not changed.
-- The report is written to `build/reports/pitest/index.html`.
+- The threshold is 80 % of noticed changes; `./gradlew pitest` fails below it, also at 79.99 %. The class that starts the application and the table classes are not changed.
+- The report of `./gradlew pitest` is written to `build/reports/pitest/index.html`. The report of a run on GitHub, `mutation-report`, has such a page for each part, in the folders `mutation-part-1` to `mutation-part-3`.
+- On GitHub three machines share the classes (`-PmutationPart=1/3` and so on), and the threshold is checked for all of them together. A new class gets into its part without a change in `build.gradle`.
 - The mutation tests take longer than the other tests, so they are not a part of `./gradlew check`; they run as a job of their own on every push to a pull request and to `develop` that changes more than `.md` files.
 
 ## The saved API description

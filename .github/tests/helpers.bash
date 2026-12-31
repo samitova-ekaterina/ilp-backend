@@ -22,6 +22,8 @@ LOCAL_ENVIRONMENT="${LOCAL_ENVIRONMENT:-$BATS_TEST_DIRNAME/../scripts/local-envi
 COMPOSE="${COMPOSE:-$BATS_TEST_DIRNAME/../../docker-compose.yml}"
 WRITE_TO_TEAMS="${WRITE_TO_TEAMS:-$BATS_TEST_DIRNAME/../scripts/write-to-teams.sh}"
 EARLIER_IMAGE="${EARLIER_IMAGE:-$BATS_TEST_DIRNAME/../scripts/earlier-image.sh}"
+BUILD_FILE="${BUILD_FILE:-$BATS_TEST_DIRNAME/../../build.gradle}"
+JOIN_MUTATION="${JOIN_MUTATION:-$BATS_TEST_DIRNAME/../scripts/JoinMutation.java}"
 RUN_SUMMARY="${RUN_SUMMARY:-$BATS_TEST_DIRNAME/../scripts/RunSummary.java}"
 WORKFLOW="${WORKFLOW:-$BATS_TEST_DIRNAME/../workflows/checks.yml}"
 LOGS_WORKFLOW="${LOGS_WORKFLOW:-$BATS_TEST_DIRNAME/../workflows/send-logs.yml}"
@@ -29,6 +31,12 @@ RETURN_WORKFLOW="${RETURN_WORKFLOW:-$BATS_TEST_DIRNAME/../workflows/return.yml}"
 
 DIGEST_A="sha256:$(printf 'a%.0s' {1..64})"
 DIGEST_B="sha256:$(printf 'b%.0s' {1..64})"
+
+# not_prepared <what has not worked>: the test ends before it has looked at the script; broken-copies.sh knows such an end by these words.
+not_prepared() {
+  echo "NOT PREPARED: $1" >&2
+  return 1
+}
 
 # Every test gets a folder of its own and its own values of the variables that the scripts read from the runner.
 prepare_step() {

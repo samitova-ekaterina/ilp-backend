@@ -1,8 +1,8 @@
 # Data dictionary
 
-This file is generated from the database catalogue after all migrations (`0001`-`0062`) by the program in [`tools/database-docs`](../../tools/database-docs/README.md): it writes the sections of the tables, while the text above them and the introductions of the blocks are written by hand. Table and column descriptions are the comments stored in the database itself (`COMMENT ON`), so the dictionary and the database cannot drift apart: when a migration changes a comment, the dictionary is regenerated with `./gradlew databaseDocs`.
+This file is generated from the database catalogue after all migrations (`0001`-`0064`) by the program in [`tools/database-docs`](../../tools/database-docs/README.md): it writes the sections of the tables, while the text above them and the introductions of the blocks are written by hand. Table and column descriptions are the comments stored in the database itself (`COMMENT ON`), so the dictionary and the database cannot drift apart: when a migration changes a comment, the dictionary is regenerated with `./gradlew databaseDocs`.
 
-The database has 65 tables in two schemas: `core` (64 tables: operational data and the two service tables of the session library) and `stats` (1 table, anonymous statistics). Views, functions and procedures are described in [database-objects.md](database-objects.md).
+The database has 67 tables in two schemas: `core` (66 tables: operational data and the two service tables of the session library) and `stats` (1 table, anonymous statistics). Views, functions, triggers and procedures are described in [database-objects.md](database-objects.md).
 
 ## How to read it
 
@@ -10,16 +10,16 @@ The database has 65 tables in two schemas: `core` (64 tables: operational data a
 - **Null** says whether the column may be empty. What an empty value means is written in the description.
 - **Key** marks: `PK` primary key, `FK` foreign key (the target and the action on delete are given), `UQ` the column alone is unique.
 - **Constraints** lists every named constraint of the table with its definition. Names follow the pattern `prefix_table__meaning`: `pk_`, `fk_`, `uq_`, `ck_`.
-- **Data quality expectations** are the `CHECK`, `UNIQUE` and `NOT NULL` rules: the database rejects a row that breaks them.
+- **Data quality expectations** are the `CHECK`, `UNIQUE` and `NOT NULL` rules: the database rejects a row that breaks them. One rule is kept by two constraint triggers and is not listed under a table: an approved exercise has at least one scale, see [database-objects.md](database-objects.md#the-rule-that-an-approved-exercise-has-a-scale).
 - Columns whose description starts with *Personal data* are covered in [personal-data.md](personal-data.md).
 
 ## Tables by block
 
 | Block | Tables |
 |---|---|
-| [Reference data](#reference-data) | `country`, `language`, `cefr_level`, `scale`, `exercise_type`, `exercise_type_compatibility`, `flag_reason`, `recognition_word`, `error_type`, `policy_version`, `visual_style`, `pronunciation_variant` |
+| [Reference data](#reference-data) | `country`, `language`, `cefr_level`, `scale`, `exercise_type`, `exercise_type_compatibility`, `exercise_type_scale`, `flag_reason`, `recognition_word`, `error_type`, `policy_version`, `visual_style`, `pronunciation_variant` |
 | [Users and access](#users-and-access) | `app_user`, `consent`, `course`, `study_group`, `learning_link`, `group_membership`, `invitation`, `erasure_request`, `export_request`, `summary_link`, `feature_toggle`, `shown_tooltip`, `pronunciation_choice`, `learning_link_pseudonym`, `one_time_link`, `failed_attempt`, `learning_link_break` |
-| [Materials and parsing](#materials-and-parsing) | `folder`, `material`, `parsing_run`, `topic`, `exercise`, `task`, `exercise_dependency`, `flag`, `support_material`, `exercise_support_material`, `image`, `presentation_item`, `word`, `word_pronunciation`, `task_target_word`, `exercise_target_word` |
+| [Materials and parsing](#materials-and-parsing) | `folder`, `material`, `parsing_run`, `topic`, `exercise`, `task`, `exercise_dependency`, `flag`, `support_material`, `exercise_support_material`, `exercise_scale`, `image`, `presentation_item`, `word`, `word_pronunciation`, `task_target_word`, `exercise_target_word` |
 | [Lessons and homework](#lessons-and-homework) | `lesson`, `lesson_exercise`, `homework`, `homework_assignment`, `homework_exercise`, `homework_task` |
 | [Practice and revision](#practice-and-revision) | `answer`, `revision_record`, `topic_priority` |
 | [History and level](#history-and-level) | `scale_level`, `level_change`, `oral_error`, `note` |
@@ -143,6 +143,21 @@ Constraints:
 - `fk_exercise_type_compatibility__source_type`: `FOREIGN KEY (source_type_id) REFERENCES core.exercise_type(id) ON DELETE CASCADE`
 - `fk_exercise_type_compatibility__target_type`: `FOREIGN KEY (target_type_id) REFERENCES core.exercise_type(id) ON DELETE CASCADE`
 - `ck_exercise_type_compatibility__different_types`: `CHECK ((source_type_id <> target_type_id))`
+
+### core.exercise_type_scale
+
+Scale an exercise of a type trains by the type alone, before its instruction is read. Every type has at least one.
+
+| Column | Type | Null | Key | Description |
+|---|---|---|---|---|
+| `exercise_type_id` | bigint | no | PK; FK → `core.exercise_type`, on delete RESTRICT | The type of exercises. |
+| `scale_id` | bigint | no | PK; FK → `core.scale`, on delete RESTRICT | A scale the type gives. |
+
+Constraints:
+
+- `pk_exercise_type_scale`: `PRIMARY KEY (exercise_type_id, scale_id)`
+- `fk_exercise_type_scale__exercise_type`: `FOREIGN KEY (exercise_type_id) REFERENCES core.exercise_type(id) ON DELETE RESTRICT`
+- `fk_exercise_type_scale__scale`: `FOREIGN KEY (scale_id) REFERENCES core.scale(id) ON DELETE RESTRICT`
 
 ### core.flag_reason
 
@@ -709,7 +724,7 @@ Indexes besides those behind the constraints:
 
 ## Materials and parsing
 
-Uploaded PDF materials and what parsing produced from them: exercises, their tasks, flags on doubtful places, images and words.
+Uploaded PDF materials and what parsing produced from them: exercises, their tasks, the scales the exercises train, flags on doubtful places, supporting texts and recordings, images and words.
 
 ### core.folder
 
@@ -853,7 +868,6 @@ Exercise extracted from a material. Consists of tasks.
 | `shared_body` | jsonb | yes |  | Part of the body shared by the tasks, such as a word bank. NULL when there is none. Structure is described in the type catalogue. |
 | `source_page` | integer | no |  | Page of the document where the exercise is. |
 | `excluded_at` | timestamp with time zone | yes |  | Moment the exercise was excluded. NULL while not excluded. Cleared on return; the status stays as it was. |
-| `scale_id` | bigint | yes | FK → `core.scale`, on delete RESTRICT | Scale the exercise trains. Must be filled before approval. |
 | `source_exercise_id` | bigint | yes | FK → `core.exercise`, on delete SET NULL | Exercise this one was converted from. NULL for an exercise that was not converted. |
 | `archived_at` | timestamp with time zone | yes |  | Moment the exercise was moved to the archive. NULL while it is in the library. |
 | `is_typo_tolerated` | boolean, default `false` | no |  | Whether a typed answer with a typo is accepted. Set by the author of the material. |
@@ -867,10 +881,8 @@ Constraints:
 - `uq_exercise__public_code`: `UNIQUE (public_code)`
 - `fk_exercise__exercise_type`: `FOREIGN KEY (exercise_type_id) REFERENCES core.exercise_type(id) ON DELETE RESTRICT`
 - `fk_exercise__parsing_run`: `FOREIGN KEY (parsing_run_id) REFERENCES core.parsing_run(id) ON DELETE CASCADE`
-- `fk_exercise__scale`: `FOREIGN KEY (scale_id) REFERENCES core.scale(id) ON DELETE RESTRICT`
 - `fk_exercise__source_exercise`: `FOREIGN KEY (source_exercise_id) REFERENCES core.exercise(id) ON DELETE SET NULL`
 - `fk_exercise__topic`: `FOREIGN KEY (topic_id) REFERENCES core.topic(id) ON DELETE RESTRICT`
-- `ck_exercise__approved_has_scale`: `CHECK (((status <> 'approved'::text) OR (scale_id IS NOT NULL)))`
 - `ck_exercise__public_code`: `CHECK ((public_code ~ '^[2-9A-HJKMNP-Z]{10}$'::text))`
 - `ck_exercise__source_page_positive`: `CHECK ((source_page > 0))`
 - `ck_exercise__status`: `CHECK ((status = ANY (ARRAY['draft'::text, 'approved'::text])))`
@@ -1017,6 +1029,21 @@ Constraints:
 Indexes besides those behind the constraints:
 
 - `ix_exercise_support_material__support_material`: `(support_material_id)`
+
+### core.exercise_scale
+
+Scale an exercise trains. An exercise may train several scales; an approved exercise has at least one.
+
+| Column | Type | Null | Key | Description |
+|---|---|---|---|---|
+| `exercise_id` | bigint | no | PK; FK → `core.exercise`, on delete CASCADE | The exercise. |
+| `scale_id` | bigint | no | PK; FK → `core.scale`, on delete RESTRICT | A scale the exercise trains. |
+
+Constraints:
+
+- `pk_exercise_scale`: `PRIMARY KEY (exercise_id, scale_id)`
+- `fk_exercise_scale__exercise`: `FOREIGN KEY (exercise_id) REFERENCES core.exercise(id) ON DELETE CASCADE`
+- `fk_exercise_scale__scale`: `FOREIGN KEY (scale_id) REFERENCES core.scale(id) ON DELETE RESTRICT`
 
 ### core.image
 
