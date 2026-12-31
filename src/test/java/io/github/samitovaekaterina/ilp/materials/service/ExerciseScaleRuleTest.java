@@ -286,6 +286,17 @@ class ExerciseScaleRuleTest {
     }
 
     @Test
+    void whenWordsAreMarkedInTheTextTwoNamedScalesBothStayAsInEveryType() {
+        // Only so does this type get grammar and vocabulary together: the book itself names both.
+        assertThat(scales("mark_in_text", "Grammar and Vocabulary", "Underline the verbs."))
+                .isEqualTo("grammar vocabulary");
+        assertThat(scales("mark_in_text", null, "Check your grammar and vocabulary: circle the verbs."))
+                .isEqualTo("grammar vocabulary");
+        assertThat(scales("mark_in_text", "Vocabulary", "Underline the verbs.")).isEqualTo("vocabulary");
+        assertThat(scales("mark_in_text", "Grammar", "Circle the synonyms.")).isEqualTo("grammar");
+    }
+
+    @Test
     void theWordsAddedLaterToTheListOfConstructionsAddGrammar() {
         assertThat(scales("gap_bank", null, "Use the possessive.")).isEqualTo("grammar vocabulary");
         assertThat(scales("gap_bank", null, "Change the sentences into indirect speech."))
