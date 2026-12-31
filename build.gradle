@@ -235,8 +235,8 @@ tasks.register('pitest', JavaExec) {
 			'--outputFormats', 'HTML,XML',
 			'--timestampedReports=false',
 			'--threads', mutationThreads.get(),
-			// Without it PIT compares whole numbers, and 79.5 % passes as 80.
-			'--thresholdPrecision', '2',
+			// Without it PIT compares whole numbers, and 79.5 % passes as 80. With two decimals 3203 of 4004 would still pass.
+			'--thresholdPrecision', '6',
 			// The threshold of a part is checked when the reports of all the parts are joined: .github/scripts/JoinMutation.java.
 			'--mutationThreshold', part.isEmpty() ? '80' : '0'
 	}

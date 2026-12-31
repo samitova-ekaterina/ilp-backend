@@ -519,7 +519,7 @@ tasks.register('pitest', JavaExec) {
 			'--outputFormats', 'HTML,XML',
 			'--timestampedReports=false',
 			'--threads', mutationThreads.get(),
-			'--thresholdPrecision', '2',
+			'--thresholdPrecision', '6',
 			'--mutationThreshold', part.isEmpty() ? '80' : '0'
 	}
 }
