@@ -2,6 +2,7 @@ package io.github.samitovaekaterina.ilp;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import io.github.samitovaekaterina.ilp.reference.TestScales;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.sql.Connection;
@@ -79,125 +80,20 @@ class ExerciseScaleTablesIT {
 
     // The accepted table of the scales a type gives by itself, before the instruction of an exercise is read: a lost
     // or a changed pair is seen by name.
-    private static final List<String> SCALES_OF_TYPES = List.of(
-            "spoken_answer: speech",
-            "single_choice: vocabulary",
-            "multiple_choice: vocabulary",
-            "inline_choice: vocabulary",
-            "matching: vocabulary",
-            "grouping: vocabulary",
-            "gap_bank: vocabulary",
-            "image_labels_bank: vocabulary",
-            "hotspot: vocabulary",
-            "word_search: vocabulary",
-            "true_false: vocabulary",
-            "ordering: vocabulary",
-            "drawing: vocabulary",
-            "composite: vocabulary",
-            "composite_reviewed: vocabulary",
-            "mark_in_text: vocabulary",
-            "gap_bank_typed: vocabulary",
-            "gap_bank_typed: writing",
-            "image_labels_bank_typed: vocabulary",
-            "image_labels_bank_typed: writing",
-            "grouping_typed: vocabulary",
-            "grouping_typed: writing",
-            "single_choice_typed: vocabulary",
-            "single_choice_typed: writing",
-            "inline_choice_typed: vocabulary",
-            "inline_choice_typed: writing",
-            "multiple_choice_typed: vocabulary",
-            "multiple_choice_typed: writing",
-            "matching_typed: vocabulary",
-            "matching_typed: writing",
-            "gap_no_bank: vocabulary",
-            "gap_no_bank: writing",
-            "word: vocabulary",
-            "word: writing",
-            "word_list: vocabulary",
-            "word_list: writing",
-            "image_labels_no_bank: vocabulary",
-            "image_labels_no_bank: writing",
-            "table_completion: vocabulary",
-            "table_completion: writing",
-            "diagram_completion: vocabulary",
-            "diagram_completion: writing",
-            "crossword: vocabulary",
-            "crossword: writing",
-            "replace_marked: vocabulary",
-            "replace_marked: writing",
-            "free_text: writing",
-            "find_and_correct: grammar",
-            "find_and_correct: writing",
-            "sentence_transformation: grammar",
-            "sentence_transformation: writing");
+    private static final List<String> SCALES_OF_TYPES = TestScales.SCALES_OF_TYPES.entrySet().stream()
+            .flatMap(type -> type.getValue().stream().map(scale -> type.getKey() + ": " + scale))
+            .toList();
 
     // The six English words that name a scale, each with its scale.
-    private static final List<String> WORDS_THAT_NAME_A_SCALE = List.of(
-            "scale_named: grammar -> grammar",
-            "scale_named: vocabulary -> vocabulary",
-            "scale_named: writing -> writing",
-            "scale_named: spelling -> writing",
-            "scale_named: speaking -> speech",
-            "scale_named: pronunciation -> speech");
+    private static final List<String> WORDS_THAT_NAME_A_SCALE =
+            TestScales.ENGLISH_WORDS_THAT_NAME_A_SCALE.entrySet().stream()
+                    .map(word -> "scale_named: " + word.getKey() + " -> " + word.getValue())
+                    .toList();
 
     // The 55 English words that name a grammatical construction; they add grammar and have no scale of their own.
-    private static final List<String> WORDS_OF_CONSTRUCTIONS = List.of(
-            "grammar_construction: tense",
-            "grammar_construction: past simple",
-            "grammar_construction: simple past",
-            "grammar_construction: present simple",
-            "grammar_construction: simple present",
-            "grammar_construction: present perfect",
-            "grammar_construction: past perfect",
-            "grammar_construction: continuous",
-            "grammar_construction: progressive",
-            "grammar_construction: future",
-            "grammar_construction: gerund",
-            "grammar_construction: infinitive",
-            "grammar_construction: participle",
-            "grammar_construction: passive",
-            "grammar_construction: conditional",
-            "grammar_construction: modal",
-            "grammar_construction: negative",
-            "grammar_construction: question form",
-            "grammar_construction: correct form",
-            "grammar_construction: form of the verb",
-            "grammar_construction: in brackets",
-            "grammar_construction: in parentheses",
-            "grammar_construction: plural",
-            "grammar_construction: singular",
-            "grammar_construction: comparative",
-            "grammar_construction: superlative",
-            "grammar_construction: article",
-            "grammar_construction: preposition",
-            "grammar_construction: pronoun",
-            "grammar_construction: verb",
-            "grammar_construction: noun",
-            "grammar_construction: adjective",
-            "grammar_construction: adverb",
-            "grammar_construction: subject",
-            "grammar_construction: object",
-            "grammar_construction: clause",
-            "grammar_construction: phrase",
-            "grammar_construction: possessive",
-            "grammar_construction: reported speech",
-            "grammar_construction: indirect speech",
-            "grammar_construction: to questions",
-            "grammar_construction: yes/no questions",
-            "grammar_construction: wh questions",
-            "grammar_construction: wh-questions",
-            "grammar_construction: make questions",
-            "grammar_construction: verbs",
-            "grammar_construction: nouns",
-            "grammar_construction: adjectives",
-            "grammar_construction: adverbs",
-            "grammar_construction: subjects",
-            "grammar_construction: objects",
-            "grammar_construction: clauses",
-            "grammar_construction: phrases",
-            "grammar_construction: prepositions",
-            "grammar_construction: pronouns");
+    private static final List<String> WORDS_OF_CONSTRUCTIONS = TestScales.ENGLISH_WORDS_OF_CONSTRUCTIONS.stream()
+            .map(word -> "grammar_construction: " + word)
+            .toList();
 
     // A word of a construction in another language, added before the data is rolled back.
     private static final String A_RUSSIAN_WORD = "INSERT INTO core.recognition_word (language_id, purpose, phrase)"
