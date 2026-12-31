@@ -185,6 +185,11 @@ class MaterialEventsInTheLogIT extends IntegrationTestBase {
                 .andExpect(status().isBadRequest());
         mockMvc.perform(get(LEVEL_COUNTS).queryParam("audience", TYPED_AUDIENCE).cookie(anna))
                 .andExpect(status().isBadRequest());
+        // A percent sign before a typed word: nothing reads the value as an encoded one and writes about it.
+        mockMvc.perform(get(MATERIALS)
+                        .queryParam("sort", "Level%" + TYPED_AUDIENCE)
+                        .cookie(anna))
+                .andExpect(status().isBadRequest());
     }
 
     private ResultActions read(Cookie session, String code) throws Exception {

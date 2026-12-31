@@ -2561,16 +2561,17 @@
         "description" : "Returns the materials of the signed-in user page by page, by the level. Inside a level the material uploaded last comes first, and materials without a level come last. Archived materials are left out. A page after the last one is empty.",
         "operationId" : "ownMaterials",
         "parameters" : [ {
-          "description" : "The number of the page from 0, where anything that is no such number counts as 0.",
+          "description" : "The page number from 0, where a value outside 0 to 2147483647 or no whole number counts as 0.",
           "in" : "query",
           "name" : "page",
           "schema" : {
             "default" : 0,
+            "maximum" : 2147483647,
             "minimum" : 0,
             "type" : "integer"
           }
         }, {
-          "description" : "How many materials a page holds, where more than 100 counts as 100 and no number as 20.",
+          "description" : "Materials per page from 1 to 100, where 101 to 2147483647 counts as 100 and any other value as 20.",
           "in" : "query",
           "name" : "size",
           "schema" : {
@@ -2585,7 +2586,7 @@
           "name" : "sort",
           "schema" : {
             "default" : "level,asc",
-            "enum" : [ "level", "level,asc", "level,desc" ],
+            "enum" : [ "level,asc", "level,desc" ],
             "type" : "string"
           }
         }, {

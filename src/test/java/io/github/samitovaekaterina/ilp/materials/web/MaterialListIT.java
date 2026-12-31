@@ -155,6 +155,50 @@ class MaterialListIT extends IntegrationTestBase {
                 .andExpect(jsonPath("$.content[*].outcome").value(onlyAt(4, "failed")));
     }
 
+    // Two materials of one name, three statuses, five places by the level, later runs of another user.
+    @Test
+    void everyRowIsItsOwnMaterialInBothOrdersAndItsReadingTellsTheSameStateAndOutcome() throws Exception {
+        Cookie anna = users.learner("anna");
+        Long owner = users.idOf("anna");
+        String queued = data.codeOf(data.material(owner, "Twin", "A1", "processing", UPLOADED));
+        long begun = data.material(owner, "Twin", "A2", "processing", UPLOADED);
+        data.placeInAnOwnCourse(begun);
+        data.run(begun, UPLOADED.plusSeconds(60), null);
+        long failed = data.material(owner, "Failed", "B1", "not_parsed", UPLOADED);
+        data.run(failed, UPLOADED.plusSeconds(60), "failed");
+        long timedOut = data.material(owner, "Timed out", "B2", "not_parsed", UPLOADED);
+        data.run(timedOut, UPLOADED.plusSeconds(120), "timed_out");
+        String noLevel = data.codeOf(data.material(owner, "No level", null, "text_not_extracted", UPLOADED));
+        // Begun after every run of Anna: a row that took the last run of all, or any run that goes, would show these.
+        users.learner("boris");
+        long ofBoris = data.material(users.idOf("boris"), "Of Boris", "B1", "processing", UPLOADED);
+        data.run(ofBoris, UPLOADED.plusSeconds(800), "completed");
+        data.run(ofBoris, UPLOADED.plusSeconds(900), null);
+        List<String> rows = List.of(
+                row(queued, "Twin", "\"A1\"", "processing", "\"queued\"", "null", false),
+                row(data.codeOf(begun), "Twin", "\"A2\"", "processing", "\"parsing\"", "null", false),
+                row(data.codeOf(failed), "Failed", "\"B1\"", "not_parsed", "null", "\"failed\"", true),
+                row(data.codeOf(timedOut), "Timed out", "\"B2\"", "not_parsed", "null", "\"timed_out\"", true));
+        String last = row(noLevel, "No level", "null", "text_not_extracted", "null", "null", true);
+
+        list(anna, "").andExpect(status().isOk()).andExpect(content().json(answer(rows, last), JsonCompareMode.STRICT));
+        list(anna, "?sort=level,desc")
+                .andExpect(status().isOk())
+                .andExpect(content().json(answer(rows.reversed(), last), JsonCompareMode.STRICT));
+        for (String row : rows) {
+            String code = JsonPath.read(row, "$.id");
+            mockMvc.perform(get(MATERIALS + "/" + code).cookie(anna))
+                    .andExpect(status().isOk())
+                    .andExpect(content()
+                            .json(JsonPath.parse(row)
+                                    .delete("$.exerciseCount")
+                                    .delete("$.pendingFlagCount")
+                                    .delete("$.approvedExerciseCount")
+                                    .delete("$.canDelete")
+                                    .jsonString()));
+        }
+    }
+
     @Test
     void theNumbersAreThoseOfTheCompletedRunBegunLastAndAnApprovalInAnyRunForbidsTheDeletion() throws Exception {
         Cookie anna = users.learner("anna");
@@ -198,7 +242,7 @@ class MaterialListIT extends IntegrationTestBase {
         writeTheMaterialsOfEveryLevelOutOfOrder(users.idOf("anna"));
 
         // Inside a level: the one uploaded last first, and of two uploaded together the one saved last.
-        for (String sort : List.of("", "?sort=level", "?sort=level,asc", "?sort=level,ASC")) {
+        for (String sort : List.of("", "?sort=level,asc")) {
             list(anna, sort)
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$.content[*].name")
@@ -215,13 +259,12 @@ class MaterialListIT extends IntegrationTestBase {
         }
     }
 
-    @ParameterizedTest
-    @ValueSource(strings = {"?sort=level,desc", "?sort=level,DESC", "?sort=level,Desc"})
-    void onRequestTheMaterialsGoFromTheHighestLevelDownAndThoseWithoutALevelStillLast(String sort) throws Exception {
+    @Test
+    void onRequestTheMaterialsGoFromTheHighestLevelDownAndThoseWithoutALevelStillLast() throws Exception {
         Cookie anna = users.learner("anna");
         writeTheMaterialsOfEveryLevelOutOfOrder(users.idOf("anna"));
 
-        list(anna, sort)
+        list(anna, "?sort=level,desc")
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.content[*].name")
                         .value(contains(
@@ -330,7 +373,7 @@ class MaterialListIT extends IntegrationTestBase {
                 .andExpect(jsonPath("$.page.totalElements").value(5));
     }
 
-    // Spring reads the number and the size of a page: what it does with a wrong one is kept here.
+    // The number and the size of a page are read by the rules of Spring Data: what a wrong one becomes is kept here.
     @ParameterizedTest
     @CsvSource(
             delimiter = '|',
@@ -342,6 +385,10 @@ class MaterialListIT extends IntegrationTestBase {
                 "?size=many         | 20  | 0",
                 "?size=             | 20  | 0",
                 "?size=99999999999  | 20  | 0",
+                "?size=2147483648   | 20  | 0",
+                "?size=100          | 100 | 0",
+                "?size=1            | 1   | 0",
+                "?page=2147483648&size=2 | 2 | 0",
                 "?page=-1           | 20  | 0",
                 "?page=first        | 20  | 0",
                 "?page=             | 20  | 0",
@@ -382,6 +429,16 @@ class MaterialListIT extends IntegrationTestBase {
                 " level",
                 "level ",
                 "level;asc",
+                "level",
+                "level,ASC",
+                "level,Desc",
+                "%",
+                "%25",
+                "%ZZ",
+                "level%",
+                "level,asc%",
+                "level%2Casc",
+                "Level%Quillfeather",
                 "level\t",
                 "level\n",
                 "level\u0000",
@@ -403,7 +460,14 @@ class MaterialListIT extends IntegrationTestBase {
     @ParameterizedTest
     @CsvSource(
             delimiter = '|',
-            value = {"level | level", "level,asc | level,desc", "level,asc | name", "name | level,asc"})
+            value = {
+                "level,asc | level,asc",
+                "level,asc | level,desc",
+                "level,asc | name",
+                "name | level,asc",
+                "level,asc | %",
+                "% | level,asc"
+            })
     void anOrderGivenTwiceIsRefusedWithItsField(String first, String second) throws Exception {
         mockMvc.perform(get(MATERIALS).queryParam("sort", first, second).cookie(users.learner("anna")))
                 .andExpect(status().isBadRequest())
@@ -460,11 +524,32 @@ class MaterialListIT extends IntegrationTestBase {
                 .andExpect(jsonPath("$.errors[*].code").value(contains("unknown", "unknown")));
     }
 
-    // The firewall of Spring Security does not look at the values of a query: these reach Spring as they are.
+    // A percent sign that begins no encoded character is a character of the value like any other.
+    @Test
+    void anOrderWithAPercentSignAndAWrongAudienceAreNamedInOneAnswer() throws Exception {
+        mockMvc.perform(get(MATERIALS)
+                        .queryParam("sort", "Level%Quillfeather")
+                        .queryParam("audience", "x")
+                        .cookie(users.learner("anna")))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errors.length()").value(2))
+                .andExpect(jsonPath("$.errors[*].field").value(contains("audience", "sort")))
+                .andExpect(jsonPath("$.errors[*].code").value(contains("unknown", "unknown")));
+    }
+
     @ParameterizedTest
-    @CsvSource({"size, '\u0000'", "size, '2\u0000'", "page, '\u0000'", "page, '1\n'", "size, '\u200B5'"})
-    void aNumberOrASizeWithAControlOrAnInvisibleCharacterIsReadAsTheUsualOne(String name, String value)
-            throws Exception {
+    @CsvSource({
+        "size, '\u0000'",
+        "size, '2\u0000'",
+        "page, '\u0000'",
+        "page, '1\n'",
+        "size, '\u200B5'",
+        "size, %",
+        "page, %",
+        "size, 5%",
+        "page, %31"
+    })
+    void aNumberOrASizeWithACharacterThatIsNoDigitIsReadAsTheUsualOne(String name, String value) throws Exception {
         Cookie anna = users.learner("anna");
         writeFiveMaterials(users.idOf("anna"));
 
@@ -535,6 +620,23 @@ class MaterialListIT extends IntegrationTestBase {
     private static String body(ResultActions answer) throws Exception {
         String json = answer.andReturn().getResponse().getContentAsString();
         return JsonPath.parse(json).jsonString();
+    }
+
+    // A row of the list without exercises; the level, the state and the outcome are written as JSON, null or "word".
+    private static String row(
+            String code, String name, String level, String status, String state, String outcome, boolean canDelete) {
+        return """
+                {"id": "%s", "name": "%s", "level": %s, "status": "%s", "state": %s, "outcome": %s,
+                 "exerciseCount": 0, "pendingFlagCount": 0, "approvedExerciseCount": 0, "canDelete": %s}
+                """.formatted(code, name, level, status, state, outcome, canDelete);
+    }
+
+    // The whole answer with the rows of the levels in their order and the row without a level after them.
+    private static String answer(List<String> rows, String last) {
+        return """
+                {"content": [%s, %s],
+                 "page": {"size": 20, "number": 0, "totalElements": %d, "totalPages": 1}}
+                """.formatted(String.join(", ", rows), last, rows.size() + 1);
     }
 
     // Six rows with nulls everywhere but one place: a field that only one row of the page has.

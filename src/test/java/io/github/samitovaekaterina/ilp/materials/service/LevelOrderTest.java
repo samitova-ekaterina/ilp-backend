@@ -19,16 +19,8 @@ class LevelOrderTest {
     @ParameterizedTest
     @CsvSource(
             delimiter = '|',
-            value = {
-                "level      | ASCENDING",
-                "level,asc  | ASCENDING",
-                "level,ASC  | ASCENDING",
-                "level,Asc  | ASCENDING",
-                "level,desc | DESCENDING",
-                "level,DESC | DESCENDING",
-                "level,dEsC | DESCENDING"
-            })
-    void theLevelAloneOrWithADirectionInAnyCaseIsAnOrder(String value, LevelOrder order) {
+            value = {"level,asc  | ASCENDING", "level,desc | DESCENDING"})
+    void theLevelWithADirectionIsAnOrder(String value, LevelOrder order) {
         assertThat(LevelOrder.of(List.of(value))).contains(order);
     }
 
@@ -42,6 +34,14 @@ class LevelOrderTest {
                 "Level",
                 "LEVEL,asc",
                 "level,",
+                "level",
+                "level,ASC",
+                "level,Asc",
+                "level,DESC",
+                "level,dEsC",
+                "%",
+                "level%2Casc",
+                "level,asc%",
                 "level,up",
                 "level,down",
                 "level,descending",
@@ -68,7 +68,7 @@ class LevelOrderTest {
     @Test
     void severalValuesOrNoneAreNoOrder() {
         assertThat(LevelOrder.of(List.of())).isEmpty();
-        assertThat(LevelOrder.of(List.of("level", "level"))).isEmpty();
+        assertThat(LevelOrder.of(List.of("level,asc", "level,asc"))).isEmpty();
         assertThat(LevelOrder.of(List.of("level,asc", "level,desc"))).isEmpty();
         assertThat(LevelOrder.of(Arrays.asList((String) null))).isEmpty();
     }

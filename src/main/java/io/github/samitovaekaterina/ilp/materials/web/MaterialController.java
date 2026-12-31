@@ -2,6 +2,7 @@ package io.github.samitovaekaterina.ilp.materials.web;
 
 import io.github.samitovaekaterina.ilp.common.error.ErrorCode;
 import io.github.samitovaekaterina.ilp.common.security.SignedInUser;
+import io.github.samitovaekaterina.ilp.common.web.PageRequests;
 import io.github.samitovaekaterina.ilp.common.web.Refuses;
 import io.github.samitovaekaterina.ilp.materials.service.LibraryQuery;
 import io.github.samitovaekaterina.ilp.materials.service.MaterialLibrary;
@@ -17,7 +18,6 @@ import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import java.net.URI;
-import org.springframework.data.domain.Pageable;
 import org.springframework.data.web.PagedModel;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
@@ -56,9 +56,12 @@ public class MaterialController {
 
     private final MaterialLibrary library;
 
-    public MaterialController(MaterialUpload materialUpload, MaterialLibrary library) {
+    private final PageRequests pages;
+
+    public MaterialController(MaterialUpload materialUpload, MaterialLibrary library, PageRequests pages) {
         this.materialUpload = materialUpload;
         this.library = library;
+        this.pages = pages;
     }
 
     // The type of the answer is named here, so a client that does not take it is refused before anything is saved.
@@ -140,12 +143,14 @@ public class MaterialController {
     @Parameter(
             name = "page",
             in = ParameterIn.QUERY,
-            description = "The number of the page from 0, where anything that is no such number counts as 0.",
-            schema = @Schema(type = "integer", defaultValue = "0", minimum = "0"))
+            description = "The page number from 0, where a value outside 0 to 2147483647 or no whole number "
+                    + "counts as 0.",
+            schema = @Schema(type = "integer", defaultValue = "0", minimum = "0", maximum = "2147483647"))
     @Parameter(
             name = "size",
             in = ParameterIn.QUERY,
-            description = "How many materials a page holds, where more than 100 counts as 100 and no number as 20.",
+            description = "Materials per page from 1 to 100, where 101 to 2147483647 counts as 100 and any other "
+                    + "value as 20.",
             schema = @Schema(type = "integer", defaultValue = "20", minimum = "1", maximum = "100"))
     @Parameter(
             name = SORT,
@@ -155,7 +160,7 @@ public class MaterialController {
                     @Schema(
                             type = "string",
                             defaultValue = "level,asc",
-                            allowableValues = {"level", "level,asc", "level,desc"}))
+                            allowableValues = {"level,asc", "level,desc"}))
     @Parameter(
             name = AUDIENCE,
             in = ParameterIn.QUERY,
@@ -166,12 +171,11 @@ public class MaterialController {
                             allowableValues = {"students", "self"}))
     public PagedModel<MaterialSummaryResponse> ownMaterials(
             @Parameter(hidden = true) @RequestParam MultiValueMap<String, String> parameters,
-            @Parameter(hidden = true) Pageable page,
             Authentication authentication) {
         return new PagedModel<>(library.ownMaterials(
                         SignedInUser.from(authentication).id(),
                         new LibraryQuery(parameters.get(AUDIENCE), parameters.get(SORT)),
-                        page)
+                        pages.from(parameters))
                 .map(MaterialSummaryResponse::from));
     }
 

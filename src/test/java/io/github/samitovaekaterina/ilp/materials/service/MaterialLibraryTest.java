@@ -180,10 +180,10 @@ class MaterialLibraryTest {
     @CsvSource(
             delimiter = '|',
             value = {
-                "students | level      | ' outside a course' | up",
+                "students | level,asc  | ' outside a course' | up",
                 "self     | level,asc  | ' in a course'      | up",
                 "students | level,desc | ' outside a course' | down",
-                "self     | level,DESC | ' in a course'      | down"
+                "self     | level,desc | ' in a course'      | down"
             })
     void theAudienceAndTheOrderOfARequestChooseTheRowsOfAPage(String audience, String sort, String shelf, String way) {
         rows.page.add(listed("Unit 5", ProcessingStatus.PARSED, false, null, 0, 0, 0, true));
@@ -224,7 +224,9 @@ class MaterialLibraryTest {
             nullValues = "none",
             value = {
                 "friends  | none  | audience",
-                "''       | level | audience",
+                "''       | level,asc | audience",
+                "self     | level | sort",
+                "self     | level,DESC | sort",
                 "Students | none  | audience",
                 "none     | name  | sort",
                 "self     | ''    | sort",

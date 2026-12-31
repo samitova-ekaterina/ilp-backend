@@ -15,6 +15,7 @@ import io.github.samitovaekaterina.ilp.common.error.InvalidInputException;
 import io.github.samitovaekaterina.ilp.common.error.InvalidInputException.Violation;
 import io.github.samitovaekaterina.ilp.common.security.Role;
 import io.github.samitovaekaterina.ilp.common.security.SignedInUser;
+import io.github.samitovaekaterina.ilp.common.web.PageRequests;
 import io.github.samitovaekaterina.ilp.common.web.Refuses;
 import io.github.samitovaekaterina.ilp.materials.TestLibrary;
 import io.github.samitovaekaterina.ilp.materials.TestMaterials;
@@ -35,8 +36,7 @@ import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.NullSource;
 import org.junit.jupiter.params.provider.ValueSource;
-import org.springframework.data.domain.PageRequest;
-import org.springframework.data.domain.Pageable;
+import org.springframework.boot.data.autoconfigure.web.DataWebProperties;
 import org.springframework.data.web.PagedModel;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
@@ -64,7 +64,9 @@ class MaterialControllerTest {
     @BeforeEach
     void prepareTheUploadAndTheLibrary() {
         materials = new TestMaterials(folder);
-        controller = new MaterialController(materials.materialUpload(), library.library());
+        DataWebProperties settings = new DataWebProperties();
+        settings.getPageable().setMaxPageSize(100);
+        controller = new MaterialController(materials.materialUpload(), library.library(), new PageRequests(settings));
     }
 
     @Test
@@ -159,7 +161,7 @@ class MaterialControllerTest {
     @Test
     void theListOfMaterialsNamesTheRefusalOfAWrongParameterAndNoOther() throws NoSuchMethodException {
         Refuses named = MaterialController.class
-                .getMethod("ownMaterials", MultiValueMap.class, Pageable.class, Authentication.class)
+                .getMethod("ownMaterials", MultiValueMap.class, Authentication.class)
                 .getAnnotation(Refuses.class);
 
         assertThat(named.value()).containsExactly(ErrorCode.BAD_REQUEST);
@@ -185,8 +187,10 @@ class MaterialControllerTest {
                 4,
                 false));
 
-        PagedModel<MaterialSummaryResponse> answer =
-                controller.ownMaterials(new LinkedMultiValueMap<>(), PageRequest.of(2, 20), ANNA);
+        MultiValueMap<String, String> parameters = new LinkedMultiValueMap<>();
+        parameters.add("page", "2");
+
+        PagedModel<MaterialSummaryResponse> answer = controller.ownMaterials(parameters, ANNA);
 
         assertThat(answer.getContent())
                 .containsExactly(
@@ -206,7 +210,7 @@ class MaterialControllerTest {
         parameters.add("sort", "level,desc");
         parameters.add("size", "5");
 
-        controller.ownMaterials(parameters, PageRequest.of(0, 5), ANNA);
+        controller.ownMaterials(parameters, ANNA);
 
         assertThat(library.questions)
                 .containsExactly("number in a course", "rows in a course down, page 0 of 5, sorted false");
@@ -218,8 +222,8 @@ class MaterialControllerTest {
         parameters.add("sort", "level,asc");
         parameters.add("sort", "level,desc");
 
-        InvalidInputException refusal = catchThrowableOfType(
-                InvalidInputException.class, () -> controller.ownMaterials(parameters, PageRequest.of(0, 20), ANNA));
+        InvalidInputException refusal =
+                catchThrowableOfType(InvalidInputException.class, () -> controller.ownMaterials(parameters, ANNA));
 
         assertThat(refusal.getViolations()).containsExactly(new Violation("sort", "unknown"));
     }

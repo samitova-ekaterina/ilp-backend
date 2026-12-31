@@ -22,12 +22,14 @@ import java.nio.file.FileSystemException;
 import java.nio.file.NoSuchFileException;
 import java.util.stream.Stream;
 import org.apache.catalina.connector.ClientAbortException;
+import org.apache.tomcat.util.http.InvalidParameterException;
 import org.apache.tomcat.util.http.fileupload.FileUploadException;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.http.HttpStatus;
@@ -37,6 +39,7 @@ import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.authentication.InsufficientAuthenticationException;
 import org.springframework.security.web.csrf.MissingCsrfTokenException;
+import org.springframework.security.web.firewall.RequestRejectedException;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -137,6 +140,19 @@ class GlobalExceptionHandlerTest {
                 .contains("A form with a file could not be read: java.io.EOFException")
                 .doesNotContain("secret reason")
                 .doesNotContain("Server error");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"/probe/broken-query", "/probe/refused-name"})
+    void parametersTheServerOrItsFirewallRefusesReturn400AndTheTextIsNotWrittenToTheLog(
+            String address, CapturedOutput output) throws Exception {
+        mockMvc.perform(get(address))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("common.bad-request"))
+                .andExpect(jsonPath("$.errors").doesNotExist())
+                .andExpect(content().string(not(containsString("secret value"))));
+
+        assertThat(output).doesNotContain("secret value").doesNotContain("Server error");
     }
 
     @Test
@@ -309,6 +325,16 @@ class GlobalExceptionHandlerTest {
         @GetMapping("/probe/broken-upload")
         String brokenUpload() {
             throw new MultipartException("Failed to parse", new EOFException("secret reason"));
+        }
+
+        @GetMapping("/probe/broken-query")
+        String brokenQuery() {
+            throw new InvalidParameterException("Parameter [sort] with value [secret value] has been ignored");
+        }
+
+        @GetMapping("/probe/refused-name")
+        String refusedName() {
+            throw new RequestRejectedException("The parameter name \"secret value\" is not allowed.");
         }
 
         @GetMapping("/probe/too-large")
