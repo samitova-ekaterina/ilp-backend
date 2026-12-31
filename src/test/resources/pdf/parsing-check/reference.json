@@ -1,7 +1,137 @@
 {
   "file": "parsing-check.pdf",
-  "sha256": "d8bd53b4a06a30278f6afb7d0bc916f3f296d2fd3c7f1265b4a9eb0ee3da6d8b",
-  "pages": 28,
+  "sha256": "f22f704330e58b916462c8540b4e7bacb83164227218caf5a689c48599bef97c",
+  "pages": 30,
+  "runningLines": [
+    {
+      "page": 1,
+      "text": "2.2.1 https://human.libretexts.org/@go/page/308474"
+    },
+    {
+      "page": 2,
+      "text": "2.3.1 https://human.libretexts.org/@go/page/308475"
+    },
+    {
+      "page": 3,
+      "text": "2.3.2 https://human.libretexts.org/@go/page/308475"
+    },
+    {
+      "page": 4,
+      "text": "2.3.3 https://human.libretexts.org/@go/page/308475"
+    },
+    {
+      "page": 5,
+      "text": "2.4.3 https://human.libretexts.org/@go/page/308476"
+    },
+    {
+      "page": 6,
+      "text": "2.4.4 https://human.libretexts.org/@go/page/308476"
+    },
+    {
+      "page": 7,
+      "text": "2.4.13 https://human.libretexts.org/@go/page/308476"
+    },
+    {
+      "page": 8,
+      "text": "2.4.14 https://human.libretexts.org/@go/page/308476"
+    },
+    {
+      "page": 9,
+      "text": "2.4.15 https://human.libretexts.org/@go/page/308476"
+    },
+    {
+      "page": 10,
+      "text": "3.4.4 https://human.libretexts.org/@go/page/308487"
+    },
+    {
+      "page": 11,
+      "text": "3.4.5 https://human.libretexts.org/@go/page/308487"
+    },
+    {
+      "page": 12,
+      "text": "3.4.6 https://human.libretexts.org/@go/page/308487"
+    },
+    {
+      "page": 13,
+      "text": "3.4.7 https://human.libretexts.org/@go/page/308487"
+    },
+    {
+      "page": 14,
+      "text": "1"
+    },
+    {
+      "page": 15,
+      "text": "17.2.1 https://human.libretexts.org/@go/page/310056"
+    },
+    {
+      "page": 16,
+      "text": "17.2.2 https://human.libretexts.org/@go/page/310056"
+    },
+    {
+      "page": 17,
+      "text": "17.2.3 https://human.libretexts.org/@go/page/310056"
+    },
+    {
+      "page": 18,
+      "text": "17.3.2 https://human.libretexts.org/@go/page/310057"
+    },
+    {
+      "page": 19,
+      "text": "17.3.3 https://human.libretexts.org/@go/page/310057"
+    },
+    {
+      "page": 20,
+      "text": "1"
+    },
+    {
+      "page": 21,
+      "text": "2.2.7.3 https://human.libretexts.org/@go/page/121864"
+    },
+    {
+      "page": 22,
+      "text": "2.2.7.4 https://human.libretexts.org/@go/page/121864"
+    },
+    {
+      "page": 23,
+      "text": "2.2.13.3 https://human.libretexts.org/@go/page/121870"
+    },
+    {
+      "page": 24,
+      "text": "2.4.4 https://human.libretexts.org/@go/page/108068"
+    },
+    {
+      "page": 25,
+      "text": "2.4.5 https://human.libretexts.org/@go/page/108068"
+    },
+    {
+      "page": 26,
+      "text": "2.11.1 https://human.libretexts.org/@go/page/122024"
+    },
+    {
+      "page": 27,
+      "text": "2.11.2 https://human.libretexts.org/@go/page/122024"
+    },
+    {
+      "page": 28,
+      "text": "2.11.3 https://human.libretexts.org/@go/page/122024"
+    },
+    {
+      "page": 29,
+      "text": "Unit 2: Problem Solving Bliss Calderón"
+    },
+    {
+      "page": 29,
+      "text": "Page | 67"
+    },
+    {
+      "page": 30,
+      "text": "Unit 2: Problem Solving Bliss Calderón"
+    },
+    {
+      "page": 30,
+      "text": "Page | 76"
+    }
+  ],
   "exercises": [
     {
       "number": "1",
@@ -51,27 +181,27 @@
     {
       "number": "7",
       "title": "",
-      "page": 20
+      "page": 21
     },
     {
       "number": "17",
       "title": "",
-      "page": 22
+      "page": 23
     },
     {
       "number": "33",
       "title": "",
-      "page": 23
+      "page": 24
     },
     {
       "number": "34",
       "title": "",
-      "page": 24
+      "page": 25
     },
     {
       "number": "21",
       "title": "Fill in the Blank",
-      "page": 28
+      "page": 30
     }
   ]
 }

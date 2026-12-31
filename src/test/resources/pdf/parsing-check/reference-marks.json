@@ -2,6 +2,20 @@
   "file": "parsing-check-marks.pdf",
   "sha256": "18765971aad2321c100f9568d301b8a99e3a5980409ea0531d628ef697914871",
   "pages": 3,
+  "runningLines": [
+    {
+      "page": 1,
+      "text": "1.5.8.2 https://human.libretexts.org/@go/page/121484"
+    },
+    {
+      "page": 2,
+      "text": "1.13.1 https://human.libretexts.org/@go/page/108063"
+    },
+    {
+      "page": 3,
+      "text": "1.13.2 https://human.libretexts.org/@go/page/108063"
+    }
+  ],
   "exercises": [
     {
       "number": "20",
