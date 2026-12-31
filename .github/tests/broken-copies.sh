@@ -61,7 +61,7 @@ ends() {
 
 # try_copy <number> <name> <script> <tests to run, one file on a line> <text in the script> <text of the broken copy>
 try_copy() {
-  local number="$1" name="$2" script="$3" files="$4" old="$5" new="$6" copy content without out failed planned ran original run_files no_test
+  local number="$1" name="$2" script="$3" files="$4" old="$5" new="$6" copy content without out failed planned passed original run_files
   # Each copy has a folder of its own with the other scripts next to it: the scripts source the shared rules and the lookup.
   mkdir "$work/$number"
   cp "$scripts"/*.sh "$scripts"/*.java "$workflow" "$logs_workflow" "$return_workflow" "$compose" "$tests/../../build.gradle" "$work/$number/"
@@ -93,19 +93,20 @@ try_copy() {
     WORKFLOW="$work/$number/checks.yml" LOGS_WORKFLOW="$work/$number/send-logs.yml" RETURN_WORKFLOW="$work/$number/return.yml" \
     EARLIER_IMAGE="$work/$number/earlier-image.sh" \
     bats --abort --formatter tap "${run_files[@]}" 2>&1) || true
-  # Only the failures of the tests themselves count: a test file that could not be read, prepared or closed is not a catch.
-  no_test=(-e 'bats-gather-tests$' -e 'setup_file failed' -e 'teardown_file failed')
-  failed=$(grep '^not ok ' <<< "$out" | grep -m 1 -v "${no_test[@]}" || true)
-  # One failed test is enough, and bats stops at it. Without one the copy is checked only when every test that bats has announced at the start has run.
+  # Only a test that has looked at the copy can catch it. Bats says "not ok" also of a file of tests that it could not read, prepare or close,
+  # and of a test that it could not prepare: then the place of the failure is in the function setup.
+  failed=$(grep '^not ok ' <<< "$out" | grep -m 1 -v -e 'bats-gather-tests$' -e 'setup_file failed' -e 'teardown_file failed' || true)
+  if grep -q -F "from function \`setup' in " <<< "$out"; then failed=''; fi
+  # One failed test is enough, and bats stops at it. Without one the copy is checked only when every test that bats has announced at the start has passed.
   planned=$(sed -n 's/^1\.\.\([0-9][0-9]*\)$/\1/p' <<< "$out" | head -n 1)
-  ran=$(grep -E '^(ok|not ok) ' <<< "$out" | grep -c -v "${no_test[@]}" || true)
+  passed=$(grep -c '^ok ' <<< "$out" || true)
   if [[ -n "$failed" ]]; then
     ends "$number" caught
     echo "Broken copy '$name': caught. The first test that failed on it:"
     echo "  - ${failed#not ok * }"
-  elif [[ -z "$planned" || "$planned" -eq 0 || "$ran" -ne "$planned" ]]; then
+  elif [[ -z "$planned" || "$planned" -eq 0 || "$passed" -ne "$planned" ]]; then
     ends "$number" unchecked
-    echo "Broken copy '$name': NOT CHECKED, its tests did not run to the end: $ran of ${planned:-an unknown number} ran, and none of them failed. The output of bats follows."
+    echo "Broken copy '$name': NOT CHECKED, its tests broke off: $passed of ${planned:-an unknown number} passed, and none failed on the copy. The output of bats follows."
     echo "$out"
   else
     ends "$number" missed
