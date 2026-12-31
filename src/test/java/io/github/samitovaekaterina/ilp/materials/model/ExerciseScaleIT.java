@@ -40,6 +40,7 @@ class ExerciseScaleIT extends IntegrationTestBase {
     private static final Instant MOMENT = Instant.parse("2026-12-01T08:30:00Z");
 
     private static final String APPROVED = "UPDATE core.exercise SET status = 'approved' WHERE id = ?1";
+    private static final String WITH_ANOTHER_NUMBER = "UPDATE core.exercise SET id = DEFAULT WHERE id = ?1";
     private static final String WITHOUT_THE_SCALE =
             "DELETE FROM core.exercise_scale WHERE exercise_id = ?1 AND scale_id = ?2";
 
@@ -209,6 +210,19 @@ class ExerciseScaleIT extends IntegrationTestBase {
         }));
 
         assertThat(insideTheTransaction[0]).isEqualTo("approved");
+        assertThat(statusOf(exercise)).isEqualTo("draft");
+    }
+
+    @Test
+    void anExerciseApprovedWithoutAScaleIsRefusedThoughItGetsAnotherNumberInTheSameTransaction() {
+        Exercise exercise = aDraft();
+
+        // The application may write the number too; under the new number the rule still finds the exercise.
+        assertRefusedByTheRule(() -> oneTransaction.executeWithoutResult(status -> {
+            change(APPROVED, exercise.getId());
+            change(WITH_ANOTHER_NUMBER, exercise.getId());
+        }));
+
         assertThat(statusOf(exercise)).isEqualTo("draft");
     }
 

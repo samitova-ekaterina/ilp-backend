@@ -50,11 +50,18 @@ class ExerciseScaleTablesIT {
     // step, so the numbers and the codes are free again for the next one.
     private static final String THE_FIRST = "900000001";
     private static final String THE_SECOND = "900000002";
-    private static final String BOTH_REMOVED =
-            "DELETE FROM core.exercise WHERE id IN (" + THE_FIRST + ", " + THE_SECOND + ")";
-    private static final String A_DRAFT = added(THE_FIRST, "draft", "SCAXESTEP2");
-    private static final String ANOTHER_DRAFT = added(THE_SECOND, "draft", "SCAXESTEP3");
-    private static final String AN_APPROVED_ONE = added(THE_SECOND, "approved", "SCAXESTEP3");
+    private static final String THE_CODE_OF_THE_FIRST = "SCAXESTEP2";
+    private static final String THE_CODE_OF_THE_SECOND = "SCAXESTEP3";
+    // By their codes: a step may give an exercise another number.
+    private static final String BOTH_REMOVED = "DELETE FROM core.exercise WHERE public_code IN ('"
+            + THE_CODE_OF_THE_FIRST + "', '" + THE_CODE_OF_THE_SECOND + "')";
+    private static final String A_DRAFT = added(THE_FIRST, "draft", THE_CODE_OF_THE_FIRST);
+    private static final String ANOTHER_DRAFT = added(THE_SECOND, "draft", THE_CODE_OF_THE_SECOND);
+    private static final String AN_APPROVED_ONE = added(THE_SECOND, "approved", THE_CODE_OF_THE_SECOND);
+
+    // The database gives the exercise the next number of its own; no other number may be written by hand.
+    private static final String THE_FIRST_GETS_ANOTHER_NUMBER =
+            "UPDATE core.exercise SET id = DEFAULT WHERE public_code = '" + THE_CODE_OF_THE_FIRST + "'";
 
     // What the rule decided before this branch, whatever the moment of the refusal.
     private static final Map<String, String> THE_RULE = rule(
@@ -370,6 +377,68 @@ class ExerciseScaleTablesIT {
     }
 
     @Test
+    void anApprovedExerciseWithoutAScaleIsRefusedWhenItGetsAnotherNumberInTheSameTransaction() {
+        Scales scales = Scales.IN_THE_LINK;
+        String approved = "UPDATE core.exercise SET status = 'approved' WHERE id = " + THE_FIRST;
+        String addedAsApproved = added(THE_FIRST, "approved", THE_CODE_OF_THE_FIRST);
+        List<String> approvedWithOne = List.of(A_DRAFT, ANOTHER_DRAFT, scales.give(THE_FIRST, "grammar"), approved);
+        String moved =
+                "UPDATE core.exercise_scale SET exercise_id = " + THE_SECOND + " WHERE exercise_id = " + THE_FIRST;
+
+        // The check remembers the number the exercise had and would find no exercise to judge under it.
+        List<List<String>> leftWithoutAScale = List.of(
+                List.of(approved, THE_FIRST_GETS_ANOTHER_NUMBER),
+                List.of(scales.takeAllFrom(THE_FIRST), THE_FIRST_GETS_ANOTHER_NUMBER),
+                List.of(moved, THE_FIRST_GETS_ANOTHER_NUMBER));
+        assertThat(saidOfTheNewNumber(List.of(A_DRAFT), leftWithoutAScale.get(0)))
+                .isEqualTo(REFUSED_BY_THE_RULE + AT_THE_END);
+        assertThat(saidOfTheNewNumber(List.of(), List.of(addedAsApproved, THE_FIRST_GETS_ANOTHER_NUMBER)))
+                .isEqualTo(REFUSED_BY_THE_RULE + AT_THE_END);
+        assertThat(saidOfTheNewNumber(approvedWithOne, leftWithoutAScale.get(1)))
+                .isEqualTo(REFUSED_BY_THE_RULE + AT_THE_END);
+        assertThat(saidOfTheNewNumber(approvedWithOne, leftWithoutAScale.get(2)))
+                .isEqualTo(REFUSED_BY_THE_RULE + AT_THE_END);
+    }
+
+    @Test
+    void anotherNumberIsAcceptedForADraftAndForAnApprovedExerciseThatGetsAScaleUnderIt() {
+        Scales scales = Scales.IN_THE_LINK;
+        String approved = "UPDATE core.exercise SET status = 'approved' WHERE id = " + THE_FIRST;
+        List<String> approvedWithOne = List.of(A_DRAFT, scales.give(THE_FIRST, "grammar"), approved);
+        String aScaleUnderTheNewNumber = "INSERT INTO core.exercise_scale (exercise_id, scale_id)"
+                + " SELECT e.id, s.id FROM core.exercise e, core.scale s"
+                + " WHERE e.public_code = '" + THE_CODE_OF_THE_FIRST + "' AND s.code = 'writing'";
+
+        assertThat(said(List.of(A_DRAFT), List.of(THE_FIRST_GETS_ANOTHER_NUMBER))
+                        .verdict())
+                .isEqualTo(ACCEPTED);
+        assertThat(said(
+                                approvedWithOne,
+                                List.of(
+                                        scales.takeAllFrom(THE_FIRST),
+                                        THE_FIRST_GETS_ANOTHER_NUMBER,
+                                        aScaleUnderTheNewNumber))
+                        .verdict())
+                .isEqualTo(ACCEPTED);
+        // With its scales an exercise keeps its number: the links hold the old one.
+        assertThat(said(approvedWithOne, List.of(THE_FIRST_GETS_ANOTHER_NUMBER)).text())
+                .contains("fk_exercise_scale__exercise");
+    }
+
+    @Test
+    void theNumberChangedBeforeTheApprovalOrTogetherWithItIsJudgedUnderTheNewNumber() {
+        String approved =
+                "UPDATE core.exercise SET status = 'approved' WHERE public_code = '" + THE_CODE_OF_THE_FIRST + "'";
+        String approvedUnderAnotherNumber = "UPDATE core.exercise SET status = 'approved', id = DEFAULT"
+                + " WHERE public_code = '" + THE_CODE_OF_THE_FIRST + "'";
+
+        assertThat(saidOfTheNewNumber(List.of(A_DRAFT), List.of(THE_FIRST_GETS_ANOTHER_NUMBER, approved)))
+                .isEqualTo(REFUSED_BY_THE_RULE + AT_THE_END);
+        assertThat(saidOfTheNewNumber(List.of(A_DRAFT), List.of(approvedUnderAnotherNumber)))
+                .isEqualTo(REFUSED_BY_THE_RULE + AT_THE_END);
+    }
+
+    @Test
     void theRefusalNamesTheRuleItsTriggerAndTheNumberOfTheExerciseAndNothingOfItsText() {
         List<String> draft = List.of(A_DRAFT);
         String approved = "UPDATE core.exercise SET status = 'approved' WHERE id = " + THE_FIRST;
@@ -504,6 +573,19 @@ class ExerciseScaleTablesIT {
         } catch (SQLException e) {
             throw new IllegalStateException("The step could not be prepared", e);
         }
+    }
+
+    // The verdict and its moment for a step that renumbers the first exercise; a refusal must name the new number.
+    private static String saidOfTheNewNumber(List<String> preparation, List<String> action) {
+        Said said = said(preparation, action);
+        if (!said.verdict().equals(ACCEPTED)) {
+            // A refused transaction does not give the number back: the last one given is the new number.
+            String given = owner.queryForObject("SELECT last_value::text FROM core.exercise_id_seq", String.class);
+            assertThat(said.text())
+                    .isEqualTo(THE_REFUSAL + given + " | core.exercise trg_exercise__approved_has_scale");
+            assertThat(given).isNotIn(THE_FIRST, THE_SECOND);
+        }
+        return said.verdict() + said.moment();
     }
 
     // The text of the first refusal, or nothing; the statements are undone, so the scales of the types stay.

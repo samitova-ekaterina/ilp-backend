@@ -79,8 +79,9 @@ $$;
 
 --changeset samitava:0063-approved-exercise-has-scale-triggers
 -- Both are put off to the end of the transaction, so the scales and the status may be written in any order.
+-- The number of the exercise is watched too: the check remembers the old number and would find nothing under it.
 CREATE CONSTRAINT TRIGGER trg_exercise__approved_has_scale
-    AFTER INSERT OR UPDATE OF status ON core.exercise
+    AFTER INSERT OR UPDATE OF status, id ON core.exercise
     DEFERRABLE INITIALLY DEFERRED
     FOR EACH ROW
     WHEN (NEW.status = 'approved')
@@ -91,7 +92,7 @@ CREATE CONSTRAINT TRIGGER trg_exercise_scale__approved_has_scale
     FOR EACH ROW
     EXECUTE FUNCTION core.check_approved_exercise_has_scale();
 COMMENT ON FUNCTION core.check_approved_exercise_has_scale() IS 'Trigger function: refuses a transaction that leaves an approved exercise without a scale in core.exercise_scale. Judges only in a READ COMMITTED transaction.';
-COMMENT ON TRIGGER trg_exercise__approved_has_scale ON core.exercise IS 'At the end of the transaction checks an exercise that was added as approved or whose status became approved.';
+COMMENT ON TRIGGER trg_exercise__approved_has_scale ON core.exercise IS 'At the end of the transaction checks an exercise that was added as approved, whose status became approved or that got another number while approved.';
 COMMENT ON TRIGGER trg_exercise_scale__approved_has_scale ON core.exercise_scale IS 'At the end of the transaction checks the exercise that lost a scale: its link was removed or moved to another exercise.';
 --rollback DROP TRIGGER trg_exercise_scale__approved_has_scale ON core.exercise_scale;
 --rollback DROP TRIGGER trg_exercise__approved_has_scale ON core.exercise;

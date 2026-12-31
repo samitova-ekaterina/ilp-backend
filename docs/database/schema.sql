@@ -7505,14 +7505,14 @@ CREATE UNIQUE INDEX uq_mv_statistics_summary__key ON stats.mv_statistics_summary
 -- Name: exercise trg_exercise__approved_has_scale; Type: TRIGGER; Schema: core; Owner: -
 --
 
-CREATE CONSTRAINT TRIGGER trg_exercise__approved_has_scale AFTER INSERT OR UPDATE OF status ON core.exercise DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN ((new.status = 'approved'::text)) EXECUTE FUNCTION core.check_approved_exercise_has_scale();
+CREATE CONSTRAINT TRIGGER trg_exercise__approved_has_scale AFTER INSERT OR UPDATE OF status, id ON core.exercise DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN ((new.status = 'approved'::text)) EXECUTE FUNCTION core.check_approved_exercise_has_scale();
 
 
 --
 -- Name: TRIGGER trg_exercise__approved_has_scale ON exercise; Type: COMMENT; Schema: core; Owner: -
 --
 
-COMMENT ON TRIGGER trg_exercise__approved_has_scale ON core.exercise IS 'At the end of the transaction checks an exercise that was added as approved or whose status became approved.';
+COMMENT ON TRIGGER trg_exercise__approved_has_scale ON core.exercise IS 'At the end of the transaction checks an exercise that was added as approved, whose status became approved or that got another number while approved.';
 
 
 --
