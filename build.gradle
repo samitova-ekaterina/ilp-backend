@@ -197,25 +197,48 @@ tasks.register('pitest', JavaExec) {
 	def sources = file('src/main/java')
 	def classPathFile = layout.buildDirectory.file('tmp/pitest/classpath.txt')
 	def reportDir = layout.buildDirectory.dir('reports/pitest')
+	// On GitHub three machines share the classes: -PmutationPart=1/3 and so on. Without a part one run takes all the classes and checks the threshold.
+	def mutationPart = providers.gradleProperty('mutationPart').orElse('')
+	// Every thread starts a Java of its own, so a computer where other programs run too gets two.
+	def mutationThreads = providers.gradleProperty('mutationThreads').orElse('2')
 	inputs.files(testClasspath)
+	inputs.property('mutationPart', mutationPart)
+	inputs.property('mutationThreads', mutationThreads)
 	outputs.dir(reportDir)
 	doFirst {
 		// A file instead of an argument: the list of libraries is longer than a Windows command line allows.
 		classPathFile.get().asFile.parentFile.mkdirs()
 		classPathFile.get().asFile.text = testClasspath.files.join('\n')
+		// A part leaves out the classes of the parts before it, so every class is in one part only, and a new one finds its part by itself.
+		def shares = [
+			// The class whose changes take the most time: its tests read whole PDF files.
+			'io.github.samitovaekaterina.ilp.materials.pdf.PdfBoxReader,io.github.samitovaekaterina.ilp.materials.pdf.PdfBoxReader$*',
+			'io.github.samitovaekaterina.ilp.materials.pdf.*',
+			'io.github.samitovaekaterina.ilp.*'
+		]
+		def names = (1..shares.size()).collect { number -> "${number}/${shares.size()}".toString() }
+		def part = mutationPart.get()
+		def place = part.isEmpty() ? shares.size() - 1 : names.indexOf(part)
+		if (place < 0) {
+			throw new GradleException("The mutation tests have the parts ${names.join(', ')}, not '${part}'.")
+		}
+		// Not mutated: the start class and the table classes hold no logic of their own.
+		def leftOut = ['io.github.samitovaekaterina.ilp.IlpApplication', 'io.github.samitovaekaterina.ilp.*.model.*'] + (part.isEmpty() ? [] : shares.take(place))
 		args '--classPathFile', classPathFile.get().asFile.path,
 			'--mutableCodePaths', mainClasses.get().asFile.path,
 			'--sourceDirs', sources.path,
 			'--reportDir', reportDir.get().asFile.path,
-			'--targetClasses', 'io.github.samitovaekaterina.ilp.*',
-			// Not mutated: the start class and the table classes hold no logic of their own.
-			'--excludedClasses', 'io.github.samitovaekaterina.ilp.IlpApplication,io.github.samitovaekaterina.ilp.*.model.*',
+			'--targetClasses', shares[place],
+			'--excludedClasses', leftOut.join(','),
 			'--targetTests', 'io.github.samitovaekaterina.ilp.*Test',
 			'--excludedTestClasses', 'io.github.samitovaekaterina.ilp.ArchitectureTest',
 			'--outputFormats', 'HTML,XML',
 			'--timestampedReports=false',
-			'--threads', '2',
-			'--mutationThreshold', '80'
+			'--threads', mutationThreads.get(),
+			// Without it PIT compares whole numbers, and 79.5 % passes as 80. With two decimals 3203 of 4004 would still pass.
+			'--thresholdPrecision', '6',
+			// The threshold of a part is checked when the reports of all the parts are joined: .github/scripts/JoinMutation.java.
+			'--mutationThreshold', part.isEmpty() ? '80' : '0'
 	}
 }
 
