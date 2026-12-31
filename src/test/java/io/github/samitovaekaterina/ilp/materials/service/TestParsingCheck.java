@@ -2,15 +2,19 @@ package io.github.samitovaekaterina.ilp.materials.service;
 
 import io.github.samitovaekaterina.ilp.materials.TestLibrary;
 import io.github.samitovaekaterina.ilp.materials.model.Exercise;
+import io.github.samitovaekaterina.ilp.materials.model.ExerciseRow;
 import io.github.samitovaekaterina.ilp.materials.model.Flag;
+import io.github.samitovaekaterina.ilp.materials.model.FlagRow;
 import io.github.samitovaekaterina.ilp.materials.model.MaterialRow;
 import io.github.samitovaekaterina.ilp.materials.model.ParsingOutcome;
 import io.github.samitovaekaterina.ilp.materials.model.ParsingRun;
 import io.github.samitovaekaterina.ilp.materials.model.ProcessingStatus;
 import io.github.samitovaekaterina.ilp.materials.model.ReasonCount;
+import io.github.samitovaekaterina.ilp.materials.model.SharedBodyRow;
 import io.github.samitovaekaterina.ilp.materials.model.ShownRun;
 import io.github.samitovaekaterina.ilp.materials.model.Task;
 import io.github.samitovaekaterina.ilp.materials.model.TaskNumbers;
+import io.github.samitovaekaterina.ilp.materials.model.TaskRow;
 import io.github.samitovaekaterina.ilp.materials.repository.ExerciseRepository;
 import io.github.samitovaekaterina.ilp.materials.repository.FlagRepository;
 import io.github.samitovaekaterina.ilp.materials.repository.ParsingRunRepository;
@@ -35,6 +39,17 @@ public final class TestParsingCheck {
 
     public long ready;
 
+    /** The exercises of the run in the order of the document. */
+    public final List<ExerciseRow> exercises = new ArrayList<>();
+
+    public final List<SharedBodyRow> sharedBodies = new ArrayList<>();
+
+    public final List<TaskRow> taskRows = new ArrayList<>();
+
+    public final List<FlagRow> flagsOnExercises = new ArrayList<>();
+
+    public final List<FlagRow> flagsOnTasks = new ArrayList<>();
+
     /** Puts a material with the numbers into the library: exercises, places to check and approved exercises. */
     public void material(ProcessingStatus status, long exercises, long places, long approved, boolean canBeDeleted) {
         library.rows.put(
@@ -58,8 +73,23 @@ public final class TestParsingCheck {
     }
 
     public ParsingReports reports() {
-        return new ParsingReports(
-                new ParsedMaterials(library.library(), new Runs()), new Tasks(), new Flags(), new Exercises());
+        return new ParsingReports(materials(), new Tasks(), new Flags(), new Exercises());
+    }
+
+    public FlaggedPlaces places() {
+        return new FlaggedPlaces(materials(), new Exercises(), new Tasks(), new Flags());
+    }
+
+    public MaterialExercises exercises() {
+        return new MaterialExercises(materials(), new Exercises());
+    }
+
+    private ParsedMaterials materials() {
+        return new ParsedMaterials(library.library(), new Runs());
+    }
+
+    private static <T> List<T> ofTheRun(Long runId, List<T> rows) {
+        return runId == RUN ? List.copyOf(rows) : List.of();
     }
 
     private final class Runs implements ParsingRunRepository {
@@ -88,6 +118,11 @@ public final class TestParsingCheck {
         }
 
         @Override
+        public List<TaskRow> findNotExcluded(Long runId) {
+            return ofTheRun(runId, taskRows);
+        }
+
+        @Override
         public Task save(Task task) {
             throw new AssertionError("The check of parsing saves no task");
         }
@@ -102,7 +137,17 @@ public final class TestParsingCheck {
 
         @Override
         public List<ReasonCount> countPlacesByReason(Long runId) {
-            return runId == RUN ? List.copyOf(reasons) : List.of();
+            return ofTheRun(runId, reasons);
+        }
+
+        @Override
+        public List<FlagRow> findShownOnExercises(Long runId) {
+            return ofTheRun(runId, flagsOnExercises);
+        }
+
+        @Override
+        public List<FlagRow> findShownOnTasks(Long runId) {
+            return ofTheRun(runId, flagsOnTasks);
         }
 
         @Override
@@ -121,6 +166,16 @@ public final class TestParsingCheck {
         @Override
         public long countReadyToApprove(Long runId) {
             return runId == RUN ? ready : -1;
+        }
+
+        @Override
+        public List<ExerciseRow> findInDocumentOrder(Long runId) {
+            return ofTheRun(runId, exercises);
+        }
+
+        @Override
+        public List<SharedBodyRow> findSharedBodiesOfNoKnownType(Long runId) {
+            return ofTheRun(runId, sharedBodies);
         }
 
         @Override

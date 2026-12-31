@@ -136,6 +136,44 @@ public final class LibraryData {
                 exerciseId);
     }
 
+    /** Writes the next task of an exercise at a place of the document and gives the number of its row. */
+    public long task(long exerciseId, String text, String body, int page, int position) {
+        long task = task(exerciseId);
+        owner.update(
+                "UPDATE core.task SET task_text = ?, body = ?::jsonb, source_page = ?, position_on_page = ? WHERE id = ?",
+                text,
+                body,
+                page,
+                position,
+                task);
+        return task;
+    }
+
+    /** Writes what the document gives above the tasks of an exercise. The number and the title may be null. */
+    public void head(long exerciseId, int page, String number, String title, String instruction) {
+        owner.update(
+                "UPDATE core.exercise SET source_page = ?, number_in_document = ?, title = ?, instruction_text = ?"
+                        + " WHERE id = ?",
+                page,
+                number,
+                title,
+                instruction,
+                exerciseId);
+    }
+
+    /** Writes what all tasks of an exercise share, as the text of a JSON object. */
+    public void share(long exerciseId, String sharedBody) {
+        owner.update("UPDATE core.exercise SET shared_body = ?::jsonb WHERE id = ?", sharedBody, exerciseId);
+    }
+
+    public String codeOfExercise(long exerciseId) {
+        return owner.queryForObject("SELECT public_code FROM core.exercise WHERE id = ?", String.class, exerciseId);
+    }
+
+    public String codeOfFlag(long flagId) {
+        return owner.queryForObject("SELECT public_code FROM core.flag WHERE id = ?", String.class, flagId);
+    }
+
     /** Writes a flag of parsing on an exercise. The status is a word of the database. */
     public void flagOnExercise(long exerciseId, String status) {
         flag("exercise_id", exerciseId, status);

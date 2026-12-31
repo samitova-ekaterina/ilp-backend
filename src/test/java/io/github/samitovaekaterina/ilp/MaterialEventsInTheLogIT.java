@@ -52,7 +52,7 @@ class MaterialEventsInTheLogIT extends IntegrationTestBase {
 
     private static final String LEVEL_COUNTS = "/api/v1/material-level-counts";
 
-    private static final String REPORT = "/parsing-report";
+    private static final List<String> PARTS = List.of("/parsing-report", "/flagged-places", "/exercises");
 
     // Words that nothing else writes: values of parameters as a user could type them.
     private static final String TYPED_AUDIENCE = "Quillfeather";
@@ -103,11 +103,12 @@ class MaterialEventsInTheLogIT extends IntegrationTestBase {
                 .containsOnlyOnce("material-upload refused: material.extraction-not-allowed" + anna)
                 .containsOnlyOnce("material-upload refused: material.too-many-pages" + anna)
                 .containsOnlyOnce("material-upload refused: material.no-text-layer" + anna);
-        // The material and its report. The whole phrase: in JSON the name of an action alone stands twice in one event.
+        // The material and its three parts. The whole phrase: in JSON the name of an action alone stands twice in one
+        // event.
         assertThat(StringUtils.countOccurrencesOf(output.getAll(), "material-access refused"))
-                .isEqualTo(2);
+                .isEqualTo(4);
         assertThat(StringUtils.countOccurrencesOf(output.getAll(), "material-access refused: auth.forbidden" + anna))
-                .isEqualTo(2);
+                .isEqualTo(4);
     }
 
     @Test
@@ -178,8 +179,10 @@ class MaterialEventsInTheLogIT extends IntegrationTestBase {
         read(anna, MISSING).andExpect(status().isNotFound());
         // In small letters a code is no code: the value is refused before the database is asked.
         read(anna, codeOfTheMaterialOf("boris").toLowerCase(Locale.ROOT)).andExpect(status().isNotFound());
-        read(anna, codeOfTheMaterialOf("anna") + REPORT).andExpect(status().isConflict());
-        read(anna, codeOfTheMaterialOf("boris") + REPORT).andExpect(status().isNotFound());
+        for (String part : PARTS) {
+            read(anna, codeOfTheMaterialOf("anna") + part).andExpect(status().isConflict());
+            read(anna, codeOfTheMaterialOf("boris") + part).andExpect(status().isNotFound());
+        }
 
         mockMvc.perform(get(MATERIALS).cookie(anna))
                 .andExpect(status().isOk())

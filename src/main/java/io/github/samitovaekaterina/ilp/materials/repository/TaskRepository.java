@@ -2,6 +2,8 @@ package io.github.samitovaekaterina.ilp.materials.repository;
 
 import io.github.samitovaekaterina.ilp.materials.model.Task;
 import io.github.samitovaekaterina.ilp.materials.model.TaskNumbers;
+import io.github.samitovaekaterina.ilp.materials.model.TaskRow;
+import java.util.List;
 import java.util.Optional;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.Repository;
@@ -22,4 +24,11 @@ public interface TaskRepository extends Repository<Task, Long> {
             + ") THEN 1 END))"
             + " FROM Task t JOIN t.exercise e WHERE e.parsingRun.id = :runId AND e.excludedAt IS NULL")
     TaskNumbers countTasks(@Param("runId") Long runId);
+
+    // All of them: a condition on their flags makes the database read the tasks and the flags of every material.
+    @Query(
+            "SELECT new io.github.samitovaekaterina.ilp.materials.model.TaskRow(e.id, t.numberInExercise, t.text, t.body,"
+                    + " t.sourcePage) FROM Task t JOIN t.exercise e WHERE e.parsingRun.id = :runId AND e.excludedAt IS NULL"
+                    + " ORDER BY t.numberInExercise")
+    List<TaskRow> findNotExcluded(@Param("runId") Long runId);
 }

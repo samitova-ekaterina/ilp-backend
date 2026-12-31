@@ -24,6 +24,10 @@ class ParsingCheckAccessIT extends IntegrationTestBase {
 
     private static final String REPORT = "parsing-report";
 
+    private static final String PLACES = "flagged-places";
+
+    private static final String EXERCISES = "exercises";
+
     private static final Instant UPLOADED = Instant.parse("2026-12-01T10:15:30Z");
 
     @Autowired
@@ -44,7 +48,7 @@ class ParsingCheckAccessIT extends IntegrationTestBase {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = REPORT)
+    @ValueSource(strings = {REPORT, PLACES, EXERCISES})
     void aVisitorWhoIsNotSignedInIsAskedToSignIn(String part) throws Exception {
         users.learner("anna");
 
@@ -55,7 +59,7 @@ class ParsingCheckAccessIT extends IntegrationTestBase {
 
     // A material for the learner alone is checked by the learner, one for students by the teacher.
     @ParameterizedTest
-    @ValueSource(strings = REPORT)
+    @ValueSource(strings = {REPORT, PLACES, EXERCISES})
     void aLearnerAndATeacherEachReadTheirOwn(String part) throws Exception {
         Cookie anna = users.learner("anna");
         Cookie vera = users.onlyTeacher("vera");
@@ -68,7 +72,7 @@ class ParsingCheckAccessIT extends IntegrationTestBase {
 
     // The one of Boris is still processed: its status must not show through the refusal either.
     @ParameterizedTest
-    @ValueSource(strings = REPORT)
+    @ValueSource(strings = {REPORT, PLACES, EXERCISES})
     void aMaterialOfAnotherUserAnArchivedOneAndAMissingOneAreAnsweredTheSame(String part) throws Exception {
         Cookie anna = users.learner("anna");
         users.learner("boris");
@@ -83,6 +87,18 @@ class ParsingCheckAccessIT extends IntegrationTestBase {
         for (String code : List.of(data.codeOf(archived), "ZZZZZZZZZZ", ofBoris.toLowerCase(), "short")) {
             assertThat(refusal(anna, code, part)).isEqualTo(ofAnother);
         }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {REPORT, PLACES, EXERCISES})
+    void aMaterialThatIsStillProcessedHasNothingToCheckYet(String part) throws Exception {
+        Cookie anna = users.learner("anna");
+        long material = data.material(users.idOf("anna"), "Unit 5", "B1", "processing", UPLOADED);
+        data.run(material, UPLOADED, null);
+
+        mockMvc.perform(get(address(data.codeOf(material), part)).cookie(anna))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("material.not-parsed"));
     }
 
     private String parsedMaterialOf(String name) {
