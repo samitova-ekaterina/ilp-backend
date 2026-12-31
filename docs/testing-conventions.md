@@ -24,6 +24,8 @@ An integration test registers and signs in its users through the API with `TestU
 
 A test that needs a language besides the ones of the migrations, or a second language of materials, takes `AddedLanguages`. It adds a language, gives one its recognition words, and after the test removes only what it has added.
 
+A test that needs a material in a state no request can bring about yet, such as one with a failed run of parsing or with approved exercises, writes it with `LibraryData`, past the application. Its rows go away with the user who owns them, and it stores no file.
+
 A test that checks that a request waits for a row locked by another uses `TestLocks`. The first request stops in the middle of its operation and holds the rows it has locked. That another request waits is told by the database: `waitUntilWaiting` counts the locks asked for and not got in `pg_locks`. Such a test never waits a fixed time; `TestLocks.AT_MOST` only ends a test that has gone wrong.
 
 The event log is checked through the API, as the running server writes it. `EventsInTheLogIT`, `AccountChangesInTheLogIT`, `GroupEventsInTheLogIT` and `MaterialEventsInTheLogIT` make the steps as the screen does and read the captured output. Together they check that no address, password, name, value from a letter or code reaches the log, nor the name or the text of an uploaded file.
@@ -55,7 +57,7 @@ The prepared answers of these services are written in the test that uses them, n
 
 Fast tests of a service that needs tables use stand-ins held in memory instead of the database. `TestRegistration`, `TestSignIn`, `TestAttempts` and `TestGroups` assemble the real services on such stand-ins; `TestClock` is a clock that stands still until the test moves it; `CapturedLog` gives the lines a class writes to the log, as lines and not as the text of the console. `TestGroups` also gives a stand-in random source, so a test knows the codes of groups and invitations in advance.
 
-`TestMaterials` assembles the upload of materials the same way, with a file storage in memory. `TestPdfs` builds the PDF files of the tests in code, so a test knows the place, the font and the colour of everything on a page. No PDF of a textbook is kept for these tests.
+`TestMaterials` assembles the upload of materials the same way, with a file storage in memory. `TestLibrary` gives the library of materials its rows from memory. `TestPdfs` builds the PDF files of the tests in code, so a test knows the place, the font and the colour of everything on a page. No PDF of a textbook is kept for these tests.
 
 Mockito, which comes with the test starters of Spring Boot, is used in two places only. `SecurityConfigTest` gives the method of the configuration a stand-in `HttpSecurity`, a class of Spring Security that only a context of Spring assembles. `MaterialUploadIT` makes the real store of materials refuse one row, which no request can bring about.
 
@@ -119,7 +121,7 @@ An address that changes something and answers with a body names JSON, and nothin
 
 The rules of the module `materials`:
 
-- a table class has no public setter and no public field that can change, not even an inherited one: a row changes only through a method named after an action. A table class is known by the package `model` or by its mark, such as `@Entity`;
+- a table class has no public setter and no public field that can change, not even an inherited one: a row changes only through a method named after an action. A table class is known by the package `model` or by its mark, such as `@Entity`; a row that a query fills lies in the same package and keeps the rule;
 - a repository is an interface with the one parent `Repository`, so it has only the methods written in it;
 - no repository deletes, neither by the name of a method (`delete...`, `remove...`) nor by a query with `DELETE` or `TRUNCATE`;
 - a repository method shows what it does: it has the text of its query, or its name begins with `find`, `count`, `exists` or `save`. A query called by its name, a query inside another annotation and a call by `@Procedure` break the rule, because what they do is written elsewhere. A repository is known by its package, by its parent or by the annotation `@RepositoryDefinition`.

@@ -19,8 +19,13 @@ import org.springframework.test.context.TestPropertySource;
 @Tag("integration")
 @SpringBootTest
 @AutoConfigureMockMvc
-// The limits of an upload are named here: a developer may have others in the variables of the computer.
-@TestPropertySource(properties = {"ilp.materials.upload.max-file-size=50MB", "ilp.materials.upload.max-pages=30"})
+// The limits of an upload and the pause are named here: a developer may have others in the variables of the computer.
+@TestPropertySource(
+        properties = {
+            "ilp.materials.upload.max-file-size=50MB",
+            "ilp.materials.upload.max-pages=30",
+            "ilp.materials.poll-after-seconds=3"
+        })
 @Import({TestMailConfiguration.class, TestLeakedPasswordConfiguration.class})
 public abstract class IntegrationTestBase {
 

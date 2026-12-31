@@ -88,6 +88,8 @@ import org.junit.jupiter.api.Test;
 import org.springframework.core.annotation.AnnotatedElementUtils;
 import org.springframework.data.annotation.CreatedDate;
 import org.springframework.data.annotation.LastModifiedDate;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.NativeQuery;
 import org.springframework.data.jpa.repository.Query;
@@ -97,7 +99,10 @@ import org.springframework.data.repository.RepositoryDefinition;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.InitBinder;
+import org.springframework.web.bind.annotation.ModelAttribute;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
@@ -453,6 +458,26 @@ class ArchitectureTest {
     }
 
     @Test
+    void noAddressTakesAPageOrAnOrderOfSpring() {
+        addressesTakeNoPageOrOrderOfSpring().check(CODE);
+    }
+
+    @Test
+    void theRuleOfThePageNamesEveryAddressThatLetsSpringReadIt() {
+        assertThatThrownBy(() -> addressesTakeNoPageOrOrderOfSpring().check(ADDRESSES_EXAMPLE))
+                .isInstanceOf(AssertionError.class)
+                .hasMessageContaining("takesAPageable")
+                .hasMessageContaining("takesARequestOfAPage")
+                .hasMessageContaining("takesASort")
+                .hasMessageContaining("takesItAfterAName")
+                .hasMessageContaining("fillsTheModelFromAPage")
+                .hasMessageContaining("preparesTheBindingWithAPage")
+                .hasMessageContaining("answersAFaultWithAPage")
+                .hasMessageNotContaining("takesTheParameters")
+                .hasMessageNotContaining("isNoAddress");
+    }
+
+    @Test
     void theRuleOfTheListNamesAnAddressWithoutIt() {
         assertThatThrownBy(() -> addressesNameTheirRefusals().check(ADDRESSES_EXAMPLE))
                 .isInstanceOf(AssertionError.class)
@@ -742,6 +767,34 @@ class ArchitectureTest {
                 .areAnnotatedWith(RequestMapping.class)
                 .should()
                 .beAnnotatedWith(Refuses.class);
+    }
+
+    // A Pageable or a Sort of Spring decodes the value of sort once more; Spring fills them for all these methods.
+    private static ArchRule addressesTakeNoPageOrOrderOfSpring() {
+        return methods()
+                .that()
+                .areMetaAnnotatedWith(RequestMapping.class)
+                .or()
+                .areAnnotatedWith(ModelAttribute.class)
+                .or()
+                .areAnnotatedWith(InitBinder.class)
+                .or()
+                .areAnnotatedWith(ExceptionHandler.class)
+                .should(takeNoPageOrOrderOfSpring());
+    }
+
+    private static ArchCondition<JavaMethod> takeNoPageOrOrderOfSpring() {
+        return new ArchCondition<>("take neither a Pageable nor a Sort of Spring") {
+            @Override
+            public void check(JavaMethod method, ConditionEvents events) {
+                for (JavaClass taken : method.getRawParameterTypes()) {
+                    if (taken.isAssignableTo(Pageable.class) || taken.isAssignableTo(Sort.class)) {
+                        events.add(SimpleConditionEvent.violated(
+                                method, method.getFullName() + " takes a " + taken.getSimpleName() + " of Spring"));
+                    }
+                }
+            }
+        };
     }
 
     // Otherwise Spring learns that the client does not take the answer only after the change is made.

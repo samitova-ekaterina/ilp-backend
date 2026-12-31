@@ -9,6 +9,7 @@ import java.nio.file.FileSystemException;
 import java.time.Duration;
 import java.util.List;
 import org.apache.coyote.BadRequestException;
+import org.apache.tomcat.util.http.InvalidParameterException;
 import org.slf4j.MDC;
 import org.springframework.context.MessageSourceResolvable;
 import org.springframework.core.MethodParameter;
@@ -20,6 +21,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.core.AuthenticationException;
 import org.springframework.security.web.csrf.CsrfException;
+import org.springframework.security.web.firewall.RequestRejectedException;
 import org.springframework.validation.FieldError;
 import org.springframework.validation.method.ParameterValidationResult;
 import org.springframework.web.bind.MethodArgumentNotValidException;
@@ -58,6 +60,12 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
     // A rule of the application that the input breaks: the same answer as for a field that failed validation.
     @ExceptionHandler(InvalidInputException.class)
     public ResponseEntity<Object> handleInvalidInput(InvalidInputException ex, WebRequest request) {
+        return respond(ex, ErrorCode.BAD_REQUEST, request);
+    }
+
+    // The server or its firewall refuses to read the parameters of a request: the text holds what was typed.
+    @ExceptionHandler({InvalidParameterException.class, RequestRejectedException.class})
+    public ResponseEntity<Object> handleUnreadableParameters(RuntimeException ex, WebRequest request) {
         return respond(ex, ErrorCode.BAD_REQUEST, request);
     }
 

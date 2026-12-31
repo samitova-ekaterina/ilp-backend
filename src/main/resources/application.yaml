@@ -25,9 +25,19 @@ spring:
       data-source-properties:
         # A database error names the broken rule only: its detail would repeat stored values, such as an address.
         logServerErrorDetail: false
+  data:
+    web:
+      pageable:
+        # A page of a list never holds more rows than this, whatever size the request names.
+        max-page-size: 100
   messages:
     # A language without texts of its own gets the English ones, not the language of the server.
     fallback-to-system-locale: false
+  mvc:
+    formcontent:
+      filter:
+        # No address reads a form from the body of PUT, PATCH or DELETE, and a broken one got the answer 500.
+        enabled: false
   liquibase:
     change-log: classpath:db/changelog/db.changelog-master.yaml
     user: ilp_owner
@@ -85,6 +95,8 @@ ilp:
       connect-timeout: 2s
       read-timeout: 5s
   materials:
+    # While a material is processed, the answer about it tells the front end to ask again after this many seconds.
+    poll-after-seconds: ${ILP_MATERIALS_POLL_AFTER_SECONDS:1}
     upload:
       # One place for both limits: the server, the check of a file and the answer to the screen take them from here.
       max-file-size: ${ILP_UPLOAD_MAX_FILE_SIZE:50MB}
@@ -116,6 +128,9 @@ logging:
     # One damaged file makes this library write up to a million lines, some with words of the file.
     org.apache.pdfbox: "off"
     org.apache.fontbox: "off"
+    # Below a warning these two write what a request holds: an address or a cookie that the server refuses.
+    org.apache.coyote.http11.Http11Processor: warn
+    org.apache.tomcat.util.http.parser.Cookie: warn
   pattern:
     correlation: "[%X{http.request.id:-}] "
 management:
