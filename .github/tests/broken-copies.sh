@@ -425,6 +425,12 @@ breaks "a result below the threshold leaves no report" JoinMutation.java "$tests
 ' '            long detected = mutants.stream().filter(JoinMutation::detected).count();
             if (detected * 100 >= (long) mutants.size() * THRESHOLD) write(mutants, parts, reports, joined);
 '
+breaks "the report of an earlier start stays when there is no new one" JoinMutation.java "$tests/join-mutation.bats" \
+  'Files.deleteIfExists(joined.resolve(REPORT));' ''
+breaks "the pages of an earlier start stop the next one" JoinMutation.java "$tests/join-mutation.bats" \
+  ', StandardCopyOption.REPLACE_EXISTING' ''
+breaks "an unfinished report has the name of the report" JoinMutation.java "$tests/join-mutation.bats" \
+  'joined.resolve(REPORT + ".unfinished")' 'joined.resolve(REPORT)'
 breaks "the number of the parts of the mutation tests may be missing" JoinMutation.java "$tests/join-mutation.bats" \
   'if (number == null || !number.matches("[1-9]\\d?")) {' 'if (number == null) {'
 # The images from the second registry.

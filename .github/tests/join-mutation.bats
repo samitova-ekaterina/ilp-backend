@@ -84,7 +84,6 @@ refused() {
     if ((number <= 157)); then mutants+=(KILLED Accounts); else mutants+=(NO_COVERAGE Accounts); fi
   done
   part 3 "${mutants[@]}"
-  rm -r "$JOINED"
   run "${JOIN[@]}"
   assert_failure 1
   assert_output $'Mutants detected by the tests in the 3 parts together: 159 of 200.\nThat is less than 80 %.'
@@ -105,7 +104,6 @@ refused() {
   part 2 SURVIVED Printer KILLED Parser
   tr '\n' ' ' < "$report" | tr "'" '"' > "$report.new"
   mv "$report.new" "$report"
-  rm -r "$JOINED"
   run "${JOIN[@]}"
   assert_failure 1
   assert_line "Mutants detected by the tests in the 3 parts together: 3 of 4."
@@ -120,6 +118,31 @@ refused() {
   MUTATION=success run java "$RUN_SUMMARY" mutation
   assert_success
   assert_line "| Mutants detected by the tests | 5 of 6 |"
+}
+
+@test "the report of an earlier start gives way to the new one, and is gone when there is no new one" {
+  three_parts
+  run "${JOIN[@]}"
+  assert_success
+  part 2 KILLED Printer
+  run "${JOIN[@]}"
+  assert_success
+  assert_output "Mutants detected by the tests in the 3 parts together: 5 of 5."
+  assert_equal "$(grep -c '^<mutation ' "$JOINED/mutations.xml")" 5
+  assert_equal "$(cat "$JOINED/mutation-part-2/ilp/A.java.html")" "page of KILLED Printer"
+  rm "$REPORTS/mutation-part-2/mutations.xml"
+  run "${JOIN[@]}"
+  assert_failure 1
+  assert [ ! -e "$JOINED/mutations.xml" ]
+}
+
+@test "a report that could not be written to its end does not get the name of the report" {
+  three_parts
+  # A folder in the place of the file: the writing breaks off, as on a full disk.
+  mkdir -p "$JOINED/mutations.xml.unfinished"
+  run "${JOIN[@]}"
+  assert_failure 1
+  assert [ ! -e "$JOINED/mutations.xml" ]
 }
 
 @test "a part without a report is named, and nothing is joined" {

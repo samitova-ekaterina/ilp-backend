@@ -1,6 +1,7 @@
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -31,11 +32,13 @@ public class JoinMutation {
 
     /**
      * PARTS: how many parts there are. REPORTS: the folder with the folders mutation-part-1, mutation-part-2 and so on.
-     * JOINED: the folder for the result; it stays empty when the reports cannot be joined, so one part is never taken for all of them.
+     * JOINED: the folder for the result; it has no mutations.xml when the reports cannot be joined, so one part is never taken for all of them.
      */
     public static void main(String[] args) throws IOException, ParserConfigurationException {
         Path reports = Path.of(System.getenv("REPORTS"));
         Path joined = Path.of(System.getenv("JOINED"));
+        // The result of an earlier start is not the result of this one.
+        Files.deleteIfExists(joined.resolve(REPORT));
         try {
             List<String> parts = parts(System.getenv("PARTS"), reports);
             List<Element> mutants = mutants(parts, reports);
@@ -183,8 +186,11 @@ public class JoinMutation {
         for (String part : parts) {
             copyPages(reports.resolve(part), joined.resolve(part));
         }
+        // Under its own name only when it is whole: a full disk can break the writing off.
+        Path unfinished = joined.resolve(REPORT + ".unfinished");
         DOMImplementationLS writer = (DOMImplementationLS) document.getImplementation();
-        writer.createLSSerializer().writeToURI(document, joined.resolve(REPORT).toUri().toString());
+        writer.createLSSerializer().writeToURI(document, unfinished.toUri().toString());
+        Files.move(unfinished, joined.resolve(REPORT));
     }
 
     private static void copyPages(Path from, Path to) throws IOException {
@@ -194,7 +200,7 @@ public class JoinMutation {
                 if (Files.isDirectory(file)) {
                     Files.createDirectories(copy);
                 } else if (!file.equals(from.resolve(REPORT))) {
-                    Files.copy(file, copy);
+                    Files.copy(file, copy, StandardCopyOption.REPLACE_EXISTING);
                 }
             }
         }
