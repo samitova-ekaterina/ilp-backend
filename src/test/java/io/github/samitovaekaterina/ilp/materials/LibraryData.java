@@ -91,6 +91,22 @@ public final class LibraryData {
                 codes.publicCode());
     }
 
+    /** Gives an exercise a type of the catalogue: without this call its type is the one parsing did not recognise. */
+    public void giveType(long exerciseId, String code) {
+        owner.update(
+                "UPDATE core.exercise SET exercise_type_id = (SELECT id FROM core.exercise_type WHERE code = ?)"
+                        + " WHERE id = ?",
+                code,
+                exerciseId);
+    }
+
+    /** Writes an exercise of a run whose type is a gap with a word bank and gives the number of its row. */
+    public long typedExercise(long runId, String status) {
+        long exercise = exercise(runId, status);
+        giveType(exercise, "gap_bank");
+        return exercise;
+    }
+
     /** Excludes an exercise at the moment its run began: an approved one stays approved. */
     public void exclude(long exerciseId) {
         owner.update(
@@ -120,6 +136,36 @@ public final class LibraryData {
         flag("task_id", taskId, status);
     }
 
+    /** Writes a flag with every detail on an exercise and gives the number of its row. */
+    public long flagOnExercise(long exerciseId, Details details) {
+        return flag("exercise_id", exerciseId, details);
+    }
+
+    /** Writes a flag with every detail on a task and gives the number of its row. */
+    public long flagOnTask(long taskId, Details details) {
+        return flag("task_id", taskId, details);
+    }
+
+    // A flag that is no longer pending was closed an hour after it was placed.
+    private long flag(String column, long target, Details details) {
+        return owner.queryForObject(
+                "INSERT INTO core.flag (" + column + ", flag_reason_id, status, place_in_task, original_value,"
+                        + " placed_by_user_id, placed_at, closed_at, public_code)"
+                        + " SELECT ?, r.id, d.status, ?, ?, ?, d.placed_at,"
+                        + " CASE WHEN d.status <> 'pending' THEN d.placed_at + INTERVAL '1 hour' END, ?"
+                        + " FROM core.flag_reason r,"
+                        + " (SELECT ? AS status, TIMESTAMPTZ '2026-12-01 10:15:30+00' AS placed_at) d"
+                        + " WHERE r.code = ? RETURNING id",
+                Long.class,
+                target,
+                details.place(),
+                details.originalValue(),
+                details.placedByUserId(),
+                codes.publicCode(),
+                details.status(),
+                details.reason());
+    }
+
     private void flag(String column, long target, String status) {
         owner.update(
                 "INSERT INTO core.flag (" + column + ", flag_reason_id, status, placed_at, public_code)"
@@ -131,5 +177,16 @@ public final class LibraryData {
 
     public void archive(long materialId) {
         owner.update("UPDATE core.material SET archived_at = uploaded_at WHERE id = ?", materialId);
+    }
+
+    /**
+     * What a flag says: the code of its reason and its status as words of the database, the part of the task, the
+     * value it keeps and the user who placed it. The last three may be null; no user means parsing.
+     */
+    public record Details(String reason, String status, String place, String originalValue, Long placedByUserId) {
+
+        public static Details of(String reason, String status) {
+            return new Details(reason, status, null, null, null);
+        }
     }
 }

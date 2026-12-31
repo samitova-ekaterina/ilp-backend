@@ -21,7 +21,7 @@ public interface MaterialRepository extends Repository<Material, Long> {
                 ORDER BY c.startedAt DESC, c.id DESC LIMIT 1)
             """;
 
-    // A row of the library. Flags on exercises and flags on tasks are counted apart, from the run: so the indexes work.
+    // A row of the library. The number of flags is the number of places to check.
     String ROW = """
             SELECT new io.github.samitovaekaterina.ilp.materials.model.MaterialRow(
                 m.publicCode, m.name, l.name, g.code, m.courseId, m.processingStatus,
@@ -33,14 +33,11 @@ public interface MaterialRepository extends Repository<Material, Long> {
                 (SELECT COUNT(e) FROM Exercise e WHERE e.parsingRun.id =
             """ + SHOWN_RUN + """
                 ),
-                (SELECT COUNT(f) FROM Flag f
-                    WHERE f.status = io.github.samitovaekaterina.ilp.materials.model.FlagStatus.PENDING
-                        AND f.exercise.parsingRun.id =
-            """ + SHOWN_RUN + """
-                ) + (SELECT COUNT(f) FROM Flag f
-                    WHERE f.status = io.github.samitovaekaterina.ilp.materials.model.FlagStatus.PENDING
-                        AND f.task.exercise.parsingRun.id =
-            """ + SHOWN_RUN + """
+                (SELECT COUNT(f)
+            """ + FlagRepository.PLACES_ON_EXERCISES + SHOWN_RUN + """
+                ) + (SELECT COUNT(f)
+            """
+            + FlagRepository.PLACES_ON_TASKS + SHOWN_RUN + """
                 ),
                 (SELECT COUNT(e) FROM Exercise e
                     WHERE e.status = io.github.samitovaekaterina.ilp.materials.model.ExerciseStatus.APPROVED

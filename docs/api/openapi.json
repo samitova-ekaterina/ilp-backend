@@ -333,7 +333,7 @@
             "type" : [ "string", "null" ]
           },
           "pendingFlagCount" : {
-            "description" : "The pending flags on the exercises of the last completed parsing run and on their tasks.",
+            "description" : "The pending flags of the last completed parsing run, except those of exercises that are excluded or have no type.",
             "format" : "int64",
             "type" : "integer"
           },
