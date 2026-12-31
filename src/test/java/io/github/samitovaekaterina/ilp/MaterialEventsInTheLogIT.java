@@ -21,6 +21,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import org.apache.pdfbox.pdmodel.encryption.AccessPermission;
 import org.junit.jupiter.api.AfterEach;
@@ -48,6 +49,16 @@ class MaterialEventsInTheLogIT extends IntegrationTestBase {
 
     private static final String WORD_OF_THE_FILE = "Moonquartz";
 
+    private static final String LEVEL_COUNTS = "/api/v1/material-level-counts";
+
+    // Words that nothing else writes: values of parameters as a user could type them.
+    private static final String TYPED_AUDIENCE = "Quillfeather";
+
+    private static final String TYPED_ORDER = "Marrowdusk,desc";
+
+    // A value that may be the code of a material and is the code of none.
+    private static final String MISSING = "ZZZZZZZZZZ";
+
     @Autowired
     private MockMvc mockMvc;
 
@@ -72,13 +83,18 @@ class MaterialEventsInTheLogIT extends IntegrationTestBase {
     }
 
     @Test
-    void anUploadAndEveryRefusalOfOneAreEventsWithTheNumberOfTheUser(CapturedOutput output) throws Exception {
+    void anUploadEveryRefusalOfOneAndAReadingOfAMaterialOfAnotherUserAreEventsWithTheNumberOfTheUser(
+            CapturedOutput output) throws Exception {
         makeEveryStep();
 
         String anna = ", user " + users.idOf("anna");
         assertThat(output)
                 .containsOnlyOnce("material-upload: user " + users.idOf("anna"))
                 .containsOnlyOnce("course-create: user " + users.idOf("anna"))
+                .containsOnlyOnce("material-upload: user " + users.idOf("boris"))
+                // The whole phrase: in the log written as JSON the name of an action alone stands twice in one event.
+                .containsOnlyOnce("material-access refused")
+                .containsOnlyOnce("material-access refused: auth.forbidden" + anna)
                 .containsOnlyOnce("material-upload refused: common.bad-request" + anna)
                 .containsOnlyOnce("material-upload refused: common.unsupported-media-type" + anna)
                 .containsOnlyOnce("material-upload refused: auth.forbidden" + anna)
@@ -94,19 +110,21 @@ class MaterialEventsInTheLogIT extends IntegrationTestBase {
             throws Exception {
         makeEveryStep();
 
-        List<String> values = asOwner()
-                .queryForList(
-                        "SELECT public_code FROM core.material WHERE owner_user_id = ?",
-                        String.class,
-                        users.idOf("anna"));
-        assertThat(values).hasSize(1);
-        assertThat(keysOfTheFiles()).hasSize(1);
+        List<String> values = codesOfTheMaterials();
+        List<String> files = keysOfTheFiles();
+        assertThat(values).hasSize(2);
+        assertThat(files).hasSize(2);
         assertThat(output)
                 .doesNotContain("material-events-in-the-log.test")
                 .doesNotContain(FILE_NAME)
                 .doesNotContain(WORD_OF_THE_FILE)
-                .doesNotContain(values.getFirst())
-                .doesNotContain(keysOfTheFiles().getFirst());
+                .doesNotContain(MISSING)
+                .doesNotContain(TYPED_AUDIENCE)
+                .doesNotContain("Marrowdusk")
+                .doesNotContainIgnoringCase(values.getFirst())
+                .doesNotContainIgnoringCase(values.getLast())
+                .doesNotContain(files.getFirst())
+                .doesNotContain(files.getLast());
     }
 
     @Test
@@ -148,6 +166,50 @@ class MaterialEventsInTheLogIT extends IntegrationTestBase {
                 .andExpect(status().isBadRequest());
         upload(anna, content(pdf(folder, pagesWithText(31))), "self").andExpect(status().isBadRequest());
         upload(anna, content(pdf(folder, nothing())), "self").andExpect(status().isBadRequest());
+
+        upload(users.learner("boris"), lesson(), "self").andExpect(status().isCreated());
+        read(anna, codeOfTheMaterialOf("anna")).andExpect(status().isOk());
+        read(anna, codeOfTheMaterialOf("boris")).andExpect(status().isNotFound());
+        read(anna, MISSING).andExpect(status().isNotFound());
+        // In small letters a code is no code: the value is refused before the database is asked.
+        read(anna, codeOfTheMaterialOf("boris").toLowerCase(Locale.ROOT)).andExpect(status().isNotFound());
+
+        mockMvc.perform(get(MATERIALS).cookie(anna))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content[0].name").value(FILE_NAME));
+        mockMvc.perform(get(LEVEL_COUNTS).cookie(anna)).andExpect(status().isOk());
+        mockMvc.perform(get(MATERIALS)
+                        .queryParam("audience", TYPED_AUDIENCE)
+                        .queryParam("sort", TYPED_ORDER)
+                        .cookie(anna))
+                .andExpect(status().isBadRequest());
+        mockMvc.perform(get(LEVEL_COUNTS).queryParam("audience", TYPED_AUDIENCE).cookie(anna))
+                .andExpect(status().isBadRequest());
+        // A percent sign before a typed word: nothing reads the value as an encoded one and writes about it.
+        mockMvc.perform(get(MATERIALS)
+                        .queryParam("sort", "Level%" + TYPED_AUDIENCE)
+                        .cookie(anna))
+                .andExpect(status().isBadRequest());
+    }
+
+    private ResultActions read(Cookie session, String code) throws Exception {
+        return mockMvc.perform(get(MATERIALS + "/" + code).cookie(session));
+    }
+
+    private String codeOfTheMaterialOf(String name) {
+        return asOwner()
+                .queryForObject(
+                        "SELECT public_code FROM core.material WHERE owner_user_id = ?",
+                        String.class,
+                        users.idOf(name));
+    }
+
+    private List<String> codesOfTheMaterials() {
+        return asOwner()
+                .queryForList(
+                        "SELECT m.public_code FROM core.material m JOIN core.app_user u ON u.id = m.owner_user_id"
+                                + " WHERE u.email LIKE '%@material-events-in-the-log.test'",
+                        String.class);
     }
 
     private ResultActions upload(Cookie session, byte[] content, String audience) throws Exception {
