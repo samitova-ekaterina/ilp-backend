@@ -316,7 +316,7 @@ public class RunSummary {
         };
     }
 
-    /** The overall health is reported and not judged: from step 4 on it holds the check of the file storage. */
+    /** The overall health is reported and not judged: it also holds the check of the file storage. */
     private static String health() {
         if (lost("DEPLOY", "HEALTH")) {
             return NO_RESULT;
