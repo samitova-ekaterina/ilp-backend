@@ -124,38 +124,69 @@ public final class PhraseMatcher {
         return words;
     }
 
-    // NFKC of a run of letters can hold a sign, as the slash of a fraction: the run is cut again, in one place.
+    // One character can hold a sign in NFKC, as the slash of ½: a word keeps the place of its own characters.
     private static void addWords(List<Word> words, String text, int start, int end) {
-        int[] characters = Normalizer.normalize(text.substring(start, end), Normalizer.Form.NFKC)
+        StringBuilder word = new StringBuilder();
+        int from = start;
+        int to = start;
+        int at = start;
+        while (at < end) {
+            int next = at + Character.charCount(text.codePointAt(at));
+            int[] form = Normalizer.normalize(text.substring(at, next), Normalizer.Form.NFKC)
+                    .codePoints()
+                    .toArray();
+            for (int character : form) {
+                boolean isOfAWord = Character.isLetterOrDigit(character);
+                if (isOfAWord || !word.isEmpty() && goesOn(character)) {
+                    from = word.isEmpty() ? at : from;
+                    // A mark is of the word; an apostrophe or an unseen character alone does not move its end.
+                    to = isOfAWord || isMark(character) ? next : to;
+                    word.appendCodePoint(character);
+                } else if (!word.isEmpty()) {
+                    words.add(new Word(inCommonForm(word), from, to));
+                    word.setLength(0);
+                }
+            }
+            at = next;
+        }
+        if (!word.isEmpty()) {
+            words.add(new Word(inCommonForm(word), from, to));
+        }
+    }
+
+    private static boolean goesOn(int character) {
+        return isMark(character)
+                || character == APOSTROPHE
+                || character == TYPOGRAPHIC_APOSTROPHE
+                || Character.getType(character) == Character.FORMAT;
+    }
+
+    // The characters of one word, as its characters in the text give them, in the form words are compared in.
+    private static String inCommonForm(StringBuilder characters) {
+        int[] composed = Normalizer.normalize(characters, Normalizer.Form.NFKC)
                 .codePoints()
                 .toArray();
         StringBuilder word = new StringBuilder();
         boolean afterALetter = false;
         boolean anApostropheWaits = false;
-        for (int character : characters) {
+        for (int character : composed) {
             if (Character.getType(character) == Character.FORMAT) {
                 continue;
             }
-            boolean inAWord = Character.isLetterOrDigit(character) || isMark(character) && !word.isEmpty();
             boolean isApostrophe = character == APOSTROPHE || character == TYPOGRAPHIC_APOSTROPHE;
-            if (inAWord) {
+            if (!isApostrophe) {
                 // An apostrophe is kept between two letters only: who's, but not 'verb', students' or 90's.
                 if (anApostropheWaits && Character.isLetter(character)) {
                     word.appendCodePoint(APOSTROPHE);
                 }
                 // The case is dropped as String.equalsIgnoreCase drops it: a final sigma equals any other.
                 word.appendCodePoint(Character.toLowerCase(Character.toUpperCase(character)));
-            } else if (!isApostrophe && !word.isEmpty()) {
-                words.add(new Word(composed(word), start, end));
-                word.setLength(0);
             }
             anApostropheWaits = isApostrophe && afterALetter;
             // A mark belongs to the letter before it.
-            afterALetter = inAWord && !Character.isDigit(character);
+            afterALetter = !isApostrophe && !Character.isDigit(character);
         }
-        if (!word.isEmpty()) {
-            words.add(new Word(composed(word), start, end));
-        }
+        return composed(word);
     }
 
     // Without the case or a dropped apostrophe a letter and its mark may make one letter: the form is made again.
@@ -197,7 +228,7 @@ public final class PhraseMatcher {
     /** A phrase found in a text and its place there: the first character and the one after the last. */
     public record Match(String phrase, int start, int end) {}
 
-    /** A word of a text in the common form, with the place of its run of letters in the text. */
+    /** A word in the common form with the place of its own characters in the text. */
     private record Word(String text, int start, int end) {}
 
     /** A phrase that stands in a text, by the number of its first word there. */

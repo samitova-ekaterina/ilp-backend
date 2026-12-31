@@ -21,7 +21,7 @@ class PhraseMatcherPropertyTest {
         "a", "B", "verb", "Past", "simple", "é", "e\u0301", "q\u0303", "\u0301", "\u0338", "ﬁ", "ǆ", "Ａ", "ｂ", "ｶ", "ﾞ",
         "ガ", "か", "゛", "ᄀ", "ᅡ", "ᆨ", "각", "Σ", "ς", "İ", "ß", "\u037A", "ŉ", "½", "²", "①", "™", "㎏", "𝐯", "𝟗", "я",
         "Ё", "7", "'", "’", "＇", "+", "＋", "⁺", " ", "\u00A0", "\t", "-", "/", ".", ",", "?", "(", ")", "=", "_",
-        "\u00AD", "\u200B", "\u200D"
+        "\u00AD", "\u200B", "\u200D", "⑴", "⒜", "⒈", "α", "\u0345"
     };
 
     @Test
@@ -50,7 +50,7 @@ class PhraseMatcherPropertyTest {
     }
 
     @Test
-    void thePlaceOfAFoundPhraseIsInTheTextAndHoldsTheWordsOfThePhrase() {
+    void thePlaceOfAFoundPhraseIsInTheTextAndHoldsTheWordsOfThePhraseAndNoCharacterMore() {
         Random random = new Random(SEED);
         int found = 0;
         for (int number = 0; number < CASES; number++) {
@@ -67,13 +67,27 @@ class PhraseMatcherPropertyTest {
                 assertThat(match.end())
                         .as("seed %d, case %d: %s in %s", SEED, number, phrases, text)
                         .isLessThanOrEqualTo(text.length());
-                assertThat(" " + PhraseMatcher.normalized(text.substring(match.start(), match.end())) + " ")
+                String place = text.substring(match.start(), match.end());
+                assertThat(holds(place, match.phrase()))
                         .as("seed %d, case %d: %s of %s in %s", SEED, number, match, phrases, text)
-                        .contains(" " + PhraseMatcher.normalized(match.phrase()) + " ");
+                        .isTrue();
+                // The place is not wider than the phrase: without its first or its last character the phrase is lost.
+                assertThat(holds(place.substring(place.offsetByCodePoints(0, 1)), match.phrase())
+                                || holds(
+                                        place.substring(0, place.offsetByCodePoints(place.length(), -1)),
+                                        match.phrase()))
+                        .as(
+                                "seed %d, case %d: the place of %s of %s in %s is too wide",
+                                SEED, number, match, phrases, text)
+                        .isFalse();
             }
         }
         // The generator must not pass by finding nothing.
         assertThat(found).isGreaterThan(CASES / 10);
+    }
+
+    private static boolean holds(String text, String phrase) {
+        return (" " + PhraseMatcher.normalized(text) + " ").contains(" " + PhraseMatcher.normalized(phrase) + " ");
     }
 
     private static String textFrom(Random random, int pieces) {

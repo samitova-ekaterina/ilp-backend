@@ -98,6 +98,25 @@ class PhraseMatcherTest {
     }
 
     @Test
+    void aWordBesideACharacterThatGivesAnotherWordKeepsThePlaceOfItsOwnCharacters() {
+        // A number or a letter in brackets is one character: a sign, a word and a sign.
+        assertThat(found("⑴Grammar", "grammar")).containsExactly(new Match("grammar", 1, 8));
+        assertThat(found("⒜Grammar", "grammar")).containsExactly(new Match("grammar", 1, 8));
+        assertThat(found("Grammar⑴", "grammar")).containsExactly(new Match("grammar", 0, 7));
+        assertThat(found("verb⑴noun", "verb", "1", "noun"))
+                .containsExactly(new Match("verb", 0, 4), new Match("1", 4, 5), new Match("noun", 5, 9));
+        assertThat(found("⑴Grammar⑵Vocabulary", "grammar", "vocabulary"))
+                .containsExactly(new Match("grammar", 1, 8), new Match("vocabulary", 9, 19));
+        assertThat(found("⑴Grammar⑵Vocabulary", "1 grammar 2 vocabulary"))
+                .containsExactly(new Match("1 grammar 2 vocabulary", 0, 19));
+        // A word that takes a part of such a character holds the whole character, and so does its neighbour.
+        assertThat(found("x½y", "x1", "2y")).containsExactly(new Match("x1", 0, 2), new Match("2y", 1, 3));
+        // What is dropped at the edge of a word is outside its place.
+        assertThat(found("verb'⑴", "verb")).containsExactly(new Match("verb", 0, 4));
+        assertThat(found("⑴\u0301verb\u00AD⑵", "verb")).containsExactly(new Match("verb", 2, 6));
+    }
+
+    @Test
     void theCaseIsDroppedAsJavaDropsItWhenItIgnoresTheCase() {
         assertThat(found("ΟΔΟΣ και οδος", "οδός".replace("ό", "ο"))).hasSize(2);
         // A letter whose capital is two letters stays itself, as it does for Java.
