@@ -108,7 +108,7 @@ A constraint protects one row or one relationship. A transaction protects a chan
 
 The default isolation level of PostgreSQL, read committed, is sufficient for these cases. The rule of the scales needs exactly this level: in a `REPEATABLE READ` or `SERIALIZABLE` transaction its function refuses to judge, see [database-objects.md](database-objects.md#the-rule-that-an-approved-exercise-has-a-scale). Four rules that could be broken by simultaneous sessions, one open link, one open membership, one invitation of a group that is not revoked and one run of parsing without an outcome per material, are also enforced by unique indexes, which hold under any isolation level: if the application ever failed to take its locks, the second session would receive an error instead of creating a duplicate.
 
-An answer built from several reads is read in one read-only transaction at repeatable read. Such answers are the account of the signed-in user ("who am I", its roles included), the learning links of a learner, a group of a teacher with its members, the list of the groups and a page of the list of materials with the number of all of them. All its reads see one snapshot, and the answer never mixes states before and after a change.
+An answer built from several reads is read in one read-only transaction at repeatable read. Such answers are the account of the signed-in user ("who am I", its roles included), the learning links of a learner, a group of a teacher with its members, the list of the groups, a page of the list of materials with the number of all of them, the report of parsing of a material, its flagged places and its exercises. All its reads see one snapshot, and the answer never mixes states before and after a change.
 
 ## How the rules were checked
 

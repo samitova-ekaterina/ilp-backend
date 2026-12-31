@@ -38,6 +38,7 @@ import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.MockMultipartHttpServletRequestBuilder;
+import org.springframework.util.StringUtils;
 
 // A file over the limit is refused by a started server only: UploadThroughTheServerIT looks at that line.
 @ExtendWith(OutputCaptureExtension.class)
@@ -50,6 +51,8 @@ class MaterialEventsInTheLogIT extends IntegrationTestBase {
     private static final String WORD_OF_THE_FILE = "Moonquartz";
 
     private static final String LEVEL_COUNTS = "/api/v1/material-level-counts";
+
+    private static final List<String> PARTS = List.of("/parsing-report", "/flagged-places", "/exercises");
 
     // Words that nothing else writes: values of parameters as a user could type them.
     private static final String TYPED_AUDIENCE = "Quillfeather";
@@ -92,9 +95,6 @@ class MaterialEventsInTheLogIT extends IntegrationTestBase {
                 .containsOnlyOnce("material-upload: user " + users.idOf("anna"))
                 .containsOnlyOnce("course-create: user " + users.idOf("anna"))
                 .containsOnlyOnce("material-upload: user " + users.idOf("boris"))
-                // The whole phrase: in the log written as JSON the name of an action alone stands twice in one event.
-                .containsOnlyOnce("material-access refused")
-                .containsOnlyOnce("material-access refused: auth.forbidden" + anna)
                 .containsOnlyOnce("material-upload refused: common.bad-request" + anna)
                 .containsOnlyOnce("material-upload refused: common.unsupported-media-type" + anna)
                 .containsOnlyOnce("material-upload refused: auth.forbidden" + anna)
@@ -103,6 +103,12 @@ class MaterialEventsInTheLogIT extends IntegrationTestBase {
                 .containsOnlyOnce("material-upload refused: material.extraction-not-allowed" + anna)
                 .containsOnlyOnce("material-upload refused: material.too-many-pages" + anna)
                 .containsOnlyOnce("material-upload refused: material.no-text-layer" + anna);
+        // The material and its three parts. The whole phrase: in JSON the name of an action alone stands twice in one
+        // event.
+        assertThat(StringUtils.countOccurrencesOf(output.getAll(), "material-access refused"))
+                .isEqualTo(4);
+        assertThat(StringUtils.countOccurrencesOf(output.getAll(), "material-access refused: auth.forbidden" + anna))
+                .isEqualTo(4);
     }
 
     @Test
@@ -173,6 +179,10 @@ class MaterialEventsInTheLogIT extends IntegrationTestBase {
         read(anna, MISSING).andExpect(status().isNotFound());
         // In small letters a code is no code: the value is refused before the database is asked.
         read(anna, codeOfTheMaterialOf("boris").toLowerCase(Locale.ROOT)).andExpect(status().isNotFound());
+        for (String part : PARTS) {
+            read(anna, codeOfTheMaterialOf("anna") + part).andExpect(status().isConflict());
+            read(anna, codeOfTheMaterialOf("boris") + part).andExpect(status().isNotFound());
+        }
 
         mockMvc.perform(get(MATERIALS).cookie(anna))
                 .andExpect(status().isOk())

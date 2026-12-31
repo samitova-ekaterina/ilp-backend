@@ -107,19 +107,20 @@ class MaterialControllerTest {
     }
 
     @Test
-    void everyReasonNamedAfterAMaterialIsAmongTheRefusalsOfTheUploadExceptTheOneOfAMissingMaterial()
+    void everyReasonNamedAfterAMaterialIsAmongTheRefusalsOfTheUploadExceptThoseAboutASavedOne()
             throws NoSuchMethodException {
         Refuses named = MaterialController.class
                 .getMethod("upload", MaterialUploadRequest.class, Authentication.class)
                 .getAnnotation(Refuses.class);
 
-        // An upload creates a material, so it cannot miss one; every other reason is about the file of an upload.
+        // An upload creates a material: it cannot miss one or need its parsing. The other reasons are about the file.
+        Set<ErrorCode> aboutASavedOne = Set.of(ErrorCode.MATERIAL_NOT_FOUND, ErrorCode.MATERIAL_NOT_PARSED);
         assertThat(named.value())
                 .contains(ErrorCode.BAD_REQUEST, ErrorCode.UNSUPPORTED_MEDIA_TYPE)
-                .doesNotContain(ErrorCode.MATERIAL_NOT_FOUND)
+                .doesNotContainAnyElementsOf(aboutASavedOne)
                 .containsAll(Arrays.stream(ErrorCode.values())
                         .filter(reason -> reason.getCode().startsWith("material."))
-                        .filter(reason -> reason != ErrorCode.MATERIAL_NOT_FOUND)
+                        .filter(reason -> !aboutASavedOne.contains(reason))
                         .toList());
     }
 

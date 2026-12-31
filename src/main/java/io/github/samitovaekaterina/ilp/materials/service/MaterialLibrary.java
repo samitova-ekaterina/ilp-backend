@@ -56,14 +56,20 @@ public class MaterialLibrary {
      */
     @Transactional(readOnly = true)
     public OwnMaterial ownMaterial(Long userId, String publicCode) {
+        return ownMaterial(ownRow(userId, publicCode));
+    }
+
+    /**
+     * Gives a material of the user with its numbers, as a row of the library holds them. Refuses and writes to the
+     * event log as the reading of one material does.
+     */
+    @Transactional(readOnly = true)
+    public MaterialRow ownRow(Long userId, String publicCode) {
         // A value that cannot be a code is no code of a row: the database is not asked about it.
         if (!RandomCodes.isPublicCode(publicCode)) {
             throw new RefusalException(ErrorCode.MATERIAL_NOT_FOUND);
         }
-        return materials
-                .findOwnRow(publicCode, userId)
-                .map(MaterialLibrary::ownMaterial)
-                .orElseThrow(() -> notOwn(userId, publicCode));
+        return materials.findOwnRow(publicCode, userId).orElseThrow(() -> notOwn(userId, publicCode));
     }
 
     /**
