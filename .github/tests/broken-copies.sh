@@ -61,7 +61,7 @@ ends() {
 
 # try_copy <number> <name> <script> <tests to run, one file on a line> <text in the script> <text of the broken copy>
 try_copy() {
-  local number="$1" name="$2" script="$3" files="$4" old="$5" new="$6" copy content without out failed planned ran original run_files
+  local number="$1" name="$2" script="$3" files="$4" old="$5" new="$6" copy content without out failed planned ran original run_files no_test
   # Each copy has a folder of its own with the other scripts next to it: the scripts source the shared rules and the lookup.
   mkdir "$work/$number"
   cp "$scripts"/*.sh "$scripts/RunSummary.java" "$workflow" "$logs_workflow" "$return_workflow" "$compose" "$work/$number/"
@@ -91,20 +91,21 @@ try_copy() {
     TAKE_LOGS="$work/$number/take-logs.sh" SEND_LOGS="$work/$number/send-logs.sh" WRITE_TO_TEAMS="$work/$number/write-to-teams.sh" \
     WORKFLOW="$work/$number/checks.yml" LOGS_WORKFLOW="$work/$number/send-logs.yml" RETURN_WORKFLOW="$work/$number/return.yml" \
     EARLIER_IMAGE="$work/$number/earlier-image.sh" \
-    bats --formatter tap "${run_files[@]}" 2>&1) || true
-  # Only the failures of the tests themselves count: a test file that could not be prepared or closed is not a catch.
-  failed=$(grep '^not ok ' <<< "$out" | grep -c -v -e 'setup_file failed' -e 'teardown_file failed' || true)
-  # bats announces the number of the tests first; a copy is checked only when every announced test has run.
+    bats --abort --formatter tap "${run_files[@]}" 2>&1) || true
+  # Only the failures of the tests themselves count: a test file that could not be read, prepared or closed is not a catch.
+  no_test=(-e 'bats-gather-tests$' -e 'setup_file failed' -e 'teardown_file failed')
+  failed=$(grep '^not ok ' <<< "$out" | grep -m 1 -v "${no_test[@]}" || true)
+  # One failed test is enough, and bats stops at it. Without one the copy is checked only when every test that bats has announced at the start has run.
   planned=$(sed -n 's/^1\.\.\([0-9][0-9]*\)$/\1/p' <<< "$out" | head -n 1)
-  ran=$(grep -E '^(ok|not ok) ' <<< "$out" | grep -c -v -e 'setup_file failed' -e 'teardown_file failed' || true)
-  if [[ -z "$planned" || "$planned" -eq 0 || "$ran" -ne "$planned" ]]; then
-    ends "$number" unchecked
-    echo "Broken copy '$name': NOT CHECKED, its tests did not run to the end: $ran of ${planned:-an unknown number} ran, $failed of them failed. The output of bats follows."
-    echo "$out"
-  elif [[ "$failed" -gt 0 ]]; then
+  ran=$(grep -E '^(ok|not ok) ' <<< "$out" | grep -c -v "${no_test[@]}" || true)
+  if [[ -n "$failed" ]]; then
     ends "$number" caught
-    echo "Broken copy '$name': caught. Tests that failed on it: $failed"
-    grep '^not ok ' <<< "$out" | sed 's/^not ok [0-9]* /  - /'
+    echo "Broken copy '$name': caught. The first test that failed on it:"
+    echo "  - ${failed#not ok * }"
+  elif [[ -z "$planned" || "$planned" -eq 0 || "$ran" -ne "$planned" ]]; then
+    ends "$number" unchecked
+    echo "Broken copy '$name': NOT CHECKED, its tests did not run to the end: $ran of ${planned:-an unknown number} ran, and none of them failed. The output of bats follows."
+    echo "$out"
   else
     ends "$number" missed
     echo "Broken copy '$name': NOT CAUGHT, every test passed on it."
@@ -315,9 +316,9 @@ breaks "a check of the new issues that did not run counts as none" RunSummary.ja
 breaks "the summary does not say which part of the copies it counts" RunSummary.java "$tests/run-summary.bats" \
   '" in the part " + part' '""'
 breaks "a part of the broken copies is given to no machine" checks.yml "$tests/workflow.bats" \
-  'PARTS: 5' 'PARTS: 6'
+  'PARTS: 8' 'PARTS: 9'
 breaks "two machines take the same part of the broken copies" checks.yml "$tests/workflow.bats" \
-  'part: [1, 2, 3, 4, 5]' 'part: [1, 2, 3, 4, 4]'
+  'part: [1, 2, 3, 4, 5, 6, 7, 8]' 'part: [1, 2, 3, 4, 5, 6, 7, 7]'
 # The images from the second registry.
 breaks "the second registry is not asked" pull-images.sh "$tests/pull-images.bats" \
   'if ! docker pull --quiet "$second/$image"; then' 'if true; then'

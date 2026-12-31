@@ -388,7 +388,7 @@ public class RunSummary {
 
     /**
      * Every broken copy of a step must make the tests fail; a copy they miss fails the job. A copy that could not be made,
-     * or whose tests did not run to the end, is not checked: it fails the job too, and the row says how many there are.
+     * or whose tests broke off before any of them failed, is not checked: it fails the job too, and the row says how many.
      */
     private static String caught() {
         if (lost("BROKEN_COPIES", "COPIES")
