@@ -49,13 +49,23 @@ class PlaceActionsTest {
                 .flatMap(reason -> Stream.of(ExerciseStatus.values()).map(exercise -> Arguments.of(reason, exercise)));
     }
 
-    // There is no answer in the key, so nothing can be confirmed.
+    // The task has no answer in the key, so there is nothing to confirm.
     @ParameterizedTest
     @EnumSource
-    void anAnswerThatWasNotMatchedIsNeverConfirmed(ExerciseStatus exercise) {
+    void aTaskWhoseAnswerWasNotMatchedIsNeverConfirmed(ExerciseStatus exercise) {
         for (FlagStatus status : FlagStatus.values()) {
             assertThat(actions("key_not_matched", true, status, true, exercise)).containsExactly(CORRECT, EXCLUDE);
-            assertThat(actions("key_not_matched", false, status, true, exercise))
+        }
+    }
+
+    // On an exercise it says that an answer of the key is left over: every task has an answer all the same.
+    @ParameterizedTest
+    @EnumSource
+    void anExtraAnswerOfTheKeyIsConfirmedUnderEitherNameOfItsReason(ExerciseStatus exercise) {
+        for (String reason : List.of("key_not_matched", "key_answer_extra")) {
+            assertThat(actions(reason, false, FlagStatus.PENDING, true, exercise))
+                    .containsExactly(CONFIRM, EXCLUDE);
+            assertThat(actions(reason, false, FlagStatus.CONFIRMED, true, exercise))
                     .containsExactly(EXCLUDE);
         }
     }

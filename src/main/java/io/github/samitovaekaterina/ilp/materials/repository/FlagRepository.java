@@ -36,6 +36,9 @@ public interface FlagRepository extends Repository<Flag, Long> {
 
     String KEY_NOT_MATCHED = "key_not_matched";
 
+    // What the answers of the API call the reason above on a whole exercise: the key has an answer that no task took.
+    String KEY_ANSWER_EXTRA = "key_answer_extra";
+
     // An exercise e whose type parsing did not recognise, as its flag says.
     String HAS_NO_KNOWN_TYPE = "EXISTS (SELECT 1 FROM Flag n JOIN FlagReason r ON r.id = n.flagReasonId"
             + " WHERE n.exercise = e AND r.code = '" + TYPE_NOT_RECOGNIZED + "')";
@@ -51,14 +54,18 @@ public interface FlagRepository extends Repository<Flag, Long> {
     Optional<Flag> findById(Long id);
 
     // The run is read once for every kind of flags and not once for every reason.
-    @Query("SELECT new io.github.samitovaekaterina.ilp.materials.model.ReasonCount(r.code, COUNT(p.reasonId))"
-            + " FROM (SELECT f.flagReasonId AS reasonId" + PLACES_ON_EXERCISES + ":runId"
-            + " UNION ALL SELECT f.flagReasonId AS reasonId" + PLACES_ON_TASKS + ":runId) p"
-            + " JOIN FlagReason r ON r.id = p.reasonId GROUP BY r.id, r.code ORDER BY r.id")
+    @Query("SELECT new io.github.samitovaekaterina.ilp.materials.model.ReasonCount(c.reason, COUNT(c.reason))"
+            + " FROM (SELECT r.id AS reasonId, CASE WHEN p.onExercise = 1 AND r.code = '" + KEY_NOT_MATCHED
+            + "' THEN '" + KEY_ANSWER_EXTRA + "' ELSE r.code END AS reason"
+            + " FROM (SELECT f.flagReasonId AS reasonId, 1 AS onExercise" + PLACES_ON_EXERCISES + ":runId"
+            + " UNION ALL SELECT f.flagReasonId AS reasonId, 0 AS onExercise" + PLACES_ON_TASKS + ":runId) p"
+            + " JOIN FlagReason r ON r.id = p.reasonId) c"
+            + " GROUP BY c.reasonId, c.reason ORDER BY c.reasonId, c.reason DESC")
     List<ReasonCount> countPlacesByReason(@Param("runId") Long runId);
 
     @Query("SELECT new io.github.samitovaekaterina.ilp.materials.model.FlagRow(f.id, f.publicCode, e.id,"
-            + " CAST(NULL AS Integer), f.placeInTask, r.code, f.status, f.originalValue)"
+            + " CAST(NULL AS Integer), f.placeInTask, CASE WHEN r.code = '" + KEY_NOT_MATCHED + "' THEN '"
+            + KEY_ANSWER_EXTRA + "' ELSE r.code END, f.status, f.originalValue)"
             + " FROM Flag f JOIN f.exercise e" + SHOWN)
     List<FlagRow> findShownOnExercises(@Param("runId") Long runId);
 
