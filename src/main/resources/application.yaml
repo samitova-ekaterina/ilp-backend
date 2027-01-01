@@ -22,6 +22,11 @@ spring:
     username: ilp_app
     password: ${ILP_APP_PASSWORD}
     hikari:
+      # Without requests no connection is kept or checked: otherwise the database on the hosting platform would never sleep.
+      minimum-idle: 0
+      keepalive-time: 0
+      # Two minutes, in milliseconds: shorter than the five after which that database falls asleep and drops its connections.
+      idle-timeout: 120000
       data-source-properties:
         # A database error names the broken rule only: its detail would repeat stored values, such as an address.
         logServerErrorDetail: false

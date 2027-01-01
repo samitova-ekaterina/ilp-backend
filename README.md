@@ -184,7 +184,7 @@ The service reads its values from the closed settings of the platform; none of t
 
 With the kind `s3` the application does not start while one of the other five values is empty, and the error names every empty one. On the computer of a developer none of the six is needed. When the application is started with Java, files lie in the folder `ilp-files` among the temporary files, and `ILP_STORAGE_FOLDER` names another folder. When it is started with Docker Compose, files lie in the volume `files`, in the folder `/home/ilp/files` of the container.
 
-On this plan the server does not stop without requests. The database does: Neon puts it to sleep after five minutes without queries, and the next query wakes it.
+On this plan the server does not stop without requests. The database does: Neon puts it to sleep after five minutes without queries, and the next query wakes it. Its free plan gives 100 hours of a whole compute unit a month, and the smallest database, a quarter of a unit, would use them up in about 17 days without sleep. So the application closes the connections that nobody uses (`spring.datasource.hikari` in [`application.yaml`](src/main/resources/application.yaml)), and only the hourly clean-up of sessions and failed sign-ins wakes the database when nobody works with the application.
 
 The first measurement under a small load is described in [`docs/load-testing.md`](docs/load-testing.md).
 
