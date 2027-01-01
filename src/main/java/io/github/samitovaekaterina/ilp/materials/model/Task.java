@@ -58,6 +58,14 @@ public class Task extends BaseEntity {
         this.positionOnPage = positionOnPage;
     }
 
+    /**
+     * Replaces the body by a corrected one and keeps a copy of it. Expects a body whose changed parts are checked against
+     * the schema of the type.
+     */
+    public void correct(Map<String, Object> correctedBody) {
+        this.body = FrozenJson.copyOf(correctedBody);
+    }
+
     public Exercise getExercise() {
         return exercise;
     }

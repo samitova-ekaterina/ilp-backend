@@ -55,6 +55,34 @@ class MaterialsModelTest {
     }
 
     @Test
+    void aCorrectedBodyIsKeptAsACopy() {
+        List<Object> parts = new ArrayList<>(List.of("first"));
+        Task task = new Task(new Exercise(run, 1L, null, null, 3, "CODE"), 1, "Text", Map.of("parts", parts), 3, 1);
+        List<Object> corrected = new ArrayList<>(List.of("second"));
+
+        task.correct(Map.of("parts", corrected));
+        corrected.add("third");
+
+        assertThat(task.getBody()).isEqualTo(Map.of("parts", List.of("second")));
+    }
+
+    @Test
+    void onlyADraftWithATypeIsApprovedAndOnlyOnce() {
+        Exercise draft = new Exercise(run, 1L, null, null, 3, "CODE");
+        Exercise withoutAType = new Exercise(run, null, null, null, 3, "CODE");
+        Exercise excluded = new Exercise(run, 1L, null, null, 3, "CODE");
+        ReflectionTestUtils.setField(excluded, "excludedAt", NOW);
+
+        draft.approve();
+
+        assertThat(draft.getStatus()).isEqualTo(ExerciseStatus.APPROVED);
+        assertThatThrownBy(draft::approve).isInstanceOf(IllegalStateException.class);
+        assertThatThrownBy(withoutAType::approve).isInstanceOf(IllegalStateException.class);
+        assertThatThrownBy(excluded::approve).isInstanceOf(IllegalStateException.class);
+        assertThat(withoutAType.getStatus()).isEqualTo(ExerciseStatus.DRAFT);
+    }
+
+    @Test
     void aNewLinkIsEqualOnlyToItselfAndASavedOneToEveryReadingOfItsRow() {
         ExerciseSupportMaterial first = link(1L, 2L);
         ExerciseSupportMaterial second = link(1L, 2L);
