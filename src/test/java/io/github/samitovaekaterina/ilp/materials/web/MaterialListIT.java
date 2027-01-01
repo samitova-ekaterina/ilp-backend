@@ -14,6 +14,7 @@ import io.github.samitovaekaterina.ilp.IntegrationTestBase;
 import io.github.samitovaekaterina.ilp.TestLocks;
 import io.github.samitovaekaterina.ilp.TestUsers;
 import io.github.samitovaekaterina.ilp.materials.LibraryData;
+import io.github.samitovaekaterina.ilp.materials.LibraryData.Details;
 import io.github.samitovaekaterina.ilp.materials.service.LibraryQuery;
 import io.github.samitovaekaterina.ilp.materials.service.MaterialLibrary;
 import jakarta.persistence.EntityManagerFactory;
@@ -103,8 +104,8 @@ class MaterialListIT extends IntegrationTestBase {
         Cookie anna = users.learner("anna");
         long material = data.material(users.idOf("anna"), "Unit 5", "B1", "parsed", UPLOADED);
         long run = data.run(material, UPLOADED.plusSeconds(60), "completed");
-        long draft = data.exercise(run, "draft");
-        long approved = data.exercise(run, "approved");
+        long draft = data.typedExercise(run, "draft");
+        long approved = data.typedExercise(run, "approved");
         data.exclude(data.exercise(run, "draft"));
         data.flagOnExercise(draft, "pending");
         data.flagOnTask(data.task(draft), "pending");
@@ -120,6 +121,31 @@ class MaterialListIT extends IntegrationTestBase {
                                               "pendingFlagCount": 2, "approvedExerciseCount": 1, "canDelete": false}],
                                  "page": {"size": 20, "number": 0, "totalElements": 1, "totalPages": 1}}
                                 """.formatted(data.codeOf(material)), JsonCompareMode.STRICT));
+    }
+
+    // Whoever placed a flag; an approved exercise may have pending ones too.
+    @Test
+    void aPlaceToCheckIsAPendingFlagOnAnExerciseThatHasATypeAndIsNotExcluded() throws Exception {
+        Cookie anna = users.learner("anna");
+        Long owner = users.idOf("anna");
+        long material = data.material(owner, "Unit 5", "B1", "parsed", UPLOADED);
+        long run = data.run(material, UPLOADED, "completed");
+        long approved = data.typedExercise(run, "approved");
+        data.flagOnExercise(approved, "pending");
+        data.flagOnTask(data.task(approved), new Details("reported_as_wrong", "pending", null, null, owner));
+        data.flagOnTask(data.task(data.typedExercise(run, "draft")), "pending");
+        long excluded = data.typedExercise(run, "draft");
+        data.flagOnExercise(excluded, "pending");
+        data.flagOnTask(data.task(excluded), "pending");
+        data.exclude(excluded);
+        long withoutAType = data.exercise(run, "draft");
+        data.flagOnExercise(withoutAType, "pending");
+        data.flagOnTask(data.task(withoutAType), "pending");
+
+        list(anna, "")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content[0].exerciseCount").value(4))
+                .andExpect(jsonPath("$.content[0].pendingFlagCount").value(3));
     }
 
     // Drafts, an approved exercise, one excluded after its approval, a material that is processed, one not parsed.
@@ -207,9 +233,9 @@ class MaterialListIT extends IntegrationTestBase {
         long shown = data.run(material, UPLOADED.plusSeconds(200), "completed");
         long earlier = data.run(material, UPLOADED.plusSeconds(100), "completed");
         data.run(material, UPLOADED.plusSeconds(300), "failed");
-        data.flagOnExercise(data.exercise(shown, "draft"), "pending");
+        data.flagOnExercise(data.typedExercise(shown, "draft"), "pending");
         data.exercise(shown, "draft");
-        long old = data.exercise(earlier, "approved");
+        long old = data.typedExercise(earlier, "approved");
         data.flagOnExercise(old, "pending");
         data.flagOnTask(data.task(old), "pending");
         data.exercise(earlier, "draft");

@@ -28,6 +28,10 @@ public enum ErrorCode {
             "common.method-not-allowed",
             "The method is not supported for this address."),
     CONFLICT(HttpStatus.CONFLICT, "common.conflict", "The request contradicts the current state."),
+    MATERIAL_NOT_PARSED(
+            HttpStatus.CONFLICT,
+            "material.not-parsed",
+            "The material is not parsed, so there is nothing to check in it."),
     EMAIL_TAKEN(HttpStatus.CONFLICT, "user.email-taken", "An account with this e-mail address already exists."),
     EMAIL_ALREADY_CONFIRMED(
             HttpStatus.CONFLICT, "user.email-already-confirmed", "The e-mail address is already confirmed."),

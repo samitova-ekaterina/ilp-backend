@@ -63,6 +63,16 @@ public final class LibraryData {
                 outcome);
     }
 
+    /** Moves the end of a run that has an outcome. */
+    public void endRun(long runId, Instant finishedAt) {
+        owner.update("UPDATE core.parsing_run SET finished_at = ? WHERE id = ?", Timestamp.from(finishedAt), runId);
+    }
+
+    /** Names the pages of a completed run where parsing found no text. */
+    public void pagesWithoutText(long runId, Integer... pages) {
+        owner.update("UPDATE core.parsing_run SET pages_without_text = ? WHERE id = ?", pages, runId);
+    }
+
     /** Moves a material into a new course of its owner: such a material is for the owner alone. */
     public void placeInAnOwnCourse(long materialId) {
         owner.update(
@@ -91,6 +101,22 @@ public final class LibraryData {
                 codes.publicCode());
     }
 
+    /** Gives an exercise a type of the catalogue: without this call its type is the one parsing did not recognise. */
+    public void giveType(long exerciseId, String code) {
+        owner.update(
+                "UPDATE core.exercise SET exercise_type_id = (SELECT id FROM core.exercise_type WHERE code = ?)"
+                        + " WHERE id = ?",
+                code,
+                exerciseId);
+    }
+
+    /** Writes an exercise of a run whose type is a gap with a word bank and gives the number of its row. */
+    public long typedExercise(long runId, String status) {
+        long exercise = exercise(runId, status);
+        giveType(exercise, "gap_bank");
+        return exercise;
+    }
+
     /** Excludes an exercise at the moment its run began: an approved one stays approved. */
     public void exclude(long exerciseId) {
         owner.update(
@@ -110,6 +136,44 @@ public final class LibraryData {
                 exerciseId);
     }
 
+    /** Writes the next task of an exercise at a place of the document and gives the number of its row. */
+    public long task(long exerciseId, String text, String body, int page, int position) {
+        long task = task(exerciseId);
+        owner.update(
+                "UPDATE core.task SET task_text = ?, body = ?::jsonb, source_page = ?, position_on_page = ? WHERE id = ?",
+                text,
+                body,
+                page,
+                position,
+                task);
+        return task;
+    }
+
+    /** Writes what the document gives above the tasks of an exercise. The number and the title may be null. */
+    public void head(long exerciseId, int page, String number, String title, String instruction) {
+        owner.update(
+                "UPDATE core.exercise SET source_page = ?, number_in_document = ?, title = ?, instruction_text = ?"
+                        + " WHERE id = ?",
+                page,
+                number,
+                title,
+                instruction,
+                exerciseId);
+    }
+
+    /** Writes what all tasks of an exercise share, as the text of a JSON object. */
+    public void share(long exerciseId, String sharedBody) {
+        owner.update("UPDATE core.exercise SET shared_body = ?::jsonb WHERE id = ?", sharedBody, exerciseId);
+    }
+
+    public String codeOfExercise(long exerciseId) {
+        return owner.queryForObject("SELECT public_code FROM core.exercise WHERE id = ?", String.class, exerciseId);
+    }
+
+    public String codeOfFlag(long flagId) {
+        return owner.queryForObject("SELECT public_code FROM core.flag WHERE id = ?", String.class, flagId);
+    }
+
     /** Writes a flag of parsing on an exercise. The status is a word of the database. */
     public void flagOnExercise(long exerciseId, String status) {
         flag("exercise_id", exerciseId, status);
@@ -118,6 +182,36 @@ public final class LibraryData {
     /** Writes a flag of parsing on a task. The status is a word of the database. */
     public void flagOnTask(long taskId, String status) {
         flag("task_id", taskId, status);
+    }
+
+    /** Writes a flag with every detail on an exercise and gives the number of its row. */
+    public long flagOnExercise(long exerciseId, Details details) {
+        return flag("exercise_id", exerciseId, details);
+    }
+
+    /** Writes a flag with every detail on a task and gives the number of its row. */
+    public long flagOnTask(long taskId, Details details) {
+        return flag("task_id", taskId, details);
+    }
+
+    // A flag that is no longer pending was closed an hour after it was placed.
+    private long flag(String column, long target, Details details) {
+        return owner.queryForObject(
+                "INSERT INTO core.flag (" + column + ", flag_reason_id, status, place_in_task, original_value,"
+                        + " placed_by_user_id, placed_at, closed_at, public_code)"
+                        + " SELECT ?, r.id, d.status, ?, ?, ?, d.placed_at,"
+                        + " CASE WHEN d.status <> 'pending' THEN d.placed_at + INTERVAL '1 hour' END, ?"
+                        + " FROM core.flag_reason r,"
+                        + " (SELECT ? AS status, TIMESTAMPTZ '2026-12-01 10:15:30+00' AS placed_at) d"
+                        + " WHERE r.code = ? RETURNING id",
+                Long.class,
+                target,
+                details.place(),
+                details.originalValue(),
+                details.placedByUserId(),
+                codes.publicCode(),
+                details.status(),
+                details.reason());
     }
 
     private void flag(String column, long target, String status) {
@@ -131,5 +225,16 @@ public final class LibraryData {
 
     public void archive(long materialId) {
         owner.update("UPDATE core.material SET archived_at = uploaded_at WHERE id = ?", materialId);
+    }
+
+    /**
+     * What a flag says: the code of its reason and its status as words of the database, the part of the task, the
+     * value it keeps and the user who placed it. The last three may be null; no user means parsing.
+     */
+    public record Details(String reason, String status, String place, String originalValue, Long placedByUserId) {
+
+        public static Details of(String reason, String status) {
+            return new Details(reason, status, null, null, null);
+        }
     }
 }
