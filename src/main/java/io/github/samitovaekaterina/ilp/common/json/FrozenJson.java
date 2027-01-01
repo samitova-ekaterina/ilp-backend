@@ -7,6 +7,7 @@ import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 
 /** Copies a JSON value so that nobody can change the copy at any depth. */
 public final class FrozenJson {
@@ -23,6 +24,11 @@ public final class FrozenJson {
      */
     public static Map<String, Object> copyOf(Map<String, Object> object) {
         return object == null ? null : copyOfObject(object);
+    }
+
+    /** Gives the same copy of a value that is never null, as in a column that is always filled. Refuses null. */
+    public static Map<String, Object> copyOfRequired(Map<String, Object> object) {
+        return copyOfObject(Objects.requireNonNull(object, "The value of a filled column is missing"));
     }
 
     private static Map<String, Object> copyOfObject(Map<?, ?> object) {

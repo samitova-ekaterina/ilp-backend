@@ -53,7 +53,7 @@ public class Task extends BaseEntity {
         this.exercise = exercise;
         this.numberInExercise = numberInExercise;
         this.text = text;
-        this.body = FrozenJson.copyOf(body);
+        this.body = FrozenJson.copyOfRequired(body);
         this.sourcePage = sourcePage;
         this.positionOnPage = positionOnPage;
     }
@@ -63,7 +63,7 @@ public class Task extends BaseEntity {
      * the schema of the type.
      */
     public void correct(Map<String, Object> correctedBody) {
-        this.body = FrozenJson.copyOf(correctedBody);
+        this.body = FrozenJson.copyOfRequired(correctedBody);
     }
 
     public Exercise getExercise() {
@@ -79,7 +79,7 @@ public class Task extends BaseEntity {
     }
 
     public Map<String, Object> getBody() {
-        return FrozenJson.copyOf(body);
+        return FrozenJson.copyOfRequired(body);
     }
 
     public int getSourcePage() {
