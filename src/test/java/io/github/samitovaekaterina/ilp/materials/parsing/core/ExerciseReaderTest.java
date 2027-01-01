@@ -423,6 +423,24 @@ class ExerciseReaderTest extends DocumentOfLines {
     }
 
     @Test
+    void aBoldLineIsATitleWhenTheOtherItemsHaveOnlyPlainLinesInside() {
+        for (int number = 1; number <= 3; number++) {
+            text(number + ". I am sorry.");
+            near(plain("I ____ you."));
+        }
+        bold("The friends of Anna");
+        text("4. Who is Dan?");
+
+        assertThat(items())
+                .containsExactly(
+                        "1. I am sorry. I ____ you.",
+                        "2. I am sorry. I ____ you.",
+                        "3. I am sorry. I ____ you.",
+                        "4. Who is Dan?");
+        assertThat(unread()).containsExactly("The friends of Anna");
+    }
+
+    @Test
     void theTitleOfTheNextPartIsNotAnOptionWhenItsLetterIsOfTheOtherCase() {
         add(EDGE + 20, plain("1. She ___ home."));
         add(EDGE + 40, plain("a. go"));

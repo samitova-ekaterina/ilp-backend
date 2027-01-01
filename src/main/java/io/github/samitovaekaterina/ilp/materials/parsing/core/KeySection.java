@@ -85,12 +85,12 @@ final class KeySection {
         }
         // A number of several parts, as 1.2 or 1-2, is not that of its first part.
         while (end + 1 < row.text().length()
-                && ".-\u2013".indexOf(row.text().charAt(end)) >= 0
+                && ("." + LineText.DASHES).indexOf(row.text().charAt(end)) >= 0
                 && Character.isDigit(row.text().charAt(end + 1))) {
             end += 2;
         }
         String after = row.text().substring(end).strip();
-        boolean titled = after.startsWith("-") || after.startsWith("\u2013");
+        boolean titled = LineText.startsWithADash(after);
         return Optional.of(new Name(
                 row.text().substring(number, end),
                 titled ? after.substring(1).strip() : "",

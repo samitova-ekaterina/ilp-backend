@@ -10,10 +10,19 @@ import io.github.samitovaekaterina.ilp.materials.pdf.PdfFilledRectangle;
 import io.github.samitovaekaterina.ilp.materials.pdf.PdfLine;
 import io.github.samitovaekaterina.ilp.materials.pdf.PdfLink;
 import io.github.samitovaekaterina.ilp.materials.pdf.PdfRect;
+import java.lang.reflect.Array;
+import java.lang.reflect.RecordComponent;
+import java.util.ArrayList;
+import java.util.Collection;
 import java.util.EnumSet;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.BooleanSupplier;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -148,6 +157,15 @@ class ExerciseBlocksTest extends DocumentOfLines {
         text("Text five.");
 
         assertThat(headings()).containsExactly("1 | With spaces", "2 | With a dash", "3 | ", "4 | ", "5 | ");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"-", "\u2010", "\u2011", "\u2012", "\u2013", "\u2014"})
+    void anyDashMayStandBeforeTheTitle(String dash) {
+        bold("Exercise 1 " + dash + " The Story");
+        text("Text one.");
+
+        assertThat(headings()).containsExactly("1 | The Story");
     }
 
     @ParameterizedTest
@@ -295,6 +313,93 @@ class ExerciseBlocksTest extends DocumentOfLines {
         assertThatThrownBy(() -> ExerciseBlocks.of(document, none, words, () -> true))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessage("No marking of exercises is given");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"", " ", "..."})
+    void aMarkingWithoutAWordIsAMistakeOfTheOneWhoCalls(String word) {
+        List<String> words = List.of(word);
+
+        assertThatThrownBy(() -> ExerciseMarking.wordWithNumber(words))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("A marking of exercises has no word");
+    }
+
+    @Test
+    void theSameDocumentGivesTheSameExercisesEachTime() {
+        bold("Exercise 1-The Story");
+        text("Choose the right word.");
+        text("1. Anna ___ a cook.");
+        text("a. is");
+        text("b. are");
+        add(EDGE, inBold("Answer Key", TEXT + 4));
+        text("Exercise 1");
+        text("1. a");
+
+        DocumentStructure first = structureOf(() -> true);
+        assertThat(first.exercises().getFirst().key().answers()).hasSize(1);
+        assertThat(structureOf(() -> true)).isEqualTo(first);
+    }
+
+    @Test
+    void aLongDocumentIsStoppedWhenTheTimeIsOver() {
+        for (int exercise = 1; exercise <= 1000; exercise++) {
+            bold("Exercise " + exercise + "-The Story");
+            text("1. Who?");
+            text("2. Where?");
+        }
+        AtomicInteger asked = new AtomicInteger();
+        assertThat(structureOf(() -> asked.incrementAndGet() > 0).exercises()).hasSize(1000);
+        int all = asked.get();
+
+        for (int last : new int[] {1, all / 2, all}) {
+            asked.set(0);
+            assertThatThrownBy(() -> structureOf(() -> asked.incrementAndGet() < last))
+                    .isInstanceOf(ParsingTimeExceededException.class);
+            assertThat(asked).hasValue(last);
+        }
+    }
+
+    private DocumentStructure structureOf(BooleanSupplier timeIsLeft) {
+        return ExerciseBlocks.of(document(), List.of(MARKING), List.of("Answer Key"), timeIsLeft);
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+            classes = {
+                DocumentStructure.class,
+                ExerciseAnswer.class,
+                ExerciseBlock.class,
+                ExerciseBody.class,
+                ExerciseItem.class,
+                ExerciseMarking.class,
+                KeyPart.class,
+                TextPage.class
+            })
+    void aRecordKeepsACopyOfEveryListItIsGiven(Class<? extends Record> type) throws ReflectiveOperationException {
+        RecordComponent[] components = type.getRecordComponents();
+        Map<RecordComponent, Collection<String>> lists = new HashMap<>();
+        Object[] given = new Object[components.length];
+        for (int at = 0; at < given.length; at++) {
+            Class<?> typeOfThePart = components[at].getType();
+            // Zero, false or nothing for all that is not a list.
+            given[at] = Array.get(Array.newInstance(typeOfThePart, 1), 0);
+            if (Collection.class.isAssignableFrom(typeOfThePart)) {
+                lists.put(components[at], typeOfThePart == Set.class ? new HashSet<>() : new ArrayList<>());
+                lists.get(components[at]).add("a");
+                given[at] = lists.get(components[at]);
+            }
+        }
+        Class<?>[] types = Stream.of(components).map(RecordComponent::getType).toArray(Class<?>[]::new);
+        Object made = type.getDeclaredConstructor(types).newInstance(given);
+        assertThat(lists).isNotEmpty();
+
+        for (Map.Entry<RecordComponent, Collection<String>> list : lists.entrySet()) {
+            list.getValue().clear();
+            assertThat((Collection<?>) list.getKey().getAccessor().invoke(made))
+                    .as(list.getKey().getName())
+                    .hasSize(1);
+        }
     }
 
     @Test
@@ -1907,15 +2012,17 @@ class ExerciseBlocksTest extends DocumentOfLines {
         assertThat(instructions()).containsExactly(FULL_LINE + " questions about them.");
     }
 
-    @Test
-    void aWordDividedByAHyphenGoesOnWithoutASpaceAndADashKeepsIt() {
+    @ParameterizedTest
+    @ValueSource(strings = {"-", "\u2010"})
+    void aWordDividedByAHyphenGoesOnWithoutASpaceAndADashKeepsIt(String hyphen) {
         bold("Exercise 1-The Story");
-        text("Take the quiz at example.org/Global-");
+        text("Take the quiz at example.org/Global" + hyphen);
         near(plain("Quiz and write the answers -"));
         near(plain("all of them."));
 
         assertThat(instructions())
-                .containsExactly("Take the quiz at example.org/Global-Quiz and write the answers - all of them.");
+                .containsExactly(
+                        "Take the quiz at example.org/Global" + hyphen + "Quiz and write the answers - all of them.");
     }
 
     @Test

@@ -4,16 +4,9 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.stream.DoubleStream;
 
 /** Reads the instruction, the word bank, the items and their options inside the borders of an exercise. */
 final class ExerciseReader {
-
-    // A line is set smaller than another one when its size is less by more than this, in points.
-    private static final float SMALLER = 0.5f;
-
-    // Two lines start at the same place when their left edges differ by no more than this, in points.
-    private static final float SAME_EDGE = 12f;
 
     // After the last item a line that starts to its left by more than this, in points, is not a part of it.
     private static final float FURTHER_LEFT = 2f;
@@ -120,16 +113,19 @@ final class ExerciseReader {
         boolean last = end == lines.size();
         String firstLetter = "";
         PageLine before = item;
-        double size = sizesOf(item).min().orElseThrow();
+        double size = item.line().words().stream()
+                .mapToDouble(word -> word.font().size())
+                .min()
+                .orElseThrow();
         boolean over = false;
         for (int next = start + 1; next < end; next++) {
             PageLine line = lines.get(next);
             String text = line.line().text();
-            double largest = sizesOf(line).max().orElseThrow();
+            double largest = LineText.sizeOf(line.line());
             boolean anOption = isAnOption(text, firstLetter);
             firstLetter = anOption ? text : firstLetter;
             // The options may be set smaller than the item; any other smaller line is a note.
-            if (largest < size - SMALLER && !anOption) {
+            if (largest < size - LineText.SAME_SIZE && !anOption) {
                 outside.notes().add(line);
                 continue;
             }
@@ -157,13 +153,9 @@ final class ExerciseReader {
             return false;
         }
         float further = item.line().place().left() - line.line().place().left();
-        boolean aNumber = ItemSigns.numberOf(line.line().text()) > 0 && Math.abs(further) <= SAME_EDGE;
-        boolean aTitle = isBold(line) && !isBold(item) && !boldInside;
+        boolean aNumber = ItemSigns.numberOf(line.line().text()) > 0 && Math.abs(further) <= LineText.SAME_EDGE;
+        boolean aTitle = LineText.isBold(line.line()) && !LineText.isBold(item.line()) && !boldInside;
         return aNumber || aTitle || (afterTheLast && line.page() == item.page() && further > FURTHER_LEFT);
-    }
-
-    private static boolean isBold(PageLine line) {
-        return line.line().words().stream().allMatch(word -> word.font().bold());
     }
 
     // A number alone on the first or the last line of a page or of the exercise.
@@ -183,15 +175,11 @@ final class ExerciseReader {
             int end = next + 1 == starts.size()
                     ? lines.size()
                     : starts.get(next + 1).line();
-            boolean bold = !isBold(lines.get(start))
-                    && lines.subList(start + 1, end).stream().anyMatch(ExerciseReader::isBold);
+            boolean bold = !LineText.isBold(lines.get(start).line())
+                    && lines.subList(start + 1, end).stream().anyMatch(inside -> LineText.isBold(inside.line()));
             withABoldLine += bold ? 1 : 0;
         }
         return withABoldLine * 2 > starts.size();
-    }
-
-    private static DoubleStream sizesOf(PageLine line) {
-        return line.line().words().stream().mapToDouble(word -> word.font().size());
     }
 
     private ExerciseItem itemOf(int number, List<Piece> pieces, Outside outside) {

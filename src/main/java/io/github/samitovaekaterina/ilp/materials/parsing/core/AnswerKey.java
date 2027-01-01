@@ -3,6 +3,7 @@ package io.github.samitovaekaterina.ilp.materials.parsing.core;
 import io.github.samitovaekaterina.ilp.common.text.PhraseMatcher;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.stream.Collectors;
 
@@ -28,14 +29,15 @@ final class AnswerKey {
         this.titlesOfParts = parts.stream()
                 .map(part -> PhraseMatcher.normalized(part.title()))
                 .toList();
-        this.exercisesWithTheNumber =
-                exercises.stream().collect(Collectors.groupingBy(ExerciseBlock::number, Collectors.counting()));
-        this.partsWithTheNumber = parts.stream().collect(Collectors.groupingBy(KeyPart::number, Collectors.counting()));
+        this.exercisesWithTheNumber = exercises.stream()
+                .collect(Collectors.groupingBy(exercise -> anyCase(exercise.number()), Collectors.counting()));
+        this.partsWithTheNumber =
+                parts.stream().collect(Collectors.groupingBy(part -> anyCase(part.number()), Collectors.counting()));
     }
 
     /**
-     * Gives every exercise the place of its part or -1, and nothing when there are too many. Both sides go in the same order, so the
-     * longest common order is looked for. A pair is taken only when neither side has another one in it.
+     * Gives every exercise the place of its part or -1, and nothing when there are too many. Both sides go in the
+     * same order, so the longest common one is looked for. A pair is taken when neither side has another in it.
      */
     static List<Integer> partsFor(List<ExerciseBlock> exercises, List<KeyPart> parts) {
         if (Math.max(exercises.size(), parts.size()) > MOST) {
@@ -79,6 +81,10 @@ final class AnswerKey {
                 .toList();
     }
 
+    private static String anyCase(String number) {
+        return number.toLowerCase(Locale.ROOT);
+    }
+
     // The title is asked only when the number alone does not name one exercise.
     private boolean areNamedAlike(int exercise, int part) {
         ExerciseBlock block = exercises.get(exercise - 1);
@@ -86,8 +92,8 @@ final class AnswerKey {
         if (!block.number().equalsIgnoreCase(answers.number())) {
             return false;
         }
-        boolean theOnly =
-                exercisesWithTheNumber.get(block.number()) == 1 && partsWithTheNumber.get(answers.number()) == 1;
+        boolean theOnly = exercisesWithTheNumber.get(anyCase(block.number())) == 1
+                && partsWithTheNumber.get(anyCase(answers.number())) == 1;
         boolean untitled = block.title().isEmpty() || answers.title().isEmpty();
         return theOnly || untitled || titlesOfExercises.get(exercise - 1).equals(titlesOfParts.get(part - 1));
     }

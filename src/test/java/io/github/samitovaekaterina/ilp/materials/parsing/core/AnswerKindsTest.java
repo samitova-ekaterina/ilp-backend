@@ -34,6 +34,7 @@ class AnswerKindsTest extends DocumentOfLines {
                 "1. Who? / a. Anna / b. Maria; a cook; SENTENCE_PER_ITEM",
                 "1. Who ___ it? / a. is / b. was; is; WORD_PER_GAP",
                 "a. Anna / b. Maria / 1. a cook; b; OPTION_LABEL",
+                "a. Anna / b. Anna / 1. a cook; b; OPTION_LABEL",
                 "a. Anna / b. Maria / 1. a cook; a cook = anna; PAIRS",
                 "a. Anna / b. Maria / 1. a cook; = anna; PAIRS",
                 "a. Anna / b. Maria / 1. a cook; a cook = Dan; SENTENCE_PER_ITEM",
@@ -268,8 +269,8 @@ class AnswerKindsTest extends DocumentOfLines {
         ExerciseBlock exercise = only();
         AtomicInteger asked = new AtomicInteger();
         new AnswerKinds(document(), () -> asked.incrementAndGet() > 0).kindOf(exercise.body(), exercise.key());
-        // Each of the six words of the answer, and each of the four words of the item.
-        assertThat(asked).hasValue(6 + 4);
+        // The answer, each of its six words, and each of the four words of the item.
+        assertThat(asked).hasValue(1 + 6 + 4);
     }
 
     private int questionsOf() {

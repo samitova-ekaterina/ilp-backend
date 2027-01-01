@@ -100,7 +100,7 @@ final class TextPages {
                 ? text.codePoints().reduce(0, (sum, digit) -> sum * 10 + Character.digit(digit, 10))
                 : NOT_A_NUMBER;
         String words = NUMBER.matcher(text).replaceAll("");
-        return new End(page, isFirst, words, line.place().top(), sizeOf(line), number);
+        return new End(page, isFirst, words, line.place().top(), LineText.sizeOf(line), number);
     }
 
     // An end that other pages have too has no say; on a tie the size of the page before wins, then the largest.
@@ -114,7 +114,7 @@ final class TextPages {
         }
         Map<Float, Integer> linesOfTheSize = new HashMap<>();
         for (PdfLine line : counted.isEmpty() ? lines : counted) {
-            linesOfTheSize.merge(sizeOf(line), 1, Integer::sum);
+            linesOfTheSize.merge(LineText.sizeOf(line), 1, Integer::sum);
         }
         int most = linesOfTheSize.values().stream().max(Integer::compare).orElse(0);
         List<Float> mostFrequent = linesOfTheSize.keySet().stream()
@@ -123,13 +123,6 @@ final class TextPages {
         return mostFrequent.contains(mainSizeBefore)
                 ? mainSizeBefore
                 : mostFrequent.stream().max(Float::compare).orElse(0f);
-    }
-
-    private static float sizeOf(PdfLine line) {
-        return line.words().stream()
-                .map(word -> word.font().size())
-                .max(Float::compare)
-                .orElseThrow();
     }
 
     /** The first or the last line of a page as the other pages see it. */

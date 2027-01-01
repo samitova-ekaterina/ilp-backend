@@ -1,5 +1,6 @@
 package io.github.samitovaekaterina.ilp.materials.parsing.core;
 
+import io.github.samitovaekaterina.ilp.common.text.PhraseMatcher;
 import java.util.Collection;
 import java.util.EnumSet;
 import java.util.List;
@@ -17,6 +18,9 @@ record ExerciseMarking(List<String> words, boolean sectionNumberBefore, boolean 
 
     // The word stands in bold or in a larger font; another way of marking is new data and not new code.
     ExerciseMarking {
+        if (words.stream().allMatch(word -> PhraseMatcher.normalized(word).isEmpty())) {
+            throw new IllegalArgumentException("A marking of exercises has no word");
+        }
         words = List.copyOf(words);
         after = Set.copyOf(after);
     }

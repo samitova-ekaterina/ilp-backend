@@ -11,9 +11,11 @@ import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.function.BooleanSupplier;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 
 /** Tells what kind of answers the key gives to an exercise. */
 final class AnswerKinds {
@@ -44,11 +46,15 @@ final class AnswerKinds {
     AnswerKind kindOf(ExerciseBody body, KeyPart key) {
         Map<Integer, ExerciseItem> items = new HashMap<>();
         body.items().forEach(item -> items.put(item.number(), item));
+        Set<String> common =
+                body.commonOptions().stream().map(PhraseMatcher::normalized).collect(Collectors.toSet());
         Map<AnswerKind, Integer> kinds = new EnumMap<>(AnswerKind.class);
         for (ExerciseAnswer answer : key.answers()) {
+            ParsingTimeExceededException.throwUnless(timeIsLeft);
             ExerciseItem item = items.get(answer.number());
             if (item != null) {
-                kinds.merge(kindOf(item, body.commonOptions(), answer), 1, Integer::sum);
+                int options = (item.options().isEmpty() ? body.commonOptions() : item.options()).size();
+                kinds.merge(kindOf(item, options, common, answer), 1, Integer::sum);
             }
         }
         int most = kinds.values().stream().max(Integer::compare).orElse(0);
@@ -60,11 +66,11 @@ final class AnswerKinds {
         return mostFrequent.size() == 1 ? mostFrequent.getFirst() : AnswerKind.UNKNOWN;
     }
 
-    private AnswerKind kindOf(ExerciseItem item, List<String> commonOptions, ExerciseAnswer answer) {
-        if (namesAnOption(answer.text(), item.options().isEmpty() ? commonOptions : item.options())) {
+    private AnswerKind kindOf(ExerciseItem item, int options, Set<String> common, ExerciseAnswer answer) {
+        if (namesAnOption(answer.text(), options)) {
             return AnswerKind.OPTION_LABEL;
         }
-        if (isAPair(answer.text(), commonOptions)) {
+        if (isAPair(answer.text(), common)) {
             return AnswerKind.PAIRS;
         }
         String itemWords = PhraseMatcher.normalized(item.text());
@@ -78,17 +84,15 @@ final class AnswerKinds {
         return standsOnceIn(answerWords, itemWords) ? AnswerKind.MARKED_FRAGMENTS : AnswerKind.SENTENCE_PER_ITEM;
     }
 
-    private static boolean namesAnOption(String answer, List<String> options) {
+    private static boolean namesAnOption(String answer, int options) {
         Matcher letter = LETTER.matcher(answer);
-        return letter.matches() && Character.toLowerCase(letter.group(1).charAt(0)) - 'a' < options.size();
+        return letter.matches() && Character.toLowerCase(letter.group(1).charAt(0)) - 'a' < options;
     }
 
-    private static boolean isAPair(String answer, List<String> commonOptions) {
+    private static boolean isAPair(String answer, Set<String> common) {
         int sign = answer.indexOf('=');
         String right = PhraseMatcher.normalized(answer.substring(sign + 1));
-        return sign >= 0
-                && commonOptions.stream()
-                        .anyMatch(option -> PhraseMatcher.normalized(option).equals(right));
+        return sign >= 0 && common.contains(right);
     }
 
     // The words of the answer are found in the text in their order, and in one way only.

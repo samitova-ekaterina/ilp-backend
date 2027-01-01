@@ -26,9 +26,6 @@ final class ExerciseBlocks {
     // A word is set in another font than the main text when it is bold or larger than it by more than this, in points.
     private static final float LARGER = 1f;
 
-    // Two lines start at the same place when their left edges differ by no more than this, in points.
-    private static final float SAME_EDGE = 12f;
-
     // A line stands to the right of the numbers of the items when it starts after them by more than this, in points.
     private static final float FURTHER_RIGHT = 2f;
 
@@ -40,9 +37,6 @@ final class ExerciseBlocks {
 
     // A filled rectangle that is not higher than this, in points, is a rule under the text and not a background.
     private static final float RULE = 3f;
-
-    // Two fonts are of the same size when their sizes differ by less than this, in points.
-    private static final float SAME_SIZE = 0.5f;
 
     private final List<Row> rows;
     private final List<Optional<Heading>> headings;
@@ -219,7 +213,7 @@ final class ExerciseBlocks {
     private static boolean isSetLike(Heading heading, Row row) {
         PdfFont font = row.line().words().getFirst().font();
         return font.bold() == heading.font().bold()
-                && Math.abs(font.size() - heading.font().size()) < SAME_SIZE;
+                && Math.abs(font.size() - heading.font().size()) < LineText.SAME_SIZE;
     }
 
     private static boolean isATitleByItself(Row row) {
@@ -405,7 +399,7 @@ final class ExerciseBlocks {
     }
 
     private static boolean isAt(Row line, float place) {
-        return Math.abs(line.left() - place) <= SAME_EDGE;
+        return Math.abs(line.left() - place) <= LineText.SAME_EDGE;
     }
 
     // Counts on through the words of the line that carry the next numbers, each a word of its own with its sign.
@@ -532,7 +526,7 @@ final class ExerciseBlocks {
         After after = null;
         if (rest.isEmpty()) {
             after = After.END_OF_THE_LINE;
-        } else if (rest.startsWith("-") || rest.startsWith("\u2013")) {
+        } else if (LineText.startsWithADash(rest)) {
             after = After.TITLE_AFTER_A_HYPHEN;
         } else if (rest.startsWith(":")) {
             after = After.TEXT_AFTER_A_COLON;
@@ -570,10 +564,7 @@ final class ExerciseBlocks {
         // The number of a section may be set in the font of the text while its title is bold.
         List<PdfWord> title = section.isEmpty() || words.size() == 1 ? words : words.subList(1, words.size());
         boolean marked = title.stream().allMatch(word -> isMarked(word.font(), page.mainSize()));
-        float size = words.stream()
-                .map(word -> word.font().size())
-                .max(Float::compare)
-                .orElseThrow();
+        float size = LineText.sizeOf(line);
         Look look = new Look(
                 page.mainSize(),
                 size,

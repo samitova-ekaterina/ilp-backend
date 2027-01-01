@@ -10,12 +10,6 @@ import java.util.Map;
 /** Tells which lines go on with the paragraph before them. */
 final class Paragraphs {
 
-    // Lines of a paragraph start at the same place when their left edges differ by less than this, in points.
-    private static final float SAME_EDGE = 12f;
-
-    // Words are set in the same size when their sizes differ by less than this, in points.
-    private static final float SAME_SIZE = 0.5f;
-
     // Lines up to this far from each other, in sizes of the font, stand near: lines with a half more stand further.
     private static final float NEAR = 1.6f;
 
@@ -41,7 +35,7 @@ final class Paragraphs {
             List<PdfLine> lines = page.lines();
             // The edge of a page is that of its main text, because a running line may be longer.
             float edge = lines.stream()
-                    .filter(line -> Math.abs(sizeOf(line) - page.mainSize()) < SAME_SIZE)
+                    .filter(line -> Math.abs(LineText.sizeOf(line) - page.mainSize()) < LineText.SAME_SIZE)
                     .map(Paragraphs::rightOf)
                     .max(Float::compare)
                     .orElse(0f);
@@ -69,7 +63,7 @@ final class Paragraphs {
             return isBroken(before.page(), before.line(), line.line());
         }
         float indent = before.line().place().left() - line.line().place().left();
-        boolean sameEdge = indent > -SAME_EDGE && (indent < SAME_EDGE || afterTheFirst);
+        boolean sameEdge = indent > -LineText.SAME_EDGE && (indent < LineText.SAME_EDGE || afterTheFirst);
         float step = stepBetween(before.line(), line.line());
         // A line that stands far is a new paragraph, unless the whole text is set wide.
         boolean wide = isBroken(before.page(), before.line(), line.line())
@@ -94,14 +88,14 @@ final class Paragraphs {
     // The first word of the next line had no room at the end of this one.
     private boolean isFull(int page, PdfLine line, PdfLine next) {
         float word = next.words().getFirst().place().width();
-        return rightOf(line) + SPACE * sizeOf(next) + word > rightEdges.get(page);
+        return rightOf(line) + SPACE * LineText.sizeOf(next) + word > rightEdges.get(page);
     }
 
     // A word alone on the next line may be the end of the sentence of this one; a bold one starts with a small letter.
     boolean isBroken(PageLine before, PageLine line) {
         return before.page() == line.page()
                 && hasTheSizeOf(line.line(), before.line())
-                && (isBold(before.line()) == isBold(line.line())
+                && (LineText.isBold(before.line()) == LineText.isBold(line.line())
                         || Character.isLowerCase(line.line().text().charAt(0)))
                 && isBroken(before.page(), before.line(), line.line());
     }
@@ -127,29 +121,19 @@ final class Paragraphs {
 
     // A label of the heading may be larger than the text after it, so one common size is enough.
     private static boolean isInTheSameFont(PdfLine before, PdfLine line) {
-        return isBold(before) == isBold(line) && hasTheSizeOf(line, before);
+        return LineText.isBold(before) == LineText.isBold(line) && hasTheSizeOf(line, before);
     }
 
     private static boolean hasTheSizeOf(PdfLine line, PdfLine before) {
-        return before.words().stream().anyMatch(word -> Math.abs(word.font().size() - sizeOf(line)) < SAME_SIZE);
+        return before.words().stream()
+                .anyMatch(word -> Math.abs(word.font().size() - LineText.sizeOf(line)) < LineText.SAME_SIZE);
     }
 
     private static float stepBetween(PdfLine before, PdfLine line) {
-        return (line.place().top() - before.place().top()) / sizeOf(line);
+        return (line.place().top() - before.place().top()) / LineText.sizeOf(line);
     }
 
     private static float rightOf(PdfLine line) {
         return line.place().left() + line.place().width();
-    }
-
-    private static boolean isBold(PdfLine line) {
-        return line.words().stream().allMatch(word -> word.font().bold());
-    }
-
-    private static float sizeOf(PdfLine line) {
-        return line.words().stream()
-                .map(word -> word.font().size())
-                .max(Float::compare)
-                .orElseThrow();
     }
 }

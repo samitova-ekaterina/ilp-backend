@@ -6,8 +6,7 @@ import java.util.List;
 record KeyPart(
         String number, String title, int page, AnswerKind kind, List<ExerciseAnswer> answers, List<String> unread) {
 
-    // The kind is known when the exercise is. Unread is the text that no number names and the answers that cannot be
-    // told from each other.
+    // Unread are answers that cannot be told apart, text without a number, and a title that holds one.
     KeyPart {
         answers = List.copyOf(answers);
         unread = List.copyOf(unread);

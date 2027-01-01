@@ -6,8 +6,7 @@ import java.util.List;
 record ExerciseBlock(
         String number, String title, int page, List<PageLine> lines, ExerciseBody body, KeyPart key, boolean isCutOff) {
 
-    // A title that the book does not give is empty. An exercise looks cut off when a bold line in the size of the
-    // text ended it and the numbers start with one again after that line: the items may go on there.
+    // A title that the book does not give is empty. Cut off: the numbers start again after the bold line that ended it.
     ExerciseBlock {
         lines = List.copyOf(lines);
     }

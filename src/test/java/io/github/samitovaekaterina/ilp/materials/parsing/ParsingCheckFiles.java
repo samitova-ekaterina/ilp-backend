@@ -8,6 +8,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Objects;
 
 /** Gives the tests the parsing check files and their reference results, so that each test finds them the same way. */
 public final class ParsingCheckFiles {
@@ -26,16 +27,21 @@ public final class ParsingCheckFiles {
     private ParsingCheckFiles() {}
 
     public static JsonNode reference(String name) throws IOException {
-        try (InputStream file = ParsingCheckFiles.class.getResourceAsStream(FOLDER + name)) {
+        try (InputStream file = open(name)) {
             return JSON.readTree(file);
         }
+    }
+
+    private static InputStream open(String name) {
+        InputStream file = ParsingCheckFiles.class.getResourceAsStream(FOLDER + name);
+        return Objects.requireNonNull(file, () -> "There is no check file " + FOLDER + name);
     }
 
     /** Copies the check file of a reference into the folder of the test. */
     public static Path copyOf(JsonNode reference, Path folder) throws IOException {
         String name = reference.get("file").asText();
         Path copy = folder.resolve(name);
-        try (InputStream file = ParsingCheckFiles.class.getResourceAsStream(FOLDER + name)) {
+        try (InputStream file = open(name)) {
             Files.copy(file, copy);
         }
         return copy;

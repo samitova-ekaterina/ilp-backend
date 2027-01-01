@@ -4,17 +4,17 @@ import io.github.samitovaekaterina.ilp.materials.pdf.PdfLine;
 import io.github.samitovaekaterina.ilp.materials.pdf.PdfWord;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 import java.util.stream.IntStream;
+import java.util.stream.Stream;
 
 /** Takes the answers under the name of one exercise apart by their numbers. */
 final class KeyPartReader {
 
-    // A line is set smaller than another one when its size is less by more than this, in points.
-    private static final float SMALLER = 0.5f;
-
     // A hyphen after the first number of a range, as in 1-9 or 1.-9.
-    private static final Pattern RANGE = Pattern.compile("[-\u2013]\\s?\\d.*");
+    private static final Pattern RANGE = Pattern.compile("[-\u2010-\u2014]\\s?\\d.*");
 
     private static final Pattern NUMBER = Pattern.compile("\\d{1,3}");
 
@@ -32,11 +32,11 @@ final class KeyPartReader {
                 .filter(KeyPartReader::startsWithANumber)
                 .findFirst()
                 .or(() -> lines.stream().findFirst())
-                .map(KeyPartReader::sizeOf)
+                .map(line -> LineText.sizeOf(line.line()))
                 .orElse(0f);
         for (PageLine line : lines) {
             // A line set smaller than the first answer is a note about the source, unless it starts with a number.
-            if (sizeOf(line) < size - SMALLER) {
+            if (LineText.sizeOf(line.line()) < size - LineText.SAME_SIZE) {
                 if (startsWithANumber(line)) {
                     unread.add(line.line().text());
                 }
@@ -51,6 +51,10 @@ final class KeyPartReader {
     static KeyPart read(String number, String title, int page, List<PageLine> lines, Paragraphs paragraphs) {
         KeyPartReader reader = new KeyPartReader(paragraphs, lines);
         reader.read();
+        // A title with a number may be the answers themselves, as in Exercise 1 - 1. a 2. b.
+        if (Stream.of(title.split(" ")).anyMatch(word -> ItemSigns.numberOf(word) > 0)) {
+            reader.unread.addFirst(title);
+        }
         return new KeyPart(number, title, page, AnswerKind.UNKNOWN, reader.answers, reader.unread);
     }
 
@@ -108,26 +112,21 @@ final class KeyPartReader {
     }
 
     private List<Integer> theNextOnes(List<Integer> numbers) {
+        Map<Integer, Long> ahead =
+                numbers.stream().collect(Collectors.groupingBy(this::numberAt, Collectors.counting()));
         List<Integer> taken = new ArrayList<>();
-        int next = placeOfTheNext(numbers, 0, 0);
-        while (next >= 0) {
-            taken.add(numbers.get(next));
-            next = placeOfTheNext(numbers, next + 1, numberAt(numbers.get(next)));
+        int last = 0;
+        for (int word : numbers) {
+            int number = numberAt(word);
+            // The next number, or the nearest larger one when the key lost it.
+            boolean isLost = ahead.getOrDefault(last + 1, 0L) == 0;
+            ahead.merge(number, -1L, Long::sum);
+            if (isLost ? number > last : number == last + 1) {
+                taken.add(word);
+                last = number;
+            }
         }
         return taken;
-    }
-
-    // The next number, or the nearest larger one when the key lost it.
-    private int placeOfTheNext(List<Integer> numbers, int from, int last) {
-        int larger = -1;
-        for (int next = from; next < numbers.size(); next++) {
-            int number = numberAt(numbers.get(next));
-            if (number == last + 1) {
-                return next;
-            }
-            larger = larger < 0 && number > last ? next : larger;
-        }
-        return larger;
     }
 
     private void take(List<Integer> starts) {
@@ -249,13 +248,6 @@ final class KeyPartReader {
 
     private static boolean startsWithANumber(PageLine line) {
         return ItemSigns.numberOf(line.line().text()) > 0;
-    }
-
-    private static float sizeOf(PageLine line) {
-        return line.line().words().stream()
-                .map(word -> word.font().size())
-                .max(Float::compare)
-                .orElseThrow();
     }
 
     /** A word of the answers by its place in a line. */

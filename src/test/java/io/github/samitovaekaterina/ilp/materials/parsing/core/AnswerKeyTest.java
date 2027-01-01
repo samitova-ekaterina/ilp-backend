@@ -84,6 +84,8 @@ class AnswerKeyTest extends DocumentOfLines {
                 "1-9 Who is 10. a; 10. a; 1-9 Who is",
                 "1. a 2.-5 b; 1. a; 2.-5 b",
                 "1. a 2. \u20135 b; 1. a; 2. \u20135 b",
+                "1. a 2.\u20105 b; 1. a; 2.\u20105 b",
+                "1. a 2.\u20145 b; 1. a; 2.\u20145 b",
                 "1. a 2. b 3.; 1. a; 2. b 3.",
                 "1. a 2. b 3 c; 1. a; 2. b 3 c",
                 "1. a 2. b 4 c; 1. a, 2. b 4 c; ''",
@@ -122,6 +124,7 @@ class AnswerKeyTest extends DocumentOfLines {
                 "1. a / 2. b / 3. c / Good luck!; 1. a, 2. b, 3. c; Good luck!",
                 "1. a / b / 3. c / 4. d; 3. c, 4. d; 1. a / b",
                 "1. a / 2. b / 2. c / 4. d; 1. a, 4. d; 2. b / 2. c",
+                "1. a / 3. b / 2. c / 5. d; 2. c, 5. d; 1. a / 3. b",
                 "1. a / 2. b / OR c / 3. d; 1. a, 3. d; 2. b / OR c",
                 "1. a / so / 2. b / so / 3. c; 1. a so, 2. b so, 3. c; ''",
                 "1. a / so / 2. b; 2. b; 1. a / so",
@@ -209,6 +212,28 @@ class AnswerKeyTest extends DocumentOfLines {
         assertThat(only().key().unread()).isEmpty();
     }
 
+    @ParameterizedTest
+    @CsvSource(
+            delimiter = ';',
+            value = {
+                "Exercise 1 - 1. x 2. y; 1. x 2. y",
+                "Exercise 1 -1. x 2. y; 1. x 2. y",
+                "Exercise 1 \u2014 page 54: 1. x 2. y; page 54: 1. x 2. y",
+                "Exercise 1 \u2014 (page 54) 1. x; (page 54) 1. x",
+                "Exercise 1 - 1. Words; 1. Words",
+                "Exercise 1 - 10 Words: a list; ''"
+            })
+    void aTitleWithANumberMayBeTheAnswersSoItIsUnreadToo(String line, String unread) {
+        exercise("1", "The Story", 2);
+        key();
+        text(line);
+        text("1. a");
+        text("2. b");
+
+        assertThat(answers()).containsExactly("1: 1. a, 2. b");
+        assertThat(only().key().unread()).containsExactlyElementsOf(linesOf(unread));
+    }
+
     @Test
     void theNumberOfAPageInBracketsIsNotThatOfAnAnswer() {
         exercise("1", "The Story", 3);
@@ -221,7 +246,7 @@ class AnswerKeyTest extends DocumentOfLines {
     }
 
     @ParameterizedTest
-    @CsvSource({"1.2", "1-2", "1\u20132", "1.2.3"})
+    @ValueSource(strings = {"1.2", "1-2", "1\u20132", "1.2.3", "1\u20102", "1\u20112", "1\u20142"})
     void aNumberOfSeveralPartsIsNotThatOfItsFirstPart(String number) {
         exercise("1", "The Story", 1);
         key();
@@ -353,6 +378,21 @@ class AnswerKeyTest extends DocumentOfLines {
         assertThat(others()).containsExactly(" on 1: 1. a, 2. b");
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"1-%s", "1 - %s", "1\u2010%s", "1\u2011%s", "1\u2013%s", "1 \u2014 %s", "1A-%s"})
+    void aHeadingAndItsNameInTheKeyAreReadAlike(String form) {
+        bold("Exercise " + form.formatted("The Story"));
+        text("1. Who?");
+        key();
+        text("Exercise " + form.formatted("The Story"));
+        text("1. a");
+
+        ExerciseBlock block = only();
+        assertThat(block.title()).isEqualTo("The Story");
+        assertThat(block.key().title()).isEqualTo(block.title());
+        assertThat(block.key().number()).isEqualTo(block.number());
+    }
+
     // Which part answers which exercise
 
     @Test
@@ -365,6 +405,16 @@ class AnswerKeyTest extends DocumentOfLines {
 
         assertThat(answers()).containsExactly("1a: 1. a", "2:");
         assertThat(others()).containsExactly("3 on 1: 1. c");
+    }
+
+    @Test
+    void theSameNumberInAnotherCaseIsTheSameNumber() {
+        exercise("1a", "The Story", 1);
+        exercise("1A", "The Words", 1);
+        key();
+        part("1a", "The Words", "a");
+
+        assertThat(answers()).containsExactly("1a:", "1A: 1. a");
     }
 
     @Test
