@@ -16,6 +16,7 @@ import java.util.BitSet;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
+import java.util.function.BooleanSupplier;
 
 /** Finds where each exercise of a document starts, by the way the book marks it, and where it ends. */
 final class ExerciseBlocks {
@@ -41,42 +42,58 @@ final class ExerciseBlocks {
     private final List<Row> rows;
     private final List<Optional<Heading>> headings;
     private final BitSet titlesOfAnswers;
+    private final Paragraphs paragraphs;
 
-    private ExerciseBlocks(List<Row> rows, List<Optional<Heading>> headings, BitSet titlesOfAnswers) {
+    private ExerciseBlocks(
+            List<Row> rows, List<Optional<Heading>> headings, BitSet titlesOfAnswers, Paragraphs paragraphs) {
         this.rows = rows;
         this.headings = headings;
         this.titlesOfAnswers = titlesOfAnswers;
+        this.paragraphs = paragraphs;
     }
 
     /**
      * Splits the document into its exercises by the marking that finds the most of them. Refuses a call without a
      * marking. The words of answers are those of the title of an answer section, whose lines are no headings. An
-     * exercise ends before the next heading, a title of answers, a larger line or a numbered title.
+     * exercise ends before the next heading, a title of answers, a larger line or a numbered title. Stops with
+     * {@link ParsingTimeExceededException} and no result when no time is left.
      */
     static DocumentStructure of(
-            PdfDocument document, List<ExerciseMarking> markings, Collection<String> wordsOfAnswers) {
+            PdfDocument document,
+            List<ExerciseMarking> markings,
+            Collection<String> wordsOfAnswers,
+            BooleanSupplier timeIsLeft) {
         if (markings.isEmpty()) {
             throw new IllegalArgumentException("No marking of exercises is given");
         }
-        List<Row> rows = rowsOf(document);
+        List<TextPage> pages = TextPages.of(document);
+        List<Row> rows = rowsOf(document, pages, timeIsLeft);
+        List<Integer> pagesWithoutText = document.pages().stream()
+                .filter(page ->
+                        page.lines().stream().allMatch(line -> line.words().isEmpty()))
+                .map(PdfPage::number)
+                .toList();
+        Paragraphs paragraphs = new Paragraphs(pages);
         BitSet titlesOfAnswers = new BitSet();
         BitSet answers = answersOf(rows, new PhraseMatcher(wordsOfAnswers), titlesOfAnswers);
         DocumentStructure best = null;
         for (ExerciseMarking marking : markings) {
-            List<Optional<Heading>> headings = headingsOf(rows, marking, answers);
-            List<ExerciseBlock> exercises = new ExerciseBlocks(rows, headings, titlesOfAnswers).blocks();
+            List<Optional<Heading>> headings = headingsOf(rows, marking, answers, timeIsLeft);
+            List<ExerciseBlock> exercises =
+                    new ExerciseBlocks(rows, headings, titlesOfAnswers, paragraphs).blocks(timeIsLeft);
             if (best == null || exercises.size() > best.exercises().size()) {
-                best = new DocumentStructure(marking, exercises);
+                best = new DocumentStructure(marking, exercises, pagesWithoutText);
             }
         }
         return best;
     }
 
-    private List<ExerciseBlock> blocks() {
+    private List<ExerciseBlock> blocks(BooleanSupplier timeIsLeft) {
         List<ExerciseBlock> blocks = new ArrayList<>();
         Open open = null;
         for (int row = 0; row <= rows.size(); row++) {
             if (open != null && open.endsBefore(row)) {
+                ParsingTimeExceededException.throwUnless(timeIsLeft);
                 blocks.add(blockOf(open, row));
                 open = null;
             }
@@ -92,15 +109,52 @@ final class ExerciseBlocks {
 
     private ExerciseBlock blockOf(Open open, int end) {
         Heading heading = open.heading;
-        List<PageLine> lines = rows.subList(open.start, end).stream()
-                .map(row -> new PageLine(row.page(), row.line()))
-                .toList();
-        List<String> title = new ArrayList<>(List.of(heading.title()));
+        List<PageLine> lines =
+                rows.subList(open.start, end).stream().map(Row::inThePage).toList();
+        boolean titled = heading.after() != After.TEXT_AFTER_A_COLON;
+        List<String> title = new ArrayList<>(List.of(heading.text()));
         rows.subList(open.start + 1, open.endOfTheTitle).forEach(row -> title.add(row.text()));
-        // The text after a colon is the task itself and not a title.
-        String text = heading.after() == After.TEXT_AFTER_A_COLON ? "" : String.join(" ", title);
+        // The text after a colon is the start of the instruction and not a title.
+        int instruction = titled ? open.endOfTheTitle - open.start : 1;
         return new ExerciseBlock(
-                heading.number(), text.strip(), lines.getFirst().page(), lines);
+                heading.number(),
+                titled ? String.join(" ", title).strip() : "",
+                titled || heading.text().isEmpty()
+                        ? paragraphFrom(lines, instruction)
+                        : paragraphFrom(lines, 0, heading.text()),
+                lines.getFirst().page(),
+                lines);
+    }
+
+    private String paragraphFrom(List<PageLine> lines, int first) {
+        return first < lines.size()
+                ? paragraphFrom(lines, first, lines.get(first).line().text())
+                : "";
+    }
+
+    private String paragraphFrom(List<PageLine> lines, int first, String start) {
+        if (isTheFirstItem(start)) {
+            return "";
+        }
+        StringBuilder paragraph = new StringBuilder(start);
+        for (int line = first + 1; line < lines.size(); line++) {
+            String text = lines.get(line).line().text();
+            if (isTheFirstItem(text) || !paragraphs.goesOn(lines.get(line - 1), lines.get(line), line == first + 1)) {
+                break;
+            }
+            // A word or an address that is divided by a hyphen goes on without a space.
+            paragraph.append(endsWithAHyphen(paragraph) ? "" : " ").append(text);
+        }
+        return paragraph.toString();
+    }
+
+    private static boolean endsWithAHyphen(CharSequence text) {
+        int last = text.length() - 1;
+        return last > 0 && text.charAt(last) == '-' && Character.isLetter(text.charAt(last - 1));
+    }
+
+    private static boolean isTheFirstItem(String text) {
+        return numberOf(text) == 1 || letterOf(text) == 1;
     }
 
     // Where the title ends: a large title may take several lines, and this is the one place that says which.
@@ -111,8 +165,10 @@ final class ExerciseBlocks {
             row++;
         }
         while (mayBeInTheTitle(heading, row)
-                && rows.get(row).larger()
-                && rows.get(row).section().isEmpty()) {
+                && rows.get(row).section().isEmpty()
+                && (rows.get(row).larger()
+                        || paragraphs.isWrapped(
+                                rows.get(row - 1).inThePage(), rows.get(row).inThePage()))) {
             row++;
         }
         return row;
@@ -360,10 +416,12 @@ final class ExerciseBlocks {
         return !line.section().isEmpty() && (section.isEmpty() || line.section().startsWith(section + "."));
     }
 
-    private static List<Optional<Heading>> headingsOf(List<Row> rows, ExerciseMarking marking, BitSet answers) {
+    private static List<Optional<Heading>> headingsOf(
+            List<Row> rows, ExerciseMarking marking, BitSet answers, BooleanSupplier timeIsLeft) {
         PhraseMatcher words = new PhraseMatcher(marking.words());
         List<Optional<Heading>> headings = new ArrayList<>();
         for (int row = 0; row < rows.size(); row++) {
+            ParsingTimeExceededException.throwUnless(timeIsLeft);
             headings.add(answers.get(row) ? Optional.empty() : headingOf(rows.get(row), words, marking));
         }
         return headings;
@@ -389,7 +447,7 @@ final class ExerciseBlocks {
         String number = rest.substring(0, end);
         String after = rest.substring(end).strip();
         return afterTheNumber(after, marking)
-                .map(kind -> new Heading(before, number, titleOf(after, kind), kind, font));
+                .map(kind -> new Heading(before, number, textAfterTheSign(after, kind), kind, font));
     }
 
     private static PdfWord wordAt(PdfLine line, int place) {
@@ -446,12 +504,11 @@ final class ExerciseBlocks {
         return Optional.ofNullable(after).filter(marking.after()::contains);
     }
 
-    private static String titleOf(String rest, After after) {
-        return after == After.TITLE_AFTER_A_HYPHEN ? rest.substring(1).strip() : "";
+    private static String textAfterTheSign(String rest, After after) {
+        return after == After.END_OF_THE_LINE ? "" : rest.substring(1).strip();
     }
 
-    private static List<Row> rowsOf(PdfDocument document) {
-        List<TextPage> pages = TextPages.of(document);
+    private static List<Row> rowsOf(PdfDocument document, List<TextPage> pages, BooleanSupplier timeIsLeft) {
         List<Row> rows = new ArrayList<>();
         for (int page = 0; page < pages.size(); page++) {
             PdfPage seen = document.pages().get(page);
@@ -461,7 +518,11 @@ final class ExerciseBlocks {
                     .filter(filled -> isDark(filled.colour()) && filled.place().height() > RULE)
                     .map(PdfFilledRectangle::place)
                     .toList();
-            text.lines().forEach(line -> rows.add(rowOf(line, text, dark, seen.links())));
+            for (PdfLine line : text.lines()) {
+                // A page may have so many links that the time is asked at every line.
+                ParsingTimeExceededException.throwUnless(timeIsLeft);
+                rows.add(rowOf(line, text, dark, seen.links()));
+            }
         }
         return rows;
     }
@@ -556,6 +617,10 @@ final class ExerciseBlocks {
     /** A line of the text with what the rules ask about it. */
     private record Row(int page, PdfLine line, String text, float left, Look look, String section) {
 
+        private PageLine inThePage() {
+            return new PageLine(page, line);
+        }
+
         private boolean marked() {
             return look.marked();
         }
@@ -576,6 +641,6 @@ final class ExerciseBlocks {
     /** How a line looks against the main text of its page. */
     private record Look(float main, float size, boolean marked, boolean larger, boolean caption, boolean columns) {}
 
-    /** The heading of an exercise: the number of the section before it, its number, its title and its font. */
-    private record Heading(String section, String number, String title, After after, PdfFont font) {}
+    /** The heading of an exercise: the section before it, its number, the text after it and its font. */
+    private record Heading(String section, String number, String text, After after, PdfFont font) {}
 }

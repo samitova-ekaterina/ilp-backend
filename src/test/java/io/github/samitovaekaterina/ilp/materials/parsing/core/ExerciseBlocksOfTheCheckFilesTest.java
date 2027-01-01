@@ -31,7 +31,7 @@ class ExerciseBlocksOfTheCheckFilesTest {
         JsonNode reference = ParsingCheckFiles.reference(name);
 
         DocumentStructure structure = ExerciseBlocks.of(
-                ParsingCheckFiles.documentOf(reference, folder), List.of(MARKING), List.of("Answer Key"));
+                ParsingCheckFiles.documentOf(reference, folder), List.of(MARKING), List.of("Answer Key"), () -> true);
 
         List<String> expected = new ArrayList<>();
         for (JsonNode exercise : reference.get("exercises")) {
@@ -39,12 +39,15 @@ class ExerciseBlocksOfTheCheckFilesTest {
             if (!exercise.has("missed")) {
                 expected.add(exercise.get("number").asText() + " | "
                         + exercise.get("title").asText() + " | page "
-                        + exercise.get("page").asInt());
+                        + exercise.get("page").asInt() + " | "
+                        + exercise.get("instruction").asText());
             }
         }
         assertThat(structure.marking()).isSameAs(MARKING);
+        assertThat(structure.pagesWithoutText()).isEmpty();
         assertThat(structure.exercises())
-                .extracting(exercise -> exercise.number() + " | " + exercise.title() + " | page " + exercise.page())
+                .extracting(exercise -> exercise.number() + " | " + exercise.title() + " | page " + exercise.page()
+                        + " | " + exercise.instruction())
                 .containsExactlyElementsOf(expected);
     }
 
@@ -61,7 +64,10 @@ class ExerciseBlocksOfTheCheckFilesTest {
         JsonNode reference = ParsingCheckFiles.reference(ParsingCheckFiles.REFERENCE_OF_MARKS);
 
         List<ExerciseBlock> exercises = ExerciseBlocks.of(
-                        ParsingCheckFiles.documentOf(reference, folder), List.of(MARKING), List.of("Answer Key"))
+                        ParsingCheckFiles.documentOf(reference, folder),
+                        List.of(MARKING),
+                        List.of("Answer Key"),
+                        () -> true)
                 .exercises();
 
         assertThat(exercises.get(0).lines().getFirst().line().text()).startsWith("Exercise 20:");

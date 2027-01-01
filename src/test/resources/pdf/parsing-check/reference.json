@@ -136,71 +136,85 @@
     {
       "number": "1",
       "title": "Listening Comprehension",
+      "instruction": "Watch the video 5 Unhealthy Coping Mechanisms You Shouldn’t Ignore and build a basic understanding to prepare you for this chapter’s reading. Answer the questions to check your comprehension.",
       "page": 1
     },
     {
       "number": "2",
       "title": "Reading Comprehension",
+      "instruction": "Read the passage below and answer the questions that follow.",
       "page": 2
     },
     {
       "number": "5",
       "title": "Gerunds in Chapter 2’s Reading",
+      "instruction": "Read the sentences below from this chapter’s readings. Determine the function of the gerund in the sentences as either a subject, object, or object of a preposition. Be careful! I’ve put some -ing words that are verbs or adjectives. In that case, select “not a gerund.”",
       "page": 5
     },
     {
       "number": "12",
       "title": "Gerund or Infinitive?",
+      "instruction": "Complete the sentences below with a gerund or infinitive. Use the tables from the gerund and infinitive sections to guide you.",
       "page": 7
     },
     {
       "number": "13",
       "title": "Correcting Errors",
+      "instruction": "All of the following sentences contain a mistake. Find the mistakes, highlight and correct them. The first one is done for you as an example.",
       "page": 9
     },
     {
       "number": "5",
       "title": "Meaning Practice",
+      "instruction": "Match the phrasal verb to its meaning.",
       "page": 10
     },
     {
       "number": "6",
       "title": "Meaning Practice",
+      "instruction": "Match the phrasal verb to its meaning.",
       "page": 11
     },
     {
       "number": "7",
       "title": "Pronoun Objects",
+      "instruction": "Read the sentences that have a noun used with a phrasal verb. Rewrite the sentence using a pronoun. Use the example as a guide.",
       "page": 12
     },
     {
       "number": "8",
       "title": "Inseparable Phrasal Verbs Meaning Practice in Context",
+      "instruction": "Read the sentences and determine which phrasal verb would be the most appropriate considering its meaning.",
       "page": 12
     },
     {
       "number": "7",
       "title": "",
+      "instruction": "Fill in the blanks with the correct form of whose or who’s, please.",
       "page": 21
     },
     {
       "number": "17",
       "title": "",
+      "instruction": "Fill in the blanks with simple present tense verbs, please.",
       "page": 23
     },
     {
       "number": "33",
       "title": "",
+      "instruction": "Change the following sentences to the Past Tense Negative, please.",
       "page": 24
     },
     {
       "number": "34",
       "title": "",
+      "instruction": "Change these sentences from the affirmative to the negative, please.",
       "page": 25
     },
     {
       "number": "21",
       "title": "Fill in the Blank",
+      "instruction": "Read the sentences from the story. Can you fill in the blanks with the correct AWL vocabulary word without looking back at the story?",
       "page": 30
     }
   ]

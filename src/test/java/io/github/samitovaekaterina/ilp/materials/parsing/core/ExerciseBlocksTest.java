@@ -17,6 +17,7 @@ import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -26,6 +27,12 @@ class ExerciseBlocksTest {
 
     private static final float EDGE = 72;
     private static final float TEXT = 10;
+
+    // The longest line of a page, so the next word after it had to go to the next line.
+    private static final String FULL_LINE = "Read the story about the two friends and then answer all the";
+
+    // As long as the line above, and with a sign after it a little longer, so it is full too.
+    private static final String FULL_SENTENCE = "Read the story about the two friends and then speak about it";
     private static final ExerciseMarking MARKING = ExerciseMarking.wordWithNumber(List.of("Exercise"));
 
     private final List<PdfPage> pages = new ArrayList<>();
@@ -270,11 +277,12 @@ class ExerciseBlocksTest {
         ExerciseMarking taskAgain = ExerciseMarking.wordWithNumber(List.of("Task"));
         PdfDocument document = document();
 
-        DocumentStructure structure = ExerciseBlocks.of(document, List.of(exercise, task, taskAgain), List.of());
+        DocumentStructure structure =
+                ExerciseBlocks.of(document, List.of(exercise, task, taskAgain), List.of(), () -> true);
 
         assertThat(structure.marking()).isSameAs(task);
         assertThat(structure.exercises()).extracting(ExerciseBlock::number).containsExactly("1", "2");
-        assertThat(ExerciseBlocks.of(document, List.of(taskAgain, exercise, task), List.of())
+        assertThat(ExerciseBlocks.of(document, List.of(taskAgain, exercise, task), List.of(), () -> true)
                         .marking())
                 .isSameAs(taskAgain);
     }
@@ -285,7 +293,7 @@ class ExerciseBlocksTest {
         text("Text two.");
         ExerciseMarking task = ExerciseMarking.wordWithNumber(List.of("Task"));
 
-        DocumentStructure structure = ExerciseBlocks.of(document(), List.of(MARKING, task), List.of());
+        DocumentStructure structure = ExerciseBlocks.of(document(), List.of(MARKING, task), List.of(), () -> true);
 
         assertThat(structure.exercises()).isEmpty();
         assertThat(structure.marking()).isSameAs(MARKING);
@@ -293,7 +301,7 @@ class ExerciseBlocksTest {
 
     @Test
     void aDocumentWithoutPagesGivesNoExercises() {
-        assertThat(ExerciseBlocks.of(new PdfDocument(List.of()), List.of(MARKING), List.of())
+        assertThat(ExerciseBlocks.of(new PdfDocument(List.of()), List.of(MARKING), List.of(), () -> true)
                         .exercises())
                 .isEmpty();
     }
@@ -304,7 +312,7 @@ class ExerciseBlocksTest {
         List<ExerciseMarking> none = List.of();
         List<String> words = List.of();
 
-        assertThatThrownBy(() -> ExerciseBlocks.of(document, none, words))
+        assertThatThrownBy(() -> ExerciseBlocks.of(document, none, words, () -> true))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessage("No marking of exercises is given");
     }
@@ -1532,12 +1540,489 @@ class ExerciseBlocksTest {
         assertThat(spans()).containsExactly("Exercise 1: Watch. .. The last line.");
     }
 
+    // The instructions
+
+    @Test
+    void theInstructionIsTheFirstParagraphUnderTheHeading() {
+        bold("Exercise 1-The Story");
+        text(FULL_LINE);
+        near(plain("questions about them."));
+        text("The story of Anna and Maria.");
+        text("1. One");
+
+        assertThat(instructions()).containsExactly(FULL_LINE + " questions about them.");
+    }
+
+    @Test
+    void theTextAfterAColonIsTheStartOfTheInstruction() {
+        bold("Exercise 1: " + FULL_LINE);
+        near(inBold("questions, please."));
+        text("1. One");
+
+        assertThat(instructions()).containsExactly(FULL_LINE + " questions, please.");
+    }
+
+    @Test
+    void whenNothingFollowsTheColonTheInstructionStartsOnTheNextLine() {
+        bold("Exercise 1:");
+        text("Answer the questions.");
+        text("1. One");
+
+        assertThat(instructions()).containsExactly("Answer the questions.");
+    }
+
+    @Test
+    void theInstructionComesAfterTheTitleOnTheLineUnderTheNumber() {
+        bold("Exercise 1");
+        bold("The Story");
+        text("Answer the questions.");
+        text("1. One");
+
+        assertThat(headings()).containsExactly("1 | The Story");
+        assertThat(instructions()).containsExactly("Answer the questions.");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"1. One", "A. One", "a) one"})
+    void theFirstItemIsNotAPartOfTheInstructionEvenWithNoSpaceBeforeIt(String item) {
+        bold("Exercise 1-The Story");
+        text(FULL_LINE);
+        near(plain("questions about them."));
+        near(plain(item));
+
+        assertThat(instructions()).containsExactly(FULL_LINE + " questions about them.");
+    }
+
+    @Test
+    void anExerciseThatStartsWithItsItemsHasNoInstruction() {
+        bold("Exercise 1-The Story");
+        text("1. One");
+        text("2. Two");
+
+        assertThat(instructions()).containsExactly("");
+    }
+
+    @Test
+    void anExerciseOfAHeadingAloneHasNoInstruction() {
+        text("A line of the text before.");
+        bold("Exercise 1-The Story");
+
+        assertThat(instructions()).containsExactly("");
+    }
+
+    @ParameterizedTest
+    @CsvSource({"-4, true", "-3.9, false"})
+    void linesThatStandNearAreOneParagraphEvenWhenTheFirstIsShort(float further, boolean goesOn) {
+        text(FULL_LINE);
+        bold("Exercise 1-The Story");
+        text("Read the story.");
+        down(further);
+        text("Answer the questions.");
+        text("1. One");
+
+        assertThat(instructions())
+                .containsExactly(goesOn ? "Read the story. Answer the questions." : "Read the story.");
+    }
+
+    @ParameterizedTest
+    @CsvSource({"-8.5, true", "-8.4, false"})
+    void aSmallSpaceBetweenParagraphsIsSeenWhenTheLinesOfTheTextStandCloser(float further, boolean goesOn) {
+        text(FULL_LINE);
+        down(-10);
+        text("questions about them.");
+        bold("Exercise 1-The Story");
+        text("Read the story.");
+        down(further);
+        text("Answer the questions.");
+        text("1. One");
+
+        assertThat(instructions())
+                .containsExactly(goesOn ? "Read the story. Answer the questions." : "Read the story.");
+    }
+
+    @Test
+    void aLineThatStandsFarGoesOnWhenTheSentenceHadNoRoomToEnd() {
+        bold("Exercise 1-The Story");
+        text(FULL_LINE);
+        text("questions of the exercise.");
+        text("The story of Anna and Maria.");
+        text("1. One");
+
+        assertThat(instructions()).containsExactly(FULL_LINE + " questions of the exercise.");
+    }
+
+    @Test
+    void aLineThatStandsFarIsAParagraphOfItsOwnAfterALineWithRoom() {
+        text(FULL_LINE);
+        bold("Exercise 1-The Story");
+        text("Answer the questions");
+        text("who is Anna and who is Maria");
+        text("1. One");
+
+        assertThat(instructions()).containsExactly("Answer the questions");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {".", "?", "!", ":", "\u2026", ".\u201d", ".)", ".\")"})
+    void aLineThatStandsFarIsAParagraphOfItsOwnAfterTheEndOfASentence(String end) {
+        bold("Exercise 1-The Story");
+        text(FULL_SENTENCE + end);
+        text("Example. Who is Anna?");
+        text("1. One");
+
+        assertThat(instructions()).containsExactly(FULL_SENTENCE + end);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {",", ")", "\u201d"})
+    void aCommaAndAClosingSignAloneDoNotEndASentence(String sign) {
+        bold("Exercise 1-The Story");
+        text(FULL_SENTENCE + sign);
+        text("then answer.");
+        text("1. One");
+
+        assertThat(instructions()).containsExactly(FULL_SENTENCE + sign + " then answer.");
+    }
+
+    @Test
+    void aLineOfAClosingSignAloneIsReadToo() {
+        bold("Exercise 1-The Story");
+        text(")");
+        text("Answer the questions.");
+
+        assertThat(instructions()).containsExactly(")");
+    }
+
+    @ParameterizedTest
+    @CsvSource({"2, true", "2.1, false"})
+    void inATextSetWideTheNextSentenceMayStartOnTheNextLine(float further, boolean goesOn) {
+        text(FULL_LINE);
+        text("questions about them.");
+        // A note that is set closer does not decide for the text.
+        text(FULL_LINE);
+        near(plain("questions of the note."));
+        text(FULL_LINE);
+        text("questions about them.");
+        bold("Exercise 1-The Story");
+        text(FULL_SENTENCE + ".");
+        down(further);
+        text("Then answer.");
+        text("1. One");
+
+        assertThat(instructions()).containsExactly(FULL_SENTENCE + "." + (goesOn ? " Then answer." : ""));
+    }
+
+    @Test
+    void howWideATextIsSetIsNotJudgedByLinesInDifferentFonts() {
+        text(FULL_LINE);
+        text("questions about them.");
+        for (int title = 1; title < 4; title++) {
+            bold(FULL_LINE);
+            near(plain("friends of Anna."));
+        }
+        bold("Exercise 1-The Story");
+        text(FULL_SENTENCE + ".");
+        text("Then answer.");
+        text("1. One");
+
+        assertThat(instructions()).containsExactly(FULL_SENTENCE + ". Then answer.");
+    }
+
+    @Test
+    void aBoldSentenceUnderAFullTitleIsTheInstruction() {
+        text("A line of the text before.");
+        bold("Exercise 1-The Story about Two Friends Who Went to the Town");
+        near(inBold("Read the story and answer."));
+        text("1. One");
+
+        assertThat(headings()).containsExactly("1 | The Story about Two Friends Who Went to the Town");
+        assertThat(instructions()).containsExactly("Read the story and answer.");
+    }
+
+    @Test
+    void aBoldLineUnderAShortTitleIsNotAPartOfTheTitle() {
+        text(FULL_LINE);
+        bold("Exercise 1-The Story");
+        near(inBold("Read and answer"));
+        text("1. One");
+
+        assertThat(headings()).containsExactly("1 | The Story");
+        assertThat(instructions()).containsExactly("Read and answer");
+    }
+
+    @Test
+    void aHyphenAfterANumberKeepsTheSpace() {
+        bold("Exercise 1-The Story");
+        text("Give an 8-");
+        near(plain("to 10-minute talk."));
+
+        assertThat(instructions()).containsExactly("Give an 8- to 10-minute talk.");
+    }
+
+    @Test
+    void theEdgeOfThePageIsThatOfItsMainTextAndNotOfARunningLine() {
+        add(EDGE, sized(FULL_LINE + " " + FULL_LINE, TEXT - 0.5f));
+        text(FULL_LINE);
+        bold("Exercise 1-The Story");
+        text(FULL_LINE);
+        text("questions of the exercise.");
+        down(10);
+        text("1. One");
+
+        assertThat(instructions()).containsExactly(FULL_LINE + " questions of the exercise.");
+    }
+
+    @Test
+    void theStepIsMeasuredInSizesOfTheFont() {
+        text(FULL_LINE);
+        near(plain("questions about them."));
+        bold("Exercise 1-The Story");
+        add(EDGE, sized("Read the", 15), plain("story."));
+        down(-3);
+        add(EDGE, sized("Answer the", 15), plain("questions."));
+        text("1. One");
+
+        assertThat(instructions()).containsExactly("Read the story. Answer the questions.");
+    }
+
+    @Test
+    void theFirstLineOfAParagraphMayBeIndented() {
+        bold("Exercise 1-The Story");
+        add(EDGE + 18, plain("Read the story."));
+        near(plain("Answer the questions."));
+        near(plain("Ask a friend."));
+        near(EDGE - 12, plain("A note on the margin."));
+
+        assertThat(instructions()).containsExactly("Read the story. Answer the questions. Ask a friend.");
+    }
+
+    @Test
+    void aLabelOfTheHeadingMayBeLargerThanTheTextAfterIt() {
+        add(EDGE, inBold("Exercise 1:", 13), plain(FULL_LINE));
+        near(plain("questions about them."));
+        text("1. One");
+
+        assertThat(instructions()).containsExactly(FULL_LINE + " questions about them.");
+    }
+
+    @Test
+    void aWordDividedByAHyphenGoesOnWithoutASpaceAndADashKeepsIt() {
+        bold("Exercise 1-The Story");
+        text("Take the quiz at example.org/Global-");
+        near(plain("Quiz and write the answers -"));
+        near(plain("all of them."));
+
+        assertThat(instructions())
+                .containsExactly("Take the quiz at example.org/Global-Quiz and write the answers - all of them.");
+    }
+
+    @Test
+    void aBoldLineOnTheNextPageIsNotAPartOfTheTitle() {
+        text("A line of the text before.");
+        bold("Exercise 1-The Story about Two Friends Who Went to the Town");
+        newPage();
+        bold("Read and answer.");
+        text("1. One");
+
+        assertThat(headings()).containsExactly("1 | The Story about Two Friends Who Went to the Town");
+        assertThat(instructions()).containsExactly("Read and answer.");
+    }
+
+    @Test
+    void aDashAloneOnItsLineIsNotAHyphenOfAWord() {
+        text(FULL_LINE);
+        bold("Exercise 1-The Story");
+        text("-");
+        near(plain("answer the questions."));
+
+        assertThat(instructions()).containsExactly("- answer the questions.");
+    }
+
+    @Test
+    void anEmptyColonInALargerFontLeavesTheWholeInstructionToTheNextLines() {
+        add(EDGE, sized("Exercise 1:", 14));
+        add(EDGE, sized("Answer the questions.", 14));
+        text("1. One");
+        text("2. Two");
+        text("3. Three");
+
+        assertThat(instructions()).containsExactly("Answer the questions.");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"5. Then write about it.", "B. Then write about it."})
+    void aLineThatStartsWithALaterNumberOrLetterMayBeTheEndOfTheInstruction(String line) {
+        bold("Exercise 1-The Story");
+        text(FULL_LINE);
+        near(plain(line));
+        text("1. One");
+
+        assertThat(instructions()).containsExactly(FULL_LINE + " " + line);
+    }
+
+    @Test
+    void everyPageHasItsOwnEdge() {
+        text(FULL_LINE + " questions about them.");
+        newPage();
+        bold("Exercise 1-The Story");
+        text(FULL_LINE);
+        text("questions of the exercise.");
+        text("1. One");
+
+        assertThat(instructions()).containsExactly(FULL_LINE + " questions of the exercise.");
+    }
+
+    @Test
+    void aLineInAnotherFontOnTheNextPageIsNotAPartOfTheParagraph() {
+        bold("Exercise 1-The Story");
+        text(FULL_LINE);
+        newPage();
+        bold("teacher school lesson");
+        text("1. One");
+
+        assertThat(instructions()).containsExactly(FULL_LINE);
+    }
+
+    @Test
+    void aSmallerLineIsNotAPartOfTheParagraph() {
+        bold("Exercise 1-The Story");
+        text(FULL_LINE);
+        near(sized("A note of the author.", TEXT - 1));
+        text("1. One");
+
+        assertThat(instructions()).containsExactly(FULL_LINE);
+    }
+
+    @Test
+    void theFirstItemRightAfterTheColonIsNotAnInstruction() {
+        bold("Exercise 1: 1. Who is Anna?");
+        near(inBold("Where does she live?"));
+        text("2. Who is Maria?");
+
+        assertThat(instructions()).containsExactly("");
+    }
+
+    @Test
+    void aBoldTitleOfTheSizeOfTheTextMayTakeTwoLines() {
+        text(FULL_LINE);
+        bold("Exercise 1-The Story about Two Friends Who Went to the Town");
+        down(-4);
+        bold("by Train");
+        text("Answer the questions.");
+        text("1. One");
+
+        assertThat(headings()).containsExactly("1 | The Story about Two Friends Who Went to the Town by Train");
+        assertThat(instructions()).containsExactly("Answer the questions.");
+    }
+
+    @Test
+    void aLineInAnotherFontIsNotAPartOfTheParagraph() {
+        bold("Exercise 1-The Story");
+        text(FULL_LINE);
+        near(plain("questions about them."));
+        near(inBold("teacher school lesson"));
+        bold("Exercise 2-The Words");
+        text(FULL_LINE);
+        near(plain("questions about them."));
+        near(sized("teacher school lesson", TEXT + 0.5f));
+
+        assertThat(instructions())
+                .containsExactly(FULL_LINE + " questions about them.", FULL_LINE + " questions about them.");
+    }
+
+    @ParameterizedTest
+    @CsvSource({"11, true", "12, false", "36, false"})
+    void theLinesOfAParagraphStartAtTheSameEdge(float further, boolean goesOn) {
+        bold("Exercise 1-The Story");
+        text(FULL_LINE);
+        near(EDGE + further, plain("questions about them."));
+
+        assertThat(instructions()).containsExactly(goesOn ? FULL_LINE + " questions about them." : FULL_LINE);
+    }
+
+    @Test
+    void aLineThatStandsHigherIsNotAPartOfTheParagraph() {
+        bold("Exercise 1-The Story");
+        text(FULL_LINE);
+        near(plain("questions about them."));
+        down(-20);
+        text("a second column");
+
+        assertThat(instructions()).containsExactly(FULL_LINE + " questions about them.");
+    }
+
+    @Test
+    void aParagraphGoesOnToTheNextPageWhenItsLastLineIsFull() {
+        bold("Exercise 1-The Story");
+        text(FULL_LINE);
+        newPage();
+        add(EDGE + 36, plain("questions about them."));
+        text("The story of Anna and Maria.");
+
+        assertThat(instructions()).containsExactly(FULL_LINE + " questions about them.");
+    }
+
+    @ParameterizedTest
+    @CsvSource({"175.5, false", "176, true"})
+    void aParagraphEndsWithThePageWhenItsLastLineHasRoomForTheNextWord(float gap, boolean goesOn) {
+        text(FULL_LINE);
+        bold("Exercise 1-The Story");
+        // The longest line ends at 350 points, and "story" with the space before it takes 27.5 of them.
+        add(EDGE, plain("Answer"), plain("questions").after(gap));
+        newPage();
+        text("story by story.");
+
+        assertThat(instructions()).containsExactly(goesOn ? "Answer questions story by story." : "Answer questions");
+    }
+
+    // The time and the pages without text
+
+    @Test
+    void theTimeIsAskedForAgainAndAgainAndTheParsingStopsWhenItIsOver() {
+        text("A line of the text before.");
+        bold("Exercise 1-The Story");
+        text("1. One");
+        newPage();
+        bold("Exercise 2-The Words");
+        text("1. Two");
+        PdfDocument document = document();
+        // Every line is read and then looked at as a heading, and there are two exercises.
+        int questions = 5 + 5 + 2;
+
+        for (int answers = 0; answers < questions; answers++) {
+            AtomicInteger left = new AtomicInteger(answers);
+            assertThatThrownBy(() ->
+                            ExerciseBlocks.of(document, List.of(MARKING), List.of(), () -> left.getAndDecrement() > 0))
+                    .as("the time is over after %d questions", answers)
+                    .isInstanceOf(ParsingTimeExceededException.class)
+                    .hasMessage("The time for parsing the document is over");
+        }
+        AtomicInteger enough = new AtomicInteger(questions);
+        assertThat(ExerciseBlocks.of(document, List.of(MARKING), List.of(), () -> enough.getAndDecrement() > 0)
+                        .exercises())
+                .hasSize(2);
+    }
+
+    @Test
+    void thePagesWithoutTextAreNamedByTheirNumbers() {
+        text("A line of the text.");
+        newPage();
+        newPage();
+        lines.add(new PdfLine(List.of()));
+        newPage();
+        text("Another line of the text.");
+
+        DocumentStructure structure = ExerciseBlocks.of(document(), List.of(MARKING), List.of(), () -> true);
+
+        assertThat(structure.pagesWithoutText()).containsExactly(2, 3);
+    }
+
     private List<ExerciseBlock> exercises() {
         return exercises(MARKING);
     }
 
     private List<ExerciseBlock> exercises(ExerciseMarking marking) {
-        return ExerciseBlocks.of(document(), List.of(marking), List.of("Answer Key"))
+        return ExerciseBlocks.of(document(), List.of(marking), List.of("Answer Key"), () -> true)
                 .exercises();
     }
 
@@ -1549,6 +2034,10 @@ class ExerciseBlocksTest {
         return exercises(marking).stream()
                 .map(exercise -> exercise.number() + " | " + exercise.title())
                 .toList();
+    }
+
+    private List<String> instructions() {
+        return exercises().stream().map(ExerciseBlock::instruction).toList();
     }
 
     /** The first and the last line of every exercise. */
@@ -1591,6 +2080,20 @@ class ExerciseBlocksTest {
 
     private void bold(String text) {
         add(EDGE, inBold(text, TEXT));
+    }
+
+    /** Puts the parts on a line as close to the line before as the lines of one paragraph. */
+    private void near(Part... parts) {
+        near(EDGE, parts);
+    }
+
+    private void near(float left, Part... parts) {
+        down(-8);
+        add(left, parts);
+    }
+
+    private void down(float points) {
+        top += points;
     }
 
     /** Puts the parts on the next line from the given left edge, word after word with a small gap between them. */
