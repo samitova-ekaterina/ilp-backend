@@ -1640,6 +1640,234 @@
         "tags" : [ "Parsing check" ]
       }
     },
+    "/api/v1/exercises/{id}/exclusion" : {
+      "delete" : {
+        "description" : "Returns an exercise to its material with the status and the flags it had. When the exercise is not excluded, nothing changes and the answer is the same.",
+        "operationId" : "restore",
+        "parameters" : [ {
+          "description" : "The id of the exercise, as the list of exercises gives it.",
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "description" : "The anti-forgery token, the value of the XSRF-TOKEN cookie that the server has given.",
+          "in" : "header",
+          "name" : "X-XSRF-TOKEN",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "204" : {
+            "description" : "The exercise is in its material.",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "401" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "auth.unauthenticated: Sign in to continue.",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "403" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "auth.forbidden: This action is not allowed for the account. auth.csrf: The request has no valid anti-forgery token.",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "404" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "exercise.not-found: The user has no such exercise, or it has no such task.",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any error, with the same body for every status.",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          }
+        },
+        "summary" : "Return an excluded exercise",
+        "tags" : [ "Parsing check" ]
+      },
+      "put" : {
+        "description" : "Takes an exercise out of its material, an approved one too. Its flags are not counted any more, and its status stays. When the exercise is excluded already, nothing changes and the answer is the same.",
+        "operationId" : "exclude",
+        "parameters" : [ {
+          "description" : "The id of the exercise, as the list of exercises gives it.",
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "description" : "The anti-forgery token, the value of the XSRF-TOKEN cookie that the server has given.",
+          "in" : "header",
+          "name" : "X-XSRF-TOKEN",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "204" : {
+            "description" : "The exercise is excluded.",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "401" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "auth.unauthenticated: Sign in to continue.",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "403" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "auth.forbidden: This action is not allowed for the account. auth.csrf: The request has no valid anti-forgery token.",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "404" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "exercise.not-found: The user has no such exercise, or it has no such task.",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any error, with the same body for every status.",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          }
+        },
+        "summary" : "Exclude an exercise",
+        "tags" : [ "Parsing check" ]
+      }
+    },
     "/api/v1/exercises/{id}/tasks/{taskNumber}" : {
       "patch" : {
         "description" : "Changes only the parts that are sent. A flag on a changed part is closed as corrected. A flag on the whole task is closed when every part has an answer. An approved exercise can be corrected too. Only gap fills with a word bank have such a correction.",

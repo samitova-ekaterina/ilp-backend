@@ -34,12 +34,14 @@ import io.github.samitovaekaterina.ilp.groups.model.LearningLink;
 import io.github.samitovaekaterina.ilp.groups.repository.LearningLinkRepository;
 import io.github.samitovaekaterina.ilp.groups.repository.StudyGroupRepository;
 import io.github.samitovaekaterina.ilp.groups.service.LearningLinks;
+import io.github.samitovaekaterina.ilp.materials.model.Exercise;
 import io.github.samitovaekaterina.ilp.materials.model.Flag;
 import io.github.samitovaekaterina.ilp.materials.model.Task;
 import io.github.samitovaekaterina.ilp.materials.pdf.PdfBoxReader;
 import io.github.samitovaekaterina.ilp.materials.pdf.TestPdfs;
 import io.github.samitovaekaterina.ilp.materials.repository.MaterialRepository;
 import io.github.samitovaekaterina.ilp.materials.service.AnswerCorrection;
+import io.github.samitovaekaterina.ilp.materials.service.ExerciseExclusion;
 import io.github.samitovaekaterina.ilp.materials.service.PlaceConfirmation;
 import io.github.samitovaekaterina.ilp.moduleexample.WideRepository;
 import io.github.samitovaekaterina.ilp.moduleexample.model.ExampleMaterial;
@@ -396,6 +398,14 @@ class ArchitectureTest {
     void aTaskIsChangedOnlyByTheCorrectionOfAnswersAndUnderTheLockOfItsMaterial() {
         existingRowsChangedOnlyBy(List.of(AnswerCorrection.class), Task.class).check(CODE);
         changesOnlyUnderTheLock(AnswerCorrection.class, Task.class, MaterialRepository.class)
+                .check(CODE);
+    }
+
+    @Test
+    void anExerciseIsChangedOnlyByItsExclusionAndUnderTheLockOfItsMaterial() {
+        existingRowsChangedOnlyBy(List.of(ExerciseExclusion.class), Exercise.class)
+                .check(CODE);
+        changesOnlyUnderTheLock(ExerciseExclusion.class, Exercise.class, MaterialRepository.class)
                 .check(CODE);
     }
 

@@ -159,6 +159,10 @@ public final class TestAuthorCheck {
                 clock);
     }
 
+    public ExerciseExclusion exclusion() {
+        return new ExerciseExclusion(new Materials(), new Exercises(), clock);
+    }
+
     public WholeExercises wholeExercises() {
         return new WholeExercises(new Exercises(), new Tasks());
     }
@@ -282,6 +286,11 @@ public final class TestAuthorCheck {
         @Override
         public List<SharedBodyRow> findSharedBodiesOfNoKnownType(Long runId) {
             throw notAsked();
+        }
+
+        @Override
+        public Optional<Exercise> findOwn(String publicCode, Long ownerUserId) {
+            return own(ownerUserId, "exercise", EXERCISE.equals(publicCode) ? exercise : null);
         }
     }
 

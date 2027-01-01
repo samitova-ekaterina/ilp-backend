@@ -83,6 +83,17 @@ public class Exercise extends BaseEntity {
         this.status = ExerciseStatus.APPROVED;
     }
 
+    /** Takes the exercise out of its material and leaves its status. Refuses one that is excluded already. */
+    public void exclude(Instant at) {
+        Assert.state(excludedAt == null, "The exercise is excluded already");
+        this.excludedAt = at;
+    }
+
+    /** Returns an excluded exercise to its material with the status it had. Changes nothing in one not excluded. */
+    public void restore() {
+        this.excludedAt = null;
+    }
+
     public ParsingRun getParsingRun() {
         return parsingRun;
     }

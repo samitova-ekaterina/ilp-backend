@@ -60,4 +60,7 @@ public interface ExerciseRepository extends Repository<Exercise, Long> {
     // Only the number of the material: the exercise itself is read later, under the lock of that row.
     @Query("SELECT m.id FROM Exercise e" + IN_AN_OWN_MATERIAL + " AND e.publicCode = :publicCode")
     Optional<Long> findOwnMaterialId(@Param("publicCode") String publicCode, @Param("ownerUserId") Long ownerUserId);
+
+    @Query("SELECT e FROM Exercise e" + IN_AN_OWN_MATERIAL + " AND e.publicCode = :publicCode")
+    Optional<Exercise> findOwn(@Param("publicCode") String publicCode, @Param("ownerUserId") Long ownerUserId);
 }

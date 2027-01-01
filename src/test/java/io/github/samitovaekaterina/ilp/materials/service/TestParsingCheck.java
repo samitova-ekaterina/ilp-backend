@@ -232,5 +232,10 @@ public final class TestParsingCheck {
         public Optional<Long> findOwnMaterialId(String publicCode, Long ownerUserId) {
             throw new AssertionError("The check of parsing locks no material");
         }
+
+        @Override
+        public Optional<Exercise> findOwn(String publicCode, Long ownerUserId) {
+            throw new AssertionError("The check of parsing changes no exercise");
+        }
     }
 }

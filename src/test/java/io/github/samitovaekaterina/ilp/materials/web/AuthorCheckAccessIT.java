@@ -1,9 +1,11 @@
 package io.github.samitovaekaterina.ilp.materials.web;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -53,7 +55,9 @@ class AuthorCheckAccessIT extends IntegrationTestBase {
     enum Address {
         READING("exercise.not-found", 200),
         CORRECTION("exercise.not-found", 200),
-        CONFIRMATION("flag.not-found", 204);
+        CONFIRMATION("flag.not-found", 204),
+        EXCLUSION("exercise.not-found", 204),
+        RETURN("exercise.not-found", 204);
 
         private final String missing;
 
@@ -167,6 +171,8 @@ class AuthorCheckAccessIT extends IntegrationTestBase {
                         session,
                         Map.of("parts", List.of(Map.of("id", "g1", "isExample", true))));
             case CONFIRMATION -> users.send(post("/api/v1/flags/" + target.flag() + "/confirmation"), session, null);
+            case EXCLUSION -> users.send(put("/api/v1/exercises/" + target.exercise() + "/exclusion"), session, null);
+            case RETURN -> users.send(delete("/api/v1/exercises/" + target.exercise() + "/exclusion"), session, null);
         };
     }
 

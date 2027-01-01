@@ -232,4 +232,13 @@ class MaterialsModelTest {
         assertThatIllegalStateException().isThrownBy(() -> corrected.correct("belt", moment));
         assertThat(corrected.getOriginalValue()).isEqualTo("boots");
     }
+
+    @Test
+    void anExcludedExerciseIsNotExcludedAgain() {
+        Exercise exercise = new Exercise(run, 1L, null, null, 3, "CODE");
+        exercise.exclude(NOW);
+
+        assertThatIllegalStateException().isThrownBy(() -> exercise.exclude(NOW.plusSeconds(60)));
+        assertThat(exercise.getExcludedAt()).isEqualTo(NOW);
+    }
 }

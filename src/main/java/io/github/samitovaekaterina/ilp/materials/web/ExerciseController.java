@@ -4,18 +4,23 @@ import io.github.samitovaekaterina.ilp.common.error.ErrorCode;
 import io.github.samitovaekaterina.ilp.common.security.SignedInUser;
 import io.github.samitovaekaterina.ilp.common.web.Refuses;
 import io.github.samitovaekaterina.ilp.materials.service.AnswerCorrection;
+import io.github.samitovaekaterina.ilp.materials.service.ExerciseExclusion;
 import io.github.samitovaekaterina.ilp.materials.service.WholeExercises;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.security.core.Authentication;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
 /** What the signed-in user reads and corrects in one exercise of an own material. */
@@ -30,9 +35,12 @@ public class ExerciseController {
 
     private final AnswerCorrection correction;
 
-    public ExerciseController(WholeExercises exercises, AnswerCorrection correction) {
+    private final ExerciseExclusion exclusion;
+
+    public ExerciseController(WholeExercises exercises, AnswerCorrection correction, ExerciseExclusion exclusion) {
         this.exercises = exercises;
         this.correction = correction;
+        this.exclusion = exclusion;
     }
 
     @GetMapping
@@ -66,5 +74,31 @@ public class ExerciseController {
             Authentication authentication) {
         return ExerciseTaskResponse.from(
                 correction.correct(SignedInUser.from(authentication).id(), id, taskNumber, body.corrections()));
+    }
+
+    // A mark of the exercise, set and taken away: so PUT and DELETE of one address, and a repeat does no harm.
+    @PutMapping("/exclusion")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    @ApiResponse(responseCode = "204", description = "The exercise is excluded.")
+    @Refuses({ErrorCode.EXERCISE_NOT_FOUND})
+    @Operation(
+            summary = "Exclude an exercise",
+            description = "Takes an exercise out of its material, an approved one too. Its flags are not counted any "
+                    + "more, and its status stays. When the exercise is excluded already, nothing changes and the "
+                    + "answer is the same.")
+    public void exclude(@Parameter(description = EXERCISE) @PathVariable String id, Authentication authentication) {
+        exclusion.exclude(SignedInUser.from(authentication).id(), id);
+    }
+
+    @DeleteMapping("/exclusion")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    @ApiResponse(responseCode = "204", description = "The exercise is in its material.")
+    @Refuses({ErrorCode.EXERCISE_NOT_FOUND})
+    @Operation(
+            summary = "Return an excluded exercise",
+            description = "Returns an exercise to its material with the status and the flags it had. When the exercise "
+                    + "is not excluded, nothing changes and the answer is the same.")
+    public void restore(@Parameter(description = EXERCISE) @PathVariable String id, Authentication authentication) {
+        exclusion.restore(SignedInUser.from(authentication).id(), id);
     }
 }

@@ -2,9 +2,11 @@ package io.github.samitovaekaterina.ilp.materials.web;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.contains;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -32,6 +34,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
@@ -87,6 +90,8 @@ class AuthorCheckIT extends IntegrationTestBase {
 
     private long run;
 
+    private long firstExercise;
+
     private long exercise;
 
     @BeforeEach
@@ -96,7 +101,8 @@ class AuthorCheckIT extends IntegrationTestBase {
         anna = users.learner("anna");
         material = data.material(users.idOf("anna"), "Unit 5", "B1", "parsed", UPLOADED);
         run = data.run(material, UPLOADED, "completed");
-        exercise = data.typedExercise(run, "draft");
+        firstExercise = data.typedExercise(run, "draft");
+        exercise = firstExercise;
         data.share(exercise, BANK);
     }
 
@@ -261,6 +267,46 @@ class AuthorCheckIT extends IntegrationTestBase {
                 .andExpect(jsonPath("$.code").value("exercise.not-correctable"));
     }
 
+    // An approved one goes through the trigger of its scales twice, as every change writes the whole row.
+    @ParameterizedTest
+    @ValueSource(strings = {"draft", "approved"})
+    void anExerciseIsExcludedAndReturnedWithItsStatusAndItsPlaces(String status) throws Exception {
+        exercise = data.typedExercise(run, status);
+        data.exclude(firstExercise);
+        long flag = flagOn(data.task(exercise), "multiple_answers", "g1", null);
+        expectNumbers(1, 0);
+
+        send(put(exclusion()), null)
+                .andExpect(status().isNoContent())
+                .andExpect(content().string(""));
+        Map<String, Object> excluded = rowOfTheExercise();
+        assertThat(excluded).containsEntry("status", status);
+        assertThat(excluded.get("excluded_at")).isNotNull();
+        expectNumbers(0, 0);
+        send(put(exclusion()), null).andExpect(status().isNoContent());
+        assertThat(rowOfTheExercise()).isEqualTo(excluded);
+
+        send(delete(exclusion()), null)
+                .andExpect(status().isNoContent())
+                .andExpect(content().string(""));
+        send(delete(exclusion()), null).andExpect(status().isNoContent());
+        assertThat(rowOfTheExercise()).containsEntry("status", status).containsEntry("excluded_at", null);
+        assertThat(rowOf(flag)).containsEntry("status", "pending");
+        expectNumbers(1, 0);
+        confirm(flag).andExpect(status().isNoContent());
+        expectNumbers(0, "draft".equals(status) ? 1 : 0);
+    }
+
+    // The only thing its author can do with it.
+    @Test
+    void anExerciseWithoutATypeIsExcluded() throws Exception {
+        exercise = data.exercise(run, "draft");
+
+        send(put(exclusion()), null).andExpect(status().isNoContent());
+
+        whole().andExpect(jsonPath("$.excluded").value(true));
+    }
+
     @Test
     void anExerciseIsShownWholeWithItsBankAndAllItsTasks() throws Exception {
         data.head(exercise, 3, "2B", "Shoes", "Fill in the gaps.");
@@ -322,7 +368,8 @@ class AuthorCheckIT extends IntegrationTestBase {
     /** An action that changes a row of the material, as a request sends it. */
     enum Action {
         CONFIRMATION,
-        CORRECTION
+        CORRECTION,
+        EXCLUSION
     }
 
     // The first request holds the row of the material; the second must wait for it and see what it has done.
@@ -333,8 +380,11 @@ class AuthorCheckIT extends IntegrationTestBase {
         long flag = flagOn(task, "multiple_answers", "g1", null);
         Future<?> first = locks.holdTheRowAfter(() -> materials.lockById(material));
 
-        Future<ResultActions> second =
-                locks.meanwhile(() -> action == Action.CONFIRMATION ? confirm(flag) : correct(1, key("g1", "scarf")));
+        Future<ResultActions> second = locks.meanwhile(() -> switch (action) {
+            case CONFIRMATION -> confirm(flag);
+            case CORRECTION -> correct(1, key("g1", "scarf"));
+            case EXCLUSION -> send(put(exclusion()), null);
+        });
         locks.waitUntilWaiting(1);
         // What the first request saves while the second waits: its own confirmation and another answer of the part.
         asOwner().update("UPDATE core.flag SET status = 'confirmed', closed_at = now() WHERE id = ?", flag);
@@ -342,18 +392,34 @@ class AuthorCheckIT extends IntegrationTestBase {
                 .update(
                         "UPDATE core.task SET body = jsonb_set(body, '{parts,0,key}', '[\"slippers\"]') WHERE id = ?",
                         task);
+        asOwner().update("UPDATE core.exercise SET status = 'approved' WHERE id = ?", exercise);
         Instant released = asOwner().queryForObject("SELECT clock_timestamp()", Instant.class);
         locks.letTheFirstFinish();
         first.get(TestLocks.AT_MOST.toSeconds(), TimeUnit.SECONDS);
         ResultActions answer = second.get(TestLocks.AT_MOST.toSeconds(), TimeUnit.SECONDS);
 
-        if (action == Action.CONFIRMATION) {
-            answer.andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("flag.closed"));
-        } else {
-            answer.andExpect(status().isOk());
-            assertThat(rowOf(flag)).containsEntry("status", "corrected").containsEntry("original_value", "slippers");
-            assertThat(asOwner().queryForObject("SELECT closed_at FROM core.flag WHERE id = ?", Instant.class, flag))
-                    .isAfterOrEqualTo(released);
+        switch (action) {
+            case CONFIRMATION ->
+                answer.andExpect(status().isConflict())
+                        .andExpect(jsonPath("$.code").value("flag.closed"));
+            case CORRECTION -> {
+                answer.andExpect(status().isOk());
+                assertThat(rowOf(flag))
+                        .containsEntry("status", "corrected")
+                        .containsEntry("original_value", "slippers");
+                assertThat(asOwner()
+                                .queryForObject("SELECT closed_at FROM core.flag WHERE id = ?", Instant.class, flag))
+                        .isAfterOrEqualTo(released);
+            }
+            case EXCLUSION -> {
+                answer.andExpect(status().isNoContent());
+                // The status that the first request has given is not written over by the one read before the wait.
+                assertThat(rowOfTheExercise()).containsEntry("status", "approved");
+                assertThat(asOwner()
+                                .queryForObject(
+                                        "SELECT excluded_at FROM core.exercise WHERE id = ?", Instant.class, exercise))
+                        .isAfterOrEqualTo(released);
+            }
         }
     }
 
@@ -366,7 +432,9 @@ class AuthorCheckIT extends IntegrationTestBase {
         Future<?> first = locks.holdTheRowAfter(() -> materials.lockById(material));
         Future<ResultActions> confirmation = locks.meanwhile(() -> confirm(flag));
         Future<ResultActions> correction = locks.meanwhile(() -> correct(1, key("g1", "scarf")));
-        locks.waitUntilWaiting(2);
+        Future<ResultActions> exclusion = locks.meanwhile(() -> send(put(exclusion()), null));
+        Future<ResultActions> itsReturn = locks.meanwhile(() -> send(delete(exclusion()), null));
+        locks.waitUntilWaiting(4);
         data.run(material, UPLOADED.plusSeconds(60), "completed");
         locks.letTheFirstFinish();
         first.get(TestLocks.AT_MOST.toSeconds(), TimeUnit.SECONDS);
@@ -375,12 +443,14 @@ class AuthorCheckIT extends IntegrationTestBase {
                 .get(TestLocks.AT_MOST.toSeconds(), TimeUnit.SECONDS)
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.code").value("flag.not-found"));
-        correction
-                .get(TestLocks.AT_MOST.toSeconds(), TimeUnit.SECONDS)
-                .andExpect(status().isNotFound())
-                .andExpect(jsonPath("$.code").value("exercise.not-found"));
+        for (Future<ResultActions> answer : List.of(correction, exclusion, itsReturn)) {
+            answer.get(TestLocks.AT_MOST.toSeconds(), TimeUnit.SECONDS)
+                    .andExpect(status().isNotFound())
+                    .andExpect(jsonPath("$.code").value("exercise.not-found"));
+        }
         assertThat(rowOf(flag)).containsEntry("status", "pending");
         assertThat(bodyOf(task)).isEqualTo(before);
+        assertThat(rowOfTheExercise()).containsEntry("excluded_at", null);
     }
 
     // Both change one row of a task: without the common lock the later one would bring the earlier answer back.
@@ -417,6 +487,14 @@ class AuthorCheckIT extends IntegrationTestBase {
     private ResultActions whole() throws Exception {
         return mockMvc.perform(
                 get("/api/v1/exercises/" + data.codeOfExercise(exercise)).cookie(anna));
+    }
+
+    private String exclusion() {
+        return "/api/v1/exercises/" + data.codeOfExercise(exercise) + "/exclusion";
+    }
+
+    private Map<String, Object> rowOfTheExercise() {
+        return asOwner().queryForMap("SELECT status, excluded_at FROM core.exercise WHERE id = ?", exercise);
     }
 
     private ResultActions send(MockHttpServletRequestBuilder request, Object body) throws Exception {

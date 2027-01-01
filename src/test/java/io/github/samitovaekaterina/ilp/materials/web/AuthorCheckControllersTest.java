@@ -66,6 +66,15 @@ class AuthorCheckControllersTest {
     }
 
     @Test
+    void anExerciseIsExcludedAndReturned() {
+        exercises().exclude(EXERCISE, ANNA);
+        assertThat(check.exercise.getExcludedAt()).isEqualTo(TestAuthorCheck.NOW);
+
+        exercises().restore(EXERCISE, ANNA);
+        assertThat(check.exercise.getExcludedAt()).isNull();
+    }
+
+    @Test
     void aPlaceIsConfirmed() {
         Flag flag = check.flagOnTask("multiple_answers", "g1", null);
 
@@ -75,7 +84,7 @@ class AuthorCheckControllersTest {
     }
 
     private ExerciseController exercises() {
-        return new ExerciseController(check.wholeExercises(), check.correction());
+        return new ExerciseController(check.wholeExercises(), check.correction(), check.exclusion());
     }
 
     private List<Violation> faults(AnswerCorrectionRequest request) {
