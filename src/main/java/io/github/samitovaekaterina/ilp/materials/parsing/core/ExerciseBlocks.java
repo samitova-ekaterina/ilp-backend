@@ -14,6 +14,8 @@ import io.github.samitovaekaterina.ilp.materials.pdf.PdfWord;
 import java.util.ArrayList;
 import java.util.BitSet;
 import java.util.Collection;
+import java.util.Collections;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
 import java.util.function.BooleanSupplier;
@@ -47,14 +49,22 @@ final class ExerciseBlocks {
     private final BitSet titlesOfAnswers;
     private final Paragraphs paragraphs;
     private final ExerciseReader reader;
+    private final ExerciseMarking marking;
+    private final List<ExerciseBlock> blocks = new ArrayList<>();
+    private final List<Integer> starts = new ArrayList<>();
 
     private ExerciseBlocks(
-            List<Row> rows, List<Optional<Heading>> headings, BitSet titlesOfAnswers, Paragraphs paragraphs) {
+            List<Row> rows,
+            List<Optional<Heading>> headings,
+            BitSet titlesOfAnswers,
+            Paragraphs paragraphs,
+            ExerciseMarking marking) {
         this.rows = rows;
         this.headings = headings;
         this.titlesOfAnswers = titlesOfAnswers;
         this.paragraphs = paragraphs;
         this.reader = new ExerciseReader(paragraphs);
+        this.marking = marking;
     }
 
     /**
@@ -81,25 +91,25 @@ final class ExerciseBlocks {
         Paragraphs paragraphs = new Paragraphs(pages);
         BitSet titlesOfAnswers = new BitSet();
         BitSet answers = answersOf(rows, new PhraseMatcher(wordsOfAnswers), titlesOfAnswers);
-        DocumentStructure best = null;
+        List<ExerciseBlocks> found = new ArrayList<>();
         for (ExerciseMarking marking : markings) {
             List<Optional<Heading>> headings = headingsOf(rows, marking, answers, timeIsLeft);
-            List<ExerciseBlock> exercises =
-                    new ExerciseBlocks(rows, headings, titlesOfAnswers, paragraphs).blocks(timeIsLeft);
-            if (best == null || exercises.size() > best.exercises().size()) {
-                best = new DocumentStructure(marking, exercises, pagesWithoutText);
-            }
+            ExerciseBlocks next = new ExerciseBlocks(rows, headings, titlesOfAnswers, paragraphs, marking);
+            next.find(timeIsLeft);
+            found.add(next);
         }
-        return best;
+        // Of two markings that find as many exercises the first one is taken.
+        ExerciseBlocks best = Collections.max(found, Comparator.comparingInt(blocks -> blocks.blocks.size()));
+        return best.withTheAnswers(answers, new AnswerKinds(document, timeIsLeft), pagesWithoutText, timeIsLeft);
     }
 
-    private List<ExerciseBlock> blocks(BooleanSupplier timeIsLeft) {
-        List<ExerciseBlock> blocks = new ArrayList<>();
+    private void find(BooleanSupplier timeIsLeft) {
         Open open = null;
         for (int row = 0; row <= rows.size(); row++) {
             if (open != null && open.endsBefore(row)) {
                 ParsingTimeExceededException.throwUnless(timeIsLeft);
                 blocks.add(blockOf(open, row));
+                starts.add(open.start);
                 open = null;
             }
             Optional<Heading> heading = row < rows.size() ? headings.get(row) : Optional.empty();
@@ -109,7 +119,37 @@ final class ExerciseBlocks {
                 open.passed(row);
             }
         }
-        return blocks;
+    }
+
+    // An answer section belongs to the exercises between it and the section before it.
+    private DocumentStructure withTheAnswers(
+            BitSet answers, AnswerKinds kinds, List<Integer> pagesWithoutText, BooleanSupplier timeIsLeft) {
+        List<ExerciseBlock> exercises = new ArrayList<>(blocks);
+        List<KeyPart> others = new ArrayList<>();
+        int first = 0;
+        int end = 0;
+        for (int start = answers.nextSetBit(0); start >= 0; start = answers.nextSetBit(end)) {
+            ParsingTimeExceededException.throwUnless(timeIsLeft);
+            end = answers.nextClearBit(start);
+            // No exercise starts in the answers, so the search gives the place before which all start earlier.
+            int last = -Collections.binarySearch(starts, start) - 1;
+            List<KeyPart> parts = new ArrayList<>(KeySection.partsOf(rows.subList(start, end), marking, paragraphs));
+            boolean named = parts.stream().anyMatch(part -> !part.number().isEmpty());
+            List<Integer> places = AnswerKey.partsFor(exercises.subList(first, last), parts);
+            for (int exercise = 0; exercise < places.size(); exercise++) {
+                int part = places.get(exercise);
+                if (part >= 0) {
+                    ExerciseBlock block = exercises.get(first + exercise);
+                    KeyPart key = parts.get(part);
+                    exercises.set(first + exercise, block.with(key.of(kinds.kindOf(block.body(), key))));
+                    parts.set(part, KeyPart.none());
+                }
+            }
+            parts.stream().filter(part -> !part.isNone()).forEach(others::add);
+            // A title over nothing, as in a list of contents, leaves the exercises to the next section.
+            first = named ? last : first;
+        }
+        return new DocumentStructure(marking, exercises, others, pagesWithoutText);
     }
 
     private ExerciseBlock blockOf(Open open, int end) {
@@ -130,7 +170,25 @@ final class ExerciseBlocks {
                 titled ? String.join(" ", title).strip() : "",
                 lines.getFirst().page(),
                 lines,
-                reader.read(lines, start, first, items));
+                reader.read(lines, start, first, items),
+                KeyPart.none(),
+                isCutOffAt(end));
+    }
+
+    // A bold line in the size of the text ended the exercise, and the first number after that line is one.
+    private boolean isCutOffAt(int end) {
+        boolean sure = end == rows.size() || isASureEnd(end);
+        for (int next = end + 1; !sure && next < rows.size() && !isASureEnd(next); next++) {
+            int number = ItemSigns.numberOf(rows.get(next).text());
+            if (number > 0) {
+                return number == 1;
+            }
+        }
+        return false;
+    }
+
+    private boolean isASureEnd(int row) {
+        return headings.get(row).isPresent() || titlesOfAnswers.get(row) || isATitleByItself(rows.get(row));
     }
 
     // Where the title ends: a large title may take several lines, and this is the one place that says which.
@@ -441,7 +499,7 @@ final class ExerciseBlocks {
     }
 
     // The number of a section before the word, empty when nothing stands there; none when other text does.
-    private static Optional<String> sectionBefore(String before, ExerciseMarking marking) {
+    static Optional<String> sectionBefore(String before, ExerciseMarking marking) {
         if (before.isBlank()) {
             return Optional.of("");
         }
@@ -454,7 +512,7 @@ final class ExerciseBlocks {
     }
 
     // Where the number ends in the text after the word: digits and, where allowed, one letter; zero when none.
-    private static int endOfTheNumber(String text, ExerciseMarking marking) {
+    static int endOfTheNumber(String text, ExerciseMarking marking) {
         int end = 0;
         while (end < text.length() && Character.isDigit(text.charAt(end))) {
             end++;
@@ -585,7 +643,7 @@ final class ExerciseBlocks {
         return colour != null && colour.red() + colour.green() + colour.blue() < DARK;
     }
 
-    private static boolean holds(PdfRect place, float x, float y) {
+    static boolean holds(PdfRect place, float x, float y) {
         return x >= place.left()
                 && x <= place.left() + place.width()
                 && y >= place.top()
@@ -593,9 +651,9 @@ final class ExerciseBlocks {
     }
 
     /** A line of the text with what the rules ask about it. */
-    private record Row(int page, PdfLine line, String text, float left, Look look, String section) {
+    record Row(int page, PdfLine line, String text, float left, Look look, String section) {
 
-        private PageLine inThePage() {
+        PageLine inThePage() {
             return new PageLine(page, line);
         }
 
@@ -603,7 +661,7 @@ final class ExerciseBlocks {
             return look.marked();
         }
 
-        private boolean larger() {
+        boolean larger() {
             return look.larger();
         }
 

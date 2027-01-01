@@ -80,6 +80,42 @@ class ExerciseBlocksOfTheCheckFilesTest {
                 .containsExactlyElementsOf(expected);
     }
 
+    @ParameterizedTest
+    @ValueSource(
+            strings = {
+                ParsingCheckFiles.REFERENCE,
+                ParsingCheckFiles.REFERENCE_OF_MARKS,
+                ParsingCheckFiles.REFERENCE_OF_CUT_PAGES
+            })
+    void theAnswersOfEveryExerciseAreThoseOfTheReference(String name) throws IOException {
+        JsonNode reference = ParsingCheckFiles.reference(name);
+
+        List<ExerciseBlock> exercises = ExerciseBlocks.of(
+                        ParsingCheckFiles.documentOf(reference, folder),
+                        List.of(MARKING),
+                        List.of("Answer Key"),
+                        () -> true)
+                .exercises();
+
+        List<String> expected = new ArrayList<>();
+        for (JsonNode exercise : reference.get("exercises")) {
+            if (exercise.has("answersNotMatched")) {
+                expected.add("exercise " + exercise.get("number").asText() + ", key on page 0");
+            } else if (!exercise.has("missed")) {
+                expected.add("exercise " + exercise.get("number").asText() + ", key on page "
+                        + exercise.get("keyPage").asInt());
+                exercise.get("answers")
+                        .forEach(answer -> expected.add(answer.get("number").asInt() + " | "
+                                + answer.get("text").asText()));
+            }
+        }
+        assertThat(exercises)
+                .flatExtracting(ExerciseBlocksOfTheCheckFilesTest::answersOf)
+                .containsExactlyElementsOf(expected);
+        assertThat(exercises)
+                .allSatisfy(exercise -> assertThat(exercise.key().unread()).isEmpty());
+    }
+
     @Test
     void onlyAFileOfCutPagesHasExercisesThatAreMissed() throws IOException {
         assertThat(missed(ParsingCheckFiles.REFERENCE)).isEmpty();
@@ -146,6 +182,14 @@ class ExerciseBlocksOfTheCheckFilesTest {
             lines.add(item.number() + " | page " + item.page() + " | " + withShortGaps(item.text()) + " | "
                     + item.options());
         }
+        return lines;
+    }
+
+    private static List<String> answersOf(ExerciseBlock exercise) {
+        List<String> lines = new ArrayList<>();
+        lines.add("exercise " + exercise.number() + ", key on page "
+                + exercise.key().page());
+        exercise.key().answers().forEach(answer -> lines.add(answer.number() + " | " + answer.text()));
         return lines;
     }
 

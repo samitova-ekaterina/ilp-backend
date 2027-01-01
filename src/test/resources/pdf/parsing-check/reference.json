@@ -186,6 +186,25 @@
             "talking on the phone"
           ]
         }
+      ],
+      "keyPage": 15,
+      "answers": [
+        {
+          "number": 1,
+          "text": "c"
+        },
+        {
+          "number": 2,
+          "text": "e"
+        },
+        {
+          "number": 3,
+          "text": "c"
+        },
+        {
+          "number": 4,
+          "text": "d"
+        }
       ]
     },
     {
@@ -251,6 +270,29 @@
             "to explain how stress can harm someone mentally, emotionally, and physically",
             "to provide a history of psychology and its everyday benefits"
           ]
+        }
+      ],
+      "keyPage": 15,
+      "answers": [
+        {
+          "number": 1,
+          "text": "d"
+        },
+        {
+          "number": 2,
+          "text": "a"
+        },
+        {
+          "number": 3,
+          "text": "c"
+        },
+        {
+          "number": 4,
+          "text": "d"
+        },
+        {
+          "number": 5,
+          "text": "a"
         }
       ]
     },
@@ -372,6 +414,49 @@
             "object of a preposition",
             "not a gerund"
           ]
+        }
+      ],
+      "keyPage": 15,
+      "answers": [
+        {
+          "number": 1,
+          "text": "c. object of a preposition"
+        },
+        {
+          "number": 2,
+          "text": "d. not a gerund"
+        },
+        {
+          "number": 3,
+          "text": "a. subject"
+        },
+        {
+          "number": 4,
+          "text": "c. object of a preposition"
+        },
+        {
+          "number": 5,
+          "text": "c. object of a preposition"
+        },
+        {
+          "number": 6,
+          "text": "b. object"
+        },
+        {
+          "number": 7,
+          "text": "a. subject"
+        },
+        {
+          "number": 8,
+          "text": "c. object of a preposition"
+        },
+        {
+          "number": 9,
+          "text": "a. subject"
+        },
+        {
+          "number": 10,
+          "text": "b. object"
         }
       ]
     },
@@ -566,6 +651,89 @@
             "seeing"
           ]
         }
+      ],
+      "keyPage": 16,
+      "answers": [
+        {
+          "number": 1,
+          "text": "a. to go"
+        },
+        {
+          "number": 2,
+          "text": "b. taking"
+        },
+        {
+          "number": 3,
+          "text": "b. caring"
+        },
+        {
+          "number": 4,
+          "text": "a. to buy"
+        },
+        {
+          "number": 5,
+          "text": "b. waking up"
+        },
+        {
+          "number": 6,
+          "text": "b. giving"
+        },
+        {
+          "number": 7,
+          "text": "a. to stay"
+        },
+        {
+          "number": 8,
+          "text": "a. to give"
+        },
+        {
+          "number": 9,
+          "text": "b. making"
+        },
+        {
+          "number": 10,
+          "text": "a. to go"
+        },
+        {
+          "number": 11,
+          "text": "b. taking"
+        },
+        {
+          "number": 12,
+          "text": "b. relaxing"
+        },
+        {
+          "number": 13,
+          "text": "b. eating"
+        },
+        {
+          "number": 14,
+          "text": "a. to be"
+        },
+        {
+          "number": 15,
+          "text": "a. to borrow"
+        },
+        {
+          "number": 16,
+          "text": "d. opening, to wait"
+        },
+        {
+          "number": 17,
+          "text": "b. shopping"
+        },
+        {
+          "number": 18,
+          "text": "a. to manage"
+        },
+        {
+          "number": 19,
+          "text": "a. to buy"
+        },
+        {
+          "number": 20,
+          "text": "b. seeing"
+        }
       ]
     },
     {
@@ -668,7 +836,70 @@
           "options": []
         }
       ],
-      "alsoTaken": "“Correcting Errors” is derived from “Error Correction” by Nooshi Borhan licensed under CC BY-NC. d. put off"
+      "alsoTaken": "“Correcting Errors” is derived from “Error Correction” by Nooshi Borhan licensed under CC BY-NC. d. put off",
+      "keyPage": 17,
+      "answers": [
+        {
+          "number": 1,
+          "text": "He read the whole book without use a dictionary. without using"
+        },
+        {
+          "number": 2,
+          "text": "She insisted in driving me home. on"
+        },
+        {
+          "number": 3,
+          "text": "I enjoy to walk in the park. walking"
+        },
+        {
+          "number": 4,
+          "text": "He went to shop after work. shopping"
+        },
+        {
+          "number": 5,
+          "text": "I decided buy a new car. to buy"
+        },
+        {
+          "number": 6,
+          "text": "Find a good job is important. Finding"
+        },
+        {
+          "number": 7,
+          "text": "Is important to find a good job. It is"
+        },
+        {
+          "number": 8,
+          "text": "I decided to bought a new car. buy"
+        },
+        {
+          "number": 9,
+          "text": "He wants that I drive. me to"
+        },
+        {
+          "number": 10,
+          "text": "It’s important to me to find a job. for"
+        },
+        {
+          "number": 11,
+          "text": "I called the company for make an appointment. to"
+        },
+        {
+          "number": 12,
+          "text": "I use to live with my parents. Now I live alone. used"
+        },
+        {
+          "number": 13,
+          "text": "The teacher expects we do the homework. us to"
+        },
+        {
+          "number": 14,
+          "text": "It’s necessary for he to be on time. him"
+        },
+        {
+          "number": 15,
+          "text": "I need to went to the library last weekend. needed to go"
+        }
+      ]
     },
     {
       "number": "5",
@@ -770,6 +1001,61 @@
           "page": 11,
           "text": "___ bring up",
           "options": []
+        }
+      ],
+      "keyPage": 18,
+      "answers": [
+        {
+          "number": 1,
+          "text": "drop off = leave"
+        },
+        {
+          "number": 2,
+          "text": "find out = learn new information"
+        },
+        {
+          "number": 3,
+          "text": "figure out = solve"
+        },
+        {
+          "number": 4,
+          "text": "get across = help someone understand"
+        },
+        {
+          "number": 5,
+          "text": "give back = return"
+        },
+        {
+          "number": 6,
+          "text": "let down = disappoint"
+        },
+        {
+          "number": 7,
+          "text": "take off = remove"
+        },
+        {
+          "number": 8,
+          "text": "leave out = exclude"
+        },
+        {
+          "number": 9,
+          "text": "call off = cancel"
+        },
+        {
+          "number": 10,
+          "text": "put off = postpone"
+        },
+        {
+          "number": 11,
+          "text": "break down = explain thoroughly"
+        },
+        {
+          "number": 12,
+          "text": "carry out = implement"
+        },
+        {
+          "number": 13,
+          "text": "bring up = bring attention to"
         }
       ]
     },
@@ -888,6 +1174,69 @@
           "text": "___ see about",
           "options": []
         }
+      ],
+      "keyPage": 18,
+      "answers": [
+        {
+          "number": 1,
+          "text": "carry on = continue"
+        },
+        {
+          "number": 2,
+          "text": "take after = resemble"
+        },
+        {
+          "number": 3,
+          "text": "stand for = represent"
+        },
+        {
+          "number": 4,
+          "text": "put up with = tolerate"
+        },
+        {
+          "number": 5,
+          "text": "get out of = leave"
+        },
+        {
+          "number": 6,
+          "text": "go over = review"
+        },
+        {
+          "number": 7,
+          "text": "turn into = become"
+        },
+        {
+          "number": 8,
+          "text": "follow through with = complete"
+        },
+        {
+          "number": 9,
+          "text": "get over = recover"
+        },
+        {
+          "number": 10,
+          "text": "keep up with = maintain pace"
+        },
+        {
+          "number": 11,
+          "text": "look back on = remember"
+        },
+        {
+          "number": 12,
+          "text": "talk over = discuss"
+        },
+        {
+          "number": 13,
+          "text": "look after = care fore"
+        },
+        {
+          "number": 14,
+          "text": "pick on = bully"
+        },
+        {
+          "number": 15,
+          "text": "see about = consider"
+        }
       ]
     },
     {
@@ -928,6 +1277,29 @@
           "page": 12,
           "text": "Watch out for potholes while driving on that road.",
           "options": []
+        }
+      ],
+      "keyPage": 18,
+      "answers": [
+        {
+          "number": 1,
+          "text": "The governor will follow through with them."
+        },
+        {
+          "number": 2,
+          "text": "Rebecca couldn’t wait to get over them and begin feeling better."
+        },
+        {
+          "number": 3,
+          "text": "The teacher will not put up with them."
+        },
+        {
+          "number": 4,
+          "text": "I did my best to keep up with it."
+        },
+        {
+          "number": 5,
+          "text": "Watch out for them while driving on that road."
         }
       ]
     },
@@ -1049,6 +1421,49 @@
             "look after",
             "watch out for"
           ]
+        }
+      ],
+      "keyPage": 19,
+      "answers": [
+        {
+          "number": 1,
+          "text": "c"
+        },
+        {
+          "number": 2,
+          "text": "b"
+        },
+        {
+          "number": 3,
+          "text": "a"
+        },
+        {
+          "number": 4,
+          "text": "d"
+        },
+        {
+          "number": 5,
+          "text": "b"
+        },
+        {
+          "number": 6,
+          "text": "a"
+        },
+        {
+          "number": 7,
+          "text": "d"
+        },
+        {
+          "number": 8,
+          "text": "a"
+        },
+        {
+          "number": 9,
+          "text": "d"
+        },
+        {
+          "number": 10,
+          "text": "b"
         }
       ]
     },
@@ -1188,7 +1603,94 @@
           "options": []
         }
       ],
-      "alsoTaken": "It Right Now shopping We You are not (aren’t) writing They I don’t speak Chinese. I am not speaking Chinese right now. He doesn’t go to movies very often. He isn’t going to a movie right now. We don’t play with guns. We aren’t playing with guns now. She doesn’t help her mother in the house. She isn’t helping her mother in the house this morning. They don’t do their homework on Friday nights. They aren’t doing their homework right now."
+      "alsoTaken": "It Right Now shopping We You are not (aren’t) writing They I don’t speak Chinese. I am not speaking Chinese right now. He doesn’t go to movies very often. He isn’t going to a movie right now. We don’t play with guns. We aren’t playing with guns now. She doesn’t help her mother in the house. She isn’t helping her mother in the house this morning. They don’t do their homework on Friday nights. They aren’t doing their homework right now.",
+      "keyPage": 26,
+      "answers": [
+        {
+          "number": 1,
+          "text": "Whose"
+        },
+        {
+          "number": 2,
+          "text": "Who is"
+        },
+        {
+          "number": 3,
+          "text": "Whose"
+        },
+        {
+          "number": 4,
+          "text": "Whose ,,, who is"
+        },
+        {
+          "number": 5,
+          "text": "Who is … whose"
+        },
+        {
+          "number": 6,
+          "text": "Whose"
+        },
+        {
+          "number": 7,
+          "text": "Who has"
+        },
+        {
+          "number": 8,
+          "text": "Whose"
+        },
+        {
+          "number": 9,
+          "text": "Who has"
+        },
+        {
+          "number": 10,
+          "text": "Whose … who is"
+        },
+        {
+          "number": 11,
+          "text": "Who has"
+        },
+        {
+          "number": 12,
+          "text": "Whose"
+        },
+        {
+          "number": 13,
+          "text": "Whose … who has"
+        },
+        {
+          "number": 14,
+          "text": "Whose … whose"
+        },
+        {
+          "number": 15,
+          "text": "Who is … whose"
+        },
+        {
+          "number": 16,
+          "text": "Who is … whose … who has"
+        },
+        {
+          "number": 17,
+          "text": "Whose … whose"
+        },
+        {
+          "number": 18,
+          "text": "Who is …whose"
+        },
+        {
+          "number": 19,
+          "text": "Who has … who is"
+        },
+        {
+          "number": 20,
+          "text": "Whose"
+        },
+        {
+          "number": 21,
+          "text": "Who has … who is"
+        }
+      ]
     },
     {
       "number": "17",
@@ -1381,6 +1883,97 @@
           "text": "Some students pray five times a day.",
           "options": []
         }
+      ],
+      "keyPage": 27,
+      "answers": [
+        {
+          "number": 1,
+          "text": "Want"
+        },
+        {
+          "number": 2,
+          "text": "Likes"
+        },
+        {
+          "number": 3,
+          "text": "Helps"
+        },
+        {
+          "number": 4,
+          "text": "Communicates"
+        },
+        {
+          "number": 5,
+          "text": "Love"
+        },
+        {
+          "number": 6,
+          "text": "Bothers"
+        },
+        {
+          "number": 7,
+          "text": "Makes"
+        },
+        {
+          "number": 8,
+          "text": "Walk"
+        },
+        {
+          "number": 9,
+          "text": "Enjoys"
+        },
+        {
+          "number": 10,
+          "text": "Washes"
+        },
+        {
+          "number": 11,
+          "text": "Want"
+        },
+        {
+          "number": 12,
+          "text": "Does"
+        },
+        {
+          "number": 13,
+          "text": "Repairs"
+        },
+        {
+          "number": 14,
+          "text": "Have"
+        },
+        {
+          "number": 15,
+          "text": "Sleeps"
+        },
+        {
+          "number": 16,
+          "text": "Go"
+        },
+        {
+          "number": 17,
+          "text": "Hurts"
+        },
+        {
+          "number": 18,
+          "text": "Tastes"
+        },
+        {
+          "number": 19,
+          "text": "Writes"
+        },
+        {
+          "number": 20,
+          "text": "Enjoy"
+        },
+        {
+          "number": 21,
+          "text": "Lives"
+        },
+        {
+          "number": 22,
+          "text": "Listen to"
+        }
       ]
     },
     {
@@ -1482,6 +2075,69 @@
           "text": "The businessman flew to Chicago on a business trip.",
           "options": []
         }
+      ],
+      "keyPage": 28,
+      "answers": [
+        {
+          "number": 1,
+          "text": "Didn’t intend"
+        },
+        {
+          "number": 2,
+          "text": "Didn’t have"
+        },
+        {
+          "number": 3,
+          "text": "Didn’t let"
+        },
+        {
+          "number": 4,
+          "text": "Didn’t remember"
+        },
+        {
+          "number": 5,
+          "text": "Didn’t borrow"
+        },
+        {
+          "number": 6,
+          "text": "Didn’t arrest"
+        },
+        {
+          "number": 7,
+          "text": "Didn’t forget"
+        },
+        {
+          "number": 8,
+          "text": "Wasn’t"
+        },
+        {
+          "number": 9,
+          "text": "Didn’t bring"
+        },
+        {
+          "number": 10,
+          "text": "Didn’t help"
+        },
+        {
+          "number": 11,
+          "text": "Didn’t make"
+        },
+        {
+          "number": 12,
+          "text": "Didn’t wish"
+        },
+        {
+          "number": 13,
+          "text": "Didn’t invent"
+        },
+        {
+          "number": 14,
+          "text": "Didn’t correct"
+        },
+        {
+          "number": 15,
+          "text": "Didn’t fly"
+        }
       ]
     },
     {
@@ -1540,6 +2196,69 @@
           "page": 25,
           "text": "The soldiers fought bravely against their enemy.",
           "options": []
+        }
+      ],
+      "keyPage": 28,
+      "answers": [
+        {
+          "number": 1,
+          "text": "Didn’t fall"
+        },
+        {
+          "number": 2,
+          "text": "Didn’t freeze"
+        },
+        {
+          "number": 3,
+          "text": "Didn’t lose"
+        },
+        {
+          "number": 4,
+          "text": "Didn’t blow out"
+        },
+        {
+          "number": 5,
+          "text": "Didn’t invade"
+        },
+        {
+          "number": 6,
+          "text": "Didn’t collect"
+        },
+        {
+          "number": 7,
+          "text": "Didn’t see"
+        },
+        {
+          "number": 8,
+          "text": "Didn’t fight"
+        },
+        {
+          "number": 9,
+          "text": "Didn’t hate"
+        },
+        {
+          "number": 10,
+          "text": "Didn’t interview"
+        },
+        {
+          "number": 11,
+          "text": "Didn’t wear"
+        },
+        {
+          "number": 12,
+          "text": "Didn’t shop"
+        },
+        {
+          "number": 13,
+          "text": "Didn’t release"
+        },
+        {
+          "number": 14,
+          "text": "Didn’t hear"
+        },
+        {
+          "number": 15,
+          "text": "Didn’t reject"
         }
       ]
     },
@@ -1624,7 +2343,9 @@
           "options": []
         }
       ],
-      "alsoTaken": "Now look back at the story and check your answers. Did you choose the correct words?"
+      "alsoTaken": "Now look back at the story and check your answers. Did you choose the correct words?",
+      "keyPage": 0,
+      "answers": []
     }
   ]
 }

@@ -177,6 +177,25 @@
             "talking on the phone"
           ]
         }
+      ],
+      "keyPage": 15,
+      "answers": [
+        {
+          "number": 1,
+          "text": "c"
+        },
+        {
+          "number": 2,
+          "text": "e"
+        },
+        {
+          "number": 3,
+          "text": "c"
+        },
+        {
+          "number": 4,
+          "text": "d"
+        }
       ]
     },
     {
@@ -242,6 +261,29 @@
             "to explain how stress can harm someone mentally, emotionally, and physically",
             "to provide a history of psychology and its everyday benefits"
           ]
+        }
+      ],
+      "keyPage": 15,
+      "answers": [
+        {
+          "number": 1,
+          "text": "d"
+        },
+        {
+          "number": 2,
+          "text": "a"
+        },
+        {
+          "number": 3,
+          "text": "c"
+        },
+        {
+          "number": 4,
+          "text": "d"
+        },
+        {
+          "number": 5,
+          "text": "a"
         }
       ]
     },
@@ -363,6 +405,49 @@
             "object of a preposition",
             "not a gerund"
           ]
+        }
+      ],
+      "keyPage": 15,
+      "answers": [
+        {
+          "number": 1,
+          "text": "c. object of a preposition"
+        },
+        {
+          "number": 2,
+          "text": "d. not a gerund"
+        },
+        {
+          "number": 3,
+          "text": "a. subject"
+        },
+        {
+          "number": 4,
+          "text": "c. object of a preposition"
+        },
+        {
+          "number": 5,
+          "text": "c. object of a preposition"
+        },
+        {
+          "number": 6,
+          "text": "b. object"
+        },
+        {
+          "number": 7,
+          "text": "a. subject"
+        },
+        {
+          "number": 8,
+          "text": "c. object of a preposition"
+        },
+        {
+          "number": 9,
+          "text": "a. subject"
+        },
+        {
+          "number": 10,
+          "text": "b. object"
         }
       ]
     },
@@ -557,6 +642,89 @@
             "seeing"
           ]
         }
+      ],
+      "keyPage": 16,
+      "answers": [
+        {
+          "number": 1,
+          "text": "a. to go"
+        },
+        {
+          "number": 2,
+          "text": "b. taking"
+        },
+        {
+          "number": 3,
+          "text": "b. caring"
+        },
+        {
+          "number": 4,
+          "text": "a. to buy"
+        },
+        {
+          "number": 5,
+          "text": "b. waking up"
+        },
+        {
+          "number": 6,
+          "text": "b. giving"
+        },
+        {
+          "number": 7,
+          "text": "a. to stay"
+        },
+        {
+          "number": 8,
+          "text": "a. to give"
+        },
+        {
+          "number": 9,
+          "text": "b. making"
+        },
+        {
+          "number": 10,
+          "text": "a. to go"
+        },
+        {
+          "number": 11,
+          "text": "b. taking"
+        },
+        {
+          "number": 12,
+          "text": "b. relaxing"
+        },
+        {
+          "number": 13,
+          "text": "b. eating"
+        },
+        {
+          "number": 14,
+          "text": "a. to be"
+        },
+        {
+          "number": 15,
+          "text": "a. to borrow"
+        },
+        {
+          "number": 16,
+          "text": "d. opening, to wait"
+        },
+        {
+          "number": 17,
+          "text": "b. shopping"
+        },
+        {
+          "number": 18,
+          "text": "a. to manage"
+        },
+        {
+          "number": 19,
+          "text": "a. to buy"
+        },
+        {
+          "number": 20,
+          "text": "b. seeing"
+        }
       ]
     },
     {
@@ -659,7 +827,70 @@
           "options": []
         }
       ],
-      "alsoTaken": "“Correcting Errors” is derived from “Error Correction” by Nooshi Borhan licensed under CC BY-NC. d. put off"
+      "alsoTaken": "“Correcting Errors” is derived from “Error Correction” by Nooshi Borhan licensed under CC BY-NC. d. put off",
+      "keyPage": 17,
+      "answers": [
+        {
+          "number": 1,
+          "text": "He read the whole book without use a dictionary. without using"
+        },
+        {
+          "number": 2,
+          "text": "She insisted in driving me home. on"
+        },
+        {
+          "number": 3,
+          "text": "I enjoy to walk in the park. walking"
+        },
+        {
+          "number": 4,
+          "text": "He went to shop after work. shopping"
+        },
+        {
+          "number": 5,
+          "text": "I decided buy a new car. to buy"
+        },
+        {
+          "number": 6,
+          "text": "Find a good job is important. Finding"
+        },
+        {
+          "number": 7,
+          "text": "Is important to find a good job. It is"
+        },
+        {
+          "number": 8,
+          "text": "I decided to bought a new car. buy"
+        },
+        {
+          "number": 9,
+          "text": "He wants that I drive. me to"
+        },
+        {
+          "number": 10,
+          "text": "It’s important to me to find a job. for"
+        },
+        {
+          "number": 11,
+          "text": "I called the company for make an appointment. to"
+        },
+        {
+          "number": 12,
+          "text": "I use to live with my parents. Now I live alone. used"
+        },
+        {
+          "number": 13,
+          "text": "The teacher expects we do the homework. us to"
+        },
+        {
+          "number": 14,
+          "text": "It’s necessary for he to be on time. him"
+        },
+        {
+          "number": 15,
+          "text": "I need to went to the library last weekend. needed to go"
+        }
+      ]
     },
     {
       "number": "5",
@@ -761,6 +992,62 @@
           "page": 11,
           "text": "___ bring up",
           "options": []
+        }
+      ],
+      "answersNotMatched": "the answers of the next book stand in the same section under the same number",
+      "keyPage": 18,
+      "answers": [
+        {
+          "number": 1,
+          "text": "drop off = leave"
+        },
+        {
+          "number": 2,
+          "text": "find out = learn new information"
+        },
+        {
+          "number": 3,
+          "text": "figure out = solve"
+        },
+        {
+          "number": 4,
+          "text": "get across = help someone understand"
+        },
+        {
+          "number": 5,
+          "text": "give back = return"
+        },
+        {
+          "number": 6,
+          "text": "let down = disappoint"
+        },
+        {
+          "number": 7,
+          "text": "take off = remove"
+        },
+        {
+          "number": 8,
+          "text": "leave out = exclude"
+        },
+        {
+          "number": 9,
+          "text": "call off = cancel"
+        },
+        {
+          "number": 10,
+          "text": "put off = postpone"
+        },
+        {
+          "number": 11,
+          "text": "break down = explain thoroughly"
+        },
+        {
+          "number": 12,
+          "text": "carry out = implement"
+        },
+        {
+          "number": 13,
+          "text": "bring up = bring attention to"
         }
       ]
     },
@@ -879,6 +1166,70 @@
           "text": "___ see about",
           "options": []
         }
+      ],
+      "answersNotMatched": "the answers of the next book stand in the same section under the same number",
+      "keyPage": 18,
+      "answers": [
+        {
+          "number": 1,
+          "text": "carry on = continue"
+        },
+        {
+          "number": 2,
+          "text": "take after = resemble"
+        },
+        {
+          "number": 3,
+          "text": "stand for = represent"
+        },
+        {
+          "number": 4,
+          "text": "put up with = tolerate"
+        },
+        {
+          "number": 5,
+          "text": "get out of = leave"
+        },
+        {
+          "number": 6,
+          "text": "go over = review"
+        },
+        {
+          "number": 7,
+          "text": "turn into = become"
+        },
+        {
+          "number": 8,
+          "text": "follow through with = complete"
+        },
+        {
+          "number": 9,
+          "text": "get over = recover"
+        },
+        {
+          "number": 10,
+          "text": "keep up with = maintain pace"
+        },
+        {
+          "number": 11,
+          "text": "look back on = remember"
+        },
+        {
+          "number": 12,
+          "text": "talk over = discuss"
+        },
+        {
+          "number": 13,
+          "text": "look after = care fore"
+        },
+        {
+          "number": 14,
+          "text": "pick on = bully"
+        },
+        {
+          "number": 15,
+          "text": "see about = consider"
+        }
       ]
     },
     {
@@ -919,6 +1270,30 @@
           "page": 12,
           "text": "Watch out for potholes while driving on that road.",
           "options": []
+        }
+      ],
+      "answersNotMatched": "the answers of the next book stand in the same section under the same number",
+      "keyPage": 18,
+      "answers": [
+        {
+          "number": 1,
+          "text": "The governor will follow through with them."
+        },
+        {
+          "number": 2,
+          "text": "Rebecca couldn’t wait to get over them and begin feeling better."
+        },
+        {
+          "number": 3,
+          "text": "The teacher will not put up with them."
+        },
+        {
+          "number": 4,
+          "text": "I did my best to keep up with it."
+        },
+        {
+          "number": 5,
+          "text": "Watch out for them while driving on that road."
         }
       ]
     },
@@ -1040,6 +1415,50 @@
             "look after",
             "watch out for"
           ]
+        }
+      ],
+      "answersNotMatched": "the answers of the next book stand in the same section under the same number",
+      "keyPage": 19,
+      "answers": [
+        {
+          "number": 1,
+          "text": "c"
+        },
+        {
+          "number": 2,
+          "text": "b"
+        },
+        {
+          "number": 3,
+          "text": "a"
+        },
+        {
+          "number": 4,
+          "text": "d"
+        },
+        {
+          "number": 5,
+          "text": "b"
+        },
+        {
+          "number": 6,
+          "text": "a"
+        },
+        {
+          "number": 7,
+          "text": "d"
+        },
+        {
+          "number": 8,
+          "text": "a"
+        },
+        {
+          "number": 9,
+          "text": "d"
+        },
+        {
+          "number": 10,
+          "text": "b"
         }
       ]
     },

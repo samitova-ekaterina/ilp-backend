@@ -32,6 +32,7 @@ final class Paragraphs {
     private static final float A_LITTLE_FURTHER = 1.15f;
 
     private final Map<Integer, Float> rightEdges = new HashMap<>();
+    private final float widest;
     private final float stepInsideASentence;
 
     Paragraphs(List<TextPage> pages) {
@@ -52,6 +53,7 @@ final class Paragraphs {
                 }
             }
         }
+        widest = rightEdges.values().stream().max(Float::compare).orElse(0f);
         // The middle one of many, so that a note or a table set in another way does not decide for the text.
         Collections.sort(steps);
         stepInsideASentence = steps.isEmpty() ? 0 : steps.get(steps.size() / 2);
@@ -102,6 +104,12 @@ final class Paragraphs {
                 && (isBold(before.line()) == isBold(line.line())
                         || Character.isLowerCase(line.line().text().charAt(0)))
                 && isBroken(before.page(), before.line(), line.line());
+    }
+
+    boolean hadNoRoom(PageLine before, PageLine line) {
+        // On a page of short lines the longest one is not full.
+        return before.page() != line.page()
+                || (isFull(before.page(), before.line(), line.line()) && 2 * rightOf(before.line()) > widest);
     }
 
     // The sentence had to go on to the next line.
