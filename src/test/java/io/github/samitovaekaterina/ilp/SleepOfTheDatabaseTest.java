@@ -3,8 +3,8 @@ package io.github.samitovaekaterina.ilp;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.zaxxer.hikari.HikariDataSource;
+import io.github.samitovaekaterina.ilp.users.service.AttemptCounter;
 import java.time.Duration;
-import java.time.LocalDateTime;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -12,9 +12,9 @@ import org.springframework.boot.autoconfigure.AutoConfigurations;
 import org.springframework.boot.jdbc.autoconfigure.DataSourceAutoConfiguration;
 import org.springframework.boot.test.context.ConfigDataApplicationContextInitializer;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
-import org.springframework.scheduling.support.CronExpression;
+import org.springframework.scheduling.annotation.Scheduled;
 
-// Reads the settings from application.yaml; no database is started.
+// Reads application.yaml with the profile of the hosting platform, see render.yaml; no database is started.
 class SleepOfTheDatabaseTest {
 
     private static final Duration FALLS_ASLEEP_AFTER = Duration.ofMinutes(5);
@@ -22,7 +22,10 @@ class SleepOfTheDatabaseTest {
     private final ApplicationContextRunner application = new ApplicationContextRunner()
             .withInitializer(new ConfigDataApplicationContextInitializer())
             .withConfiguration(AutoConfigurations.of(DataSourceAutoConfiguration.class))
-            .withPropertyValues("ILP_DB_URL=jdbc:postgresql://localhost/ilp", "ILP_APP_PASSWORD=not-used");
+            .withPropertyValues(
+                    "spring.profiles.active=json-logs",
+                    "ILP_DB_URL=jdbc:postgresql://localhost/ilp",
+                    "ILP_APP_PASSWORD=not-used");
 
     @Test
     void withoutRequestsNoConnectionIsKeptOrChecked() {
@@ -43,13 +46,17 @@ class SleepOfTheDatabaseTest {
         });
     }
 
+    // Both at the same minute of the hour: one wake-up serves both.
     @ParameterizedTest
     @ValueSource(strings = {"spring.session.jdbc.cleanup-cron", "ilp.security.failed-attempts.cleanup-cron"})
-    void aCleanUpWakesTheDatabaseOnceAnHourAtMost(String setting) {
-        application.run(context -> {
-            CronExpression times = CronExpression.parse(context.getEnvironment().getRequiredProperty(setting));
-            LocalDateTime first = times.next(LocalDateTime.of(2027, 1, 1, 0, 0));
-            assertThat(times.next(first)).isAfterOrEqualTo(first.plusHours(1));
-        });
+    void aCleanUpRunsOnceAnHourAtItsBeginning(String setting) {
+        application.run(context ->
+                assertThat(context.getEnvironment().getProperty(setting)).isEqualTo("0 0 * * * *"));
+    }
+
+    @Test
+    void theCleanUpOfFailedSignInsTakesItsScheduleFromTheSetting() throws NoSuchMethodException {
+        Scheduled schedule = AttemptCounter.class.getMethod("forgetOld").getAnnotation(Scheduled.class);
+        assertThat(schedule.cron()).isEqualTo("${ilp.security.failed-attempts.cleanup-cron}");
     }
 }
