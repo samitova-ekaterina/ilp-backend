@@ -241,6 +241,11 @@ public final class TestAuthorCheck {
         public List<LevelCount> countOwnByLevel(Long ownerUserId, boolean inCourse, boolean outsideCourse) {
             throw notAsked();
         }
+
+        @Override
+        public Optional<Long> findOwnId(String publicCode, Long ownerUserId) {
+            throw notAsked();
+        }
     }
 
     private final class Exercises implements ExerciseRepository {
@@ -292,6 +297,11 @@ public final class TestAuthorCheck {
         public Optional<Exercise> findOwn(String publicCode, Long ownerUserId) {
             return own(ownerUserId, "exercise", EXERCISE.equals(publicCode) ? exercise : null);
         }
+
+        @Override
+        public List<Exercise> findReadyToApprove(Long runId) {
+            throw notAsked();
+        }
     }
 
     private final class Tasks implements TaskRepository {
@@ -325,6 +335,11 @@ public final class TestAuthorCheck {
 
         @Override
         public List<TaskRow> findNotExcluded(Long runId) {
+            throw notAsked();
+        }
+
+        @Override
+        public List<TaskRow> findOfReadyExercises(Long runId) {
             throw notAsked();
         }
     }

@@ -63,4 +63,7 @@ public interface ExerciseRepository extends Repository<Exercise, Long> {
 
     @Query("SELECT e FROM Exercise e" + IN_AN_OWN_MATERIAL + " AND e.publicCode = :publicCode")
     Optional<Exercise> findOwn(@Param("publicCode") String publicCode, @Param("ownerUserId") Long ownerUserId);
+
+    @Query("SELECT e FROM Exercise e WHERE e.parsingRun.id = :runId AND " + READY_TO_APPROVE + " ORDER BY e.id")
+    List<Exercise> findReadyToApprove(@Param("runId") Long runId);
 }

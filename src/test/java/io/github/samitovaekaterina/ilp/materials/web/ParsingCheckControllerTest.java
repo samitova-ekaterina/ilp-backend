@@ -141,6 +141,7 @@ class ParsingCheckControllerTest {
     }
 
     private ParsingCheckController controller() {
-        return new ParsingCheckController(check.reports(), check.places(), check.exercises());
+        return new ParsingCheckController(
+                check.reports(), check.places(), check.exercises(), check.approval(null, null));
     }
 }

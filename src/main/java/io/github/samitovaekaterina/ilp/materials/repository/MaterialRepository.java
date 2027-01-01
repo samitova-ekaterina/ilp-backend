@@ -67,6 +67,10 @@ public interface MaterialRepository extends Repository<Material, Long> {
 
     Optional<Material> findById(Long id);
 
+    // Only the number: everything else of the material is read later, under the lock of its row.
+    @Query("SELECT m.id FROM Material m WHERE m.publicCode = :publicCode AND m.ownerUserId = :ownerUserId")
+    Optional<Long> findOwnId(@Param("publicCode") String publicCode, @Param("ownerUserId") Long ownerUserId);
+
     // The row is locked until the end of the operation: every change of its exercises and flags begins with this.
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT m FROM Material m WHERE m.id = :id")

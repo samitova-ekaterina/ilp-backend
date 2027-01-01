@@ -43,4 +43,10 @@ public interface TaskRepository extends Repository<Task, Long> {
             @Param("exerciseCode") String exerciseCode,
             @Param("number") int number,
             @Param("ownerUserId") Long ownerUserId);
+
+    // The tasks of all exercises ready to approve at once, and not one query for each exercise.
+    @Query("SELECT new io.github.samitovaekaterina.ilp.materials.model.TaskRow(e.id, t.numberInExercise, t.text,"
+            + " t.body, t.sourcePage) FROM Task t JOIN t.exercise e WHERE e.parsingRun.id = :runId AND "
+            + ExerciseRepository.READY_TO_APPROVE + " ORDER BY t.numberInExercise")
+    List<TaskRow> findOfReadyExercises(@Param("runId") Long runId);
 }

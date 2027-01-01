@@ -247,20 +247,35 @@ class BankAnswerRule {
         return key.isEmpty() ? null : String.join("/", key);
     }
 
+    /** Gives the words of the bank as the document writes them, or none when there is no bank. */
+    static Stream<String> wordsOf(Map<String, Object> sharedBody) {
+        return sharedBody != null && sharedBody.get("bank") instanceof List<?> words
+                ? words.stream()
+                        .filter(Map.class::isInstance)
+                        .map(word -> ((Map<?, ?>) word).get("text"))
+                        .filter(String.class::isInstance)
+                        .map(String.class::cast)
+                : Stream.empty();
+    }
+
+    /** Gives the right answers of every part of a task. */
+    static List<List<String>> keysOf(Map<String, Object> body) {
+        return partsOf(body).stream()
+                .filter(Map.class::isInstance)
+                .map(part -> keyOf((Map<?, ?>) part))
+                .toList();
+    }
+
     /** The words of a bank as the document writes them, and the first word of each compared form. */
     private record Bank(Set<String> texts, Map<String, String> byForm) {
 
         static Bank of(Map<String, Object> sharedBody) {
             Set<String> texts = new HashSet<>();
             Map<String, String> byForm = new HashMap<>();
-            if (sharedBody != null && sharedBody.get("bank") instanceof List<?> words) {
-                for (Object word : words) {
-                    if (word instanceof Map<?, ?> known && known.get("text") instanceof String text) {
-                        texts.add(text);
-                        byForm.putIfAbsent(PhraseMatcher.normalized(text), text);
-                    }
-                }
-            }
+            wordsOf(sharedBody).forEach(text -> {
+                texts.add(text);
+                byForm.putIfAbsent(PhraseMatcher.normalized(text), text);
+            });
             // A sign without a letter, as the dash of "no article", has no form: it is found by its own text only.
             byForm.remove("");
             return new Bank(texts, byForm);

@@ -3,6 +3,7 @@ package io.github.samitovaekaterina.ilp.materials.service;
 import io.github.samitovaekaterina.ilp.materials.TestLibrary;
 import io.github.samitovaekaterina.ilp.materials.model.Exercise;
 import io.github.samitovaekaterina.ilp.materials.model.ExerciseRow;
+import io.github.samitovaekaterina.ilp.materials.model.ExerciseScale;
 import io.github.samitovaekaterina.ilp.materials.model.Flag;
 import io.github.samitovaekaterina.ilp.materials.model.FlagRow;
 import io.github.samitovaekaterina.ilp.materials.model.MaterialRow;
@@ -16,10 +17,16 @@ import io.github.samitovaekaterina.ilp.materials.model.Task;
 import io.github.samitovaekaterina.ilp.materials.model.TaskNumbers;
 import io.github.samitovaekaterina.ilp.materials.model.TaskRow;
 import io.github.samitovaekaterina.ilp.materials.repository.ExerciseRepository;
+import io.github.samitovaekaterina.ilp.materials.repository.ExerciseScaleRepository;
 import io.github.samitovaekaterina.ilp.materials.repository.FlagRepository;
 import io.github.samitovaekaterina.ilp.materials.repository.ParsingRunRepository;
 import io.github.samitovaekaterina.ilp.materials.repository.TaskRepository;
+import io.github.samitovaekaterina.ilp.reference.repository.ExerciseTypeRepository;
+import io.github.samitovaekaterina.ilp.reference.service.BodyValidator;
+import io.github.samitovaekaterina.ilp.reference.service.ExerciseTypeService;
+import io.github.samitovaekaterina.ilp.reference.service.ScaleService;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 
@@ -49,6 +56,14 @@ public final class TestParsingCheck {
     public final List<FlagRow> flagsOnExercises = new ArrayList<>();
 
     public final List<FlagRow> flagsOnTasks = new ArrayList<>();
+
+    /** The exercises an approval finds ready, and their tasks. */
+    public final List<Exercise> readyExercises = new ArrayList<>();
+
+    public final List<TaskRow> readyTasks = new ArrayList<>();
+
+    /** The scales that an approval has written. */
+    public final List<ExerciseScale> links = new ArrayList<>();
 
     /** Puts a material with the numbers into the library: exercises, places to check and approved exercises. */
     public void material(ProcessingStatus status, long exercises, long places, long approved, boolean canBeDeleted) {
@@ -82,6 +97,20 @@ public final class TestParsingCheck {
 
     public MaterialExercises exercises() {
         return new MaterialExercises(materials(), new Exercises());
+    }
+
+    /** An approval by the given types and scales of the catalogue, with the real check of bodies. */
+    public MaterialApproval approval(ExerciseTypeRepository types, ScaleService scales) {
+        return new MaterialApproval(
+                library.rowsOfTheOwner(),
+                materials(),
+                new Exercises(),
+                new Tasks(),
+                new Links(),
+                new ApprovalRules(
+                        new ExerciseTypeService(types),
+                        new ExerciseBodies(new BodyValidator()),
+                        new ScalesOfExercises(scales)));
     }
 
     private ParsedMaterials materials() {
@@ -140,6 +169,12 @@ public final class TestParsingCheck {
         @Override
         public Optional<Task> findOwn(String exerciseCode, int number, Long ownerUserId) {
             throw new AssertionError("The check of parsing changes no task");
+        }
+
+        @Override
+        public List<TaskRow> findOfReadyExercises(Long runId) {
+            library.questions.add("tasks");
+            return ofTheRun(runId, readyTasks);
         }
     }
 
@@ -236,6 +271,31 @@ public final class TestParsingCheck {
         @Override
         public Optional<Exercise> findOwn(String publicCode, Long ownerUserId) {
             throw new AssertionError("The check of parsing changes no exercise");
+        }
+
+        @Override
+        public List<Exercise> findReadyToApprove(Long runId) {
+            library.questions.add("ready");
+            return ofTheRun(runId, readyExercises);
+        }
+    }
+
+    private final class Links implements ExerciseScaleRepository {
+
+        @Override
+        public ExerciseScale save(ExerciseScale link) {
+            links.add(link);
+            return link;
+        }
+
+        @Override
+        public Optional<ExerciseScale> findById(ExerciseScale.Key id) {
+            throw new AssertionError("An approval reads no scale of an exercise");
+        }
+
+        @Override
+        public List<ExerciseScale> findByIdExerciseIdIn(Collection<Long> exerciseIds) {
+            throw new AssertionError("An approval reads no scale of an exercise");
         }
     }
 }

@@ -42,6 +42,7 @@ import io.github.samitovaekaterina.ilp.materials.pdf.TestPdfs;
 import io.github.samitovaekaterina.ilp.materials.repository.MaterialRepository;
 import io.github.samitovaekaterina.ilp.materials.service.AnswerCorrection;
 import io.github.samitovaekaterina.ilp.materials.service.ExerciseExclusion;
+import io.github.samitovaekaterina.ilp.materials.service.MaterialApproval;
 import io.github.samitovaekaterina.ilp.materials.service.PlaceConfirmation;
 import io.github.samitovaekaterina.ilp.moduleexample.WideRepository;
 import io.github.samitovaekaterina.ilp.moduleexample.model.ExampleMaterial;
@@ -402,10 +403,12 @@ class ArchitectureTest {
     }
 
     @Test
-    void anExerciseIsChangedOnlyByItsExclusionAndUnderTheLockOfItsMaterial() {
-        existingRowsChangedOnlyBy(List.of(ExerciseExclusion.class), Exercise.class)
+    void anExerciseIsChangedOnlyByItsExclusionAndItsApprovalAndUnderTheLockOfItsMaterial() {
+        existingRowsChangedOnlyBy(List.of(ExerciseExclusion.class, MaterialApproval.class), Exercise.class)
                 .check(CODE);
         changesOnlyUnderTheLock(ExerciseExclusion.class, Exercise.class, MaterialRepository.class)
+                .check(CODE);
+        changesOnlyUnderTheLock(MaterialApproval.class, Exercise.class, MaterialRepository.class)
                 .check(CODE);
     }
 

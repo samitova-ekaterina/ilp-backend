@@ -35,6 +35,13 @@ public enum ErrorCode {
             HttpStatus.CONFLICT,
             "material.not-parsed",
             "The material is not parsed, so there is nothing to check in it."),
+    PLACES_NOT_CHECKED(
+            HttpStatus.CONFLICT, "material.places-not-checked", "Some flagged places of the material are not checked."),
+    NOTHING_TO_APPROVE(HttpStatus.CONFLICT, "material.nothing-to-approve", "No exercise is ready to approve."),
+    EXERCISE_BODY_INVALID(
+            HttpStatus.CONFLICT,
+            "exercise.body-invalid",
+            "Some exercises are damaged and cannot be approved, so none was approved."),
     FLAG_CLOSED(HttpStatus.CONFLICT, "flag.closed", "The flagged place is already checked."),
     FLAG_NOT_CONFIRMABLE(
             HttpStatus.CONFLICT, "flag.not-confirmable", "The flagged place cannot be confirmed as it is."),

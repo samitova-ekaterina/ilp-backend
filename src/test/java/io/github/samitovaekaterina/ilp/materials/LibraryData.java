@@ -101,6 +101,11 @@ public final class LibraryData {
                 codes.publicCode());
     }
 
+    /** Takes the scales of a draft away: parsing writes none, they come with the approval. */
+    public void withoutScales(long exerciseId) {
+        owner.update("DELETE FROM core.exercise_scale WHERE exercise_id = ?", exerciseId);
+    }
+
     /** Gives an exercise a type of the catalogue: without this call its type is the one parsing did not recognise. */
     public void giveType(long exerciseId, String code) {
         owner.update(

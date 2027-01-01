@@ -178,6 +178,11 @@ public final class TestMaterials {
         public List<LevelCount> countOwnByLevel(Long ownerUserId, boolean inCourse, boolean outsideCourse) {
             throw new AssertionError("The upload counts no materials");
         }
+
+        @Override
+        public Optional<Long> findOwnId(String publicCode, Long ownerUserId) {
+            throw new AssertionError("The upload locks no row");
+        }
     }
 
     private final class Transactions implements PlatformTransactionManager {

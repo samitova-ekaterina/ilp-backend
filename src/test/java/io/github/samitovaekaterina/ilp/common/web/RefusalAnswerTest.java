@@ -10,6 +10,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import io.github.samitovaekaterina.ilp.common.error.ErrorCode;
 import io.github.samitovaekaterina.ilp.common.error.RefusalException;
 import java.time.Duration;
+import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
@@ -33,6 +34,16 @@ class RefusalAnswerTest {
                 .andExpect(jsonPath("$.detail").value(ErrorCode.EMAIL_TAKEN.getDetail()))
                 .andExpect(jsonPath("$.errors").doesNotExist())
                 .andExpect(header().doesNotExist("Retry-After"));
+    }
+
+    @Test
+    void theDetailsOfARefusalStandBesideItsName() throws Exception {
+        mockMvc.perform(get("/probe/counted"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("common.conflict"))
+                .andExpect(jsonPath("$.pendingFlagCount").value(3));
+        mockMvc.perform(get("/probe/taken"))
+                .andExpect(jsonPath("$.pendingFlagCount").doesNotExist());
     }
 
     @Test
@@ -63,6 +74,11 @@ class RefusalAnswerTest {
         @GetMapping("/probe/taken")
         String taken() {
             throw new RefusalException(ErrorCode.EMAIL_TAKEN);
+        }
+
+        @GetMapping("/probe/counted")
+        String counted() {
+            throw new RefusalException(ErrorCode.CONFLICT, Map.of("pendingFlagCount", 3));
         }
 
         @GetMapping("/probe/paused")
