@@ -32,7 +32,7 @@ class ApprovalRules {
 
     /**
      * Gives the scales of exercises of one language, whose tasks are given by the numbers of their rows. Reads each
-     * type once. Refuses them all when one does not fit the schema of its type, and names every such exercise.
+     * type once. Refuses them all when one has no tasks or does not fit the schema of its type. Names every such one.
      */
     Map<Exercise, Set<ScaleInfo>> scalesOf(List<Exercise> exercises, Map<Long, List<TaskRow>> tasks, Long languageId) {
         Map<Long, ExerciseTypeInfo> known = new HashMap<>();

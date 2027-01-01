@@ -20,8 +20,15 @@ class ExerciseBodies {
         this.validator = validator;
     }
 
-    /** Tells whether the shared part and the body of every task fit the schema. The schema also judges a missing shared part. */
+    /**
+     * Tells whether an exercise has tasks, and its shared part and every task fit the schema. The schema also judges a
+     * missing shared part.
+     */
     boolean fit(Exercise exercise, List<TaskRow> tasks, ExerciseTypeInfo type) {
+        // A task is what a learner answers: without one the exercise would open empty.
+        if (tasks.isEmpty()) {
+            return false;
+        }
         try {
             Map<String, Object> shared = exercise.getSharedBody();
             // The schema itself tells whether a missing part is a fault: some types only may have a bank.

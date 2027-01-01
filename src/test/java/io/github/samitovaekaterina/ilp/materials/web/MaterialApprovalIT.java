@@ -177,16 +177,21 @@ class MaterialApprovalIT extends IntegrationTestBase {
         long withoutAnAnswer = gaps(NOT_ANSWERED);
         long withoutABank = gaps(ANSWERED);
         data.share(withoutABank, null);
+        long withoutTasks = gaps(ANSWERED);
+        asOwner().update("DELETE FROM core.task WHERE exercise_id = ?", withoutTasks);
 
         approve(Map.of())
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("exercise.body-invalid"))
                 .andExpect(jsonPath("$.exercises")
                         .value(containsInAnyOrder(
-                                data.codeOfExercise(withoutAnAnswer), data.codeOfExercise(withoutABank))))
+                                data.codeOfExercise(withoutAnAnswer),
+                                data.codeOfExercise(withoutABank),
+                                data.codeOfExercise(withoutTasks))))
                 .andExpect(jsonPath("$.pendingFlagCount").doesNotExist());
 
-        assertThat(statusesOf(whole, withoutAnAnswer, withoutABank)).containsOnly("draft");
+        assertThat(statusesOf(whole, withoutAnAnswer, withoutABank, withoutTasks))
+                .containsOnly("draft");
         assertThat(scalesOf(whole)).isEmpty();
     }
 

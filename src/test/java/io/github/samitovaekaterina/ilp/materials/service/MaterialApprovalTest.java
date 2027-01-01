@@ -204,6 +204,20 @@ class MaterialApprovalTest {
         assertThat(check.links).isEmpty();
     }
 
+    // Such an exercise would open empty: a task is what a learner answers.
+    @Test
+    void anExerciseWithoutTasksIsDamaged() {
+        Exercise whole = ready(10, TEXT, null, "Write.", key("boots"));
+        ready(11, TEXT, null, "Write.", key("boots"));
+        check.readyTasks.removeIf(task -> task.exerciseRowId() == 11);
+
+        RefusalException refusal = refusal(OWNER, CODE, "ready");
+
+        assertThat(refusal.getErrorCode()).isEqualTo(ErrorCode.EXERCISE_BODY_INVALID);
+        assertThat(refusal.getDetails()).isEqualTo(Map.of("exercises", List.of("CODE11")));
+        assertThat(whole.getStatus()).isEqualTo(ExerciseStatus.DRAFT);
+    }
+
     // Eight types of the catalogue describe a shared part and demand nothing in it.
     @Test
     void aSharedPartThatTheSchemaDoesNotDemandMayBeMissingButNotDamaged() {

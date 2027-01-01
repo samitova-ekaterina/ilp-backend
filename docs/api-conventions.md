@@ -124,7 +124,7 @@ A refusal by a rule of the application has a name of its own:
 | 409 | `material.not-parsed` | A request for the report of parsing, the flagged places or the exercises of a material that is still processed or whose parsing failed or found no text. Only the owner gets it: a material of another user is answered 404 whatever its state |
 | 409 | `material.places-not-checked` | An approval of all exercises of a material while a flagged place is not checked, also when no exercise is ready. The mode `ready` approves the exercises without such places |
 | 409 | `material.nothing-to-approve` | An approval when no exercise is ready: all are approved, excluded, without a type or, in the mode `ready`, have places to check. Also the second of two approvals at once |
-| 409 | `exercise.body-invalid` | An approval when a task or the shared part of a ready exercise breaks the schema of its type. None of the exercises is approved, and every damaged one is named |
+| 409 | `exercise.body-invalid` | An approval when a ready exercise has no task, or a task or the shared part of it breaks the schema of its type. None of the exercises is approved, and every damaged one is named |
 | 409 | `flag.closed` | A confirmation of a flagged place that is confirmed or corrected already, also when another request has just done it |
 | 409 | `flag.not-confirmable` | A confirmation of a place that does not have the action `confirm`: a task has no answer in the key, or the type of the exercise is not recognised |
 | 409 | `exercise.not-correctable` | A correction of the answers of an exercise without a type, or of a type other than a gap with a word bank: the other types have no rule of correction yet |
