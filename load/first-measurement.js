@@ -58,7 +58,7 @@ function listsLanguages(response) {
     );
 }
 
-// After a restart nothing in the service is warm yet, and the database falls asleep without requests.
+// After a restart nothing in the service is warm yet, and the database falls asleep without requests: the health check wakes it.
 export function setup() {
     if (!BASE_URL) {
         throw new Error('Set ILP_BASE_URL to the address of the deployed application');
@@ -69,7 +69,7 @@ export function setup() {
     }
     firstHealth.add(health.timings.duration);
 
-    // The first request that reads the database opens the connections; three more let the application settle.
+    // The first request for a list runs its code for the first time after a start; three more let the application settle.
     for (let i = 0; i < 4; i++) {
         const languages = http.get(`${BASE_URL}/api/v1/languages`, { timeout: '60s', tags: { name: 'wake-up' } });
         if (!listsLanguages(languages)) {
