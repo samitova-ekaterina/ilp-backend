@@ -1,6 +1,7 @@
 package io.github.samitovaekaterina.ilp.materials.model;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatIllegalStateException;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.time.Instant;
@@ -215,5 +216,20 @@ class MaterialsModelTest {
     private static ExerciseScale saved(ExerciseScale link) {
         link.remember();
         return link;
+    }
+
+    @Test
+    void onlyAPendingFlagIsConfirmedAndACorrectedOneIsNotCorrectedAgain() {
+        Instant moment = NOW.plusSeconds(60);
+        Flag confirmed =
+                Flag.onExercise(new Exercise(run, 1L, null, null, 3, "CODE"), "scarf", 1L, "FFFFFFFFFF", moment);
+        confirmed.confirm(moment);
+        Flag corrected = Flag.onExercise(new Exercise(run, 1L, null, null, 3, "CODE"), null, 1L, "FFFFFFFFFF", moment);
+        corrected.correct("boots", moment);
+
+        assertThatIllegalStateException().isThrownBy(() -> confirmed.confirm(moment));
+        assertThatIllegalStateException().isThrownBy(() -> corrected.confirm(moment));
+        assertThatIllegalStateException().isThrownBy(() -> corrected.correct("belt", moment));
+        assertThat(corrected.getOriginalValue()).isEqualTo("boots");
     }
 }

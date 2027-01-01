@@ -131,6 +131,16 @@ public final class TestParsingCheck {
         public Optional<Task> findById(Long id) {
             throw new AssertionError("The check of parsing reads no task by the number of its row");
         }
+
+        @Override
+        public List<TaskRow> findOfExercise(Long exerciseId) {
+            throw new AssertionError("The check of parsing reads the tasks of the whole run");
+        }
+
+        @Override
+        public Optional<Task> findOwn(String exerciseCode, int number, Long ownerUserId) {
+            throw new AssertionError("The check of parsing changes no task");
+        }
     }
 
     private final class Flags implements FlagRepository {
@@ -159,6 +169,26 @@ public final class TestParsingCheck {
         public Optional<Flag> findById(Long id) {
             throw new AssertionError("The check of parsing reads no flag by the number of its row");
         }
+
+        @Override
+        public boolean existsByPublicCode(String publicCode) {
+            throw new AssertionError("The check of parsing makes no flag");
+        }
+
+        @Override
+        public Optional<Long> findOwnMaterialId(String publicCode, Long ownerUserId) {
+            throw new AssertionError("The check of parsing locks no material");
+        }
+
+        @Override
+        public Optional<Flag> findOwn(String publicCode, Long ownerUserId) {
+            throw new AssertionError("The check of parsing changes no flag");
+        }
+
+        @Override
+        public List<Flag> findOnTask(Long taskId) {
+            throw new AssertionError("The check of parsing changes no flag");
+        }
     }
 
     private final class Exercises implements ExerciseRepository {
@@ -186,6 +216,21 @@ public final class TestParsingCheck {
         @Override
         public Optional<Exercise> findById(Long id) {
             throw new AssertionError("The check of parsing reads no exercise by the number of its row");
+        }
+
+        @Override
+        public Optional<ExerciseRow> findOwnRow(String publicCode, Long ownerUserId) {
+            throw new AssertionError("The check of parsing reads the exercises of the whole run");
+        }
+
+        @Override
+        public SharedBodyRow findSharedBody(Long id) {
+            throw new AssertionError("The check of parsing reads the exercises of the whole run");
+        }
+
+        @Override
+        public Optional<Long> findOwnMaterialId(String publicCode, Long ownerUserId) {
+            throw new AssertionError("The check of parsing locks no material");
         }
     }
 }

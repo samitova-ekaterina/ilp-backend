@@ -83,11 +83,50 @@ public class Flag extends BaseEntity {
         return flag;
     }
 
+    /**
+     * Creates the closed flag of an answer that the author corrected though nothing was flagged there. It keeps the
+     * answer given before the correction, or null when there was none.
+     */
+    public static Flag ofCorrection(
+            Task task,
+            String placeInTask,
+            String earlierAnswer,
+            Long flagReasonId,
+            Long authorId,
+            String publicCode,
+            Instant correctedAt) {
+        Flag flag = onTask(task, placeInTask, earlierAnswer, flagReasonId, publicCode, correctedAt);
+        flag.placedByUserId = authorId;
+        flag.status = FlagStatus.CORRECTED;
+        flag.closedAt = correctedAt;
+        return flag;
+    }
+
     private Flag(Long flagReasonId, String publicCode, Instant placedAt) {
         this.flagReasonId = flagReasonId;
         this.publicCode = publicCode;
         this.placedAt = placedAt;
         this.status = FlagStatus.PENDING;
+    }
+
+    /** Closes a pending flag, as the place is right. Refuses a flag that is closed already. */
+    public void confirm(Instant confirmedAt) {
+        Assert.state(status == FlagStatus.PENDING, "Only a pending flag can be confirmed");
+        this.status = FlagStatus.CONFIRMED;
+        this.closedAt = confirmedAt;
+    }
+
+    /**
+     * Marks the place as corrected. Keeps the earlier answer, or null for none, unless parsing has left a value here.
+     * Refuses a flag that is marked so already, as the value kept is the one before the first correction.
+     */
+    public void correct(String earlierAnswer, Instant correctedAt) {
+        Assert.state(status != FlagStatus.CORRECTED, "The place is corrected already");
+        if (originalValue == null) {
+            this.originalValue = earlierAnswer;
+        }
+        this.status = FlagStatus.CORRECTED;
+        this.closedAt = correctedAt;
     }
 
     public Task getTask() {

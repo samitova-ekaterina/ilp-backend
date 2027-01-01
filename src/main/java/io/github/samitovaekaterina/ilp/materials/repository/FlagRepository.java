@@ -39,6 +39,8 @@ public interface FlagRepository extends Repository<Flag, Long> {
     // What the answers of the API call the reason above on a whole exercise: the key has an answer that no task took.
     String KEY_ANSWER_EXTRA = "key_answer_extra";
 
+    String PLACED_BY_THE_AUTHOR = "enter_manually";
+
     // An exercise e whose type parsing did not recognise, as its flag says.
     String HAS_NO_KNOWN_TYPE = "EXISTS (SELECT 1 FROM Flag n JOIN FlagReason r ON r.id = n.flagReasonId"
             + " WHERE n.exercise = e AND r.code = '" + TYPE_NOT_RECOGNIZED + "')";
@@ -49,7 +51,13 @@ public interface FlagRepository extends Repository<Flag, Long> {
             + " AND NOT (f.placedByUserId IS NOT NULL"
             + " AND f.status = io.github.samitovaekaterina.ilp.materials.model.FlagStatus.CORRECTED)";
 
+    // A flag f with its exercise e, whether it stands on the exercise or on a task of it.
+    String WITH_ITS_EXERCISE =
+            " FROM Flag f LEFT JOIN f.task t JOIN Exercise e ON e.id = COALESCE(f.exercise.id, t.exercise.id)";
+
     Flag save(Flag flag);
+
+    boolean existsByPublicCode(String publicCode);
 
     Optional<Flag> findById(Long id);
 
@@ -73,4 +81,15 @@ public interface FlagRepository extends Repository<Flag, Long> {
             + " t.numberInExercise, f.placeInTask, r.code, f.status, f.originalValue)"
             + " FROM Flag f JOIN f.task t JOIN t.exercise e" + SHOWN)
     List<FlagRow> findShownOnTasks(@Param("runId") Long runId);
+
+    // Only the number of the material: the flag itself is read later, under the lock of that row.
+    @Query("SELECT m.id" + WITH_ITS_EXERCISE + ExerciseRepository.IN_AN_OWN_MATERIAL
+            + " AND f.publicCode = :publicCode")
+    Optional<Long> findOwnMaterialId(@Param("publicCode") String publicCode, @Param("ownerUserId") Long ownerUserId);
+
+    @Query("SELECT f" + WITH_ITS_EXERCISE + ExerciseRepository.IN_AN_OWN_MATERIAL + " AND f.publicCode = :publicCode")
+    Optional<Flag> findOwn(@Param("publicCode") String publicCode, @Param("ownerUserId") Long ownerUserId);
+
+    @Query("SELECT f FROM Flag f WHERE f.task.id = :taskId ORDER BY f.id")
+    List<Flag> findOnTask(@Param("taskId") Long taskId);
 }

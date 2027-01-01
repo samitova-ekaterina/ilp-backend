@@ -1,5 +1,6 @@
 package io.github.samitovaekaterina.ilp.oneplaceexample;
 
+import io.github.samitovaekaterina.tableexample.module.model.LinkedTable;
 import java.time.Instant;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
@@ -17,6 +18,10 @@ public class ExampleRow extends ExampleParent {
 
     public static ExampleRow ofEveryPlainValue(int number, Long wrapped, String name, Instant moment, TimeUnit word) {
         return named(name + number + wrapped + moment + word);
+    }
+
+    public static ExampleRow ofAnOwner(LinkedTable owner, String name) {
+        return named(name + owner);
     }
 
     public static void clear(Object row) {

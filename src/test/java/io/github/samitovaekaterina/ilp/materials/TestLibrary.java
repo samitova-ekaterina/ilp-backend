@@ -107,6 +107,11 @@ public final class TestLibrary {
         }
 
         @Override
+        public Optional<Material> lockById(Long id) {
+            throw new AssertionError("The library locks no row");
+        }
+
+        @Override
         public boolean existsByPublicCode(String publicCode) {
             throw new AssertionError("The library does not ask whether a code is taken");
         }

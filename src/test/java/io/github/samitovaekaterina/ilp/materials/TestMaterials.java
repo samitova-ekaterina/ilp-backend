@@ -143,6 +143,11 @@ public final class TestMaterials {
         }
 
         @Override
+        public Optional<Material> lockById(Long id) {
+            throw new AssertionError("The upload locks no row");
+        }
+
+        @Override
         public boolean existsByPublicCode(String publicCode) {
             return savedMaterials.stream()
                     .anyMatch(material -> material.getPublicCode().equals(publicCode));

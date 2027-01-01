@@ -31,4 +31,16 @@ public interface TaskRepository extends Repository<Task, Long> {
                     + " t.sourcePage) FROM Task t JOIN t.exercise e WHERE e.parsingRun.id = :runId AND e.excludedAt IS NULL"
                     + " ORDER BY t.numberInExercise")
     List<TaskRow> findNotExcluded(@Param("runId") Long runId);
+
+    @Query(
+            "SELECT new io.github.samitovaekaterina.ilp.materials.model.TaskRow(t.exercise.id, t.numberInExercise,"
+                    + " t.text, t.body, t.sourcePage) FROM Task t WHERE t.exercise.id = :exerciseId ORDER BY t.numberInExercise")
+    List<TaskRow> findOfExercise(@Param("exerciseId") Long exerciseId);
+
+    @Query("SELECT t FROM Task t JOIN FETCH t.exercise e" + ExerciseRepository.IN_AN_OWN_MATERIAL
+            + " AND e.publicCode = :exerciseCode AND t.numberInExercise = :number")
+    Optional<Task> findOwn(
+            @Param("exerciseCode") String exerciseCode,
+            @Param("number") int number,
+            @Param("ownerUserId") Long ownerUserId);
 }

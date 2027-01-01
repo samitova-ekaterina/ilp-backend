@@ -23,6 +23,9 @@ public enum ErrorCode {
     CSRF(HttpStatus.FORBIDDEN, "auth.csrf", "The request has no valid anti-forgery token."),
     NOT_FOUND(HttpStatus.NOT_FOUND, "common.not-found", "The requested address does not exist."),
     MATERIAL_NOT_FOUND(HttpStatus.NOT_FOUND, "material.not-found", "The user has no such material."),
+    EXERCISE_NOT_FOUND(
+            HttpStatus.NOT_FOUND, "exercise.not-found", "The user has no such exercise, or it has no such task."),
+    FLAG_NOT_FOUND(HttpStatus.NOT_FOUND, "flag.not-found", "The user has no such flag."),
     METHOD_NOT_ALLOWED(
             HttpStatus.METHOD_NOT_ALLOWED,
             "common.method-not-allowed",
@@ -32,6 +35,13 @@ public enum ErrorCode {
             HttpStatus.CONFLICT,
             "material.not-parsed",
             "The material is not parsed, so there is nothing to check in it."),
+    FLAG_CLOSED(HttpStatus.CONFLICT, "flag.closed", "The flagged place is already checked."),
+    FLAG_NOT_CONFIRMABLE(
+            HttpStatus.CONFLICT, "flag.not-confirmable", "The flagged place cannot be confirmed as it is."),
+    EXERCISE_NOT_CORRECTABLE(
+            HttpStatus.CONFLICT,
+            "exercise.not-correctable",
+            "The answers of an exercise of this type cannot be corrected."),
     EMAIL_TAKEN(HttpStatus.CONFLICT, "user.email-taken", "An account with this e-mail address already exists."),
     EMAIL_ALREADY_CONFIRMED(
             HttpStatus.CONFLICT, "user.email-already-confirmed", "The e-mail address is already confirmed."),

@@ -1,0 +1,456 @@
+package io.github.samitovaekaterina.ilp.materials.web;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.contains;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import com.jayway.jsonpath.JsonPath;
+import io.github.samitovaekaterina.ilp.IntegrationTestBase;
+import io.github.samitovaekaterina.ilp.TestLocks;
+import io.github.samitovaekaterina.ilp.TestUsers;
+import io.github.samitovaekaterina.ilp.materials.LibraryData;
+import io.github.samitovaekaterina.ilp.materials.LibraryData.Details;
+import io.github.samitovaekaterina.ilp.materials.repository.MaterialRepository;
+import io.github.samitovaekaterina.ilp.materials.service.WholeExercises;
+import jakarta.persistence.EntityManagerFactory;
+import jakarta.servlet.http.Cookie;
+import java.time.Instant;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import org.hibernate.SessionFactory;
+import org.hibernate.stat.Statistics;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
+import org.springframework.test.json.JsonCompareMode;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.ResultActions;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import org.springframework.transaction.PlatformTransactionManager;
+
+/** What the author confirms and corrects in a parsed material, through the API and with the real database. */
+@ExtendWith(OutputCaptureExtension.class)
+class AuthorCheckIT extends IntegrationTestBase {
+
+    private static final Instant UPLOADED = Instant.parse("2026-12-01T10:15:30Z");
+
+    private static final String BANK = """
+            {"bank": [{"id": "w1", "text": "boots"}, {"id": "w2", "text": "slippers"}, {"id": "w3", "text": "scarf"}]}
+            """;
+
+    private static final String TWO_GAPS = """
+            {"parts": [{"id": "g1", "key": ["boots"], "position": 10, "isExample": false},
+                       {"id": "g2", "key": ["slippers"], "position": 18, "isExample": false}]}
+            """;
+
+    private static final String NO_ANSWERS = """
+            {"parts": [{"id": "g1", "key": [], "isExample": false}, {"id": "g2", "key": [], "isExample": false}]}
+            """;
+
+    @Autowired
+    private MockMvc mockMvc;
+
+    @Autowired
+    private PlatformTransactionManager transactionManager;
+
+    @Autowired
+    private MaterialRepository materials;
+
+    @Autowired
+    private WholeExercises exercises;
+
+    @Autowired
+    private EntityManagerFactory entityManagerFactory;
+
+    private final LibraryData data = new LibraryData(asOwner());
+
+    private TestUsers users;
+
+    private TestLocks locks;
+
+    private Cookie anna;
+
+    private long material;
+
+    private long run;
+
+    private long exercise;
+
+    @BeforeEach
+    void prepareAParsedMaterialWithAnExercise() throws Exception {
+        users = new TestUsers(mockMvc, "author-check.test");
+        locks = new TestLocks(transactionManager);
+        anna = users.learner("anna");
+        material = data.material(users.idOf("anna"), "Unit 5", "B1", "parsed", UPLOADED);
+        run = data.run(material, UPLOADED, "completed");
+        exercise = data.typedExercise(run, "draft");
+        data.share(exercise, BANK);
+    }
+
+    @AfterEach
+    void removeTheUsersWithTheirMaterials() {
+        locks.close();
+        users.removeAll();
+    }
+
+    @Test
+    void theLastConfirmedPlaceMakesTheExerciseReady() throws Exception {
+        long flag = flagOn(data.task(exercise), "multiple_answers", "g1", null);
+        expectNumbers(1, 0);
+
+        confirm(flag).andExpect(status().isNoContent()).andExpect(content().string(""));
+
+        assertThat(rowOf(flag)).containsEntry("status", "confirmed");
+        assertThat(asOwner()
+                        .queryForObject(
+                                "SELECT closed_at > placed_at AND closed_at <= now() FROM core.flag WHERE id = ?",
+                                Boolean.class,
+                                flag))
+                .isTrue();
+        expectNumbers(0, 1);
+        Object closedAt = rowOf(flag).get("closed_at");
+        confirm(flag)
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("flag.closed"));
+        assertThat(rowOf(flag)).containsEntry("closed_at", closedAt);
+    }
+
+    @Test
+    void anExtraAnswerOfTheKeyIsConfirmedAndAnAnswerThatWasNotMatchedIsNot() throws Exception {
+        long extra = data.flagOnExercise(exercise, Details.of("key_not_matched", "pending"));
+        long missing = flagOn(data.task(exercise), "key_not_matched", "g1", null);
+
+        confirm(extra).andExpect(status().isNoContent());
+        confirm(missing)
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("flag.not-confirmable"));
+        assertThat(rowOf(missing)).containsEntry("status", "pending").containsEntry("closed_at", null);
+    }
+
+    // It does no harm: when the exercise is returned, its place stays checked.
+    @Test
+    void aPlaceOfAnExcludedExerciseIsConfirmed() throws Exception {
+        long flag = flagOn(data.task(exercise), "multiple_answers", "g1", null);
+        data.exclude(exercise);
+
+        confirm(flag).andExpect(status().isNoContent());
+
+        assertThat(rowOf(flag)).containsEntry("status", "confirmed");
+    }
+
+    // Two gaps without an answer: after the first one the exercise is not ready yet, and no data are wrong.
+    @Test
+    void theTwoMissingAnswersAreWrittenOneAfterTheOther() throws Exception {
+        long task = data.task(exercise, "She wears ___ and ___.", NO_ANSWERS, 3, 1);
+        long onTheWhole = flagOn(task, "key_not_matched", null, null);
+        long onTheSecond = flagOn(task, "key_not_matched", "g2", "slipers");
+
+        correct(1, key("g1", "Boots"))
+                .andExpect(status().isOk())
+                .andExpect(content().json("""
+                                {"number": 1, "text": "She wears ___ and ___.", "page": 3, "body": {"parts": [
+                                  {"id": "g1", "key": ["boots"], "isExample": false},
+                                  {"id": "g2", "key": [], "isExample": false}]}}
+                                """, JsonCompareMode.STRICT));
+        assertThat(rowOf(onTheWhole)).containsEntry("status", "pending");
+        expectNumbers(2, 0);
+
+        correct(1, key("g2", "slippers")).andExpect(status().isOk());
+        assertThat(rowOf(onTheWhole)).containsEntry("status", "corrected").containsEntry("original_value", null);
+        assertThat(rowOf(onTheSecond)).containsEntry("status", "corrected").containsEntry("original_value", "slipers");
+        expectNumbers(0, 1);
+    }
+
+    // The place keeps the answer of parsing, whatever number of times the author changes it.
+    @Test
+    void anApprovedExerciseIsCorrectedAndACorrectionWithoutAFlagIsNoPlace() throws Exception {
+        long approved = data.typedExercise(run, "approved");
+        data.share(approved, BANK);
+        long task = data.task(approved, "She wears ___ and ___.", TWO_GAPS, 3, 1);
+        String address = "/api/v1/exercises/" + data.codeOfExercise(approved) + "/tasks/1";
+
+        send(patch(address), key("g1", "scarf")).andExpect(status().isOk());
+        send(patch(address), key("g1", "scarf", "boots")).andExpect(status().isOk());
+
+        List<Map<String, Object>> flags = asOwner()
+                .queryForList(
+                        "SELECT f.status, f.place_in_task, f.original_value, f.placed_by_user_id, r.code,"
+                                + " f.placed_at = f.closed_at AS at_once FROM core.flag f"
+                                + " JOIN core.flag_reason r ON r.id = f.flag_reason_id WHERE f.task_id = ?",
+                        task);
+        assertThat(flags)
+                .containsExactly(Map.of(
+                        "status", "corrected",
+                        "place_in_task", "g1",
+                        "original_value", "boots",
+                        "placed_by_user_id", users.idOf("anna"),
+                        "code", "enter_manually",
+                        "at_once", true));
+        assertThat(JsonPath.<List<String>>read(bodyOf(task), "$.parts[*].key[*]"))
+                .containsExactly("scarf", "boots", "slippers");
+        assertThat(JsonPath.<List<Integer>>read(bodyOf(task), "$.parts[*].position"))
+                .containsExactly(10, 18);
+        mockMvc.perform(get(addressOfTheMaterial("flagged-places")).cookie(anna))
+                .andExpect(jsonPath("$.places").isEmpty());
+    }
+
+    @Test
+    void wrongInputIsNamedWithThePlaceOfItsPartAndNothingIsSaved() throws Exception {
+        long task = data.task(exercise, "She wears ___ and ___.", TWO_GAPS, 3, 1);
+        long flag = flagOn(task, "multiple_answers", "g1", null);
+        String before = bodyOf(task);
+
+        correct(1, parts(part("g1", List.of("scarf")), part("g2", List.of("hat")), part("g7", List.of("boots"))))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("common.bad-request"))
+                .andExpect(jsonPath("$.errors[*].field").value(contains("parts[1].key", "parts[2].id")))
+                .andExpect(jsonPath("$.errors[*].code").value(contains("not-in-bank", "unknown")));
+        correct(1, Map.of())
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errors[0].field").value("parts"))
+                .andExpect(jsonPath("$.errors[0].code").value("missing"));
+        mockMvc.perform(get("/api/v1/exercises/" + data.codeOfExercise(exercise))
+                        .cookie(anna))
+                .andExpect(status().isOk());
+        users.send(patch("/api/v1/exercises/" + data.codeOfExercise(exercise) + "/tasks/one"), anna, key("g1", "scarf"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errors[0].code").value("type-mismatch"));
+
+        assertThat(bodyOf(task)).isEqualTo(before);
+        assertThat(rowOf(flag)).containsEntry("status", "pending");
+    }
+
+    @Test
+    void neitherAnAnswerNorAWordOfTheBankNorAShortValueGetsIntoTheLog(CapturedOutput output) throws Exception {
+        data.share(exercise, "{\"bank\": [{\"id\": \"w1\", \"text\": \"Quillfeather\"}]}");
+        long task = data.task(exercise, "one", TWO_GAPS, 3, 1);
+        long flag = flagOn(task, "multiple_answers", "g1", null);
+
+        correct(1, key("g1", "Marrowdusk")).andExpect(status().isBadRequest());
+        correct(1, key("g1", "Quillfeather")).andExpect(status().isOk());
+        confirm(flag).andExpect(status().isConflict());
+        whole().andExpect(status().isOk());
+
+        assertThat(output)
+                .doesNotContain("Marrowdusk")
+                .doesNotContain("Quillfeather")
+                .doesNotContain(data.codeOfExercise(exercise))
+                .doesNotContain(data.codeOfFlag(flag));
+    }
+
+    @Test
+    void anExerciseOfATypeWithoutARuleIsNotCorrected() throws Exception {
+        data.task(exercise, "one", TWO_GAPS, 3, 1);
+        data.giveType(exercise, "single_choice");
+
+        correct(1, key("g1", "scarf"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("exercise.not-correctable"));
+    }
+
+    @Test
+    void anExerciseIsShownWholeWithItsBankAndAllItsTasks() throws Exception {
+        data.head(exercise, 3, "2B", "Shoes", "Fill in the gaps.");
+        long second = data.task(exercise, "one", TWO_GAPS, 3, 1);
+        data.task(exercise, "two", NO_ANSWERS, 4, 1);
+        flagOn(second, "multiple_answers", "g1", null);
+        long another = data.typedExercise(run, "draft");
+        data.task(another, "of another exercise", TWO_GAPS, 5, 1);
+
+        whole().andExpect(content()
+                .json(
+                        """
+                        {"id": "%s", "number": "2B", "title": "Shoes", "instruction": "Fill in the gaps.", "page": 3,
+                         "status": "draft", "excluded": false, "type": "gap_bank", "pendingFlagCount": 1,
+                         "sharedBody": %s, "tasks": [
+                           {"number": 1, "text": "one", "page": 3, "body": %s},
+                           {"number": 2, "text": "two", "page": 4, "body": %s}]}
+                        """.formatted(data.codeOfExercise(exercise), BANK, TWO_GAPS, NO_ANSWERS),
+                        JsonCompareMode.STRICT));
+
+        data.exclude(exercise);
+        whole().andExpect(jsonPath("$.excluded").value(true))
+                .andExpect(jsonPath("$.pendingFlagCount").value(0))
+                .andExpect(jsonPath("$.tasks.length()").value(2));
+    }
+
+    @Test
+    void anExerciseWithoutATypeAndWithoutASharedPartIsShownToo() throws Exception {
+        exercise = data.exercise(run, "draft");
+
+        whole().andExpect(status().isOk())
+                .andExpect(jsonPath("$.type").isEmpty())
+                .andExpect(jsonPath("$.sharedBody").isEmpty())
+                .andExpect(jsonPath("$.tasks").isEmpty());
+    }
+
+    // All reads touch the same tables, so no lock can stop the second one alone: the transaction itself is counted.
+    @Test
+    void allReadsOfAnExerciseShareOneTransaction() {
+        data.task(exercise, "one", TWO_GAPS, 3, 1);
+        Long owner = users.idOf("anna");
+        String code = data.codeOfExercise(exercise);
+        Statistics statistics =
+                entityManagerFactory.unwrap(SessionFactory.class).getStatistics();
+        boolean before = statistics.isStatisticsEnabled();
+        statistics.setStatisticsEnabled(true);
+        try {
+            statistics.clear();
+            exercises.ownExercise(owner, code);
+
+            assertThat(statistics.getSessionOpenCount()).isEqualTo(1);
+            assertThat(statistics.getTransactionCount()).isEqualTo(1);
+            assertThat(statistics.getPrepareStatementCount()).isEqualTo(3);
+        } finally {
+            statistics.setStatisticsEnabled(before);
+        }
+    }
+
+    /** An action that changes a row of the material, as a request sends it. */
+    enum Action {
+        CONFIRMATION,
+        CORRECTION
+    }
+
+    // The first request holds the row of the material; the second must wait for it and see what it has done.
+    @ParameterizedTest
+    @EnumSource
+    void anActionWaitsForTheOneBeforeItAndReadsThePlaceAfterTheWait(Action action) throws Exception {
+        long task = data.task(exercise, "one", TWO_GAPS, 3, 1);
+        long flag = flagOn(task, "multiple_answers", "g1", null);
+        Future<?> first = locks.holdTheRowAfter(() -> materials.lockById(material));
+
+        Future<ResultActions> second =
+                locks.meanwhile(() -> action == Action.CONFIRMATION ? confirm(flag) : correct(1, key("g1", "scarf")));
+        locks.waitUntilWaiting(1);
+        // What the first request saves while the second waits: its own confirmation and another answer of the part.
+        asOwner().update("UPDATE core.flag SET status = 'confirmed', closed_at = now() WHERE id = ?", flag);
+        asOwner()
+                .update(
+                        "UPDATE core.task SET body = jsonb_set(body, '{parts,0,key}', '[\"slippers\"]') WHERE id = ?",
+                        task);
+        Instant released = asOwner().queryForObject("SELECT clock_timestamp()", Instant.class);
+        locks.letTheFirstFinish();
+        first.get(TestLocks.AT_MOST.toSeconds(), TimeUnit.SECONDS);
+        ResultActions answer = second.get(TestLocks.AT_MOST.toSeconds(), TimeUnit.SECONDS);
+
+        if (action == Action.CONFIRMATION) {
+            answer.andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("flag.closed"));
+        } else {
+            answer.andExpect(status().isOk());
+            assertThat(rowOf(flag)).containsEntry("status", "corrected").containsEntry("original_value", "slippers");
+            assertThat(asOwner().queryForObject("SELECT closed_at FROM core.flag WHERE id = ?", Instant.class, flag))
+                    .isAfterOrEqualTo(released);
+        }
+    }
+
+    // The material is parsed anew during the wait, and the exercises of the earlier run are not shown any more.
+    @Test
+    void whatIsNotShownAfterTheWaitIsMissingAndStaysAsItWas() throws Exception {
+        long task = data.task(exercise, "one", TWO_GAPS, 3, 1);
+        long flag = flagOn(task, "multiple_answers", "g1", null);
+        String before = bodyOf(task);
+        Future<?> first = locks.holdTheRowAfter(() -> materials.lockById(material));
+        Future<ResultActions> confirmation = locks.meanwhile(() -> confirm(flag));
+        Future<ResultActions> correction = locks.meanwhile(() -> correct(1, key("g1", "scarf")));
+        locks.waitUntilWaiting(2);
+        data.run(material, UPLOADED.plusSeconds(60), "completed");
+        locks.letTheFirstFinish();
+        first.get(TestLocks.AT_MOST.toSeconds(), TimeUnit.SECONDS);
+
+        confirmation
+                .get(TestLocks.AT_MOST.toSeconds(), TimeUnit.SECONDS)
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("flag.not-found"));
+        correction
+                .get(TestLocks.AT_MOST.toSeconds(), TimeUnit.SECONDS)
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("exercise.not-found"));
+        assertThat(rowOf(flag)).containsEntry("status", "pending");
+        assertThat(bodyOf(task)).isEqualTo(before);
+    }
+
+    // Both change one row of a task: without the common lock the later one would bring the earlier answer back.
+    @Test
+    void twoCorrectionsOfDifferentPartsAtOnceAreBothSaved() throws Exception {
+        long task = data.task(exercise, "one", TWO_GAPS, 3, 1);
+        Future<?> first = locks.holdTheRowAfter(() -> materials.lockById(material));
+        Future<ResultActions> ofTheFirstGap = locks.meanwhile(() -> correct(1, key("g1", "scarf")));
+        Future<ResultActions> ofTheSecondGap = locks.meanwhile(() -> correct(1, key("g2", "scarf")));
+        locks.waitUntilWaiting(2);
+        locks.letTheFirstFinish();
+        first.get(TestLocks.AT_MOST.toSeconds(), TimeUnit.SECONDS);
+
+        for (Future<ResultActions> answer : List.of(ofTheFirstGap, ofTheSecondGap)) {
+            answer.get(TestLocks.AT_MOST.toSeconds(), TimeUnit.SECONDS).andExpect(status().isOk());
+        }
+
+        assertThat(JsonPath.<List<String>>read(bodyOf(task), "$.parts[*].key[*]"))
+                .containsExactly("scarf", "scarf");
+    }
+
+    private long flagOn(long task, String reason, String place, String originalValue) {
+        return data.flagOnTask(task, new Details(reason, "pending", place, originalValue, null));
+    }
+
+    private ResultActions confirm(long flag) throws Exception {
+        return send(post("/api/v1/flags/" + data.codeOfFlag(flag) + "/confirmation"), null);
+    }
+
+    private ResultActions correct(int number, Object body) throws Exception {
+        return send(patch("/api/v1/exercises/" + data.codeOfExercise(exercise) + "/tasks/" + number), body);
+    }
+
+    private ResultActions whole() throws Exception {
+        return mockMvc.perform(
+                get("/api/v1/exercises/" + data.codeOfExercise(exercise)).cookie(anna));
+    }
+
+    private ResultActions send(MockHttpServletRequestBuilder request, Object body) throws Exception {
+        return users.send(request, anna, body);
+    }
+
+    private void expectNumbers(int pending, int ready) throws Exception {
+        mockMvc.perform(get(addressOfTheMaterial("parsing-report")).cookie(anna))
+                .andExpect(jsonPath("$.pendingFlagCount").value(pending))
+                .andExpect(jsonPath("$.readyExerciseCount").value(ready));
+    }
+
+    private String addressOfTheMaterial(String part) {
+        return "/api/v1/materials/" + data.codeOf(material) + "/" + part;
+    }
+
+    private static Map<String, Object> key(String id, String... answers) {
+        return parts(part(id, List.of(answers)));
+    }
+
+    @SafeVarargs
+    private static Map<String, Object> parts(Map<String, Object>... parts) {
+        return Map.of("parts", List.of(parts));
+    }
+
+    private static Map<String, Object> part(String id, List<String> key) {
+        return Map.of("id", id, "key", key);
+    }
+
+    private static Map<String, Object> rowOf(long flag) {
+        return asOwner().queryForMap("SELECT * FROM core.flag WHERE id = ?", flag);
+    }
+
+    private static String bodyOf(long task) {
+        return asOwner().queryForObject("SELECT body::text FROM core.task WHERE id = ?", String.class, task);
+    }
+}
