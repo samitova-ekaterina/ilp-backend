@@ -21,13 +21,95 @@
       "number": "20",
       "title": "",
       "instruction": "Underline the adjectives and the nouns they modify in the following sentences.",
-      "page": 1
+      "page": 1,
+      "layout": "sentences",
+      "wordBank": [],
+      "commonOptions": [],
+      "items": [
+        {
+          "number": 1,
+          "page": 1,
+          "text": "The girl wore an expensive watch on her left wrist and beautiful bracelets on her right wrist.",
+          "options": []
+        },
+        {
+          "number": 2,
+          "page": 1,
+          "text": "The fat, old, tired man served his important guests very unhealthy but delicious food.",
+          "options": []
+        },
+        {
+          "number": 3,
+          "page": 1,
+          "text": "My sons are polite and smart; however, they are lazy and messy around the house.",
+          "options": []
+        },
+        {
+          "number": 4,
+          "page": 1,
+          "text": "The frantic young mother called the police when her small daughter was not in her bed.",
+          "options": []
+        },
+        {
+          "number": 5,
+          "page": 1,
+          "text": "Economical wives save money for their happy families.",
+          "options": []
+        },
+        {
+          "number": 6,
+          "page": 1,
+          "text": "The affectionate girls kissed their frail old grandmother good-bye when she left.",
+          "options": []
+        },
+        {
+          "number": 7,
+          "page": 1,
+          "text": "The graceful Asian dancer moved through the air like a beautiful bird on a sunny day.",
+          "options": []
+        },
+        {
+          "number": 8,
+          "page": 1,
+          "text": "Enthusiastic students are usually happy students; apathetic students are usually lazy students.",
+          "options": []
+        },
+        {
+          "number": 9,
+          "page": 1,
+          "text": "A good, nutritious meal is better than a sweet unhealthy meal.",
+          "options": []
+        },
+        {
+          "number": 10,
+          "page": 1,
+          "text": "Warm sunny days are good days to go on a picnic.",
+          "options": []
+        }
+      ]
     },
     {
       "number": "21",
       "title": "",
       "instruction": "Underline the verbs and adverbs of manner in the following sentences, please.",
-      "page": 1
+      "page": 1,
+      "layout": "sentences",
+      "wordBank": [],
+      "commonOptions": [],
+      "items": [
+        {
+          "number": 1,
+          "page": 1,
+          "text": "The boys laughed loudly at their father’s funny stories.",
+          "options": []
+        },
+        {
+          "number": 2,
+          "page": 1,
+          "text": "I drive slowly and carefully in heavy traffic.",
+          "options": []
+        }
+      ]
     }
   ]
 }

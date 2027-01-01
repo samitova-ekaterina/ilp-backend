@@ -95,6 +95,15 @@ final class Paragraphs {
         return rightOf(line) + SPACE * sizeOf(next) + word > rightEdges.get(page);
     }
 
+    // A word alone on the next line may be the end of the sentence of this one; a bold one starts with a small letter.
+    boolean isBroken(PageLine before, PageLine line) {
+        return before.page() == line.page()
+                && hasTheSizeOf(line.line(), before.line())
+                && (isBold(before.line()) == isBold(line.line())
+                        || Character.isLowerCase(line.line().text().charAt(0)))
+                && isBroken(before.page(), before.line(), line.line());
+    }
+
     // The sentence had to go on to the next line.
     private boolean isBroken(int page, PdfLine line, PdfLine next) {
         return !endsASentence(line.text()) && isFull(page, line, next);
@@ -110,8 +119,11 @@ final class Paragraphs {
 
     // A label of the heading may be larger than the text after it, so one common size is enough.
     private static boolean isInTheSameFont(PdfLine before, PdfLine line) {
-        return isBold(before) == isBold(line)
-                && before.words().stream().anyMatch(word -> Math.abs(word.font().size() - sizeOf(line)) < SAME_SIZE);
+        return isBold(before) == isBold(line) && hasTheSizeOf(line, before);
+    }
+
+    private static boolean hasTheSizeOf(PdfLine line, PdfLine before) {
+        return before.words().stream().anyMatch(word -> Math.abs(word.font().size() - sizeOf(line)) < SAME_SIZE);
     }
 
     private static float stepBetween(PdfLine before, PdfLine line) {

@@ -8,6 +8,7 @@ import java.io.IOException;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -47,7 +48,35 @@ class ExerciseBlocksOfTheCheckFilesTest {
         assertThat(structure.pagesWithoutText()).isEmpty();
         assertThat(structure.exercises())
                 .extracting(exercise -> exercise.number() + " | " + exercise.title() + " | page " + exercise.page()
-                        + " | " + exercise.instruction())
+                        + " | " + exercise.body().instruction())
+                .containsExactlyElementsOf(expected);
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+            strings = {
+                ParsingCheckFiles.REFERENCE,
+                ParsingCheckFiles.REFERENCE_OF_MARKS,
+                ParsingCheckFiles.REFERENCE_OF_CUT_PAGES
+            })
+    void theItemsOptionsAndBanksOfEveryExerciseAreThoseOfTheReference(String name) throws IOException {
+        JsonNode reference = ParsingCheckFiles.reference(name);
+
+        List<ExerciseBlock> exercises = ExerciseBlocks.of(
+                        ParsingCheckFiles.documentOf(reference, folder),
+                        List.of(MARKING),
+                        List.of("Answer Key"),
+                        () -> true)
+                .exercises();
+
+        List<String> expected = new ArrayList<>();
+        for (JsonNode exercise : reference.get("exercises")) {
+            if (!exercise.has("missed")) {
+                expected.addAll(bodyIn(exercise));
+            }
+        }
+        assertThat(exercises)
+                .flatExtracting(ExerciseBlocksOfTheCheckFilesTest::bodyOf)
                 .containsExactlyElementsOf(expected);
     }
 
@@ -75,6 +104,54 @@ class ExerciseBlocksOfTheCheckFilesTest {
         assertThat(exercises.get(0).lines())
                 .allSatisfy(line -> assertThat(line.page()).isEqualTo(1))
                 .noneSatisfy(line -> assertThat(line.line().text()).startsWith("Exercise 21:"));
+    }
+
+    private static List<String> bodyIn(JsonNode exercise) {
+        List<String> lines = new ArrayList<>();
+        lines.add("exercise " + exercise.get("number").asText() + ", "
+                + exercise.get("layout").asText() + ", bank " + textsOf(exercise.get("wordBank"))
+                + ", options " + textsOf(exercise.get("commonOptions")));
+        for (JsonNode item : exercise.get("items")) {
+            lines.add(itemIn(item));
+        }
+        // What the book prints after the last item and the parsing cannot tell from it.
+        if (exercise.has("alsoTaken")) {
+            lines.add(lines.removeLast()
+                    .replace(" | []", " " + exercise.get("alsoTaken").asText() + " | []"));
+        }
+        for (JsonNode item : exercise.path("itemsOfAnother")) {
+            lines.add(itemIn(item));
+        }
+        return lines;
+    }
+
+    private static String itemIn(JsonNode item) {
+        return item.get("number").asInt() + " | page " + item.get("page").asInt() + " | "
+                + item.get("text").asText() + " | " + textsOf(item.get("options"));
+    }
+
+    private static List<String> textsOf(JsonNode texts) {
+        List<String> all = new ArrayList<>();
+        texts.forEach(text -> all.add(text.asText()));
+        return all;
+    }
+
+    private static List<String> bodyOf(ExerciseBlock exercise) {
+        ExerciseBody body = exercise.body();
+        List<String> lines = new ArrayList<>();
+        lines.add("exercise " + exercise.number() + ", "
+                + exercise.layout().name().toLowerCase(Locale.ROOT) + ", bank " + body.wordBank() + ", options "
+                + body.commonOptions());
+        for (ExerciseItem item : body.items()) {
+            lines.add(item.number() + " | page " + item.page() + " | " + withShortGaps(item.text()) + " | "
+                    + item.options());
+        }
+        return lines;
+    }
+
+    // The reference gives a gap by three signs, however long it is printed.
+    private static String withShortGaps(String text) {
+        return text.replaceAll("_{3,}", "___").replaceAll("-{3,}", "---");
     }
 
     private static List<String> missed(String name) throws IOException {

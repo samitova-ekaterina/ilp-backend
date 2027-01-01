@@ -128,55 +128,920 @@
       "number": "1",
       "title": "Listening Comprehension",
       "instruction": "Watch the video 5 Unhealthy Coping Mechanisms You Shouldn’t Ignore and build a basic understanding to prepare you for this chapter’s reading. Answer the questions to check your comprehension.",
-      "page": 1
+      "page": 1,
+      "layout": "question_with_options",
+      "wordBank": [],
+      "commonOptions": [],
+      "items": [
+        {
+          "number": 1,
+          "page": 1,
+          "text": "Which of the following mechanisms is an unhealthy way to deal with stress?",
+          "options": [
+            "exercise",
+            "listening to music",
+            "staying positive about all situations"
+          ]
+        },
+        {
+          "number": 2,
+          "page": 1,
+          "text": "Which of the following is not an example of toxic positivity?",
+          "options": [
+            "“Don’t think about it, be positive!”",
+            "“Everything will work out in the end.”",
+            "“If I can do it, so can you.”",
+            "“It could be worse.”",
+            "“It’s OK to feel bad sometimes.”"
+          ]
+        },
+        {
+          "number": 3,
+          "page": 1,
+          "text": "What is a healthy way to deal with social anxiety?",
+          "options": [
+            "Force yourself to attend parties.",
+            "Isolate in your room.",
+            "Invite someone you feel comfortable with to accompany you in social situations.",
+            "Use social media to make friends."
+          ]
+        },
+        {
+          "number": 4,
+          "page": 1,
+          "text": "The fourth unhealthy coping mechanism relates to repressing emotions. However, it is possible to overreact. Which strategy to minimize emotion was not provided?",
+          "options": [
+            "yelling into a pillow",
+            "meditating",
+            "dancing",
+            "talking on the phone"
+          ]
+        }
+      ]
     },
     {
       "number": "2",
       "title": "Reading Comprehension",
       "instruction": "Read the passage below and answer the questions that follow.",
-      "page": 2
+      "page": 2,
+      "layout": "question_with_options",
+      "wordBank": [],
+      "commonOptions": [],
+      "items": [
+        {
+          "number": 1,
+          "page": 3,
+          "text": "PART A: Which of the following statements best expresses a central idea of the text?",
+          "options": [
+            "The best way to cope with stress is to remain positive and ignore all negative emotions, rather than dwell on stressful situations.",
+            "Studying one’s dreams is a great adaptive coping mechanism because it prompts one to reflect on their life choices.",
+            "All adaptive coping mechanisms become maladaptive if utilized and relied on too frequently.",
+            "People use different methods to deal with stress, which can produce positive and negative consequences depending on how one chooses to cope."
+          ]
+        },
+        {
+          "number": 2,
+          "page": 4,
+          "text": "PART B: Which quote from the text best supports the answer to Part A?",
+          "options": [
+            "“People have many different strategies for dealing with stressful situations — some helpful, and some not so helpful.” (Paragraph 1)",
+            "“when humor is overused as a coping mechanism, it can lead to denial or avoidance” (Paragraph 7)",
+            "“Sigmund Freud, the famous psychoanalyst who was the first person to study the significance of dreams, is credited with popularizing the idea of denial.” (Paragraph 9)",
+            "“a person who has dissociative behavior may even invent a new imaginary world where they do not have to face an uncomfortable feeling or memory.” (Paragraph 11)"
+          ]
+        },
+        {
+          "number": 3,
+          "page": 4,
+          "text": "PART A: What does “primitive” mean as it is used in paragraph 9?",
+          "options": [
+            "uncivilized",
+            "old-fashioned",
+            "instinctive",
+            "foolish"
+          ]
+        },
+        {
+          "number": 4,
+          "page": 4,
+          "text": "PART B: Which phrase from paragraph 9 best supports the answer to Part A?",
+          "options": [
+            "“to reject its existence”",
+            "“despite overwhelming evidence”",
+            "“proving the contrary”",
+            "“develop in early childhood”"
+          ]
+        },
+        {
+          "number": 5,
+          "page": 4,
+          "text": "What is the author’s primary purpose in this text?",
+          "options": [
+            "to inform the reader about various adaptive and maladaptive coping mechanisms",
+            "to advise the reader on how to deal with specific stressful situations",
+            "to explain how stress can harm someone mentally, emotionally, and physically",
+            "to provide a history of psychology and its everyday benefits"
+          ]
+        }
+      ]
     },
     {
       "number": "5",
       "title": "Gerunds in Chapter 2’s Reading",
       "instruction": "Read the sentences below from this chapter’s readings. Determine the function of the gerund in the sentences as either a subject, object, or object of a preposition. Be careful! I’ve put some -ing words that are verbs or adjectives. In that case, select “not a gerund.”",
-      "page": 5
+      "page": 5,
+      "layout": "question_with_options",
+      "wordBank": [],
+      "commonOptions": [],
+      "items": [
+        {
+          "number": 1,
+          "page": 5,
+          "text": "People have many different strategies for dealing with stressful situations — some helpful, and some not so helpful. (Paragraph 1)",
+          "options": [
+            "subject",
+            "object",
+            "object of a preposition",
+            "not a gerund"
+          ]
+        },
+        {
+          "number": 2,
+          "page": 5,
+          "text": "When you are facing a stressful situation, learn to relax so that you can carefully evaluate how you should respond. (Paragraph 12)",
+          "options": [
+            "subject",
+            "object",
+            "object of a preposition",
+            "not a gerund"
+          ]
+        },
+        {
+          "number": 3,
+          "page": 5,
+          "text": "Finding emotional support from others or asking for help can be instrumental to maintain emotional health during a difficult period. (Paragraph 5)",
+          "options": [
+            "subject",
+            "object",
+            "object of a preposition",
+            "not a gerund"
+          ]
+        },
+        {
+          "number": 4,
+          "page": 5,
+          "text": "Instead of facing the problem, the person decides to reject its existence or minimize its importance. (Paragraph 9)",
+          "options": [
+            "subject",
+            "object",
+            "object of a preposition",
+            "not a gerund"
+          ]
+        },
+        {
+          "number": 5,
+          "page": 5,
+          "text": "For example, a husband who feels angry at his wife may accuse her of being the angry one instead of admitting that he is actually the angry one. (Paragraph 10)",
+          "options": [
+            "subject",
+            "object",
+            "object of a preposition",
+            "not a gerund"
+          ]
+        },
+        {
+          "number": 6,
+          "page": 6,
+          "text": "A process involves defining the issue, brainstorming alternatives, evaluating and choosing between these alternatives, and implementing solutions. (Paragraph 6)",
+          "options": [
+            "subject",
+            "object",
+            "object of a preposition",
+            "not a gerund"
+          ]
+        },
+        {
+          "number": 7,
+          "page": 6,
+          "text": "Developing a plan can help lessen stress that comes from the unknown. (Paragraph 6)",
+          "options": [
+            "subject",
+            "object",
+            "object of a preposition",
+            "not a gerund"
+          ]
+        },
+        {
+          "number": 8,
+          "page": 6,
+          "text": "Sigmund Freud, the famous psychoanalyst who was the first person to study the significance of dreams, is credited with popularizing the idea of denial. (Paragraph 9)",
+          "options": [
+            "subject",
+            "object",
+            "object of a preposition",
+            "not a gerund"
+          ]
+        },
+        {
+          "number": 9,
+          "page": 6,
+          "text": "Thinking about tragic events helps people prepare for unforeseen difficult circumstances. (Paragraph 4)",
+          "options": [
+            "subject",
+            "object",
+            "object of a preposition",
+            "not a gerund"
+          ]
+        },
+        {
+          "number": 10,
+          "page": 6,
+          "text": "Some literary critics believe that this is the reason why people enjoy reading about, watching, and analyzing tragedies.",
+          "options": [
+            "subject",
+            "object",
+            "object of a preposition",
+            "not a gerund"
+          ]
+        }
+      ]
     },
     {
       "number": "12",
       "title": "Gerund or Infinitive?",
       "instruction": "Complete the sentences below with a gerund or infinitive. Use the tables from the gerund and infinitive sections to guide you.",
-      "page": 7
+      "page": 7,
+      "layout": "question_with_options",
+      "wordBank": [],
+      "commonOptions": [],
+      "items": [
+        {
+          "number": 1,
+          "page": 7,
+          "text": "Isaac agreed ___ to Disneyland with us.",
+          "options": [
+            "to go",
+            "going"
+          ]
+        },
+        {
+          "number": 2,
+          "page": 7,
+          "text": "I denied ___ the last slice of cake.",
+          "options": [
+            "to take",
+            "taking"
+          ]
+        },
+        {
+          "number": 3,
+          "page": 7,
+          "text": "Melissa enjoys ___ for her patients in the hospital. She’s a great nurse.",
+          "options": [
+            "to care",
+            "caring"
+          ]
+        },
+        {
+          "number": 4,
+          "page": 7,
+          "text": "We plan ___ a new house next year.",
+          "options": [
+            "to buy",
+            "buying"
+          ]
+        },
+        {
+          "number": 5,
+          "page": 7,
+          "text": "Elijah keeps ___ late. He never arrives on time!",
+          "options": [
+            "to wake up",
+            "waking up"
+          ]
+        },
+        {
+          "number": 6,
+          "page": 7,
+          "text": "I appreciate you ___ me time to prepare for the meeting.",
+          "options": [
+            "to give",
+            "giving"
+          ]
+        },
+        {
+          "number": 7,
+          "page": 7,
+          "text": "The boy wants ___ at his grandmother’s house, but he must go home.",
+          "options": [
+            "to stay",
+            "staying"
+          ]
+        },
+        {
+          "number": 8,
+          "page": 7,
+          "text": "The teacher promised ___ the final grades by Monday morning.",
+          "options": [
+            "to give",
+            "giving"
+          ]
+        },
+        {
+          "number": 9,
+          "page": 7,
+          "text": "The teacher suggested ___ an appointment with a counselor.",
+          "options": [
+            "to make",
+            "making"
+          ]
+        },
+        {
+          "number": 10,
+          "page": 7,
+          "text": "Mufeed refused ___ to the doctor even though he was in so much pain.",
+          "options": [
+            "to go",
+            "going"
+          ]
+        },
+        {
+          "number": 11,
+          "page": 8,
+          "text": "Jorge’s classmates finished ___ the exam, but he wasn’t finished yet.",
+          "options": [
+            "to take",
+            "taking"
+          ]
+        },
+        {
+          "number": 12,
+          "page": 8,
+          "text": "Irene imagined ___ in a log cabin surrounded by nature.",
+          "options": [
+            "to relax",
+            "relaxing"
+          ]
+        },
+        {
+          "number": 13,
+          "page": 8,
+          "text": "Sarah avoids ___ too much sugar.",
+          "options": [
+            "to eat",
+            "eating"
+          ]
+        },
+        {
+          "number": 14,
+          "page": 8,
+          "text": "Children sometimes pretend ___ superheroes.",
+          "options": [
+            "to be",
+            "being"
+          ]
+        },
+        {
+          "number": 15,
+          "page": 8,
+          "text": "I hesitate ___ money from my parents.",
+          "options": [
+            "to borrow",
+            "borrowing"
+          ]
+        },
+        {
+          "number": 16,
+          "page": 8,
+          "text": "Jawad considered ___ another food truck, but he decided ___.",
+          "options": [
+            "to open, to wait",
+            "to open, waiting",
+            "opening, waiting",
+            "opening, to wait"
+          ]
+        },
+        {
+          "number": 17,
+          "page": 8,
+          "text": "Robert went ___ with his friends.",
+          "options": [
+            "to shop",
+            "shopping"
+          ]
+        },
+        {
+          "number": 18,
+          "page": 8,
+          "text": "Students need ___ their responsibilities and time.",
+          "options": [
+            "to manage",
+            "managing"
+          ]
+        },
+        {
+          "number": 19,
+          "page": 8,
+          "text": "I can’t afford ___ expensive, fancy coffee every day. I don’t have enough money.",
+          "options": [
+            "to buy",
+            "buying"
+          ]
+        },
+        {
+          "number": 20,
+          "page": 8,
+          "text": "Zainab misses ___ her neighbors when she walks in the mornings.",
+          "options": [
+            "to see",
+            "seeing"
+          ]
+        }
+      ]
     },
     {
       "number": "13",
       "title": "Correcting Errors",
       "instruction": "All of the following sentences contain a mistake. Find the mistakes, highlight and correct them. The first one is done for you as an example.",
-      "page": 9
+      "page": 9,
+      "layout": "sentences",
+      "wordBank": [],
+      "commonOptions": [],
+      "items": [
+        {
+          "number": 1,
+          "page": 9,
+          "text": "He read the whole book without use a dictionary. without using",
+          "options": []
+        },
+        {
+          "number": 2,
+          "page": 9,
+          "text": "She insisted in driving me home.",
+          "options": []
+        },
+        {
+          "number": 3,
+          "page": 9,
+          "text": "I enjoy to walk in the park.",
+          "options": []
+        },
+        {
+          "number": 4,
+          "page": 9,
+          "text": "He went to shop after work.",
+          "options": []
+        },
+        {
+          "number": 5,
+          "page": 9,
+          "text": "I decided buy a new car.",
+          "options": []
+        },
+        {
+          "number": 6,
+          "page": 9,
+          "text": "Find a good job is important.",
+          "options": []
+        },
+        {
+          "number": 7,
+          "page": 9,
+          "text": "Is important to find a good job.",
+          "options": []
+        },
+        {
+          "number": 8,
+          "page": 9,
+          "text": "I decided to bought a new car.",
+          "options": []
+        },
+        {
+          "number": 9,
+          "page": 9,
+          "text": "He wants that I drive.",
+          "options": []
+        },
+        {
+          "number": 10,
+          "page": 9,
+          "text": "It’s important to me to find a job.",
+          "options": []
+        },
+        {
+          "number": 11,
+          "page": 9,
+          "text": "I called the company for make an appointment.",
+          "options": []
+        },
+        {
+          "number": 12,
+          "page": 9,
+          "text": "I use to live with my parents. Now I live alone.",
+          "options": []
+        },
+        {
+          "number": 13,
+          "page": 9,
+          "text": "The teacher expects we do the homework.",
+          "options": []
+        },
+        {
+          "number": 14,
+          "page": 9,
+          "text": "It’s necessary for he to be on time.",
+          "options": []
+        },
+        {
+          "number": 15,
+          "page": 9,
+          "text": "I need to went to the library last weekend.",
+          "options": []
+        }
+      ],
+      "alsoTaken": "“Correcting Errors” is derived from “Error Correction” by Nooshi Borhan licensed under CC BY-NC. d. put off"
     },
     {
       "number": "5",
       "title": "Meaning Practice",
       "instruction": "Match the phrasal verb to its meaning.",
-      "page": 10
+      "page": 10,
+      "layout": "two_columns",
+      "wordBank": [],
+      "commonOptions": [
+        "learn new information",
+        "return",
+        "exclude",
+        "leave",
+        "bring attention to",
+        "remove",
+        "solve",
+        "postpone",
+        "help someone understand",
+        "cancel",
+        "implement",
+        "disappoint",
+        "explain thoroughly"
+      ],
+      "items": [
+        {
+          "number": 1,
+          "page": 10,
+          "text": "___ drop off",
+          "options": []
+        },
+        {
+          "number": 2,
+          "page": 10,
+          "text": "___ find out",
+          "options": []
+        },
+        {
+          "number": 3,
+          "page": 10,
+          "text": "___ figure out",
+          "options": []
+        },
+        {
+          "number": 4,
+          "page": 10,
+          "text": "___ get across",
+          "options": []
+        },
+        {
+          "number": 5,
+          "page": 10,
+          "text": "___ give back",
+          "options": []
+        },
+        {
+          "number": 6,
+          "page": 11,
+          "text": "___ let down",
+          "options": []
+        },
+        {
+          "number": 7,
+          "page": 11,
+          "text": "___ take off",
+          "options": []
+        },
+        {
+          "number": 8,
+          "page": 11,
+          "text": "___ leave out",
+          "options": []
+        },
+        {
+          "number": 9,
+          "page": 11,
+          "text": "___ call off",
+          "options": []
+        },
+        {
+          "number": 10,
+          "page": 11,
+          "text": "___ put off",
+          "options": []
+        },
+        {
+          "number": 11,
+          "page": 11,
+          "text": "___ break down",
+          "options": []
+        },
+        {
+          "number": 12,
+          "page": 11,
+          "text": "___ carry out",
+          "options": []
+        },
+        {
+          "number": 13,
+          "page": 11,
+          "text": "___ bring up",
+          "options": []
+        }
+      ]
     },
     {
       "number": "6",
       "title": "Meaning Practice",
       "instruction": "Match the phrasal verb to its meaning.",
-      "page": 11
+      "page": 11,
+      "layout": "two_columns",
+      "wordBank": [],
+      "commonOptions": [
+        "tolerate",
+        "review",
+        "continue",
+        "recover",
+        "remember",
+        "resemble",
+        "become",
+        "complete",
+        "discuss",
+        "consider",
+        "represent",
+        "leave",
+        "care for",
+        "bully",
+        "maintain pace"
+      ],
+      "items": [
+        {
+          "number": 1,
+          "page": 11,
+          "text": "___ carry on",
+          "options": []
+        },
+        {
+          "number": 2,
+          "page": 11,
+          "text": "___ take after",
+          "options": []
+        },
+        {
+          "number": 3,
+          "page": 11,
+          "text": "___ stand for",
+          "options": []
+        },
+        {
+          "number": 4,
+          "page": 12,
+          "text": "___ put up with",
+          "options": []
+        },
+        {
+          "number": 5,
+          "page": 12,
+          "text": "___ get out of",
+          "options": []
+        },
+        {
+          "number": 6,
+          "page": 12,
+          "text": "___ go over",
+          "options": []
+        },
+        {
+          "number": 7,
+          "page": 12,
+          "text": "___ turn into",
+          "options": []
+        },
+        {
+          "number": 8,
+          "page": 12,
+          "text": "___ follow through with",
+          "options": []
+        },
+        {
+          "number": 9,
+          "page": 12,
+          "text": "___ get over",
+          "options": []
+        },
+        {
+          "number": 10,
+          "page": 12,
+          "text": "___ keep up with = maintain pace",
+          "options": []
+        },
+        {
+          "number": 11,
+          "page": 12,
+          "text": "___ look back on",
+          "options": []
+        },
+        {
+          "number": 12,
+          "page": 12,
+          "text": "___ talk over",
+          "options": []
+        },
+        {
+          "number": 13,
+          "page": 12,
+          "text": "___ look after = care for",
+          "options": []
+        },
+        {
+          "number": 14,
+          "page": 12,
+          "text": "___ pick on = bully",
+          "options": []
+        },
+        {
+          "number": 15,
+          "page": 12,
+          "text": "___ see about",
+          "options": []
+        }
+      ]
     },
     {
       "number": "7",
       "title": "Pronoun Objects",
       "instruction": "Read the sentences that have a noun used with a phrasal verb. Rewrite the sentence using a pronoun. Use the example as a guide.",
-      "page": 12
+      "page": 12,
+      "layout": "sentences",
+      "wordBank": [],
+      "commonOptions": [],
+      "items": [
+        {
+          "number": 1,
+          "page": 12,
+          "text": "The governor will follow through with his plans.",
+          "options": []
+        },
+        {
+          "number": 2,
+          "page": 12,
+          "text": "Rebecca couldn’t wait to get over her symptoms and begin feeling better.",
+          "options": []
+        },
+        {
+          "number": 3,
+          "page": 12,
+          "text": "The teacher will not put up with disrespectful students.",
+          "options": []
+        },
+        {
+          "number": 4,
+          "page": 12,
+          "text": "I did my best to keep up with my homework.",
+          "options": []
+        },
+        {
+          "number": 5,
+          "page": 12,
+          "text": "Watch out for potholes while driving on that road.",
+          "options": []
+        }
+      ]
     },
     {
       "number": "8",
       "title": "Inseparable Phrasal Verbs Meaning Practice in Context",
       "instruction": "Read the sentences and determine which phrasal verb would be the most appropriate considering its meaning.",
-      "page": 12
+      "page": 12,
+      "layout": "question_with_options",
+      "wordBank": [],
+      "commonOptions": [],
+      "items": [
+        {
+          "number": 1,
+          "page": 12,
+          "text": "The professor’s lecture ___ the differences between the Christian denominations.",
+          "options": [
+            "carried on",
+            "stood for",
+            "touched on",
+            "fell for"
+          ]
+        },
+        {
+          "number": 2,
+          "page": 12,
+          "text": "Penelope ___ her little sister.",
+          "options": [
+            "takes after",
+            "looks after",
+            "goes over",
+            "follow through with"
+          ]
+        },
+        {
+          "number": 3,
+          "page": 12,
+          "text": "Daren ___ his dad’s personality.",
+          "options": [
+            "takes after",
+            "looks back on",
+            "cashes in on",
+            "sees about"
+          ]
+        },
+        {
+          "number": 4,
+          "page": 12,
+          "text": "Let’s ___ the grammar rules one more time.",
+          "options": [
+            "get over",
+            "carry on",
+            "put up with",
+            "go over"
+          ]
+        },
+        {
+          "number": 5,
+          "page": 13,
+          "text": "The letters used in algebra ___ numbers.",
+          "options": [
+            "carry on",
+            "stand for",
+            "get on",
+            "watch out for"
+          ]
+        },
+        {
+          "number": 6,
+          "page": 13,
+          "text": "Before a plant ___ fruit, it must be pollenated.",
+          "options": [
+            "turns into",
+            "takes after",
+            "stands for",
+            "looks after"
+          ]
+        },
+        {
+          "number": 7,
+          "page": 13,
+          "text": "He needs more time to ___ his writing assignments.",
+          "options": [
+            "look back on",
+            "fall for",
+            "turn into",
+            "keep up with"
+          ]
+        },
+        {
+          "number": 8,
+          "page": 13,
+          "text": "Sometimes the person that ___ others has personal problems.",
+          "options": [
+            "picks on",
+            "look back on",
+            "get out of",
+            "follow through with"
+          ]
+        },
+        {
+          "number": 9,
+          "page": 13,
+          "text": "The passenger wanted to ___ the bus, so he rang the bell.",
+          "options": [
+            "get together with",
+            "put up with",
+            "stand for",
+            "get off"
+          ]
+        },
+        {
+          "number": 10,
+          "page": 13,
+          "text": "Instead of punishing a child for doing something wrong, ___ the consequences.",
+          "options": [
+            "see about",
+            "talk over",
+            "look after",
+            "watch out for"
+          ]
+        }
+      ]
     },
     {
       "number": "7",

@@ -27,6 +27,9 @@ final class ExerciseBlocks {
     // Two lines start at the same place when their left edges differ by no more than this, in points.
     private static final float SAME_EDGE = 12f;
 
+    // A line stands to the right of the numbers of the items when it starts after them by more than this, in points.
+    private static final float FURTHER_RIGHT = 2f;
+
     // The words of a line stand in columns when a gap between two of them is wider than this many sizes of the font.
     private static final float GAP_OF_COLUMNS = 1.5f;
 
@@ -43,6 +46,7 @@ final class ExerciseBlocks {
     private final List<Optional<Heading>> headings;
     private final BitSet titlesOfAnswers;
     private final Paragraphs paragraphs;
+    private final ExerciseReader reader;
 
     private ExerciseBlocks(
             List<Row> rows, List<Optional<Heading>> headings, BitSet titlesOfAnswers, Paragraphs paragraphs) {
@@ -50,6 +54,7 @@ final class ExerciseBlocks {
         this.headings = headings;
         this.titlesOfAnswers = titlesOfAnswers;
         this.paragraphs = paragraphs;
+        this.reader = new ExerciseReader(paragraphs);
     }
 
     /**
@@ -115,46 +120,17 @@ final class ExerciseBlocks {
         List<String> title = new ArrayList<>(List.of(heading.text()));
         rows.subList(open.start + 1, open.endOfTheTitle).forEach(row -> title.add(row.text()));
         // The text after a colon is the start of the instruction and not a title.
-        int instruction = titled ? open.endOfTheTitle - open.start : 1;
+        int first = titled ? open.endOfTheTitle - open.start : 1;
+        String start = titled ? "" : heading.text();
+        List<ItemStart> items = open.items.stream()
+                .map(item -> new ItemStart(item.line() - open.start, item.number()))
+                .toList();
         return new ExerciseBlock(
                 heading.number(),
                 titled ? String.join(" ", title).strip() : "",
-                titled || heading.text().isEmpty()
-                        ? paragraphFrom(lines, instruction)
-                        : paragraphFrom(lines, 0, heading.text()),
                 lines.getFirst().page(),
-                lines);
-    }
-
-    private String paragraphFrom(List<PageLine> lines, int first) {
-        return first < lines.size()
-                ? paragraphFrom(lines, first, lines.get(first).line().text())
-                : "";
-    }
-
-    private String paragraphFrom(List<PageLine> lines, int first, String start) {
-        if (isTheFirstItem(start)) {
-            return "";
-        }
-        StringBuilder paragraph = new StringBuilder(start);
-        for (int line = first + 1; line < lines.size(); line++) {
-            String text = lines.get(line).line().text();
-            if (isTheFirstItem(text) || !paragraphs.goesOn(lines.get(line - 1), lines.get(line), line == first + 1)) {
-                break;
-            }
-            // A word or an address that is divided by a hyphen goes on without a space.
-            paragraph.append(endsWithAHyphen(paragraph) ? "" : " ").append(text);
-        }
-        return paragraph.toString();
-    }
-
-    private static boolean endsWithAHyphen(CharSequence text) {
-        int last = text.length() - 1;
-        return last > 0 && text.charAt(last) == '-' && Character.isLetter(text.charAt(last - 1));
-    }
-
-    private static boolean isTheFirstItem(String text) {
-        return numberOf(text) == 1 || letterOf(text) == 1;
+                lines,
+                reader.read(lines, start, first, items));
     }
 
     // Where the title ends: a large title may take several lines, and this is the one place that says which.
@@ -199,6 +175,7 @@ final class ExerciseBlocks {
         private final Heading heading;
         private final int endOfTheTitle;
         private final float edge;
+        private final List<ItemStart> items = new ArrayList<>();
         private boolean inTheHeading = true;
         // The number that started the last line of numbered items and the largest one counted inside such lines.
         private int lastNumber;
@@ -208,6 +185,10 @@ final class ExerciseBlocks {
         private float lettersAt;
         // Set when the next item is found ahead and until it is reached: the lines between are looked through once.
         private boolean knownToGoOn;
+        // The bold lines inside the last item, and the fewest of them that an item before it had.
+        private int itemsTaken;
+        private int boldLines;
+        private int fewestBoldLines;
 
         private Open(int start, Heading heading) {
             this.start = start;
@@ -221,9 +202,13 @@ final class ExerciseBlocks {
                 return true;
             }
             Row line = rows.get(row);
-            boolean itsItem = takesAsItsItem(line);
+            boolean itsItem = takesAsItsItem(row, line);
             boolean title = line.marked() && !isOfTheHeading(row) && !itsItem && !continuesTheSection(line);
-            return title && isATitle(row, line);
+            if (title && isATitle(row, line)) {
+                return true;
+            }
+            boldLines += title ? 1 : 0;
+            return false;
         }
 
         private void passed(int row) {
@@ -254,27 +239,49 @@ final class ExerciseBlocks {
             if (line.columns()) {
                 return false;
             }
-            // A bold line away from the left edge of the exercise is.
-            if (!isAt(line, edge)) {
-                return true;
+            // A bold sentence that had no room in the line before is not.
+            if (paragraphs.isBroken(rows.get(row - 1).inThePage(), line.inThePage())) {
+                return false;
             }
-            // At the edge it is a title only after the first item, when the items do not go on after it.
-            return (lastNumber > 0 || lastLetter > 0) && !goesOnAfter(row);
+            // Before the first item a bold line away from the left edge of the exercise is.
+            if (lastNumber == 0 && lastLetter == 0) {
+                return !isAt(line, edge);
+            }
+            // After it a bold line is when the items do not go on, unless each item before had such a line.
+            return !isGivenForTheItem(row, line) && !goesOnAfter(row);
+        }
+
+        // A given word stands to the right of the numbers, or right before a place to fill in.
+        private boolean isGivenForTheItem(int row, Row line) {
+            boolean asBefore = boldLines < fewestBoldLines;
+            boolean toTheRight = line.left() > numbersAt + FURTHER_RIGHT;
+            return asBefore
+                    && (toTheRight
+                            || (row + 1 < rows.size()
+                                    && ExerciseItem.holdsAGap(rows.get(row + 1).text())));
+        }
+
+        private void countTheBoldLinesOfTheItemBefore() {
+            itemsTaken++;
+            fewestBoldLines = itemsTaken == 2 ? boldLines : Math.min(fewestBoldLines, boldLines);
+            boldLines = 0;
         }
 
         // An item carries the next number or the next letter at the place of the earlier ones.
-        private boolean takesAsItsItem(Row line) {
+        private boolean takesAsItsItem(int row, Row line) {
             if (hasTheNextNumber(line)) {
                 if (lastNumber == 0) {
                     numbersAt = line.left();
                 }
-                lastNumber = numberOf(line.text());
+                lastNumber = ItemSigns.numberOf(line.text());
+                items.add(new ItemStart(row, lastNumber));
                 lastInTheLine = Math.max(lastInTheLine, lastNumberIn(line.line(), lastNumber));
+                countTheBoldLinesOfTheItemBefore();
             } else if (lastLetter == 0 ? hasTheFirstLetter(line) : hasTheNextLetter(line)) {
                 if (lastLetter == 0) {
                     lettersAt = line.left();
                 }
-                lastLetter = letterOf(line.text());
+                lastLetter = ItemSigns.letterOf(line.text());
             } else {
                 return false;
             }
@@ -284,7 +291,7 @@ final class ExerciseBlocks {
 
         // A number inside a line may be an item or a word of its text: the next line may go on from either.
         private boolean hasTheNextNumber(Row line) {
-            int number = numberOf(line.text());
+            int number = ItemSigns.numberOf(line.text());
             if (line.larger()) {
                 return false;
             }
@@ -294,11 +301,11 @@ final class ExerciseBlocks {
         }
 
         private boolean hasTheFirstLetter(Row line) {
-            return !line.larger() && !line.columns() && letterOf(line.text()) == 1;
+            return !line.larger() && !line.columns() && ItemSigns.letterOf(line.text()) == 1;
         }
 
         private boolean hasTheNextLetter(Row line) {
-            return !line.larger() && isAt(line, lettersAt) && letterOf(line.text()) == lastLetter + 1;
+            return !line.larger() && isAt(line, lettersAt) && ItemSigns.letterOf(line.text()) == lastLetter + 1;
         }
 
         private boolean goesOnAfter(int row) {
@@ -324,7 +331,7 @@ final class ExerciseBlocks {
                 return Sign.GOES_ON;
             }
             // Another number at the place of the items, not in a row of a table, starts the items of something else.
-            boolean number = !line.larger() && numberOf(line.text()) > 0;
+            boolean number = !line.larger() && ItemSigns.numberOf(line.text()) > 0;
             if (number && lastNumber != 0 && isAt(line, numbersAt) && !line.columns()) {
                 return Sign.STOPS;
             }
@@ -343,40 +350,11 @@ final class ExerciseBlocks {
         return Math.abs(line.left() - place) <= SAME_EDGE;
     }
 
-    // The number of an item starts a line: up to three digits, then a dot or a bracket; zero when none.
-    private static int numberOf(String text) {
-        int digits = 0;
-        while (digits < text.length() && Character.isDigit(text.charAt(digits))) {
-            digits++;
-        }
-        boolean closed = digits >= 1 && digits <= 3 && isAClosingSign(text, digits);
-        boolean partOfANumber = digits + 1 < text.length() && Character.isDigit(text.charAt(digits + 1));
-        return closed && !partOfANumber ? Integer.parseInt(text.substring(0, digits)) : 0;
-    }
-
-    // The place in the alphabet of a letter that starts a line as the sign of an item; zero when none.
-    private static int letterOf(String text) {
-        boolean sign = text.length() >= 2
-                && isAnEnglishLetter(text.charAt(0))
-                && isAClosingSign(text, 1)
-                && (text.length() == 2 || Character.isWhitespace(text.charAt(2)));
-        return sign ? Character.toLowerCase(text.charAt(0)) - 'a' + 1 : 0;
-    }
-
-    private static boolean isAClosingSign(String text, int at) {
-        return at < text.length() && (text.charAt(at) == '.' || text.charAt(at) == ')');
-    }
-
-    private static boolean isAnEnglishLetter(char sign) {
-        return (sign >= 'a' && sign <= 'z') || (sign >= 'A' && sign <= 'Z');
-    }
-
     // Counts on through the words of the line that carry the next numbers, each a word of its own with its sign.
     private static int lastNumberIn(PdfLine line, int first) {
         int last = first;
         for (PdfWord word : line.words().subList(1, line.words().size())) {
-            String text = word.text();
-            if (numberOf(text) == last + 1 && isAClosingSign(text, text.length() - 1)) {
+            if (ItemSigns.numberAlone(word.text()) == last + 1) {
                 last++;
             }
         }
@@ -484,7 +462,7 @@ final class ExerciseBlocks {
         if (end == 0 || !isALetterOrADigit(text, end)) {
             return end;
         }
-        boolean oneLetter = isAnEnglishLetter(text.charAt(end)) && !isALetterOrADigit(text, end + 1);
+        boolean oneLetter = ItemSigns.isAnEnglishLetter(text.charAt(end)) && !isALetterOrADigit(text, end + 1);
         return oneLetter && marking.letterInNumber() ? end + 1 : 0;
     }
 

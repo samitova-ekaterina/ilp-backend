@@ -7,13 +7,9 @@ import io.github.samitovaekaterina.ilp.materials.parsing.core.ExerciseMarking.Af
 import io.github.samitovaekaterina.ilp.materials.pdf.PdfColour;
 import io.github.samitovaekaterina.ilp.materials.pdf.PdfDocument;
 import io.github.samitovaekaterina.ilp.materials.pdf.PdfFilledRectangle;
-import io.github.samitovaekaterina.ilp.materials.pdf.PdfFont;
 import io.github.samitovaekaterina.ilp.materials.pdf.PdfLine;
 import io.github.samitovaekaterina.ilp.materials.pdf.PdfLink;
-import io.github.samitovaekaterina.ilp.materials.pdf.PdfPage;
 import io.github.samitovaekaterina.ilp.materials.pdf.PdfRect;
-import io.github.samitovaekaterina.ilp.materials.pdf.PdfWord;
-import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Set;
@@ -23,23 +19,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
-class ExerciseBlocksTest {
-
-    private static final float EDGE = 72;
-    private static final float TEXT = 10;
-
-    // The longest line of a page, so the next word after it had to go to the next line.
-    private static final String FULL_LINE = "Read the story about the two friends and then answer all the";
-
-    // As long as the line above, and with a sign after it a little longer, so it is full too.
-    private static final String FULL_SENTENCE = "Read the story about the two friends and then speak about it";
-    private static final ExerciseMarking MARKING = ExerciseMarking.wordWithNumber(List.of("Exercise"));
-
-    private final List<PdfPage> pages = new ArrayList<>();
-    private List<PdfLine> lines = new ArrayList<>();
-    private final List<PdfLink> links = new ArrayList<>();
-    private final List<PdfFilledRectangle> filled = new ArrayList<>();
-    private float top = 100;
+class ExerciseBlocksTest extends DocumentOfLines {
 
     // The headings
 
@@ -481,14 +461,15 @@ class ExerciseBlocksTest {
 
     @Test
     void theBoldLinesRightAfterTheHeadingContinueItWhereverTheyStart() {
-        bold("Exercise 1: Write the sentences in the past");
-        add(EDGE + 40, inBold("tense and read them aloud, please."));
+        text(FULL_LINE);
+        bold("Exercise 1: Write the sentences");
+        add(EDGE + 40, inBold("and read them aloud, please."));
         text("Text of the exercise.");
         add(EDGE + 40, inBold("A Centred Title"));
         text("Text of the next section.");
         text("More text.");
 
-        assertThat(spans()).containsExactly("Exercise 1: Write the sentences in the past .. Text of the exercise.");
+        assertThat(spans()).containsExactly("Exercise 1: Write the sentences .. Text of the exercise.");
     }
 
     @Test
@@ -644,12 +625,13 @@ class ExerciseBlocksTest {
     void aBoldLineSetInColumnsIsARowOfATableOrOfAWordBank() {
         bold("Exercise 1: Write.");
         text("1. One");
-        add(EDGE + 40, inBold("walk"), inBold("talk").after(15.1f), inBold("sing"));
         text("2. Two");
+        add(EDGE + 40, inBold("walk"), inBold("talk").after(15.1f), inBold("sing"));
+        text("Say more.");
         add(EDGE + 40, inBold("walk"), inBold("talk").after(15f), inBold("sing"));
         text("The last line.");
 
-        assertThat(spans()).containsExactly("Exercise 1: Write. .. 2. Two");
+        assertThat(spans()).containsExactly("Exercise 1: Write. .. Say more.");
     }
 
     @Test
@@ -909,6 +891,126 @@ class ExerciseBlocksTest {
         text("Text of the next section.");
 
         assertThat(spans()).containsExactly("Exercise 1: Write. .. 2. Two");
+    }
+
+    @Test
+    void aBoldLineAwayFromTheEdgeStaysWhenTheItemsGoOnAfterIt() {
+        bold("Exercise 1: Write.");
+        text("1. One");
+        add(EDGE + 40, inBold("WISH"));
+        text("2. Two");
+        text("3. Three");
+        add(EDGE + 40, inBold("The Use of Verbs"));
+        text("Text of the next section.");
+
+        assertThat(spans()).containsExactly("Exercise 1: Write. .. 3. Three");
+    }
+
+    @Test
+    void beforeTheFirstItemABoldLineAwayFromTheEdgeIsATitleEvenWhenItemsFollow() {
+        bold("Exercise 1: Talk about it.");
+        text("Work in pairs.");
+        add(EDGE + 40, inBold("The Use of Verbs"));
+        text("1. One");
+        text("2. Two");
+
+        assertThat(spans()).containsExactly("Exercise 1: Talk about it. .. Work in pairs.");
+    }
+
+    @ParameterizedTest
+    @CsvSource({"2.1, I ___ here.", "2.1, I am here.", "2, I ___ here."})
+    void aBoldLineStaysInTheLastItemWhenEachItemBeforeHadOne(float further, String after) {
+        givenWords(further, 1, after);
+
+        assertThat(spans()).containsExactly("Exercise 1: Write. .. " + after);
+    }
+
+    @Test
+    void atTheEdgeABoldLineBeforeTextWithoutAGapIsATitle() {
+        givenWords(2, 1, "I am here.");
+
+        assertThat(spans()).containsExactly("Exercise 1: Write. .. 3. Three");
+    }
+
+    @Test
+    void aBoldLineMoreThanTheItemsBeforeHadIsATitle() {
+        givenWords(40, 2, "I ___ here.");
+
+        assertThat(spans()).containsExactly("Exercise 1: Write. .. WISH");
+    }
+
+    @Test
+    void aBoldLineAtTheVeryEndIsATitle() {
+        bold("Exercise 1: Write.");
+        for (int number = 1; number <= 3; number++) {
+            bold("More");
+            text(number + ". One");
+        }
+        bold("The Use of Verbs");
+
+        assertThat(spans()).containsExactly("Exercise 1: Write. .. 3. One");
+    }
+
+    @Test
+    void aBoldLineThatOneOfTheItemsBeforeDidNotHaveIsATitle() {
+        bold("Exercise 1: Write.");
+        text("1. One");
+        text("2. Two");
+        add(EDGE + 40, inBold("LIKE"));
+        text("3. Three");
+        add(EDGE + 40, inBold("The Use of Verbs"));
+        text("The last line.");
+
+        assertThat(spans()).containsExactly("Exercise 1: Write. .. 3. Three");
+    }
+
+    private void givenWords(float further, int boldLines, String after) {
+        bold("Exercise 1: Write.");
+        text("1. One");
+        add(EDGE + 40, inBold("HOPE"));
+        add(EDGE + 40, inBold("WANT"));
+        text("2. Two");
+        add(EDGE + 40, inBold("LIKE"));
+        text("a. one");
+        text("b. two");
+        text("3. Three");
+        for (int line = 0; line < boldLines; line++) {
+            add(EDGE + further, inBold("WISH"));
+        }
+        text(after);
+    }
+
+    @Test
+    void oneItemBeforeTheLastTellsWhereABoldLineBelongsToo() {
+        bold("Exercise 1: Write.");
+        text("1. One");
+        add(EDGE + 40, inBold("LIKE"));
+        text("2. Two");
+        add(EDGE + 40, inBold("WISH"));
+        text("The last line.");
+
+        assertThat(spans()).containsExactly("Exercise 1: Write. .. The last line.");
+    }
+
+    @Test
+    void theBoldEndOfASentenceIsNotATitle() {
+        bold("Exercise 1: Write.");
+        text("1. " + FULL_LINE);
+        bold("questions");
+        text("The last line.");
+
+        assertThat(spans()).containsExactly("Exercise 1: Write. .. The last line.");
+    }
+
+    @Test
+    void aBoldItemMayTakeTwoLines() {
+        text(FULL_LINE);
+        bold("Exercise 1: Write.");
+        bold("1. " + FULL_LINE);
+        near(EDGE + 20, inBold("questions about them?"));
+        text("The last line.");
+
+        assertThat(spans()).containsExactly("Exercise 1: Write. .. The last line.");
     }
 
     @Test
@@ -2017,15 +2119,6 @@ class ExerciseBlocksTest {
         assertThat(structure.pagesWithoutText()).containsExactly(2, 3);
     }
 
-    private List<ExerciseBlock> exercises() {
-        return exercises(MARKING);
-    }
-
-    private List<ExerciseBlock> exercises(ExerciseMarking marking) {
-        return ExerciseBlocks.of(document(), List.of(marking), List.of("Answer Key"), () -> true)
-                .exercises();
-    }
-
     private List<String> headings() {
         return headings(MARKING);
     }
@@ -2037,7 +2130,9 @@ class ExerciseBlocksTest {
     }
 
     private List<String> instructions() {
-        return exercises().stream().map(ExerciseBlock::instruction).toList();
+        return exercises().stream()
+                .map(exercise -> exercise.body().instruction())
+                .toList();
     }
 
     /** The first and the last line of every exercise. */
@@ -2054,97 +2149,5 @@ class ExerciseBlocksTest {
 
     private static ExerciseMarking marking(After after) {
         return new ExerciseMarking(List.of("Exercise"), true, true, Set.of(after));
-    }
-
-    private PdfDocument document() {
-        List<PdfPage> all = new ArrayList<>(pages);
-        all.add(page(all.size() + 1));
-        return new PdfDocument(all);
-    }
-
-    private void newPage() {
-        pages.add(page(pages.size() + 1));
-        lines = new ArrayList<>();
-        links.clear();
-        filled.clear();
-        top = 100;
-    }
-
-    private PdfPage page(int number) {
-        return new PdfPage(number, 612, 792, lines, List.of(), links, filled);
-    }
-
-    private void text(String text) {
-        add(EDGE, plain(text));
-    }
-
-    private void bold(String text) {
-        add(EDGE, inBold(text, TEXT));
-    }
-
-    /** Puts the parts on a line as close to the line before as the lines of one paragraph. */
-    private void near(Part... parts) {
-        near(EDGE, parts);
-    }
-
-    private void near(float left, Part... parts) {
-        down(-8);
-        add(left, parts);
-    }
-
-    private void down(float points) {
-        top += points;
-    }
-
-    /** Puts the parts on the next line from the given left edge, word after word with a small gap between them. */
-    private void add(float left, Part... parts) {
-        List<PdfWord> words = new ArrayList<>();
-        float x = left;
-        for (Part part : parts) {
-            x += words.isEmpty() ? 0 : part.gap();
-            for (String word : part.text().split(" ")) {
-                float width = 5 * word.length();
-                words.add(new PdfWord(
-                        word, new PdfRect(x, top, width, part.size()), new PdfFont(part.bold(), false, part.size())));
-                x += width + 3;
-            }
-            x -= 3;
-        }
-        lines.add(new PdfLine(words));
-        top += 20;
-    }
-
-    private void onADarkLink(PdfColour colour) {
-        PdfRect place = placeOfTheLastLine();
-        links.add(new PdfLink("https://example.org", place));
-        filled.add(new PdfFilledRectangle(place, colour));
-    }
-
-    private PdfRect placeOfTheLastLine() {
-        return lines.getLast().place();
-    }
-
-    private static Part plain(String text) {
-        return new Part(text, false, TEXT, 3);
-    }
-
-    private static Part inBold(String text) {
-        return new Part(text, true, TEXT, 3);
-    }
-
-    private static Part inBold(String text, float size) {
-        return new Part(text, true, size, 3);
-    }
-
-    private static Part sized(String text, float size) {
-        return new Part(text, false, size, 3);
-    }
-
-    /** Some words in one font and the gap before the first of them. */
-    private record Part(String text, boolean bold, float size, float gap) {
-
-        Part after(float gap) {
-            return new Part(text, bold, size, gap);
-        }
     }
 }
