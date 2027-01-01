@@ -145,7 +145,7 @@ In every run that checks the code the pipeline starts the database and the serve
 
 ## How the application is deployed
 
-The application runs on Render and uses a PostgreSQL 17 database on Neon; both are in the region Frankfurt, on free plans. Files are kept in a storage with the S3 interface, because the disk of a free service on Render is emptied when the service restarts. The storage is named by settings, so another service with the same interface takes its place without a change of the code.
+The application runs on Render and uses a PostgreSQL 17 database on Neon; both are in the region Frankfurt. The plan of Render is `1c-2g`, one processor and 2 GB of memory: on 01.01.2027 the application ran out of the 512 MB of the free plan at its start. Neon is on its free plan. Files are kept in a storage with the S3 interface, because the disk of a service on Render, unless a persistent one is attached, is emptied at every deployment and restart. The storage is named by settings, so another service with the same interface takes its place without a change of the code.
 
 The public address is `https://ilp-backend-7jv7.onrender.com`. It has no start page; these addresses answer:
 
@@ -184,7 +184,7 @@ The service reads its values from the closed settings of the platform; none of t
 
 With the kind `s3` the application does not start while one of the other five values is empty, and the error names every empty one. On the computer of a developer none of the six is needed. When the application is started with Java, files lie in the folder `ilp-files` among the temporary files, and `ILP_STORAGE_FOLDER` names another folder. When it is started with Docker Compose, files lie in the volume `files`, in the folder `/home/ilp/files` of the container.
 
-The free service on Render stops after 15 minutes without requests, so the first request after a pause is slow. In two runs on 23.11.2026 the first answer came after about two and about three minutes.
+On this plan the server does not stop without requests. The database does: Neon puts it to sleep after five minutes without queries, and the next query wakes it. Its free plan gives 100 hours of a whole compute unit a month, and the smallest database, a quarter of a unit, would use them up in about 17 days without sleep. So the application closes the connections that nobody uses (`spring.datasource.hikari` in [`application.yaml`](src/main/resources/application.yaml)), and only the hourly clean-up of sessions and failed sign-ins wakes the database when nobody works with the application.
 
 The first measurement under a small load is described in [`docs/load-testing.md`](docs/load-testing.md).
 

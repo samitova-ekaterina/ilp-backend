@@ -7,7 +7,8 @@ services:
     image:
       # The moving tag: a Blueprint sync deploys the image that it names at that minute.
       url: ghcr.io/samitova-ekaterina/ilp-backend:develop
-    plan: free
+    # 2 GB: with the 512 MB of the free plan the application ran out of memory at its start. A Blueprint sync applies this line.
+    plan: 1c-2g
     region: frankfurt
     # The check that does not query the database: otherwise the regular checks would never let the database sleep.
     healthCheckPath: /actuator/health/liveness
