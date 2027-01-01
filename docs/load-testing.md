@@ -8,7 +8,7 @@ The tool is [k6](https://k6.io) 2.4.0. It is started through Docker, so nothing 
 
 The script [`load/first-measurement.js`](../load/first-measurement.js): five users at once for 30 seconds. Each of them asks for the list of languages (a request that reads the database), then for the health check, then waits a second and starts again.
 
-Before the measurement the script sends waking requests: one for the health check and four for the list of languages. The free service on Render stops after 15 minutes without requests, and after any restart nothing in the application is warm yet. These requests are not counted in the result, but their content is checked by the same rules as in the measurement: a wrong answer stops the run before the measurement begins. The time of the first request of each kind is reported apart, as the first requests of the run: they show a cold start only when the application has just started or woken up, otherwise they show the usual speed.
+Before the measurement the script sends waking requests: one for the health check and four for the list of languages. After any restart nothing in the application is warm yet, the database falls asleep after five minutes without queries, and the free plan, on which all runs so far were made, also stopped the server after 15 minutes without requests. These requests are not counted in the result, but their content is checked by the same rules as in the measurement: a wrong answer stops the run before the measurement begins. The time of the first request of each kind is reported apart, as the first requests of the run: they show a cold start only when the application has just started or woken up, otherwise they show the usual speed.
 
 ## Limits
 
@@ -32,7 +32,7 @@ On Linux or macOS the path is written as `"$PWD/load:/scripts:ro"`. The address 
 
 ## Results
 
-All measurements so far: Render free plan (512 MB, 0.1 CPU) and Neon free plan, both in Frankfurt; the requests are sent from a home computer in Vilnius, so the time includes the way through the internet and back.
+All measurements so far were made on the Render free plan (512 MB, 0.1 CPU) and the Neon free plan, both in Frankfurt. Since 01.01.2027 the server is on the plan `1c-2g` (2 GB, 1 CPU), which has not been measured yet. The requests are sent from a home computer in Vilnius, so the time includes the way through the internet and back.
 
 The numbers are those of the measurement only: k6 prints them in the lines marked `scenario:readers`, and the waking requests are not in them.
 
@@ -106,7 +106,7 @@ docker run --rm -e ILP_BASE_URL=https://ilp-backend-7jv7.onrender.com -v "${PWD}
 
 ### Result
 
-Render free plan (512 MB, 0.1 CPU) and Neon free plan, both in Frankfurt; the requests are sent from a home computer in Vilnius.
+Render free plan (512 MB, 0.1 CPU) and Neon free plan, both in Frankfurt; the requests are sent from a home computer in Vilnius. The plan of the server has changed on 01.01.2027, and the measurement has not been repeated yet.
 
 | Date | State of the application | Parameters | Simple requests | Failed sign-ins | Estimate of the password check |
 |---|---|---|---|---|---|

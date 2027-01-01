@@ -37,7 +37,7 @@ function median(values) {
     return sorted[Math.floor(sorted.length / 2)];
 }
 
-// The free service sleeps after 15 minutes without requests, and after a restart nothing in it is warm yet.
+// After a restart nothing in the service is warm yet, and the database falls asleep without requests.
 export function setup() {
     if (!BASE_URL) {
         throw new Error('Set ILP_BASE_URL to the address of the deployed application');
