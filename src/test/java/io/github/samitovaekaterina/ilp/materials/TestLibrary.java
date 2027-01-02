@@ -15,6 +15,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import org.springframework.data.domain.Pageable;
+import org.springframework.test.util.ReflectionTestUtils;
 
 /** The library of materials on rows held in memory, all of one owner: for fast tests of its rules. */
 public final class TestLibrary {
@@ -22,6 +23,11 @@ public final class TestLibrary {
     public static final long OWNER = 5;
 
     public static final String CODE = "K7WQM2XR9A";
+
+    /** The number of the row that is locked, and the number of the language of its material. */
+    public static final long ROW_NUMBER = 1;
+
+    public static final long LANGUAGE = 3;
 
     public static final Instant UPLOADED = Instant.parse("2026-12-01T10:15:30Z");
 
@@ -43,7 +49,11 @@ public final class TestLibrary {
     public final List<String> questions = new ArrayList<>();
 
     public MaterialLibrary library() {
-        return new MaterialLibrary(new Rows(), new LibrarySettings(PAUSE));
+        return new MaterialLibrary(rowsOfTheOwner(), new LibrarySettings(PAUSE));
+    }
+
+    public MaterialRepository rowsOfTheOwner() {
+        return new Rows();
     }
 
     /** A row with the code above; a material outside a course has no number of one. */
@@ -107,6 +117,14 @@ public final class TestLibrary {
         }
 
         @Override
+        public Optional<Material> lockById(Long id) {
+            questions.add("lock " + id);
+            Material material = new Material() {};
+            ReflectionTestUtils.setField(material, "studyLanguageId", LANGUAGE);
+            return Optional.of(material);
+        }
+
+        @Override
         public boolean existsByPublicCode(String publicCode) {
             throw new AssertionError("The library does not ask whether a code is taken");
         }
@@ -119,6 +137,12 @@ public final class TestLibrary {
         @Override
         public Optional<Material> findById(Long id) {
             throw new AssertionError("The library reads no material by the number of its row");
+        }
+
+        @Override
+        public Optional<Long> findOwnId(String publicCode, Long ownerUserId) {
+            questions.add("number " + publicCode);
+            return ownerUserId == OWNER && rows.containsKey(publicCode) ? Optional.of(ROW_NUMBER) : Optional.empty();
         }
     }
 }

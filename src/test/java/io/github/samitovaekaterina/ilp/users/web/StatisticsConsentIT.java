@@ -18,6 +18,8 @@ import java.util.Map;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
@@ -142,6 +144,19 @@ class StatisticsConsentIT extends IntegrationTestBase {
         mockMvc.perform(get(ME).cookie(session))
                 .andExpect(jsonPath("$.statisticsConsentQuestionPending").value(false))
                 .andExpect(jsonPath("$.statisticsConsent").value(true));
+    }
+
+    // Jackson by itself reads 2 as true, and a consent nobody gave would be kept.
+    @ParameterizedTest
+    @ValueSource(strings = {"2", "0", "\"true\""})
+    void anAnswerOfAnotherKindGivesNoConsent(String given) throws Exception {
+        theQuestionWaitsForAnAnswer();
+
+        answer(session, "{\"given\": " + given + "}").andExpect(status().isBadRequest());
+
+        mockMvc.perform(get(ME).cookie(session))
+                .andExpect(jsonPath("$.statisticsConsentQuestionPending").value(true));
+        assertThat(asOwner().queryForList(ROWS, EMAIL)).isEmpty();
     }
 
     @Test

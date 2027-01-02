@@ -143,6 +143,11 @@ public final class TestMaterials {
         }
 
         @Override
+        public Optional<Material> lockById(Long id) {
+            throw new AssertionError("The upload locks no row");
+        }
+
+        @Override
         public boolean existsByPublicCode(String publicCode) {
             return savedMaterials.stream()
                     .anyMatch(material -> material.getPublicCode().equals(publicCode));
@@ -172,6 +177,11 @@ public final class TestMaterials {
         @Override
         public List<LevelCount> countOwnByLevel(Long ownerUserId, boolean inCourse, boolean outsideCourse) {
             throw new AssertionError("The upload counts no materials");
+        }
+
+        @Override
+        public Optional<Long> findOwnId(String publicCode, Long ownerUserId) {
+            throw new AssertionError("The upload locks no row");
         }
     }
 

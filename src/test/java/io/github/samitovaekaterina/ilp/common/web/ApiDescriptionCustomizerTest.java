@@ -70,7 +70,17 @@ class ApiDescriptionCustomizerTest {
 
         Schema<?> problem = description.getComponents().getSchemas().get("Problem");
         assertThat(problem.getProperties())
-                .containsOnlyKeys("title", "status", "detail", "instance", "code", "requestId", "errors");
+                .containsOnlyKeys(
+                        "title",
+                        "status",
+                        "detail",
+                        "instance",
+                        "code",
+                        "requestId",
+                        "errors",
+                        "pendingFlagCount",
+                        "readyExerciseCount",
+                        "exercises");
         assertThat(problem.getRequired()).containsExactlyInAnyOrder("title", "status", "detail", "code", "requestId");
         Schema<?> status = problem.getProperties().get("status");
         assertThat(status.getType()).isEqualTo("integer");
@@ -80,6 +90,8 @@ class ApiDescriptionCustomizerTest {
         assertThat(errors.getTypes()).containsExactly("array");
         assertThat(errors.getItems().getProperties()).containsOnlyKeys("field", "code");
         assertThat(errors.getItems().getRequired()).containsExactlyInAnyOrder("field", "code");
+        assertThat(problem.getProperties().get("exercises").getItems().getTypes())
+                .containsExactly("string");
     }
 
     @Test

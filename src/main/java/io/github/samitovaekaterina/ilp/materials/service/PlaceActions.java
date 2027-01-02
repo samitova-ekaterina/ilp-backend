@@ -14,7 +14,9 @@ final class PlaceActions {
     static List<PlaceAction> of(PlaceState place) {
         List<PlaceAction> actions = new ArrayList<>();
         if (place.hasType() && !FlagRepository.TYPE_NOT_RECOGNIZED.equals(place.reason())) {
-            if (place.status() == FlagStatus.PENDING && !FlagRepository.KEY_NOT_MATCHED.equals(place.reason())) {
+            // Without an answer there is nothing to confirm; on a whole exercise this reason is an extra answer.
+            boolean hasNoAnswer = place.onTask() && FlagRepository.KEY_NOT_MATCHED.equals(place.reason());
+            if (place.status() == FlagStatus.PENDING && !hasNoAnswer) {
                 actions.add(PlaceAction.CONFIRM);
             }
             if (place.onTask()) {

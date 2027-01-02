@@ -179,4 +179,45 @@ class RandomCodesTest {
                 .hasMessage("No free code after 3 tries");
         assertThat(values).containsExactly("FOURTH");
     }
+
+    @Test
+    void severalFreeValuesAreAskedForAtOnce() {
+        Deque<String> values = new ArrayDeque<>(List.of("FIRST", "SECOND", "THIRD"));
+        List<Set<String>> questions = new ArrayList<>();
+
+        List<String> free = codes.free(2, values::removeFirst, asked -> {
+            questions.add(Set.copyOf(asked));
+            return List.of();
+        });
+
+        assertThat(free).containsExactly("FIRST", "SECOND");
+        assertThat(questions).containsExactly(Set.of("FIRST", "SECOND"));
+        assertThat(values).containsExactly("THIRD");
+    }
+
+    // A value that has come twice and a taken one are both asked for anew, and the free ones are kept.
+    @Test
+    void onlyTheMissingValuesAreAskedForAgain() {
+        Deque<String> values = new ArrayDeque<>(List.of("FIRST", "FIRST", "TAKEN", "FIRST", "SECOND", "THIRD"));
+        List<Set<String>> questions = new ArrayList<>();
+
+        List<String> free = codes.free(3, values::removeFirst, asked -> {
+            questions.add(Set.copyOf(asked));
+            return asked.contains("TAKEN") ? List.of("TAKEN") : List.of();
+        });
+
+        assertThat(free).containsExactly("FIRST", "SECOND", "THIRD");
+        assertThat(questions).containsExactly(Set.of("FIRST", "TAKEN"), Set.of("FIRST", "SECOND"), Set.of("THIRD"));
+    }
+
+    @Test
+    void afterThreeQuestionsTheFailureOfSeveralValuesIsNotHidden() {
+        Deque<String> values = new ArrayDeque<>(List.of("FIRST", "SECOND", "THIRD", "FOURTH"));
+
+        assertThatThrownBy(() -> codes.free(1, values::removeFirst, asked -> asked))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessage("No free codes after 3 tries");
+        assertThat(values).containsExactly("FOURTH");
+        assertThat(codes.free(0, values::removeFirst, asked -> asked)).isEmpty();
+    }
 }

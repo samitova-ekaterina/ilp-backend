@@ -8,6 +8,7 @@ import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
 import static com.tngtech.archunit.library.Architectures.layeredArchitecture;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.tngtech.archunit.base.DescribedPredicate;
 import com.tngtech.archunit.core.domain.AccessTarget.CodeUnitAccessTarget;
 import com.tngtech.archunit.core.domain.Dependency;
 import com.tngtech.archunit.core.domain.JavaAnnotation;
@@ -33,8 +34,16 @@ import io.github.samitovaekaterina.ilp.groups.model.LearningLink;
 import io.github.samitovaekaterina.ilp.groups.repository.LearningLinkRepository;
 import io.github.samitovaekaterina.ilp.groups.repository.StudyGroupRepository;
 import io.github.samitovaekaterina.ilp.groups.service.LearningLinks;
+import io.github.samitovaekaterina.ilp.materials.model.Exercise;
+import io.github.samitovaekaterina.ilp.materials.model.Flag;
+import io.github.samitovaekaterina.ilp.materials.model.Task;
 import io.github.samitovaekaterina.ilp.materials.pdf.PdfBoxReader;
 import io.github.samitovaekaterina.ilp.materials.pdf.TestPdfs;
+import io.github.samitovaekaterina.ilp.materials.repository.MaterialRepository;
+import io.github.samitovaekaterina.ilp.materials.service.AnswerCorrection;
+import io.github.samitovaekaterina.ilp.materials.service.ExerciseExclusion;
+import io.github.samitovaekaterina.ilp.materials.service.MaterialApproval;
+import io.github.samitovaekaterina.ilp.materials.service.PlaceConfirmation;
 import io.github.samitovaekaterina.ilp.moduleexample.WideRepository;
 import io.github.samitovaekaterina.ilp.moduleexample.model.ExampleMaterial;
 import io.github.samitovaekaterina.ilp.moduleexample.persistence.MarkedRepository;
@@ -374,6 +383,49 @@ class ArchitectureTest {
                         StudyGroupRepository.class,
                         LearningLinkRepository.class)
                 .check(CODE);
+    }
+
+    @Test
+    void aFlagIsChangedOnlyByTheChecksOfTheAuthorAndUnderTheLockOfItsMaterial() {
+        existingRowsChangedOnlyBy(List.of(PlaceConfirmation.class, AnswerCorrection.class), Flag.class)
+                .check(CODE);
+        changesOnlyUnderTheLock(PlaceConfirmation.class, Flag.class, MaterialRepository.class)
+                .check(CODE);
+        changesOnlyUnderTheLock(AnswerCorrection.class, Flag.class, MaterialRepository.class)
+                .check(CODE);
+    }
+
+    @Test
+    void aTaskIsChangedOnlyByTheCorrectionOfAnswersAndUnderTheLockOfItsMaterial() {
+        existingRowsChangedOnlyBy(List.of(AnswerCorrection.class), Task.class).check(CODE);
+        changesOnlyUnderTheLock(AnswerCorrection.class, Task.class, MaterialRepository.class)
+                .check(CODE);
+    }
+
+    @Test
+    void anExerciseIsChangedOnlyByItsExclusionAndItsApprovalAndUnderTheLockOfItsMaterial() {
+        existingRowsChangedOnlyBy(List.of(ExerciseExclusion.class, MaterialApproval.class), Exercise.class)
+                .check(CODE);
+        changesOnlyUnderTheLock(ExerciseExclusion.class, Exercise.class, MaterialRepository.class)
+                .check(CODE);
+        changesOnlyUnderTheLock(MaterialApproval.class, Exercise.class, MaterialRepository.class)
+                .check(CODE);
+    }
+
+    // Any class may create a row; a static method that is given a row, or what may hide one, can change it.
+    @Test
+    void theRuleOfSeveralPlacesLetsAnyClassCreateARowAndNamesOneThatChangesIt() {
+        ArchRule rule =
+                existingRowsChangedOnlyBy(List.of(ExampleOnePlace.class, ExampleTwoLocks.class), ExampleRow.class);
+
+        assertThatThrownBy(() -> rule.check(EXAMPLE))
+                .isInstanceOf(AssertionError.class)
+                .hasMessageContaining(ChangePastTheOnePlace.class.getSimpleName() + ".rename(")
+                .hasMessageContaining(ChangePastTheOnePlace.class.getSimpleName() + ".renameByAReference(")
+                .hasMessageContaining(ChangePastTheOnePlace.class.getSimpleName() + ".clear(")
+                .hasMessageNotContaining(ChangePastTheOnePlace.class.getSimpleName() + ".create(")
+                .hasMessageNotContaining(ChangePastTheOnePlace.class.getSimpleName() + ".createFor(")
+                .hasMessageNotContaining("<" + ExampleOnePlace.class.getName());
     }
 
     @Test
@@ -851,6 +903,30 @@ class ArchitectureTest {
                 .and()
                 .haveNameNotMatching(READING)
                 .should(beUsedOnlyBy(onePlace, row));
+    }
+
+    // The same half for a row that one class creates and others change: a new row is nobody's change.
+    private static ArchRule existingRowsChangedOnlyBy(List<Class<?>> places, Class<?> row) {
+        List<Class<?>> allowed = new ArrayList<>(places);
+        allowed.add(row);
+        return methods()
+                .that()
+                .areDeclaredIn(row)
+                .and()
+                .arePublic()
+                .and()
+                .haveNameNotMatching(READING)
+                .and(DescribedPredicate.not(DescribedPredicate.describe("create a row", ArchitectureTest::createsARow)))
+                .should(beUsedOnlyBy(allowed.toArray(Class<?>[]::new)));
+    }
+
+    // Beside plain values a new row may be given the row it belongs to, which is a row of another table.
+    private static boolean createsARow(JavaMethod method) {
+        return method.getModifiers().contains(JavaModifier.STATIC)
+                && method.getRawReturnType().equals(method.getOwner())
+                && method.getRawParameterTypes().stream()
+                        .allMatch(type -> isAPlainValue(type)
+                                || type.isAnnotatedWith(Entity.class) && !type.equals(method.getOwner()));
     }
 
     // The ready condition of the library sees only calls, and a reference such as row::leave changes the row too.

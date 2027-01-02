@@ -143,6 +143,18 @@ class FlaggedPlacesIT extends IntegrationTestBase {
                         JsonCompareMode.STRICT));
     }
 
+    @Test
+    void anExtraAnswerOfTheKeyIsAPlaceOfItsOwnReasonThatCanBeConfirmed() throws Exception {
+        long exercise = data.typedExercise(run, "draft");
+        data.flagOnTask(data.task(exercise), new Details("key_not_matched", "pending", "g1", null, null));
+        data.flagOnExercise(exercise, new Details("key_not_matched", "pending", null, "scarf", null));
+
+        places().andExpect(jsonPath("$.places[*].reason").value(contains("key_answer_extra", "key_not_matched")))
+                .andExpect(jsonPath("$.places[0].originalValue").value("scarf"))
+                .andExpect(jsonPath("$.places[0].actions").value(contains("confirm", "exclude")))
+                .andExpect(jsonPath("$.places[1].actions").value(contains("correct", "exclude")));
+    }
+
     // Such an exercise can only be excluded, so its owner sees all that parsing kept of it. Its place is not counted.
     @Test
     void anExerciseWithoutATypeShowsAllThatParsingKept() throws Exception {

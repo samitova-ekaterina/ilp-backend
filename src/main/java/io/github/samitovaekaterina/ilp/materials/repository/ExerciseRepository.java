@@ -24,6 +24,17 @@ public interface ExerciseRepository extends Repository<Exercise, Long> {
                 e.id
             """;
 
+    // The run of an exercise e is the one that a parsed material m of the user shows; an archived one shows nothing.
+    String IN_AN_OWN_MATERIAL = " JOIN e.parsingRun u JOIN u.material m WHERE m.ownerUserId = :ownerUserId"
+            + " AND m.archivedAt IS NULL AND m.processingStatus ="
+            + " io.github.samitovaekaterina.ilp.materials.model.ProcessingStatus.PARSED AND u.id = "
+            + MaterialRepository.SHOWN_RUN;
+
+    String ROW = "SELECT new io.github.samitovaekaterina.ilp.materials.model.ExerciseRow(e.id, e.publicCode,"
+            + " e.heading.number, e.heading.title, NULLIF(e.heading.instruction, ''), e.sourcePage, e.status,"
+            + " CASE WHEN e.excludedAt IS NULL THEN false ELSE true END, y.code, " + FlagRepository.PLACES_OF_EXERCISE
+            + ") FROM Exercise e LEFT JOIN ExerciseType y ON y.id = e.exerciseTypeId";
+
     Exercise save(Exercise exercise);
 
     Optional<Exercise> findById(Long id);
@@ -31,15 +42,28 @@ public interface ExerciseRepository extends Repository<Exercise, Long> {
     @Query("SELECT COUNT(e) FROM Exercise e WHERE e.parsingRun.id = :runId AND " + READY_TO_APPROVE)
     long countReadyToApprove(@Param("runId") Long runId);
 
-    @Query("SELECT new io.github.samitovaekaterina.ilp.materials.model.ExerciseRow(e.id, e.publicCode,"
-            + " e.heading.number, e.heading.title, NULLIF(e.heading.instruction, ''), e.sourcePage, e.status,"
-            + " CASE WHEN e.excludedAt IS NULL THEN false ELSE true END, y.code, " + FlagRepository.PLACES_OF_EXERCISE
-            + ") FROM Exercise e LEFT JOIN ExerciseType y ON y.id = e.exerciseTypeId WHERE e.parsingRun.id = :runId"
-            + IN_DOCUMENT_ORDER)
+    @Query(ROW + " WHERE e.parsingRun.id = :runId" + IN_DOCUMENT_ORDER)
     List<ExerciseRow> findInDocumentOrder(@Param("runId") Long runId);
 
     @Query("SELECT new io.github.samitovaekaterina.ilp.materials.model.SharedBodyRow(e.id, e.sharedBody)"
             + " FROM Exercise e WHERE e.parsingRun.id = :runId AND e.excludedAt IS NULL AND "
             + FlagRepository.HAS_NO_KNOWN_TYPE)
     List<SharedBodyRow> findSharedBodiesOfNoKnownType(@Param("runId") Long runId);
+
+    @Query(ROW + IN_AN_OWN_MATERIAL + " AND e.publicCode = :publicCode")
+    Optional<ExerciseRow> findOwnRow(@Param("publicCode") String publicCode, @Param("ownerUserId") Long ownerUserId);
+
+    @Query("SELECT new io.github.samitovaekaterina.ilp.materials.model.SharedBodyRow(e.id, e.sharedBody)"
+            + " FROM Exercise e WHERE e.id = :id")
+    SharedBodyRow findSharedBody(@Param("id") Long id);
+
+    // Only the number of the material: the exercise itself is read later, under the lock of that row.
+    @Query("SELECT m.id FROM Exercise e" + IN_AN_OWN_MATERIAL + " AND e.publicCode = :publicCode")
+    Optional<Long> findOwnMaterialId(@Param("publicCode") String publicCode, @Param("ownerUserId") Long ownerUserId);
+
+    @Query("SELECT e FROM Exercise e" + IN_AN_OWN_MATERIAL + " AND e.publicCode = :publicCode")
+    Optional<Exercise> findOwn(@Param("publicCode") String publicCode, @Param("ownerUserId") Long ownerUserId);
+
+    @Query("SELECT e FROM Exercise e WHERE e.parsingRun.id = :runId AND " + READY_TO_APPROVE + " ORDER BY e.id")
+    List<Exercise> findReadyToApprove(@Param("runId") Long runId);
 }

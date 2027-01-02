@@ -1,6 +1,7 @@
 package io.github.samitovaekaterina.ilp.common.json;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatNullPointerException;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.math.BigDecimal;
@@ -29,6 +30,14 @@ class FrozenJsonTest {
 
         assertThat(FrozenJson.copyOf(value)).isEqualTo(value).containsEntry("nothing", null);
         assertThat(FrozenJson.copyOf(null)).isNull();
+    }
+
+    @Test
+    void aValueThatMustBeThereIsCopiedTheSameWayAndNullIsRefused() {
+        assertThat(FrozenJson.copyOfRequired(Map.of("list", List.of(1)))).isEqualTo(Map.of("list", List.of(1)));
+        assertThatNullPointerException()
+                .isThrownBy(() -> FrozenJson.copyOfRequired(null))
+                .withMessage("The value of a filled column is missing");
     }
 
     @Test

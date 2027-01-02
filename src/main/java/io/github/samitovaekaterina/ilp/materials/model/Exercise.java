@@ -15,6 +15,7 @@ import java.time.Instant;
 import java.util.Map;
 import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
+import org.springframework.util.Assert;
 
 /** An exercise that parsing found in a material; it consists of tasks. */
 @Entity
@@ -69,6 +70,28 @@ public class Exercise extends BaseEntity {
         this.sourcePage = sourcePage;
         this.publicCode = publicCode;
         this.status = ExerciseStatus.DRAFT;
+    }
+
+    /**
+     * Approves a draft. Refuses an exercise that is approved already, has no type or is excluded. Expects the scales of
+     * the exercise to be written in the same transaction.
+     */
+    public void approve() {
+        Assert.state(
+                status == ExerciseStatus.DRAFT && exerciseTypeId != null && excludedAt == null,
+                "Only a draft with a type that is not excluded can be approved");
+        this.status = ExerciseStatus.APPROVED;
+    }
+
+    /** Takes the exercise out of its material and leaves its status. Refuses one that is excluded already. */
+    public void exclude(Instant at) {
+        Assert.state(excludedAt == null, "The exercise is excluded already");
+        this.excludedAt = at;
+    }
+
+    /** Returns an excluded exercise to its material with the status it had. Changes nothing in one not excluded. */
+    public void restore() {
+        this.excludedAt = null;
     }
 
     public ParsingRun getParsingRun() {

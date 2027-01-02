@@ -113,8 +113,12 @@ class MaterialControllerTest {
                 .getMethod("upload", MaterialUploadRequest.class, Authentication.class)
                 .getAnnotation(Refuses.class);
 
-        // An upload creates a material: it cannot miss one or need its parsing. The other reasons are about the file.
-        Set<ErrorCode> aboutASavedOne = Set.of(ErrorCode.MATERIAL_NOT_FOUND, ErrorCode.MATERIAL_NOT_PARSED);
+        // An upload creates a material: it neither misses one nor needs its parsing. The others are about the file.
+        Set<ErrorCode> aboutASavedOne = Set.of(
+                ErrorCode.MATERIAL_NOT_FOUND,
+                ErrorCode.MATERIAL_NOT_PARSED,
+                ErrorCode.PLACES_NOT_CHECKED,
+                ErrorCode.NOTHING_TO_APPROVE);
         assertThat(named.value())
                 .contains(ErrorCode.BAD_REQUEST, ErrorCode.UNSUPPORTED_MEDIA_TYPE)
                 .doesNotContainAnyElementsOf(aboutASavedOne)

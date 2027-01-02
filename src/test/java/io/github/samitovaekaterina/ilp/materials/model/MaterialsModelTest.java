@@ -1,6 +1,7 @@
 package io.github.samitovaekaterina.ilp.materials.model;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatIllegalStateException;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.time.Instant;
@@ -52,6 +53,34 @@ class MaterialsModelTest {
     @Test
     void anExerciseWithoutASharedPartGivesNone() {
         assertThat(new Exercise(run, 1L, null, null, 3, "CODE").getSharedBody()).isNull();
+    }
+
+    @Test
+    void aCorrectedBodyIsKeptAsACopy() {
+        List<Object> parts = new ArrayList<>(List.of("first"));
+        Task task = new Task(new Exercise(run, 1L, null, null, 3, "CODE"), 1, "Text", Map.of("parts", parts), 3, 1);
+        List<Object> corrected = new ArrayList<>(List.of("second"));
+
+        task.correct(Map.of("parts", corrected));
+        corrected.add("third");
+
+        assertThat(task.getBody()).isEqualTo(Map.of("parts", List.of("second")));
+    }
+
+    @Test
+    void onlyADraftWithATypeIsApprovedAndOnlyOnce() {
+        Exercise draft = new Exercise(run, 1L, null, null, 3, "CODE");
+        Exercise withoutAType = new Exercise(run, null, null, null, 3, "CODE");
+        Exercise excluded = new Exercise(run, 1L, null, null, 3, "CODE");
+        ReflectionTestUtils.setField(excluded, "excludedAt", NOW);
+
+        draft.approve();
+
+        assertThat(draft.getStatus()).isEqualTo(ExerciseStatus.APPROVED);
+        assertThatThrownBy(draft::approve).isInstanceOf(IllegalStateException.class);
+        assertThatThrownBy(withoutAType::approve).isInstanceOf(IllegalStateException.class);
+        assertThatThrownBy(excluded::approve).isInstanceOf(IllegalStateException.class);
+        assertThat(withoutAType.getStatus()).isEqualTo(ExerciseStatus.DRAFT);
     }
 
     @Test
@@ -187,5 +216,29 @@ class MaterialsModelTest {
     private static ExerciseScale saved(ExerciseScale link) {
         link.remember();
         return link;
+    }
+
+    @Test
+    void onlyAPendingFlagIsConfirmedAndACorrectedOneIsNotCorrectedAgain() {
+        Instant moment = NOW.plusSeconds(60);
+        Flag confirmed =
+                Flag.onExercise(new Exercise(run, 1L, null, null, 3, "CODE"), "scarf", 1L, "FFFFFFFFFF", moment);
+        confirmed.confirm(moment);
+        Flag corrected = Flag.onExercise(new Exercise(run, 1L, null, null, 3, "CODE"), null, 1L, "FFFFFFFFFF", moment);
+        corrected.correct("boots", moment);
+
+        assertThatIllegalStateException().isThrownBy(() -> confirmed.confirm(moment));
+        assertThatIllegalStateException().isThrownBy(() -> corrected.confirm(moment));
+        assertThatIllegalStateException().isThrownBy(() -> corrected.correct("belt", moment));
+        assertThat(corrected.getOriginalValue()).isEqualTo("boots");
+    }
+
+    @Test
+    void anExcludedExerciseIsNotExcludedAgain() {
+        Exercise exercise = new Exercise(run, 1L, null, null, 3, "CODE");
+        exercise.exclude(NOW);
+
+        assertThatIllegalStateException().isThrownBy(() -> exercise.exclude(NOW.plusSeconds(60)));
+        assertThat(exercise.getExcludedAt()).isEqualTo(NOW);
     }
 }

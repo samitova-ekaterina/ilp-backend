@@ -1,6 +1,11 @@
 package io.github.samitovaekaterina.ilp.common.code;
 
+import java.util.Collection;
+import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Locale;
+import java.util.Set;
+import java.util.function.Function;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
 import java.util.random.RandomGenerator;
@@ -74,6 +79,26 @@ public class RandomCodes {
             }
         }
         throw new IllegalStateException("No free code after " + TRIES + " tries");
+    }
+
+    /**
+     * Gives several different values that are not taken yet. Asks once for all of them which ones are taken, and then
+     * only for the missing ones. Fails after the same number of tries.
+     */
+    public List<String> free(int count, Supplier<String> values, Function<Set<String>, Collection<String>> taken) {
+        Set<String> free = new LinkedHashSet<>();
+        for (int attempt = 0; attempt < TRIES && free.size() < count; attempt++) {
+            Set<String> asked = new LinkedHashSet<>();
+            for (int missing = free.size(); missing < count; missing++) {
+                asked.add(values.get());
+            }
+            asked.removeAll(Set.copyOf(taken.apply(asked)));
+            free.addAll(asked);
+        }
+        if (free.size() < count) {
+            throw new IllegalStateException("No free codes after " + TRIES + " tries");
+        }
+        return List.copyOf(free);
     }
 
     private String code(int length) {
