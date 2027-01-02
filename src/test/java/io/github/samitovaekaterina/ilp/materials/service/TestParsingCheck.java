@@ -13,7 +13,9 @@ import io.github.samitovaekaterina.ilp.materials.model.ProcessingStatus;
 import io.github.samitovaekaterina.ilp.materials.model.ReasonCount;
 import io.github.samitovaekaterina.ilp.materials.model.SharedBodyRow;
 import io.github.samitovaekaterina.ilp.materials.model.ShownRun;
+import io.github.samitovaekaterina.ilp.materials.model.StudyTaskRow;
 import io.github.samitovaekaterina.ilp.materials.model.Task;
+import io.github.samitovaekaterina.ilp.materials.model.TaskBodyRow;
 import io.github.samitovaekaterina.ilp.materials.model.TaskNumbers;
 import io.github.samitovaekaterina.ilp.materials.model.TaskRow;
 import io.github.samitovaekaterina.ilp.materials.repository.ExerciseRepository;
@@ -175,6 +177,16 @@ public final class TestParsingCheck {
         public List<TaskRow> findOfReadyExercises(Long runId) {
             library.questions.add("tasks");
             return ofTheRun(runId, readyTasks);
+        }
+
+        @Override
+        public List<TaskBodyRow> findForStudyInOrder(Collection<Long> courseIds, Collection<String> typeCodes) {
+            throw new AssertionError("The check of parsing chooses no task for a learner");
+        }
+
+        @Override
+        public Optional<StudyTaskRow> findForStudy(Long id, Collection<Long> courseIds, Collection<String> typeCodes) {
+            throw new AssertionError("The check of parsing chooses no task for a learner");
         }
     }
 

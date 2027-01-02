@@ -73,6 +73,14 @@ public final class LibraryData {
         owner.update("UPDATE core.parsing_run SET pages_without_text = ? WHERE id = ?", pages, runId);
     }
 
+    /** Gives a material another language than English: an own course is one for a language. */
+    public void inAnotherLanguage(long materialId) {
+        owner.update(
+                "UPDATE core.material SET study_language_id = (SELECT min(id) FROM core.language WHERE code <> 'en')"
+                        + " WHERE id = ?",
+                materialId);
+    }
+
     /** Moves a material into a new course of its owner: such a material is for the owner alone. */
     public void placeInAnOwnCourse(long materialId) {
         owner.update(
@@ -241,6 +249,24 @@ public final class LibraryData {
                 target,
                 status,
                 codes.publicCode());
+    }
+
+    /** Puts an exercise away at the moment its run began. */
+    public void archiveExercise(long exerciseId) {
+        owner.update(
+                "UPDATE core.exercise e SET archived_at = r.started_at FROM core.parsing_run r"
+                        + " WHERE r.id = e.parsing_run_id AND e.id = ?",
+                exerciseId);
+    }
+
+    /** Writes a right answer to a task, given in a learning link. */
+    public void answer(long taskId, long linkId) {
+        owner.update(
+                "INSERT INTO core.answer (task_id, learning_link_id, content, result, attempt_number,"
+                        + " response_time_ms, active_time_ms, answered_at) VALUES (?, ?, '{}'::jsonb, 'correct', 1, 5000,"
+                        + " 5000, TIMESTAMPTZ '2026-12-01 10:15:30+00')",
+                taskId,
+                linkId);
     }
 
     public void archive(long materialId) {

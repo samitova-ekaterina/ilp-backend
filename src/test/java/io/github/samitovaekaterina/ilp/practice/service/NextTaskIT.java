@@ -1,0 +1,339 @@
+package io.github.samitovaekaterina.ilp.practice.service;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import io.github.samitovaekaterina.ilp.IntegrationTestBase;
+import io.github.samitovaekaterina.ilp.TestUsers;
+import io.github.samitovaekaterina.ilp.materials.LibraryData;
+import io.github.samitovaekaterina.ilp.materials.service.StudyTask;
+import jakarta.persistence.EntityManagerFactory;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Optional;
+import java.util.function.Consumer;
+import org.hibernate.SessionFactory;
+import org.hibernate.stat.Statistics;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.test.web.servlet.MockMvc;
+
+class NextTaskIT extends IntegrationTestBase {
+
+    private static final Instant UPLOADED = Instant.parse("2026-12-01T10:15:30Z");
+
+    private static final String GAP =
+            "{\"parts\": [{\"id\": \"g1\", \"key\": [\"goes\"], \"position\": 4, \"isExample\": false}]}";
+
+    private static final String EXAMPLE = GAP.replace("false", "true");
+
+    @Autowired
+    private MockMvc mockMvc;
+
+    @Autowired
+    private NextTask next;
+
+    @Autowired
+    private EntityManagerFactory entityManagerFactory;
+
+    private final LibraryData data = new LibraryData(asOwner());
+
+    private TestUsers users;
+
+    private Long ben;
+
+    private long material;
+
+    private long run;
+
+    private long link;
+
+    @BeforeEach
+    void aLearnerWithAParsedMaterialInTheOwnCourse() throws Exception {
+        users = new TestUsers(mockMvc, "next-task.test");
+        users.learner("ben");
+        ben = users.idOf("ben");
+        material = data.material(ben, "English File", "A2", "parsed", UPLOADED);
+        data.placeInAnOwnCourse(material);
+        link = data.selfDirectedLink(material);
+        run = data.run(material, UPLOADED, "completed");
+    }
+
+    @AfterEach
+    void removeTheUsers() {
+        users.removeAll();
+    }
+
+    // Materials and exercises are written against the order, so that the numbers of the rows cannot give it by chance.
+    @Test
+    void theTasksGoByMaterialThenAsInTheDocument() {
+        long laterMaterial = materialInTheSameCourse(UPLOADED.plusSeconds(60));
+        long fifth = task(exercise(data.run(laterMaterial, UPLOADED.plusSeconds(60), "completed"), 1), 1, 1);
+        long onPageTwo = exercise(run, 2);
+        long fourth = task(onPageTwo, 2, 1);
+        long lowerOnPageOne = exercise(run, 1);
+        long second = task(lowerOnPageOne, 1, 5);
+        long third = task(lowerOnPageOne, 1, 6);
+        long first = task(exercise(run, 1), 1, 2);
+
+        assertThat(answeredOneByOne()).containsExactly(first, second, third, fourth, fifth);
+    }
+
+    @Test
+    void aMaterialUploadedEarlierGoesFirstThoughItWasPlacedLater() {
+        long inTheLater = task(exercise(run, 1), 1, 1);
+        long earlier = materialInTheSameCourse(UPLOADED.minusSeconds(60));
+        long inTheEarlier = task(exercise(data.run(earlier, UPLOADED, "completed"), 9), 9, 1);
+
+        assertThat(answeredOneByOne()).containsExactly(inTheEarlier, inTheLater);
+    }
+
+    // Without an order of the materials themselves the pages of the two would mix.
+    @Test
+    void materialsUploadedAtOneMomentGoOneAfterTheOther() {
+        long other = materialInTheSameCourse(UPLOADED);
+        long inTheOther = task(exercise(data.run(other, UPLOADED, "completed"), 1), 1, 1);
+        long onPageTwo = task(exercise(run, 2), 2, 1);
+        long onPageOne = task(exercise(run, 1), 1, 1);
+
+        assertThat(answeredOneByOne()).containsExactly(onPageOne, onPageTwo, inTheOther);
+    }
+
+    @Test
+    void theTasksOfAnExerciseGoByTheirNumbers() {
+        long exercise = exercise(run, 1);
+        long written = task(exercise, 1, 1);
+        long writtenLater = task(exercise, 1, 2);
+        // A change writes the row anew, so the second one is changed too: the database then keeps them in this order.
+        asOwner().update("UPDATE core.task SET number_in_exercise = 3 WHERE id = ?", written);
+        asOwner().update("UPDATE core.task SET number_in_exercise = 1 WHERE id = ?", writtenLater);
+
+        assertThat(answeredOneByOne()).containsExactly(writtenLater, written);
+    }
+
+    @Test
+    void theTasksOfTwoOwnCoursesAreGivenEachInItsOwnLink() {
+        long otherMaterial = data.material(ben, "Another language", "A2", "parsed", UPLOADED.plusSeconds(60));
+        data.inAnotherLanguage(otherMaterial);
+        data.placeInAnOwnCourse(otherMaterial);
+        long otherLink = data.selfDirectedLink(otherMaterial);
+        long exercise = exercise(data.run(otherMaterial, UPLOADED, "completed"), 1);
+        Chosen first = new Chosen(link, task(exercise(run, 1), 1, 1));
+        Chosen second = new Chosen(otherLink, task(exercise, 1, 1));
+        Chosen third = new Chosen(otherLink, task(exercise, 1, 2));
+        assertThat(chosen()).contains(first);
+
+        data.answer(first.taskId(), link);
+        assertThat(chosen()).contains(second);
+        assertThat(stillOpen(second)).isPresent();
+        assertThat(stillOpen(new Chosen(link, second.taskId()))).isEmpty();
+
+        data.answer(second.taskId(), otherLink);
+        assertThat(chosen()).contains(third);
+    }
+
+    /** What hides the first exercise of the material from the learner who studies it. */
+    enum Hidden {
+        EXCLUDED(it -> it.data.exclude(it.hiddenExercise)),
+        ARCHIVED(it -> it.data.archiveExercise(it.hiddenExercise)),
+        OF_ANOTHER_TYPE(it -> it.data.giveType(it.hiddenExercise, "ordering")),
+        IN_AN_ARCHIVED_MATERIAL(it -> it.data.archive(it.hiddenMaterial)),
+        IN_A_MATERIAL_PARSED_ANEW(it -> it.asOwner()
+                .update("UPDATE core.material SET processing_status = 'processing' WHERE id = ?", it.hiddenMaterial)),
+        OF_AN_EARLIER_RUN(it -> it.data.run(it.hiddenMaterial, UPLOADED.plusSeconds(600), "completed"));
+
+        private final Consumer<NextTaskIT> hide;
+
+        Hidden(Consumer<NextTaskIT> hide) {
+            this.hide = hide;
+        }
+    }
+
+    /** The numbers of a choice, without what the task says. */
+    private record Chosen(Long linkId, Long taskId) {}
+
+    private long hiddenMaterial;
+
+    private long hiddenExercise;
+
+    @ParameterizedTest
+    @EnumSource(Hidden.class)
+    void whatALearnerMayNotSeeIsNeitherChosenNorStillOpen(Hidden hidden) {
+        hiddenMaterial = material;
+        hiddenExercise = exercise(run, 1);
+        Chosen first = new Chosen(link, task(hiddenExercise, 1, 1));
+        long other = materialInTheSameCourse(UPLOADED.plusSeconds(60));
+        long seen = task(exercise(data.run(other, UPLOADED.plusSeconds(60), "completed"), 1), 1, 1);
+        assertThat(chosen()).contains(first);
+        assertThat(stillOpen(first)).isPresent();
+
+        hidden.hide.accept(this);
+
+        assertThat(chosen()).contains(new Chosen(link, seen));
+        assertThat(stillOpen(first)).isEmpty();
+    }
+
+    @Test
+    void aDraftIsNotSeen() {
+        long draft = data.typedExercise(run, "draft");
+        Chosen inTheDraft = new Chosen(link, data.task(draft, "She ___ home.", GAP, 1, 1));
+
+        assertThat(chosen()).isEmpty();
+        assertThat(stillOpen(inTheDraft)).isEmpty();
+    }
+
+    @Test
+    void aTaskThatIsAnExampleAsAWholeIsPassedBy() {
+        long exercise = exercise(run, 1);
+        long example = data.task(exercise, "She ___ home.", EXAMPLE, 1, 1);
+        long gap = task(exercise, 1, 2);
+
+        assertThat(chosen()).contains(new Chosen(link, gap));
+        assertThat(stillOpen(new Chosen(link, example))).isEmpty();
+    }
+
+    @Test
+    void aFailedRunAfterTheShownOneHidesNothing() {
+        long task = task(exercise(run, 1), 1, 1);
+        data.run(material, UPLOADED.plusSeconds(600), "failed");
+
+        assertThat(chosen()).contains(new Chosen(link, task));
+    }
+
+    @Test
+    void aLearnerStudiesTheOwnCourseOnly() throws Exception {
+        task(exercise(run, 1), 1, 1);
+        long outside = data.material(ben, "For the learners", "A2", "parsed", UPLOADED.minusSeconds(60));
+        task(exercise(data.run(outside, UPLOADED, "completed"), 1), 1, 1);
+        users.learner("carla");
+        Long carla = users.idOf("carla");
+        Chosen ofBen = chosen().orElseThrow();
+
+        assertThat(ofBen.linkId()).isEqualTo(link);
+        assertThat(next.of(carla)).isEmpty();
+        assertThat(next.stillOpen(carla, ofBen.linkId(), ofBen.taskId())).isEmpty();
+    }
+
+    @Test
+    void anAnswerGivenToATeacherDoesNotCountInTheOwnCourse() throws Exception {
+        long task = task(exercise(run, 1), 1, 1);
+        users.teacher("dora");
+        Long withATeacher = asOwner()
+                .queryForObject(
+                        "INSERT INTO core.learning_link (link_kind, learner_user_id, teacher_user_id, study_language_id,"
+                                + " started_at, level_decision_mode, adaptation_decision_mode, queue_decision_mode,"
+                                + " public_code) SELECT 'with_teacher', learner_user_id, ?, study_language_id, started_at,"
+                                + " 'system', 'system', 'system', 'K7WQM2XR23' FROM core.learning_link WHERE id = ?"
+                                + " RETURNING id",
+                        Long.class,
+                        users.idOf("dora"),
+                        link);
+
+        data.answer(task, withATeacher);
+
+        assertThat(chosen()).contains(new Chosen(link, task));
+    }
+
+    @Test
+    void anEndedLinkGivesNothing() {
+        Chosen before = new Chosen(link, task(exercise(run, 1), 1, 1));
+        asOwner().update("UPDATE core.learning_link SET ended_at = started_at WHERE id = ?", link);
+
+        assertThat(chosen()).isEmpty();
+        assertThat(stillOpen(before)).isEmpty();
+    }
+
+    @Test
+    void aTaskStillOpenComesWithWhatItsExerciseShares() {
+        long exercise = exercise(run, 1);
+        data.head(exercise, 1, "3", "Clothes", "Complete the sentences.");
+        data.share(exercise, "{\"bank\": [{\"id\": \"w1\", \"text\": \"goes\"}]}");
+        long task = task(exercise, 1, 1);
+
+        StudyTask open = stillOpen(new Chosen(link, task)).orElseThrow();
+
+        assertThat(open.exerciseCode()).isEqualTo(data.codeOfExercise(exercise));
+        assertThat(open.typeCode()).isEqualTo("gap_bank");
+        assertThat(open.instruction()).isEqualTo("Complete the sentences.");
+        assertThat(open.sharedBody()).containsOnlyKeys("bank");
+        assertThat(open.number()).isEqualTo(1);
+        assertThat(open.text()).isEqualTo("She ___ home.");
+        assertThat(open.body()).containsOnlyKeys("parts");
+    }
+
+    @Test
+    void anExerciseWithoutAnInstructionAndABankGivesNothingInTheirPlace() {
+        long task = task(exercise(run, 1), 1, 1);
+
+        StudyTask open = stillOpen(new Chosen(link, task)).orElseThrow();
+
+        assertThat(open.instruction()).isNull();
+        assertThat(open.sharedBody()).isNull();
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {1, 12})
+    void theNumberOfQueriesDoesNotGrowWithTheMaterial(int exercises) {
+        for (int page = 1; page <= exercises; page++) {
+            task(exercise(run, page), page, 1);
+        }
+        Statistics statistics =
+                entityManagerFactory.unwrap(SessionFactory.class).getStatistics();
+        boolean before = statistics.isStatisticsEnabled();
+        statistics.setStatisticsEnabled(true);
+        try {
+            statistics.clear();
+            assertThat(chosen()).isPresent();
+            // The links of the learner, the answers, the tasks in their order and the chosen one as a whole.
+            assertThat(statistics.getPrepareStatementCount()).isEqualTo(4);
+        } finally {
+            statistics.setStatisticsEnabled(before);
+        }
+    }
+
+    private Optional<Chosen> chosen() {
+        return next.of(ben).map(choice -> new Chosen(choice.linkId(), choice.taskId()));
+    }
+
+    private Optional<StudyTask> stillOpen(Chosen choice) {
+        return next.stillOpen(ben, choice.linkId(), choice.taskId());
+    }
+
+    private List<Long> answeredOneByOne() {
+        List<Long> order = new ArrayList<>();
+        for (var choice = chosen(); choice.isPresent(); choice = chosen()) {
+            assertThat(choice.get().linkId()).isEqualTo(link);
+            order.add(choice.get().taskId());
+            data.answer(choice.get().taskId(), link);
+            // Without this a task chosen twice would keep the loop going for ever.
+            assertThat(order).doesNotHaveDuplicates();
+        }
+        return order;
+    }
+
+    private long materialInTheSameCourse(Instant uploadedAt) {
+        long other = data.material(ben, "Another book", "A2", "parsed", uploadedAt);
+        asOwner()
+                .update(
+                        "UPDATE core.material SET course_id = (SELECT course_id FROM core.learning_link WHERE id = ?)"
+                                + " WHERE id = ?",
+                        link,
+                        other);
+        return other;
+    }
+
+    private long exercise(long ofRun, int page) {
+        long exercise = data.typedExercise(ofRun, "approved");
+        data.head(exercise, page, null, null, "");
+        return exercise;
+    }
+
+    private long task(long exercise, int page, int position) {
+        return data.task(exercise, "She ___ home.", GAP, page, position);
+    }
+}

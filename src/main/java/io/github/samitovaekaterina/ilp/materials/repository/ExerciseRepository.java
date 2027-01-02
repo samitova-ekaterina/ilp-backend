@@ -17,12 +17,20 @@ public interface ExerciseRepository extends Repository<Exercise, Long> {
             + " AND e.exerciseTypeId IS NOT NULL AND e.excludedAt IS NULL AND NOT " + FlagRepository.HAS_A_PLACE;
 
     // The order of exercises e in the document. On a page those whose tasks begin on it go first, from top to bottom.
-    String IN_DOCUMENT_ORDER = """
-             ORDER BY e.sourcePage,
+    String PLACE_IN_THE_DOCUMENT = """
+            e.sourcePage,
                 (SELECT t.sourcePage FROM Task t WHERE t.exercise = e ORDER BY t.numberInExercise LIMIT 1) NULLS LAST,
                 (SELECT t.positionOnPage FROM Task t WHERE t.exercise = e ORDER BY t.numberInExercise LIMIT 1),
                 e.id
             """;
+
+    String IN_DOCUMENT_ORDER = " ORDER BY " + PLACE_IN_THE_DOCUMENT;
+
+    // An exercise e of a run u of a material m that a learner may see. Only the shown run counts, as for the author.
+    String SEEN_BY_LEARNERS = "e.status = io.github.samitovaekaterina.ilp.materials.model.ExerciseStatus.APPROVED"
+            + " AND e.excludedAt IS NULL AND e.archivedAt IS NULL AND m.archivedAt IS NULL AND m.processingStatus ="
+            + " io.github.samitovaekaterina.ilp.materials.model.ProcessingStatus.PARSED AND u.id = "
+            + MaterialRepository.SHOWN_RUN;
 
     // The run of an exercise e is the one that a parsed material m of the user shows; an archived one shows nothing.
     String IN_AN_OWN_MATERIAL = " JOIN e.parsingRun u JOIN u.material m WHERE m.ownerUserId = :ownerUserId"

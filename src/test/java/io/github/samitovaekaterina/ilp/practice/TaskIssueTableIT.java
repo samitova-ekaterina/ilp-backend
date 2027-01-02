@@ -98,12 +98,7 @@ class TaskIssueTableIT extends IntegrationTestBase {
     @Test
     void aSecondOpenIssueIsRefusedAlsoInAnotherLearningLinkOfTheLearner() {
         long material = library.material(ben.userId(), "Unit 2", "B1", "parsed", UPLOADED);
-        // An own course is one for a language, so the second link is in another one.
-        asOwner()
-                .update(
-                        "UPDATE core.material SET study_language_id = (SELECT min(id) FROM core.language"
-                                + " WHERE code <> 'en') WHERE id = ?",
-                        material);
+        library.inAnotherLanguage(material);
         library.placeInAnOwnCourse(material);
         long link = library.selfDirectedLink(material);
         issues.save(issueOf(ben, ben.firstTask(), "K7WQM2XR23"));

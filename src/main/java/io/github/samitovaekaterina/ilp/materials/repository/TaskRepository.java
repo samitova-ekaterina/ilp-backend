@@ -1,8 +1,11 @@
 package io.github.samitovaekaterina.ilp.materials.repository;
 
+import io.github.samitovaekaterina.ilp.materials.model.StudyTaskRow;
 import io.github.samitovaekaterina.ilp.materials.model.Task;
+import io.github.samitovaekaterina.ilp.materials.model.TaskBodyRow;
 import io.github.samitovaekaterina.ilp.materials.model.TaskNumbers;
 import io.github.samitovaekaterina.ilp.materials.model.TaskRow;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import org.springframework.data.jpa.repository.Query;
@@ -11,6 +14,11 @@ import org.springframework.data.repository.query.Param;
 
 /** The tasks of exercises in the database. */
 public interface TaskRepository extends Repository<Task, Long> {
+
+    // The tasks t that a learner may see in courses, of exercises e whose type y is one of the named.
+    String FOR_STUDY = " FROM Task t JOIN t.exercise e JOIN e.parsingRun u JOIN u.material m"
+            + " JOIN ExerciseType y ON y.id = e.exerciseTypeId"
+            + " WHERE m.courseId IN :courseIds AND y.code IN :typeCodes AND " + ExerciseRepository.SEEN_BY_LEARNERS;
 
     Task save(Task task);
 
@@ -49,4 +57,19 @@ public interface TaskRepository extends Repository<Task, Long> {
             + " t.body, t.sourcePage) FROM Task t JOIN t.exercise e WHERE e.parsingRun.id = :runId AND "
             + ExerciseRepository.READY_TO_APPROVE + " ORDER BY t.numberInExercise")
     List<TaskRow> findOfReadyExercises(@Param("runId") Long runId);
+
+    // The material uploaded first goes first. The bodies come along, not one query for each task.
+    @Query("SELECT new io.github.samitovaekaterina.ilp.materials.model.TaskBodyRow(t.id, m.courseId, t.body)"
+            + FOR_STUDY + " ORDER BY m.uploadedAt, m.id, " + ExerciseRepository.PLACE_IN_THE_DOCUMENT
+            + ", t.numberInExercise")
+    List<TaskBodyRow> findForStudyInOrder(
+            @Param("courseIds") Collection<Long> courseIds, @Param("typeCodes") Collection<String> typeCodes);
+
+    @Query("SELECT new io.github.samitovaekaterina.ilp.materials.model.StudyTaskRow(e.publicCode, y.code,"
+            + " NULLIF(e.heading.instruction, ''), e.sharedBody, t.numberInExercise, t.text, t.body)" + FOR_STUDY
+            + " AND t.id = :id")
+    Optional<StudyTaskRow> findForStudy(
+            @Param("id") Long id,
+            @Param("courseIds") Collection<Long> courseIds,
+            @Param("typeCodes") Collection<String> typeCodes);
 }

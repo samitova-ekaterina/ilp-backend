@@ -14,7 +14,9 @@ import io.github.samitovaekaterina.ilp.materials.model.Material;
 import io.github.samitovaekaterina.ilp.materials.model.MaterialRow;
 import io.github.samitovaekaterina.ilp.materials.model.ReasonCount;
 import io.github.samitovaekaterina.ilp.materials.model.SharedBodyRow;
+import io.github.samitovaekaterina.ilp.materials.model.StudyTaskRow;
 import io.github.samitovaekaterina.ilp.materials.model.Task;
+import io.github.samitovaekaterina.ilp.materials.model.TaskBodyRow;
 import io.github.samitovaekaterina.ilp.materials.model.TaskNumbers;
 import io.github.samitovaekaterina.ilp.materials.model.TaskRow;
 import io.github.samitovaekaterina.ilp.materials.repository.ExerciseRepository;
@@ -344,6 +346,16 @@ public final class TestAuthorCheck {
 
         @Override
         public List<TaskRow> findOfReadyExercises(Long runId) {
+            throw notAsked();
+        }
+
+        @Override
+        public List<TaskBodyRow> findForStudyInOrder(Collection<Long> courseIds, Collection<String> typeCodes) {
+            throw notAsked();
+        }
+
+        @Override
+        public Optional<StudyTaskRow> findForStudy(Long id, Collection<Long> courseIds, Collection<String> typeCodes) {
             throw notAsked();
         }
     }
