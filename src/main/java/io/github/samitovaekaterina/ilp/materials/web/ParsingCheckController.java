@@ -4,6 +4,7 @@ import io.github.samitovaekaterina.ilp.common.error.ErrorCode;
 import io.github.samitovaekaterina.ilp.common.security.SignedInUser;
 import io.github.samitovaekaterina.ilp.common.web.Refuses;
 import io.github.samitovaekaterina.ilp.materials.service.FlaggedPlaces;
+import io.github.samitovaekaterina.ilp.materials.service.MaterialApproval;
 import io.github.samitovaekaterina.ilp.materials.service.MaterialExercises;
 import io.github.samitovaekaterina.ilp.materials.service.ParsingReports;
 import io.swagger.v3.oas.annotations.Operation;
@@ -11,13 +12,16 @@ import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import java.util.List;
+import org.springframework.http.MediaType;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
-/** What the signed-in user checks after the parsing of an own material. */
+/** What the signed-in user checks and approves after the parsing of an own material. */
 @RestController
 @Tag(name = "Parsing check")
 @RequestMapping(MaterialController.ADDRESS + "/{id}")
@@ -36,10 +40,14 @@ public class ParsingCheckController {
 
     private final MaterialExercises exercises;
 
-    public ParsingCheckController(ParsingReports reports, FlaggedPlaces places, MaterialExercises exercises) {
+    private final MaterialApproval approval;
+
+    public ParsingCheckController(
+            ParsingReports reports, FlaggedPlaces places, MaterialExercises exercises, MaterialApproval approval) {
         this.reports = reports;
         this.places = places;
         this.exercises = exercises;
+        this.approval = approval;
     }
 
     @GetMapping("/parsing-report")
@@ -87,5 +95,28 @@ public class ParsingCheckController {
         return exercises.ownExercises(SignedInUser.from(authentication).id(), id).stream()
                 .map(MaterialExerciseResponse::from)
                 .toList();
+    }
+
+    @PostMapping(path = "/approval", produces = MediaType.APPLICATION_JSON_VALUE)
+    @ApiResponse(responseCode = "200", description = "The numbers of the material after the approval.")
+    @Refuses({
+        ErrorCode.BAD_REQUEST,
+        ErrorCode.MATERIAL_NOT_FOUND,
+        ErrorCode.MATERIAL_NOT_PARSED,
+        ErrorCode.PLACES_NOT_CHECKED,
+        ErrorCode.NOTHING_TO_APPROVE,
+        ErrorCode.EXERCISE_BODY_INVALID
+    })
+    @Operation(
+            summary = "Approve the exercises of a material",
+            description = "Approves every ready exercise in one operation, or none. The mode all is refused while a "
+                    + "flagged place is not checked. The mode ready leaves the exercises with such places as drafts. "
+                    + "Excluded exercises and those without a type are never approved.")
+    public ApprovalResponse approve(
+            @Parameter(description = MaterialController.MATERIAL) @PathVariable String id,
+            @RequestBody ApprovalRequest body,
+            Authentication authentication) {
+        return ApprovalResponse.from(
+                approval.approve(SignedInUser.from(authentication).id(), id, body.mode()));
     }
 }

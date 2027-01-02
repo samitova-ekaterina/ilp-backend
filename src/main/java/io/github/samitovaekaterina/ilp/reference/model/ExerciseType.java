@@ -41,10 +41,10 @@ public class ExerciseType extends BaseEntity {
     }
 
     public Map<String, Object> getRecognitionFeatures() {
-        return FrozenJson.copyOf(recognitionFeatures);
+        return FrozenJson.copyOfRequired(recognitionFeatures);
     }
 
     public Map<String, Object> getBodySchema() {
-        return FrozenJson.copyOf(bodySchema);
+        return FrozenJson.copyOfRequired(bodySchema);
     }
 }

@@ -145,6 +145,36 @@ class MaterialsMappingIT extends IntegrationTestBase {
         assertThat(stored("xmin::text", "task", task.getId())).isEqualTo(writtenBy);
     }
 
+    // For the database the body is one value: the change is noticed because the action puts a new one in.
+    @Test
+    void aBodyCorrectedByTheActionIsWrittenAtTheEndOfTheTransactionWithoutSaving() {
+        Map<String, Object> found = Map.of(
+                "parts",
+                List.of(
+                        Map.of("id", "g1", "key", List.of(), "isExample", false),
+                        Map.of("id", "g2", "key", List.of("coat"), "isExample", false)));
+        Map<String, Object> corrected = Map.of(
+                "parts",
+                List.of(
+                        Map.of("id", "g1", "key", List.of("boots"), "isExample", false),
+                        Map.of("id", "g2", "key", List.of("coat"), "isExample", false)));
+        Task task = tasks.save(new Task(savedExercise(), 1, "She wears ____ and a ____.", found, 3, 2));
+        TransactionTemplate oneTransaction = new TransactionTemplate(transactionManager);
+
+        oneTransaction.executeWithoutResult(
+                status -> tasks.findById(task.getId()).orElseThrow().correct(corrected));
+
+        Task read = tasks.findById(task.getId()).orElseThrow();
+        assertThat(read.getBody()).isEqualTo(corrected);
+        assertThat(read.getText()).isEqualTo("She wears ____ and a ____.");
+        assertThat(stored("body #>> '{parts,0,key,0}'", "task", task.getId())).isEqualTo("boots");
+
+        String writtenBy = stored("xmin::text", "task", task.getId());
+        oneTransaction.executeWithoutResult(
+                status -> tasks.findById(task.getId()).orElseThrow().correct(corrected));
+        assertThat(stored("xmin::text", "task", task.getId())).isEqualTo(writtenBy);
+    }
+
     @Test
     void whatIsReadFromTheDatabaseCannotBeChangedInMemory() {
         Exercise exercise = exercises.save(new Exercise(
@@ -364,6 +394,8 @@ class MaterialsMappingIT extends IntegrationTestBase {
         assertThat(onExercise.getTask()).isNull();
         assertThat(onExercise.getPlaceInTask()).isNull();
         assertThat(onExercise.getOriginalValue()).isEqualTo("12. boots");
+        assertThat(flags.findTaken(List.of(codeOfFirst, codes.publicCode(), codeOfSecond)))
+                .containsExactlyInAnyOrder(codeOfFirst, codeOfSecond);
         assertThat(onExercise.getFlagReasonId()).isEqualTo(reason);
         assertThat(onExercise.getPublicCode()).isEqualTo(codeOfSecond);
         assertThat(onExercise.getPlacedAt()).isEqualTo(UPLOADED);

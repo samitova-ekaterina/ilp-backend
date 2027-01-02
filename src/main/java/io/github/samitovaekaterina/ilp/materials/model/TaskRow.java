@@ -7,6 +7,6 @@ import java.util.Map;
 public record TaskRow(Long exerciseRowId, int number, String text, Map<String, Object> body, int page) {
 
     public TaskRow {
-        body = FrozenJson.copyOf(body);
+        body = FrozenJson.copyOfRequired(body);
     }
 }

@@ -195,6 +195,32 @@ class ExerciseScaleIT extends IntegrationTestBase {
         assertThat(stored(exercise)).containsExactly("grammar", "writing");
     }
 
+    // As the application approves: the order in which the status and the scales are written is chosen by Hibernate.
+    @Test
+    void anExerciseIsApprovedByTheActionTogetherWithItsScales() {
+        Exercise exercise = aDraftWithAType();
+
+        oneTransaction.executeWithoutResult(status -> {
+            Exercise read = exercises.findById(exercise.getId()).orElseThrow();
+            read.approve();
+            exerciseScales.save(new ExerciseScale(read, grammar));
+            exerciseScales.save(new ExerciseScale(read, writing));
+        });
+
+        assertThat(statusOf(exercise)).isEqualTo("approved");
+        assertThat(stored(exercise)).containsExactly("grammar", "writing");
+    }
+
+    @Test
+    void anExerciseApprovedByTheActionWithoutAScaleIsRefusedAndStaysADraft() {
+        Exercise exercise = aDraftWithAType();
+
+        assertRefusedByTheRule(() -> oneTransaction.executeWithoutResult(
+                status -> exercises.findById(exercise.getId()).orElseThrow().approve()));
+
+        assertThat(statusOf(exercise)).isEqualTo("draft");
+    }
+
     @Test
     void anExerciseApprovedWithoutAScaleIsRefusedAtTheEndOfTheTransactionAndStaysADraft() {
         Exercise exercise = aDraft();
@@ -350,8 +376,16 @@ class ExerciseScaleIT extends IntegrationTestBase {
     }
 
     private Exercise aDraft() {
+        return aDraftOf(null);
+    }
+
+    private Exercise aDraftWithAType() {
+        return aDraftOf(idOf("exercise_type", "code", "gap_bank"));
+    }
+
+    private Exercise aDraftOf(Long exerciseTypeId) {
         ExerciseHeading heading = new ExerciseHeading("1", null, "Complete the sentences.");
-        return exercises.save(new Exercise(run, null, heading, null, 3, codes.publicCode()));
+        return exercises.save(new Exercise(run, exerciseTypeId, heading, null, 3, codes.publicCode()));
     }
 
     private Exercise anApprovedOneWith(Long... scales) {

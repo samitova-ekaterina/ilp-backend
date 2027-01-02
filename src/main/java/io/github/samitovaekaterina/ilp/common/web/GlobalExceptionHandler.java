@@ -142,6 +142,9 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
         if (!violations.isEmpty()) {
             problem.setProperty("errors", violations);
         }
+        if (ex instanceof RefusalException refusal) {
+            refusal.getDetails().forEach(problem::setProperty);
+        }
         return super.handleExceptionInternal(ex, problem, headers, statusCode, request);
     }
 

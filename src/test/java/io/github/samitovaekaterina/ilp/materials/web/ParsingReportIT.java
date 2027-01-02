@@ -8,6 +8,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.jayway.jsonpath.JsonPath;
 import io.github.samitovaekaterina.ilp.IntegrationTestBase;
 import io.github.samitovaekaterina.ilp.TestLocks;
 import io.github.samitovaekaterina.ilp.TestUsers;
@@ -18,6 +19,7 @@ import jakarta.persistence.EntityManagerFactory;
 import jakarta.servlet.http.Cookie;
 import java.sql.Connection;
 import java.time.Instant;
+import java.util.List;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import org.hibernate.SessionFactory;
@@ -126,6 +128,31 @@ class ParsingReportIT extends IntegrationTestBase {
                                 """.formatted(data.codeOf(material)), JsonCompareMode.STRICT));
         mockMvc.perform(get("/api/v1/materials").cookie(anna))
                 .andExpect(jsonPath("$.content[0].pendingFlagCount").value(5));
+    }
+
+    // An answer the key has too many and an answer it lacks are one reason in the database and two in the report.
+    @Test
+    void anExtraAnswerOfTheKeyHasARowOfItsOwnRightAfterTheAnswersThatWereNotMatched() throws Exception {
+        long material = material("parsed");
+        long run = data.run(material, UPLOADED, "completed");
+        long first = data.typedExercise(run, "draft");
+        data.flagOnExercise(first, pending("key_not_matched"));
+        data.flagOnExercise(data.typedExercise(run, "draft"), pending("key_not_matched"));
+        data.flagOnTask(data.task(first), pending("key_not_matched"));
+        data.flagOnExercise(first, pending("multiple_answers"));
+        data.flagOnTask(data.task(first), pending("multiple_answers"));
+        data.flagOnTask(data.task(first), pending("bank_word_repeated"));
+
+        report(material)
+                .andExpect(jsonPath("$.pendingFlagCount").value(6))
+                .andExpect(content().json("""
+                                {"reasons": [{"reason": "multiple_answers", "pendingFlagCount": 2},
+                                             {"reason": "key_not_matched", "pendingFlagCount": 1},
+                                             {"reason": "key_answer_extra", "pendingFlagCount": 2},
+                                             {"reason": "bank_word_repeated", "pendingFlagCount": 1}]}
+                                """));
+        assertThat(JsonPath.<List<String>>read(body(report(material)), "$.reasons[*].reason"))
+                .containsExactly("multiple_answers", "key_not_matched", "key_answer_extra", "bank_word_repeated");
     }
 
     @Test

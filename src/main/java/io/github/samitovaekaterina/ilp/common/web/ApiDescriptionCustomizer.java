@@ -174,7 +174,7 @@ public class ApiDescriptionCustomizer implements GlobalOpenApiCustomizer, Operat
     // The server sends every field of an answer, an empty one as null, so all of them are marked as required.
     private static void requireEveryFieldOfTheAnswers(OpenAPI openApi) {
         Map<String, Schema> schemas = openApi.getComponents().getSchemas();
-        // The error body is left out: it names its required fields itself, two of its fields are not always sent.
+        // The error body is left out: it names its required fields itself, some of its fields are not always sent.
         Set<String> done = new HashSet<>(Set.of(ERROR_SCHEMA));
         for (PathItem path : openApi.getPaths().values()) {
             for (Operation operation : path.readOperations()) {
@@ -245,6 +245,16 @@ public class ApiDescriptionCustomizer implements GlobalOpenApiCustomizer, Operat
         problem.addProperty("code", typed("string").description("The permanent name of the error."));
         problem.addProperty("requestId", typed("string").description("The same number as in the X-Request-Id header."));
         problem.addProperty("errors", errors);
+        problem.addProperty(
+                "pendingFlagCount",
+                typed("integer").description("The flagged places left to check, only in material.places-not-checked."));
+        problem.addProperty(
+                "readyExerciseCount",
+                typed("integer").description("The exercises ready to approve, only in material.places-not-checked."));
+        Schema<?> exercises =
+                typed("array").description("The ids of the damaged exercises, only in exercise.body-invalid.");
+        exercises.setItems(typed("string"));
+        problem.addProperty("exercises", exercises);
         problem.setRequired(List.of("title", "status", "detail", "code", "requestId"));
         return problem;
     }

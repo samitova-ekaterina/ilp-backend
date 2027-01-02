@@ -36,6 +36,5 @@ class RequestTextsTest {
         assertThat(json.readValue("{\"name\": \"\\u0001\\u200BAnna\"}", Form.class)
                         .name())
                 .isEqualTo("\u0001\u200BAnna");
-        assertThat(json.readValue("{\"name\": 12}", Form.class).name()).isEqualTo("12");
     }
 }

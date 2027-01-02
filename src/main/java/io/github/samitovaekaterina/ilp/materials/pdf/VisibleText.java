@@ -1,11 +1,12 @@
 package io.github.samitovaekaterina.ilp.materials.pdf;
 
 /** Tells which characters of a text a reader sees. */
-final class VisibleText {
+public final class VisibleText {
 
     private VisibleText() {}
 
-    static boolean isVisible(String text) {
+    /** Tells whether the text has at least one character that a reader sees. */
+    public static boolean isVisible(String text) {
         return !text.codePoints().allMatch(VisibleText::isInvisible);
     }
 
