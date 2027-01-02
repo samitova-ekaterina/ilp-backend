@@ -40,6 +40,14 @@ public interface LearningLinkRepository extends Repository<LearningLink, Long> {
             """)
     Optional<Long> findIdOfTheOpenOwnCourse(@Param("learnerId") Long learnerId, @Param("languageId") Long languageId);
 
+    @Query("""
+            select l from LearningLink l
+             where l.learnerUserId = :learnerId
+               and l.kind = LinkKind.SELF_DIRECTED
+               and l.endedAt is null
+            """)
+    List<LearningLink> findOpenSelfDirected(@Param("learnerId") Long learnerId);
+
     @Query("select l.id from LearningLink l where l.publicCode = :publicCode")
     Optional<Long> findIdByPublicCode(@Param("publicCode") String publicCode);
 

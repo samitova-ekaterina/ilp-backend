@@ -18,7 +18,7 @@ import org.springframework.security.web.csrf.CsrfTokenRepository;
 import org.springframework.security.web.savedrequest.NullRequestCache;
 
 /**
- * The rules of access: open addresses, addresses only for teachers, the check of sessions, the refusal of forged
+ * The rules of access: open addresses, addresses for one role only, the check of sessions, the refusal of forged
  * requests.
  */
 @Configuration
@@ -46,6 +46,9 @@ public class SecurityConfig {
                     }
                     for (String path : TeacherAddresses.paths()) {
                         requests.requestMatchers(path).hasRole(Role.TEACHER.name());
+                    }
+                    for (String path : LearnerAddresses.paths()) {
+                        requests.requestMatchers(path).hasRole(Role.LEARNER.name());
                     }
                     requests.anyRequest().authenticated();
                 })

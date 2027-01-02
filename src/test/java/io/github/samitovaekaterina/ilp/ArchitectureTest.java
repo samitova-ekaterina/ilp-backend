@@ -57,6 +57,9 @@ import io.github.samitovaekaterina.ilp.oneplaceexample.ExampleOnePlace;
 import io.github.samitovaekaterina.ilp.oneplaceexample.ExampleRow;
 import io.github.samitovaekaterina.ilp.oneplaceexample.ExampleRows;
 import io.github.samitovaekaterina.ilp.oneplaceexample.ExampleTwoLocks;
+import io.github.samitovaekaterina.ilp.practice.model.TaskIssue;
+import io.github.samitovaekaterina.ilp.practice.repository.TaskIssueRepository;
+import io.github.samitovaekaterina.ilp.practice.service.Attempts;
 import io.github.samitovaekaterina.ilp.reference.service.BodyValidator;
 import io.github.samitovaekaterina.ilp.refusalsexample.AddressesWithACommonRefusal;
 import io.github.samitovaekaterina.ilp.refusalsexample.AddressesWithoutAList;
@@ -148,6 +151,8 @@ class ArchitectureTest {
 
     private static final String MATERIALS = ROOT + ".materials";
 
+    private static final String PRACTICE = ROOT + ".practice";
+
     private static final Set<String> WITHOUT_A_BODY =
             Set.of("void", ResponseEntity.class.getName() + "<" + Void.class.getName() + ">");
 
@@ -238,8 +243,9 @@ class ArchitectureTest {
     }
 
     @Test
-    void theTableClassesOfTheMaterialsAreChangedOnlyByNamedActions() {
+    void theTableClassesOfTheMaterialsAndOfThePracticeAreChangedOnlyByNamedActions() {
         tableClassesChangeOnlyByNamedActions(MATERIALS).check(CODE);
+        tableClassesChangeOnlyByNamedActions(PRACTICE).check(CODE);
     }
 
     @Test
@@ -270,9 +276,11 @@ class ArchitectureTest {
     }
 
     @Test
-    void theRepositoriesOfTheMaterialsDeleteNothing() {
+    void theRepositoriesOfTheMaterialsAndOfThePracticeDeleteNothing() {
         repositoriesDeleteNothing(MATERIALS).check(CODE);
         namedQueriesAreNotDeclared(MATERIALS).check(CODE);
+        repositoriesDeleteNothing(PRACTICE).check(CODE);
+        namedQueriesAreNotDeclared(PRACTICE).check(CODE);
     }
 
     @Test
@@ -409,6 +417,13 @@ class ArchitectureTest {
         changesOnlyUnderTheLock(ExerciseExclusion.class, Exercise.class, MaterialRepository.class)
                 .check(CODE);
         changesOnlyUnderTheLock(MaterialApproval.class, Exercise.class, MaterialRepository.class)
+                .check(CODE);
+    }
+
+    @Test
+    void anIssuedTaskIsChangedOnlyByTheAttemptsAndUnderTheLockOfItsRow() {
+        existingRowsChangedOnlyBy(List.of(Attempts.class), TaskIssue.class).check(CODE);
+        changesOnlyUnderTheLock(Attempts.class, TaskIssue.class, TaskIssueRepository.class)
                 .check(CODE);
     }
 

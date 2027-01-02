@@ -191,3 +191,6 @@ databaseChangeLog:
   - include:
       file: migrations/0064_exercise_type_scales_and_scale_words.sql
       relativeToChangelogFile: true
+  - include:
+      file: migrations/0065_task_issue.sql
+      relativeToChangelogFile: true

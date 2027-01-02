@@ -208,6 +208,14 @@ public class LearningLinks {
         endMembership(groupId, linkId);
     }
 
+    /** Gives the open links of a learner who learns without a teacher, each with its course, in no order. */
+    @Transactional(readOnly = true)
+    public List<SelfDirectedLink> openSelfDirectedLinks(Long learnerId) {
+        return links.findOpenSelfDirected(learnerId).stream()
+                .map(link -> new SelfDirectedLink(link.getId(), link.getCourseId()))
+                .toList();
+    }
+
     // All the reads of the answer see one snapshot: a change saved between them cannot mix before and after.
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public List<OwnLink> ownLinks(Long learnerId) {
