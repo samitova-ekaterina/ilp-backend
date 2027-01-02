@@ -102,10 +102,25 @@ class AttemptsTest {
         Attempt next = attempts.start(LEARNER).orElseThrow();
 
         assertThat(next.task().number()).isEqualTo(2);
-        assertThat(practice.steps).containsExactly("number", "lock", "code", "row");
+        assertThat(practice.steps).containsExactly("begin", "number", "lock", "time", "code", "time", "row", "commit");
         TaskIssue closed = practice.issues.getFirst();
         assertThat(closed.getCloseReason()).isEqualTo(CloseReason.WITHDRAWN);
         assertThat(closed.getClosedAt()).isEqualTo(now.plus(Duration.ofMinutes(5)));
+    }
+
+    @Test
+    void aFailureAfterTheClosingEndsTheWholeOperation() {
+        practice.tasks.put(1L, GAP);
+        practice.tasks.put(2L, GAP);
+        attempts.start(LEARNER);
+        practice.tasks.put(1L, EXAMPLE);
+        practice.refusalOfTheRow = refusedBy("uq_task_issue__one_open");
+        practice.steps.clear();
+
+        assertThat(refusalOfTheStart()).isEqualTo(ErrorCode.ATTEMPT_ALREADY_OPEN);
+
+        assertThat(practice.steps)
+                .containsExactly("begin", "number", "lock", "time", "code", "time", "row", "rollback");
     }
 
     @Test

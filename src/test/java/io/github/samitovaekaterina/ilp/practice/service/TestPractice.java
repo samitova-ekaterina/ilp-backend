@@ -64,7 +64,7 @@ public final class TestPractice {
 
     public final List<TaskIssue> issues = new ArrayList<>();
 
-    /** What was asked of the rows of the issued tasks, in its order. */
+    /** The operations, what was asked of the rows of the issued tasks and each reading of the time, in their order. */
     final List<String> steps = new ArrayList<>();
 
     /** Set by a test: what happens when the row of the open task is locked, such as a change by another request. */
@@ -73,31 +73,40 @@ public final class TestPractice {
     /** Set by a test: what the database answers to the next row instead of taking it. */
     RuntimeException refusalOfTheRow;
 
+    public TestPractice() {
+        clock.onEachReading(() -> steps.add("time"));
+    }
+
     NextTask nextTask() {
         return new NextTask(groups.learningLinks(), new StudyTasks(new Tasks()), new Answers());
     }
 
     public Attempts attempts() {
-        return new Attempts(new Issues(), nextTask(), new RandomCodes(new Random(1)), clock, new WithoutTransactions());
+        return new Attempts(new Issues(), nextTask(), new RandomCodes(new Random(1)), clock, new NotedTransactions());
     }
 
     private static Map<String, Object> partsWith(boolean isExample) {
         return Map.of("parts", List.of(Map.of("id", "g1", "key", List.of("boots"), "isExample", isExample)));
     }
 
-    // The stand-ins hold nothing to commit or to roll back, so an operation only has to begin and to end.
-    private static final class WithoutTransactions implements PlatformTransactionManager {
+    // The stand-ins hold nothing to commit or to roll back: an operation only notes where it begins and how it ends.
+    private final class NotedTransactions implements PlatformTransactionManager {
 
         @Override
         public TransactionStatus getTransaction(TransactionDefinition definition) {
+            steps.add("begin");
             return new SimpleTransactionStatus();
         }
 
         @Override
-        public void commit(TransactionStatus status) {}
+        public void commit(TransactionStatus status) {
+            steps.add("commit");
+        }
 
         @Override
-        public void rollback(TransactionStatus status) {}
+        public void rollback(TransactionStatus status) {
+            steps.add("rollback");
+        }
     }
 
     private final class Answers implements AnswerRepository {
