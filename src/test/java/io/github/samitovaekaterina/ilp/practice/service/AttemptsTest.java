@@ -39,7 +39,7 @@ class AttemptsTest {
         TaskIssue issue = practice.issues.getFirst();
         assertThat(attempt.publicCode()).isEqualTo(issue.getPublicCode()).hasSize(10);
         assertThat(attempt.issuedAt()).isEqualTo(now);
-        assertThat(attempt.task().number()).isEqualTo(11);
+        assertThat(attempt.task().number()).isEqualTo(111);
         assertThat(issue.getTaskId()).isEqualTo(11);
         assertThat(issue.getLearningLinkId()).isEqualTo(practice.link.getId());
         assertThat(issue.getLearnerUserId()).isEqualTo(LEARNER);
@@ -48,25 +48,14 @@ class AttemptsTest {
     }
 
     @Test
-    void anAnsweredTaskAndOneHiddenJustNowArePassedBy() {
+    void anAnsweredTaskAndOneThatIsAnExampleArePassedBy() {
         practice.tasks.put(1L, GAP);
         practice.tasks.put(2L, EXAMPLE);
         practice.tasks.put(3L, GAP);
         practice.tasks.put(4L, GAP);
         practice.answered.add(1L);
-        practice.hiddenJustNow.add(3L);
 
-        assertThat(attempts.start(LEARNER).orElseThrow().task().number()).isEqualTo(4);
-        assertThat(practice.readAsAWhole).containsExactly(3L, 4L);
-    }
-
-    @Test
-    void aTaskMadeAnExampleJustNowIsPassedBy() {
-        practice.tasks.put(1L, GAP);
-        practice.tasks.put(2L, GAP);
-        practice.correctedJustNow.put(1L, EXAMPLE);
-
-        assertThat(attempts.start(LEARNER).orElseThrow().task().number()).isEqualTo(2);
+        assertThat(attempts.start(LEARNER).orElseThrow().task().number()).isEqualTo(103);
     }
 
     @Test
@@ -101,8 +90,9 @@ class AttemptsTest {
 
         Attempt next = attempts.start(LEARNER).orElseThrow();
 
-        assertThat(next.task().number()).isEqualTo(2);
-        assertThat(practice.steps).containsExactly("begin", "number", "lock", "time", "code", "time", "row", "commit");
+        assertThat(next.task().number()).isEqualTo(102);
+        assertThat(practice.steps)
+                .containsExactly("begin", "number", "lock", "time", "tasks closed", "code", "time", "row", "commit");
         TaskIssue closed = practice.issues.getFirst();
         assertThat(closed.getCloseReason()).isEqualTo(CloseReason.WITHDRAWN);
         assertThat(closed.getClosedAt()).isEqualTo(now.plus(Duration.ofMinutes(5)));
@@ -120,7 +110,7 @@ class AttemptsTest {
         assertThat(refusalOfTheStart()).isEqualTo(ErrorCode.ATTEMPT_ALREADY_OPEN);
 
         assertThat(practice.steps)
-                .containsExactly("begin", "number", "lock", "time", "code", "time", "row", "rollback");
+                .containsExactly("begin", "number", "lock", "time", "tasks closed", "code", "time", "row", "rollback");
     }
 
     @Test
@@ -133,7 +123,7 @@ class AttemptsTest {
             practice.answered.add(1L);
         };
 
-        assertThat(attempts.start(LEARNER).orElseThrow().task().number()).isEqualTo(2);
+        assertThat(attempts.start(LEARNER).orElseThrow().task().number()).isEqualTo(102);
 
         assertThat(practice.issues.getFirst().getCloseReason()).isEqualTo(CloseReason.ANSWERED);
     }

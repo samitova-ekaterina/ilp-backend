@@ -89,8 +89,8 @@ public class Attempts {
     private Attempt issued(Long learnerId, NextTask.Choice choice) {
         // This question also writes the closing above to the database: an insert alone would go before it.
         String publicCode = randomCodes.free(randomCodes::publicCode, issues::existsByPublicCode);
-        TaskIssue issue =
-                issues.save(new TaskIssue(publicCode, choice.linkId(), learnerId, choice.taskId(), clock.instant()));
+        TaskIssue issue = issues.save(new TaskIssue(
+                publicCode, choice.linkId(), learnerId, choice.task().taskId(), clock.instant()));
         return new Attempt(publicCode, issue.getIssuedAt(), TaskViews.of(choice.task()));
     }
 

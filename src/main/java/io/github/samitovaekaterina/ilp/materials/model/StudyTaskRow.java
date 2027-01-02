@@ -5,6 +5,8 @@ import java.util.Map;
 
 /** A task with its exercise, the right answers included, where the instruction and the shared body may be null. */
 public record StudyTaskRow(
+        Long taskId,
+        Long courseId,
         String exerciseCode,
         String typeCode,
         String instruction,

@@ -1,9 +1,12 @@
 package io.github.samitovaekaterina.ilp.materials.service;
 
+import io.github.samitovaekaterina.ilp.materials.model.StudyTaskRow;
 import io.github.samitovaekaterina.ilp.materials.repository.TaskRepository;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
+import java.util.function.Predicate;
+import java.util.stream.Stream;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -18,27 +21,34 @@ public class StudyTasks {
     }
 
     /**
-     * Gives all the tasks of the courses whose exercises have one of the types. The materials go by the time of the
-     * upload, inside a material everything goes as in the document.
+     * Gives the first fitting task of the courses whose exercise has one of the types, or nothing. The materials go by
+     * the time of the upload, inside a material everything goes as in the document.
      */
     @Transactional(readOnly = true)
-    public List<TaskInOrder> inOrder(Collection<Long> courseIds, Collection<String> typeCodes) {
-        return tasks.findForStudyInOrder(courseIds, typeCodes).stream()
-                .map(row -> new TaskInOrder(row.taskId(), row.courseId(), row.body()))
-                .toList();
+    public Optional<StudyTask> first(
+            Collection<Long> courseIds, Collection<String> typeCodes, Predicate<StudyTask> fits) {
+        // One reading for the choice and for what is shown: a change by the author comes wholly before it or after.
+        try (Stream<StudyTaskRow> rows = tasks.streamForStudyInOrder(courseIds, typeCodes)) {
+            return rows.map(StudyTasks::from).filter(fits).findFirst();
+        }
     }
 
     /** Gives one task of a course by the same conditions, or nothing when a learner may not see it. */
     @Transactional(readOnly = true)
     public Optional<StudyTask> find(Long taskId, Long courseId, Collection<String> typeCodes) {
-        return tasks.findForStudy(taskId, List.of(courseId), typeCodes)
-                .map(row -> new StudyTask(
-                        row.exerciseCode(),
-                        row.typeCode(),
-                        row.instruction(),
-                        row.sharedBody(),
-                        row.number(),
-                        row.text(),
-                        row.body()));
+        return tasks.findForStudy(taskId, List.of(courseId), typeCodes).map(StudyTasks::from);
+    }
+
+    private static StudyTask from(StudyTaskRow row) {
+        return new StudyTask(
+                row.taskId(),
+                row.courseId(),
+                row.exerciseCode(),
+                row.typeCode(),
+                row.instruction(),
+                row.sharedBody(),
+                row.number(),
+                row.text(),
+                row.body());
     }
 }

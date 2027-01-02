@@ -6,6 +6,7 @@ import io.github.samitovaekaterina.ilp.IntegrationTestBase;
 import io.github.samitovaekaterina.ilp.TestUsers;
 import io.github.samitovaekaterina.ilp.materials.LibraryData;
 import io.github.samitovaekaterina.ilp.materials.service.StudyTask;
+import io.github.samitovaekaterina.ilp.materials.service.StudyTasks;
 import jakarta.persistence.EntityManagerFactory;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -21,6 +22,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.servlet.MockMvc;
 
 class NextTaskIT extends IntegrationTestBase {
@@ -32,11 +34,20 @@ class NextTaskIT extends IntegrationTestBase {
 
     private static final String EXAMPLE = GAP.replace("false", "true");
 
+    private static final int MORE_THAN_ONE_PORTION = 201;
+
     @Autowired
     private MockMvc mockMvc;
 
+    // Inside an operation it works on the same connection, so it sees the cursors of the operation.
+    @Autowired
+    private JdbcTemplate application;
+
     @Autowired
     private NextTask next;
+
+    @Autowired
+    private StudyTasks studyTasks;
 
     @Autowired
     private EntityManagerFactory entityManagerFactory;
@@ -178,6 +189,29 @@ class NextTaskIT extends IntegrationTestBase {
         assertThat(stillOpen(first)).isEmpty();
     }
 
+    // At the first task the author gives it a gap and then makes an example of the second one. At every moment a task
+    // has a gap, so the learner must get one.
+    @Test
+    void aChangeDuringTheChoiceIsSeenAsAWholeOrNotAtAll() {
+        long exercise = exercise(run, 1);
+        long first = data.task(exercise, "She ___ home.", EXAMPLE, 1, 1);
+        long second = task(exercise, 1, 2);
+        List<Long> seen = new ArrayList<>();
+
+        Optional<StudyTask> given = studyTasks.first(List.of(courseOfTheLink()), TaskViews.SHOWN_TYPES, task -> {
+            if (seen.isEmpty()) {
+                write(GAP, first);
+                write(EXAMPLE, second);
+            }
+            seen.add(task.taskId());
+            return TaskViews.hasPartsToCheck(task.body());
+        });
+
+        assertThat(seen).containsExactly(first, second);
+        assertThat(given).get().extracting(StudyTask::taskId).isEqualTo(second);
+        assertThat(chosen()).contains(new Chosen(link, first));
+    }
+
     @Test
     void aDraftIsNotSeen() {
         long draft = data.typedExercise(run, "draft");
@@ -277,11 +311,14 @@ class NextTaskIT extends IntegrationTestBase {
     }
 
     @ParameterizedTest
-    @ValueSource(ints = {1, 12})
-    void theNumberOfQueriesDoesNotGrowWithTheMaterial(int exercises) {
-        for (int page = 1; page <= exercises; page++) {
-            task(exercise(run, page), page, 1);
+    @ValueSource(ints = {1, MORE_THAN_ONE_PORTION})
+    void theNumberOfQueriesDoesNotGrowWithTheTasksPassedBy(int passedBy) {
+        long exercise = exercise(run, 1);
+        for (int position = 1; position <= passedBy; position++) {
+            data.answer(task(exercise, 1, position), link);
         }
+        data.task(exercise, "She ___ home.", EXAMPLE, 1, passedBy + 1);
+        task(exercise, 1, passedBy + 2);
         Statistics statistics =
                 entityManagerFactory.unwrap(SessionFactory.class).getStatistics();
         boolean before = statistics.isStatisticsEnabled();
@@ -289,15 +326,42 @@ class NextTaskIT extends IntegrationTestBase {
         try {
             statistics.clear();
             assertThat(chosen()).isPresent();
-            // The links of the learner, the answers, the tasks in their order and the chosen one as a whole.
-            assertThat(statistics.getPrepareStatementCount()).isEqualTo(4);
+            // The links of the learner, the answers and the tasks in their order, however many are passed by.
+            assertThat(statistics.getPrepareStatementCount()).isEqualTo(3);
         } finally {
             statistics.setStatisticsEnabled(before);
         }
     }
 
+    // While a part of the rows waits in the database, it keeps a cursor open for them.
+    @Test
+    void theTasksComeInPortions() {
+        long exercise = exercise(run, 1);
+        for (int position = 1; position <= MORE_THAN_ONE_PORTION; position++) {
+            task(exercise, 1, position);
+        }
+        List<Integer> cursors = new ArrayList<>();
+
+        studyTasks.first(
+                List.of(courseOfTheLink()),
+                TaskViews.SHOWN_TYPES,
+                task -> cursors.add(application.queryForObject(
+                        "SELECT count(*) FROM pg_cursors WHERE statement LIKE ?", Integer.class, "%core.task %")));
+
+        assertThat(cursors).containsExactly(1);
+    }
+
+    private Long courseOfTheLink() {
+        return asOwner().queryForObject("SELECT course_id FROM core.learning_link WHERE id = ?", Long.class, link);
+    }
+
+    private static void write(String body, long task) {
+        asOwner().update("UPDATE core.task SET body = ?::jsonb WHERE id = ?", body, task);
+    }
+
     private Optional<Chosen> chosen() {
-        return next.of(ben).map(choice -> new Chosen(choice.linkId(), choice.taskId()));
+        return next.of(ben)
+                .map(choice -> new Chosen(choice.linkId(), choice.task().taskId()));
     }
 
     private Optional<StudyTask> stillOpen(Chosen choice) {

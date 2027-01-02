@@ -16,7 +16,6 @@ import io.github.samitovaekaterina.ilp.materials.model.ReasonCount;
 import io.github.samitovaekaterina.ilp.materials.model.SharedBodyRow;
 import io.github.samitovaekaterina.ilp.materials.model.StudyTaskRow;
 import io.github.samitovaekaterina.ilp.materials.model.Task;
-import io.github.samitovaekaterina.ilp.materials.model.TaskBodyRow;
 import io.github.samitovaekaterina.ilp.materials.model.TaskNumbers;
 import io.github.samitovaekaterina.ilp.materials.model.TaskRow;
 import io.github.samitovaekaterina.ilp.materials.repository.ExerciseRepository;
@@ -38,6 +37,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Random;
+import java.util.stream.Stream;
 import org.springframework.data.domain.Pageable;
 import org.springframework.test.util.ReflectionTestUtils;
 
@@ -350,7 +350,7 @@ public final class TestAuthorCheck {
         }
 
         @Override
-        public List<TaskBodyRow> findForStudyInOrder(Collection<Long> courseIds, Collection<String> typeCodes) {
+        public Stream<StudyTaskRow> streamForStudyInOrder(Collection<Long> courseIds, Collection<String> typeCodes) {
             throw notAsked();
         }
 

@@ -6,7 +6,6 @@ import io.github.samitovaekaterina.ilp.groups.TestGroups;
 import io.github.samitovaekaterina.ilp.groups.model.LearningLink;
 import io.github.samitovaekaterina.ilp.materials.model.StudyTaskRow;
 import io.github.samitovaekaterina.ilp.materials.model.Task;
-import io.github.samitovaekaterina.ilp.materials.model.TaskBodyRow;
 import io.github.samitovaekaterina.ilp.materials.model.TaskNumbers;
 import io.github.samitovaekaterina.ilp.materials.model.TaskRow;
 import io.github.samitovaekaterina.ilp.materials.repository.TaskRepository;
@@ -17,7 +16,6 @@ import io.github.samitovaekaterina.ilp.practice.repository.TaskIssueRepository;
 import io.github.samitovaekaterina.ilp.users.TestRegistration;
 import java.util.ArrayList;
 import java.util.Collection;
-import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -25,6 +23,7 @@ import java.util.Optional;
 import java.util.Random;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.stream.Stream;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
@@ -50,15 +49,6 @@ public final class TestPractice {
 
     /** The bodies of the tasks a learner may see, by the numbers of their rows, in the order of study. */
     public final Map<Long, Map<String, Object>> tasks = new TreeMap<>();
-
-    /** Set by a test: tasks hidden by their author after they were read in their order. */
-    final Set<Long> hiddenJustNow = new HashSet<>();
-
-    /** Set by a test: bodies corrected by their author after the tasks were read in their order. */
-    final Map<Long, Map<String, Object>> correctedJustNow = new HashMap<>();
-
-    /** The tasks read one by one: each of them is a question to the database. */
-    final List<Long> readAsAWhole = new ArrayList<>();
 
     final Set<Long> answered = new HashSet<>();
 
@@ -160,21 +150,27 @@ public final class TestPractice {
     private final class Tasks implements TaskRepository {
 
         @Override
-        public List<TaskBodyRow> findForStudyInOrder(Collection<Long> courseIds, Collection<String> typeCodes) {
-            return courseIds.contains(COURSE) && typeCodes.contains("gap_bank")
-                    ? tasks.entrySet().stream()
-                            .map(task -> new TaskBodyRow(task.getKey(), COURSE, task.getValue()))
-                            .toList()
-                    : List.of();
+        public Stream<StudyTaskRow> streamForStudyInOrder(Collection<Long> courseIds, Collection<String> typeCodes) {
+            return tasks.keySet().stream()
+                    .flatMap(id -> findForStudy(id, courseIds, typeCodes).stream())
+                    .onClose(() -> steps.add("tasks closed"));
         }
 
         @Override
         public Optional<StudyTaskRow> findForStudy(Long id, Collection<Long> courseIds, Collection<String> typeCodes) {
-            readAsAWhole.add(id);
-            return courseIds.contains(COURSE) && typeCodes.contains("gap_bank") && !hiddenJustNow.contains(id)
-                    ? Optional.ofNullable(correctedJustNow.getOrDefault(id, tasks.get(id)))
+            return courseIds.contains(COURSE) && typeCodes.contains("gap_bank")
+                    ? Optional.ofNullable(tasks.get(id))
                             .map(body -> new StudyTaskRow(
-                                    "K7WQM2XR23", "gap_bank", "Complete.", Map.of(), id.intValue(), "My ___.", body))
+                                    id,
+                                    COURSE,
+                                    "K7WQM2XR23",
+                                    "gap_bank",
+                                    "Complete.",
+                                    Map.of(),
+                                    // Unlike the number of the row, or one could stand for the other unnoticed.
+                                    100 + id.intValue(),
+                                    "My ___.",
+                                    body))
                     : Optional.empty();
         }
 

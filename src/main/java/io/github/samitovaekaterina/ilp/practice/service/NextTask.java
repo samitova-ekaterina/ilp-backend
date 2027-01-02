@@ -36,14 +36,11 @@ class NextTask {
             return Optional.empty();
         }
         Set<Long> answered = answers.findAnsweredTaskIds(linksOfCourses.values());
-        // The stream reads one task as a whole, and the next one only when a change just now has made this one unfit.
-        return tasks.inOrder(linksOfCourses.keySet(), TaskViews.SHOWN_TYPES).stream()
-                .filter(task -> !answered.contains(task.taskId()))
-                .filter(task -> TaskViews.hasPartsToCheck(task.body()))
-                .flatMap(task -> whole(task.taskId(), task.courseId())
-                        .map(whole -> new Choice(linksOfCourses.get(task.courseId()), task.taskId(), whole))
-                        .stream())
-                .findFirst();
+        return tasks.first(
+                        linksOfCourses.keySet(),
+                        TaskViews.SHOWN_TYPES,
+                        task -> !answered.contains(task.taskId()) && TaskViews.hasPartsToCheck(task.body()))
+                .map(task -> new Choice(linksOfCourses.get(task.courseId()), task));
     }
 
     /** Gives a task chosen before, or nothing when the learner may not answer it any more. */
@@ -51,15 +48,10 @@ class NextTask {
         return links.openSelfDirectedLinks(learnerId).stream()
                 .filter(link -> link.linkId().equals(linkId))
                 .findFirst()
-                .flatMap(link -> whole(taskId, link.courseId()));
-    }
-
-    // Judged by the body that is given out: a correction saved since the first reading may have changed it.
-    private Optional<StudyTask> whole(Long taskId, Long courseId) {
-        return tasks.find(taskId, courseId, TaskViews.SHOWN_TYPES)
+                .flatMap(link -> tasks.find(taskId, link.courseId(), TaskViews.SHOWN_TYPES))
                 .filter(task -> TaskViews.hasPartsToCheck(task.body()));
     }
 
-    /** A chosen task with the numbers of its row and of the learning link it is answered in. */
-    record Choice(Long linkId, Long taskId, StudyTask task) {}
+    /** A chosen task with the number of the learning link it is answered in. */
+    record Choice(Long linkId, StudyTask task) {}
 }

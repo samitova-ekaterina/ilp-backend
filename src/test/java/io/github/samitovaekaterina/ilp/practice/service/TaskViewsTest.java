@@ -83,6 +83,8 @@ class TaskViewsTest {
     @SafeVarargs
     private static StudyTask task(Map<String, Object> sharedBody, Map<String, Object>... parts) {
         return new StudyTask(
+                7L,
+                1000L,
                 "K7WQM2XR23",
                 "gap_bank",
                 "Complete the sentences.",
