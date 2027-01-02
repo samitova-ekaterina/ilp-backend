@@ -73,11 +73,12 @@ public final class LibraryData {
         owner.update("UPDATE core.parsing_run SET pages_without_text = ? WHERE id = ?", pages, runId);
     }
 
-    /** Gives a material another language than English: an own course is one for a language. */
-    public void inAnotherLanguage(long materialId) {
+    /** Gives a material another language than English, one that is open for materials. An own course has one language. */
+    public void inLanguage(long materialId, String code) {
         owner.update(
-                "UPDATE core.material SET study_language_id = (SELECT min(id) FROM core.language WHERE code <> 'en')"
-                        + " WHERE id = ?",
+                "UPDATE core.material SET study_language_id = (SELECT l.id FROM core.language l WHERE l.code = ?"
+                        + " AND EXISTS (SELECT 1 FROM core.recognition_word w WHERE w.language_id = l.id)) WHERE id = ?",
+                code,
                 materialId);
     }
 
@@ -259,14 +260,15 @@ public final class LibraryData {
                 exerciseId);
     }
 
-    /** Writes a right answer to a task, given in a learning link. */
-    public void answer(long taskId, long linkId) {
+    /** Writes an answer to a task, given in a learning link. The result is a word of the database. */
+    public void answer(long taskId, long linkId, String result) {
         owner.update(
                 "INSERT INTO core.answer (task_id, learning_link_id, content, result, attempt_number,"
-                        + " response_time_ms, active_time_ms, answered_at) VALUES (?, ?, '{}'::jsonb, 'correct', 1, 5000,"
+                        + " response_time_ms, active_time_ms, answered_at) VALUES (?, ?, '{}'::jsonb, ?, 1, 5000,"
                         + " 5000, TIMESTAMPTZ '2026-12-01 10:15:30+00')",
                 taskId,
-                linkId);
+                linkId,
+                result);
     }
 
     public void archive(long materialId) {

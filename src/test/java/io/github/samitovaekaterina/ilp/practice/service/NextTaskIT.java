@@ -7,6 +7,7 @@ import io.github.samitovaekaterina.ilp.TestUsers;
 import io.github.samitovaekaterina.ilp.materials.LibraryData;
 import io.github.samitovaekaterina.ilp.materials.service.StudyTask;
 import io.github.samitovaekaterina.ilp.materials.service.StudyTasks;
+import io.github.samitovaekaterina.ilp.reference.AddedLanguages;
 import jakarta.persistence.EntityManagerFactory;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -54,6 +55,8 @@ class NextTaskIT extends IntegrationTestBase {
 
     private final LibraryData data = new LibraryData(asOwner());
 
+    private final AddedLanguages languages = new AddedLanguages(asOwner());
+
     private TestUsers users;
 
     private Long ben;
@@ -78,6 +81,7 @@ class NextTaskIT extends IntegrationTestBase {
     @AfterEach
     void removeTheUsers() {
         users.removeAll();
+        languages.removeAll();
     }
 
     // Materials and exercises are written against the order, so that the numbers of the rows cannot give it by chance.
@@ -130,7 +134,8 @@ class NextTaskIT extends IntegrationTestBase {
     @Test
     void theTasksOfTwoOwnCoursesAreGivenEachInItsOwnLink() {
         long otherMaterial = data.material(ben, "Another language", "A2", "parsed", UPLOADED.plusSeconds(60));
-        data.inAnotherLanguage(otherMaterial);
+        languages.openForMaterials("ru");
+        data.inLanguage(otherMaterial, "ru");
         data.placeInAnOwnCourse(otherMaterial);
         long otherLink = data.selfDirectedLink(otherMaterial);
         long exercise = exercise(data.run(otherMaterial, UPLOADED, "completed"), 1);
@@ -139,12 +144,12 @@ class NextTaskIT extends IntegrationTestBase {
         Chosen third = new Chosen(otherLink, task(exercise, 1, 2));
         assertThat(chosen()).contains(first);
 
-        data.answer(first.taskId(), link);
+        data.answer(first.taskId(), link, "correct");
         assertThat(chosen()).contains(second);
         assertThat(stillOpen(second)).isPresent();
         assertThat(stillOpen(new Chosen(link, second.taskId()))).isEmpty();
 
-        data.answer(second.taskId(), otherLink);
+        data.answer(second.taskId(), otherLink, "correct");
         assertThat(chosen()).contains(third);
     }
 
@@ -187,6 +192,39 @@ class NextTaskIT extends IntegrationTestBase {
 
         assertThat(chosen()).contains(new Chosen(link, seen));
         assertThat(stillOpen(first)).isEmpty();
+    }
+
+    // All in one material: a hidden exercise hides neither the others nor the material.
+    @Test
+    void ofThreeExercisesOnlyTheApprovedOneIsGiven() {
+        long draft = data.typedExercise(run, "draft");
+        data.head(draft, 1, null, null, "");
+        Chosen inTheDraft = new Chosen(link, task(draft, 1, 1));
+        long excluded = exercise(run, 2);
+        Chosen inTheExcluded = new Chosen(link, task(excluded, 2, 1));
+        data.exclude(excluded);
+        Chosen approved = new Chosen(link, task(exercise(run, 3), 3, 1));
+
+        assertThat(chosen()).contains(approved);
+        assertThat(stillOpen(approved)).isPresent();
+        assertThat(stillOpen(inTheDraft)).isEmpty();
+        assertThat(stillOpen(inTheExcluded)).isEmpty();
+
+        assertThat(answeredOneByOne()).containsExactly(approved.taskId());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"correct", "incorrect", "awaiting_review"})
+    void aTaskWithAnyAnswerIsNotNewAnyMore(String result) {
+        long exercise = exercise(run, 1);
+        long first = task(exercise, 1, 1);
+        long second = task(exercise, 1, 2);
+
+        data.answer(first, link, result);
+        assertThat(chosen()).contains(new Chosen(link, second));
+
+        data.answer(second, link, result);
+        assertThat(chosen()).isEmpty();
     }
 
     // At the first task the author gives it a gap and then makes an example of the second one. At every moment a task
@@ -268,7 +306,7 @@ class NextTaskIT extends IntegrationTestBase {
                         users.idOf("dora"),
                         link);
 
-        data.answer(task, withATeacher);
+        data.answer(task, withATeacher, "correct");
 
         assertThat(chosen()).contains(new Chosen(link, task));
     }
@@ -315,7 +353,7 @@ class NextTaskIT extends IntegrationTestBase {
     void theNumberOfQueriesDoesNotGrowWithTheTasksPassedBy(int passedBy) {
         long exercise = exercise(run, 1);
         for (int position = 1; position <= passedBy; position++) {
-            data.answer(task(exercise, 1, position), link);
+            data.answer(task(exercise, 1, position), link, "correct");
         }
         data.task(exercise, "She ___ home.", EXAMPLE, 1, passedBy + 1);
         task(exercise, 1, passedBy + 2);
@@ -373,7 +411,7 @@ class NextTaskIT extends IntegrationTestBase {
         for (var choice = chosen(); choice.isPresent(); choice = chosen()) {
             assertThat(choice.get().linkId()).isEqualTo(link);
             order.add(choice.get().taskId());
-            data.answer(choice.get().taskId(), link);
+            data.answer(choice.get().taskId(), link, "correct");
             // Without this a task chosen twice would keep the loop going for ever.
             assertThat(order).doesNotHaveDuplicates();
         }

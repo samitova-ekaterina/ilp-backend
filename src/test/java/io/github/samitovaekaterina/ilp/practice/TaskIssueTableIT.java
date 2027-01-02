@@ -10,6 +10,7 @@ import io.github.samitovaekaterina.ilp.materials.LibraryData;
 import io.github.samitovaekaterina.ilp.practice.model.CloseReason;
 import io.github.samitovaekaterina.ilp.practice.model.TaskIssue;
 import io.github.samitovaekaterina.ilp.practice.repository.TaskIssueRepository;
+import io.github.samitovaekaterina.ilp.reference.AddedLanguages;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -48,6 +49,8 @@ class TaskIssueTableIT extends IntegrationTestBase {
 
     private final LibraryData library = new LibraryData(asOwner());
 
+    private final AddedLanguages languages = new AddedLanguages(asOwner());
+
     private TestUsers users;
 
     private TransactionTemplate transaction;
@@ -64,6 +67,7 @@ class TaskIssueTableIT extends IntegrationTestBase {
     @AfterEach
     void removeTheUsers() {
         users.removeAll();
+        languages.removeAll();
     }
 
     @Test
@@ -98,12 +102,14 @@ class TaskIssueTableIT extends IntegrationTestBase {
     @Test
     void aSecondOpenIssueIsRefusedAlsoInAnotherLearningLinkOfTheLearner() {
         long material = library.material(ben.userId(), "Unit 2", "B1", "parsed", UPLOADED);
-        library.inAnotherLanguage(material);
+        languages.openForMaterials("ru");
+        library.inLanguage(material, "ru");
         library.placeInAnOwnCourse(material);
         long link = library.selfDirectedLink(material);
+        long task = library.task(library.typedExercise(library.run(material, UPLOADED, "completed"), "approved"));
         issues.save(issueOf(ben, ben.firstTask(), "K7WQM2XR23"));
 
-        TaskIssue second = new TaskIssue("K7WQM2XR24", link, ben.userId(), ben.secondTask(), ISSUED);
+        TaskIssue second = new TaskIssue("K7WQM2XR24", link, ben.userId(), task, ISSUED);
 
         assertThatThrownBy(() -> issues.save(second)).hasMessageContaining("uq_task_issue__one_open");
     }

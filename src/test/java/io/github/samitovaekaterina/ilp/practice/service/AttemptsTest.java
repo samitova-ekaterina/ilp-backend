@@ -17,8 +17,6 @@ import java.time.Instant;
 import org.hibernate.exception.ConstraintViolationException;
 import org.junit.jupiter.api.Test;
 import org.springframework.dao.DataIntegrityViolationException;
-import org.springframework.transaction.annotation.Isolation;
-import org.springframework.transaction.annotation.Transactional;
 
 class AttemptsTest {
 
@@ -171,15 +169,6 @@ class AttemptsTest {
         attempts.start(LEARNER);
 
         assertThat(refusalOfTheReading(LEARNER + 1)).isEqualTo(ErrorCode.ATTEMPT_NOT_FOUND);
-    }
-
-    // At the usual level each read would see a moment of its own.
-    @Test
-    void theReadsSeeOneSnapshotOfTheDatabase() throws NoSuchMethodException {
-        Transactional reading = Attempts.class.getMethod("current", Long.class).getAnnotation(Transactional.class);
-
-        assertThat(reading.isolation()).isEqualTo(Isolation.REPEATABLE_READ);
-        assertThat(reading.readOnly()).isTrue();
     }
 
     private static DataIntegrityViolationException refusedBy(String constraint) {

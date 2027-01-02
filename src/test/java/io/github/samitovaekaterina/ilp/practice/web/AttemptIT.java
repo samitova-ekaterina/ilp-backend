@@ -18,9 +18,11 @@ import io.github.samitovaekaterina.ilp.materials.LibraryData;
 import io.github.samitovaekaterina.ilp.practice.service.Attempt;
 import io.github.samitovaekaterina.ilp.practice.service.Attempts;
 import jakarta.servlet.http.Cookie;
+import java.sql.Connection;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Future;
@@ -32,6 +34,8 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.datasource.SingleConnectionDataSource;
 import org.springframework.test.json.JsonCompareMode;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
@@ -149,11 +153,41 @@ class AttemptIT extends IntegrationTestBase {
                 .andExpect(jsonPath("$.code").value("practice.attempt-not-found"));
     }
 
+    // Carla asks while the attempt of Ben is open: first without tasks, then with an own one. Then they change places.
     @Test
     void anAttemptBelongsToItsLearnerAlone() throws Exception {
+        Cookie carla = users.learner("carla");
         start(ben).andExpect(status().isCreated());
+        Map<String, Object> ofBen = openAttemptOf("ben");
 
-        current(users.learner("carla")).andExpect(status().isNotFound());
+        current(carla).andExpect(status().isNotFound());
+        start(carla).andExpect(status().isNoContent());
+        assertThat(openAttemptOf("ben")).isEqualTo(ofBen);
+
+        long material = data.material(users.idOf("carla"), "English File", "A2", "parsed", UPLOADED);
+        data.placeInAnOwnCourse(material);
+        data.selfDirectedLink(material);
+        long own = data.task(
+                data.typedExercise(data.run(material, UPLOADED, "completed"), "approved"), "My ___.", GAP, 1, 1);
+        start(carla)
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.task.text").value("My ___."));
+        Map<String, Object> ofCarla = openAttemptOf("carla");
+        assertThat(ofCarla).containsEntry("task_id", own);
+        assertThat(openAttemptOf("ben")).isEqualTo(ofBen);
+
+        data.exclude(exercise);
+        start(ben).andExpect(status().isNoContent());
+        assertThat(closings()).containsExactly("withdrawn");
+        assertThat(openAttemptOf("carla")).isEqualTo(ofCarla);
+    }
+
+    @Test
+    void aUserWhoTeachesAndLearnsIsLetIn() throws Exception {
+        Cookie both = users.teacher("emma");
+
+        start(both).andExpect(status().isNoContent());
+        current(both).andExpect(status().isNotFound());
     }
 
     @Test
@@ -176,6 +210,43 @@ class AttemptIT extends IntegrationTestBase {
                 .andExpect(jsonPath("$.code").value("practice.attempt-not-found"));
 
         assertThat(closings()).containsExactly("open");
+    }
+
+    @Test
+    void anAttemptWhoseTaskIsShownAgainStaysOpen() throws Exception {
+        start(ben).andExpect(status().isCreated());
+        Map<String, Object> open = openAttemptOf("ben");
+        data.exclude(exercise);
+        current(ben).andExpect(status().isNotFound());
+        asOwner().update("UPDATE core.exercise SET excluded_at = NULL WHERE id = ?", exercise);
+
+        start(ben).andExpect(status().isConflict());
+
+        current(ben).andExpect(status().isOk());
+        assertThat(openAttemptOf("ben")).isEqualTo(open);
+    }
+
+    // The author excludes the exercise after the attempt is found: read at another moment, its task would be missing.
+    @Test
+    void theOpenAttemptAndItsTaskAreReadAsOfOneMoment() throws Exception {
+        start(ben).andExpect(status().isCreated());
+        String before = body(current(ben));
+
+        String during;
+        // The owner locks the types: the answer has found the attempt and its learning link and stops at the task.
+        try (Connection connection = asOwner().getDataSource().getConnection()) {
+            connection.setAutoCommit(false);
+            JdbcTemplate owning = new JdbcTemplate(new SingleConnectionDataSource(connection, true));
+            owning.execute("LOCK TABLE core.exercise_type IN ACCESS EXCLUSIVE MODE");
+            Future<ResultActions> answer = locks.meanwhile(() -> current(ben));
+            locks.waitUntilWaiting(1);
+            owning.update("UPDATE core.exercise SET excluded_at = now() WHERE id = ?", exercise);
+            connection.commit();
+            during = body(answer.get(TestLocks.AT_MOST.toSeconds(), TimeUnit.SECONDS));
+        }
+
+        assertThat(during).isEqualTo(before);
+        current(ben).andExpect(status().isNotFound());
     }
 
     @Test
@@ -279,6 +350,17 @@ class AttemptIT extends IntegrationTestBase {
                         "SELECT coalesce(close_reason, 'open') FROM core.task_issue WHERE learner_user_id = ? ORDER BY id",
                         String.class,
                         users.idOf("ben"));
+    }
+
+    private Map<String, Object> openAttemptOf(String name) {
+        return asOwner()
+                .queryForMap(
+                        "SELECT * FROM core.task_issue WHERE closed_at IS NULL AND learner_user_id = ?",
+                        users.idOf(name));
+    }
+
+    private static String body(ResultActions answer) throws Exception {
+        return answer.andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
     }
 
     private ResultActions start(Cookie session) throws Exception {
