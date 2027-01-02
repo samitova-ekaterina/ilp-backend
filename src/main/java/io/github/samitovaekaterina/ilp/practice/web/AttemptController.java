@@ -52,7 +52,7 @@ public class AttemptController {
             summary = "Get the next task",
             description = "Opens an attempt at the first task the user has not answered, in the own courses. The "
                     + "materials go by the time of the upload, the tasks as in the document. An open attempt whose "
-                    + "task cannot be answered any more is closed first.")
+                    + "task cannot be answered any more is closed first. Only learners may use it.")
     public ResponseEntity<AttemptResponse> start(Authentication authentication) {
         return attempts.start(SignedInUser.from(authentication).id())
                 .map(attempt ->
@@ -66,7 +66,8 @@ public class AttemptController {
     @Operation(
             summary = "Show the open attempt",
             description = "Returns the task that waits for an answer and changes nothing. An attempt whose task "
-                    + "cannot be answered any more is not found. A request for the next task closes it.")
+                    + "cannot be answered any more is not found. If that is still so, the request for the next task "
+                    + "closes it. Only learners may use it.")
     public AttemptResponse current(Authentication authentication) {
         return AttemptResponse.from(
                 attempts.current(SignedInUser.from(authentication).id()));

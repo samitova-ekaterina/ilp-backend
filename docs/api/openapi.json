@@ -1285,7 +1285,7 @@
   "paths" : {
     "/api/v1/attempts" : {
       "post" : {
-        "description" : "Opens an attempt at the first task the user has not answered, in the own courses. The materials go by the time of the upload, the tasks as in the document. An open attempt whose task cannot be answered any more is closed first.",
+        "description" : "Opens an attempt at the first task the user has not answered, in the own courses. The materials go by the time of the upload, the tasks as in the document. An open attempt whose task cannot be answered any more is closed first. Only learners may use it.",
         "operationId" : "start",
         "parameters" : [ {
           "description" : "The anti-forgery token, the value of the XSRF-TOKEN cookie that the server has given.",
@@ -1439,7 +1439,7 @@
     },
     "/api/v1/attempts/current" : {
       "get" : {
-        "description" : "Returns the task that waits for an answer and changes nothing. An attempt whose task cannot be answered any more is not found. A request for the next task closes it.",
+        "description" : "Returns the task that waits for an answer and changes nothing. An attempt whose task cannot be answered any more is not found. If that is still so, the request for the next task closes it. Only learners may use it.",
         "operationId" : "current",
         "responses" : {
           "200" : {
