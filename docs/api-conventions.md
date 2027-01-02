@@ -54,6 +54,7 @@ An error is never returned with the code 200.
 - The list of materials and the numbers of materials by the level, `GET /api/v1/material-level-counts`, take the parameter `audience` with the words of an upload, `students` or `self`. Without it they give the materials for both. Any other value, also a parameter given twice, is answered 400 with the field `audience` and the reason `unknown`.
 - A material that is still processed is read with the header `Retry-After`: the number of seconds after which the front end asks again. The number is a setting of the server. A reading answered without the header says that the processing has ended.
 - A response always holds all its fields: a field without a value is sent as `null`, not left out. The generated description of the API therefore marks every field of a response as required. The error body is the exception: its fields `instance` and `errors` are not always sent. A field that may be `null` and has a schema of its own, such as the invitation of a group, is described as that schema or `null` (`anyOf`).
+- A value of a request is of the kind that the description of the API names: a text, a number or `true` and `false`. A value of another kind, such as `2` for `true` or `1` for `"1"`, is not turned into the right one. The body is answered 400 as one that cannot be read.
 
 ## Request number
 
