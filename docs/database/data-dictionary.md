@@ -1,8 +1,8 @@
 # Data dictionary
 
-This file is generated from the database catalogue after all migrations (`0001`-`0064`) by the program in [`tools/database-docs`](../../tools/database-docs/README.md): it writes the sections of the tables, while the text above them and the introductions of the blocks are written by hand. Table and column descriptions are the comments stored in the database itself (`COMMENT ON`), so the dictionary and the database cannot drift apart: when a migration changes a comment, the dictionary is regenerated with `./gradlew databaseDocs`.
+This file is generated from the database catalogue after all migrations (`0001`-`0065`) by the program in [`tools/database-docs`](../../tools/database-docs/README.md): it writes the sections of the tables, while the text above them and the introductions of the blocks are written by hand. Table and column descriptions are the comments stored in the database itself (`COMMENT ON`), so the dictionary and the database cannot drift apart: when a migration changes a comment, the dictionary is regenerated with `./gradlew databaseDocs`.
 
-The database has 67 tables in two schemas: `core` (66 tables: operational data and the two service tables of the session library) and `stats` (1 table, anonymous statistics). Views, functions, triggers and procedures are described in [database-objects.md](database-objects.md).
+The database has 68 tables in two schemas: `core` (67 tables: operational data and the two service tables of the session library) and `stats` (1 table, anonymous statistics). Views, functions, triggers and procedures are described in [database-objects.md](database-objects.md).
 
 ## How to read it
 
@@ -21,7 +21,7 @@ The database has 67 tables in two schemas: `core` (66 tables: operational data a
 | [Users and access](#users-and-access) | `app_user`, `consent`, `course`, `study_group`, `learning_link`, `group_membership`, `invitation`, `erasure_request`, `export_request`, `summary_link`, `feature_toggle`, `shown_tooltip`, `pronunciation_choice`, `learning_link_pseudonym`, `one_time_link`, `failed_attempt`, `learning_link_break` |
 | [Materials and parsing](#materials-and-parsing) | `folder`, `material`, `parsing_run`, `topic`, `exercise`, `task`, `exercise_dependency`, `flag`, `support_material`, `exercise_support_material`, `exercise_scale`, `image`, `presentation_item`, `word`, `word_pronunciation`, `task_target_word`, `exercise_target_word` |
 | [Lessons and homework](#lessons-and-homework) | `lesson`, `lesson_exercise`, `homework`, `homework_assignment`, `homework_exercise`, `homework_task` |
-| [Practice and revision](#practice-and-revision) | `answer`, `revision_record`, `topic_priority` |
+| [Practice and revision](#practice-and-revision) | `task_issue`, `answer`, `revision_record`, `topic_priority` |
 | [History and level](#history-and-level) | `scale_level`, `level_change`, `oral_error`, `note` |
 | [Adaptation](#adaptation) | `adaptation_proposal`, `adaptation_proposal_item` |
 | [Competitions](#competitions) | `competition`, `competition_participation` |
@@ -420,6 +420,7 @@ Constraints:
 
 - `pk_learning_link`: `PRIMARY KEY (id)`
 - `uq_learning_link__course`: `UNIQUE (course_id)`
+- `uq_learning_link__id_learner`: `UNIQUE (id, learner_user_id)`
 - `uq_learning_link__public_code`: `UNIQUE (public_code)`
 - `fk_learning_link__course`: `FOREIGN KEY (course_id) REFERENCES core.course(id) ON DELETE CASCADE`
 - `fk_learning_link__learner_user`: `FOREIGN KEY (learner_user_id) REFERENCES core.app_user(id) ON DELETE CASCADE`
@@ -1340,7 +1341,39 @@ Indexes besides those behind the constraints:
 
 ## Practice and revision
 
-Answers of learners and the state of spaced repetition.
+Tasks given to learners, their answers and the state of spaced repetition.
+
+### core.task_issue
+
+Task given to a learner to answer. A learner has at most one open issue; a closed one is kept with the reason.
+
+| Column | Type | Null | Key | Description |
+|---|---|---|---|---|
+| `id` | bigint, identity | no | PK | Surrogate key. |
+| `public_code` | text | no | UQ | Short random value that names the issue in addresses and answers of the API instead of id: ten characters from the digits 2-9 and the capital letters except I, L and O. Given by the application when the task is issued. |
+| `learning_link_id` | bigint | no | FK part → `core.learning_link` | Learning link the task is answered in. |
+| `learner_user_id` | bigint | no | FK part → `core.learning_link` | The learner of the link. Repeated here for the rule of one open issue of a learner. |
+| `task_id` | bigint | no | FK → `core.task`, on delete CASCADE | The issued task. |
+| `issued_at` | timestamp with time zone | no |  | The moment the task was issued; the time of the answer counts from it. |
+| `closed_at` | timestamp with time zone | yes |  | The moment the issue was closed. NULL while it is open. |
+| `close_reason` | text | yes |  | Why the issue was closed: answered, or withdrawn when the task could not be answered any more. NULL while it is open. |
+
+Constraints:
+
+- `pk_task_issue`: `PRIMARY KEY (id)`
+- `uq_task_issue__public_code`: `UNIQUE (public_code)`
+- `fk_task_issue__learning_link_learner`: `FOREIGN KEY (learning_link_id, learner_user_id) REFERENCES core.learning_link(id, learner_user_id) ON DELETE CASCADE`
+- `fk_task_issue__task`: `FOREIGN KEY (task_id) REFERENCES core.task(id) ON DELETE CASCADE`
+- `ck_task_issue__close_reason`: `CHECK ((close_reason = ANY (ARRAY['answered'::text, 'withdrawn'::text])))`
+- `ck_task_issue__closed_after_issued`: `CHECK ((closed_at >= issued_at))`
+- `ck_task_issue__closed_has_reason`: `CHECK (((closed_at IS NULL) = (close_reason IS NULL)))`
+- `ck_task_issue__public_code`: `CHECK ((public_code ~ '^[2-9A-HJKMNP-Z]{10}$'::text))`
+
+Indexes besides those behind the constraints:
+
+- `ix_task_issue__link_task`: `(learning_link_id, task_id)`
+- `ix_task_issue__task`: `(task_id)`
+- `uq_task_issue__one_open` (unique): `(learner_user_id) WHERE (closed_at IS NULL)`
 
 ### core.answer
 

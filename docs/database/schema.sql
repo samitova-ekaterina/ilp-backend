@@ -5213,6 +5213,103 @@ ALTER TABLE core.task ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
 
 
 --
+-- Name: task_issue; Type: TABLE; Schema: core; Owner: -
+--
+
+CREATE TABLE core.task_issue (
+    id bigint NOT NULL,
+    public_code text NOT NULL,
+    learning_link_id bigint NOT NULL,
+    learner_user_id bigint NOT NULL,
+    task_id bigint NOT NULL,
+    issued_at timestamp with time zone NOT NULL,
+    closed_at timestamp with time zone,
+    close_reason text,
+    CONSTRAINT ck_task_issue__close_reason CHECK ((close_reason = ANY (ARRAY['answered'::text, 'withdrawn'::text]))),
+    CONSTRAINT ck_task_issue__closed_after_issued CHECK ((closed_at >= issued_at)),
+    CONSTRAINT ck_task_issue__closed_has_reason CHECK (((closed_at IS NULL) = (close_reason IS NULL))),
+    CONSTRAINT ck_task_issue__public_code CHECK ((public_code ~ '^[2-9A-HJKMNP-Z]{10}$'::text))
+);
+
+
+--
+-- Name: TABLE task_issue; Type: COMMENT; Schema: core; Owner: -
+--
+
+COMMENT ON TABLE core.task_issue IS 'Task given to a learner to answer. A learner has at most one open issue; a closed one is kept with the reason.';
+
+
+--
+-- Name: COLUMN task_issue.id; Type: COMMENT; Schema: core; Owner: -
+--
+
+COMMENT ON COLUMN core.task_issue.id IS 'Surrogate key.';
+
+
+--
+-- Name: COLUMN task_issue.public_code; Type: COMMENT; Schema: core; Owner: -
+--
+
+COMMENT ON COLUMN core.task_issue.public_code IS 'Short random value that names the issue in addresses and answers of the API instead of id: ten characters from the digits 2-9 and the capital letters except I, L and O. Given by the application when the task is issued.';
+
+
+--
+-- Name: COLUMN task_issue.learning_link_id; Type: COMMENT; Schema: core; Owner: -
+--
+
+COMMENT ON COLUMN core.task_issue.learning_link_id IS 'Learning link the task is answered in.';
+
+
+--
+-- Name: COLUMN task_issue.learner_user_id; Type: COMMENT; Schema: core; Owner: -
+--
+
+COMMENT ON COLUMN core.task_issue.learner_user_id IS 'The learner of the link. Repeated here for the rule of one open issue of a learner.';
+
+
+--
+-- Name: COLUMN task_issue.task_id; Type: COMMENT; Schema: core; Owner: -
+--
+
+COMMENT ON COLUMN core.task_issue.task_id IS 'The issued task.';
+
+
+--
+-- Name: COLUMN task_issue.issued_at; Type: COMMENT; Schema: core; Owner: -
+--
+
+COMMENT ON COLUMN core.task_issue.issued_at IS 'The moment the task was issued; the time of the answer counts from it.';
+
+
+--
+-- Name: COLUMN task_issue.closed_at; Type: COMMENT; Schema: core; Owner: -
+--
+
+COMMENT ON COLUMN core.task_issue.closed_at IS 'The moment the issue was closed. NULL while it is open.';
+
+
+--
+-- Name: COLUMN task_issue.close_reason; Type: COMMENT; Schema: core; Owner: -
+--
+
+COMMENT ON COLUMN core.task_issue.close_reason IS 'Why the issue was closed: answered, or withdrawn when the task could not be answered any more. NULL while it is open.';
+
+
+--
+-- Name: task_issue_id_seq; Type: SEQUENCE; Schema: core; Owner: -
+--
+
+ALTER TABLE core.task_issue ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME core.task_issue_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
+
+
+--
 -- Name: task_target_word; Type: TABLE; Schema: core; Owner: -
 --
 
@@ -6383,6 +6480,14 @@ ALTER TABLE ONLY core.task
 
 
 --
+-- Name: task_issue pk_task_issue; Type: CONSTRAINT; Schema: core; Owner: -
+--
+
+ALTER TABLE ONLY core.task_issue
+    ADD CONSTRAINT pk_task_issue PRIMARY KEY (id);
+
+
+--
 -- Name: task_target_word pk_task_target_word; Type: CONSTRAINT; Schema: core; Owner: -
 --
 
@@ -6655,6 +6760,14 @@ ALTER TABLE ONLY core.learning_link
 
 
 --
+-- Name: learning_link uq_learning_link__id_learner; Type: CONSTRAINT; Schema: core; Owner: -
+--
+
+ALTER TABLE ONLY core.learning_link
+    ADD CONSTRAINT uq_learning_link__id_learner UNIQUE (id, learner_user_id);
+
+
+--
 -- Name: learning_link uq_learning_link__public_code; Type: CONSTRAINT; Schema: core; Owner: -
 --
 
@@ -6812,6 +6925,14 @@ ALTER TABLE ONLY core.support_material
 
 ALTER TABLE ONLY core.task
     ADD CONSTRAINT uq_task__exercise_number UNIQUE (exercise_id, number_in_exercise);
+
+
+--
+-- Name: task_issue uq_task_issue__public_code; Type: CONSTRAINT; Schema: core; Owner: -
+--
+
+ALTER TABLE ONLY core.task_issue
+    ADD CONSTRAINT uq_task_issue__public_code UNIQUE (public_code);
 
 
 --
@@ -7376,6 +7497,20 @@ CREATE INDEX ix_support_material__parsing_run ON core.support_material USING btr
 
 
 --
+-- Name: ix_task_issue__link_task; Type: INDEX; Schema: core; Owner: -
+--
+
+CREATE INDEX ix_task_issue__link_task ON core.task_issue USING btree (learning_link_id, task_id);
+
+
+--
+-- Name: ix_task_issue__task; Type: INDEX; Schema: core; Owner: -
+--
+
+CREATE INDEX ix_task_issue__task ON core.task_issue USING btree (task_id);
+
+
+--
 -- Name: ix_task_target_word__word; Type: INDEX; Schema: core; Owner: -
 --
 
@@ -7464,6 +7599,20 @@ COMMENT ON INDEX core.uq_parsing_run__open IS 'At most one run of a material has
 --
 
 CREATE UNIQUE INDEX uq_recognition_word__phrase ON core.recognition_word USING btree (language_id, purpose, lower(phrase));
+
+
+--
+-- Name: uq_task_issue__one_open; Type: INDEX; Schema: core; Owner: -
+--
+
+CREATE UNIQUE INDEX uq_task_issue__one_open ON core.task_issue USING btree (learner_user_id) WHERE (closed_at IS NULL);
+
+
+--
+-- Name: INDEX uq_task_issue__one_open; Type: COMMENT; Schema: core; Owner: -
+--
+
+COMMENT ON INDEX core.uq_task_issue__one_open IS 'At most one issue of a learner is open; closed ones are kept in any number.';
 
 
 --
@@ -8481,6 +8630,22 @@ ALTER TABLE ONLY core.task
 
 
 --
+-- Name: task_issue fk_task_issue__learning_link_learner; Type: FK CONSTRAINT; Schema: core; Owner: -
+--
+
+ALTER TABLE ONLY core.task_issue
+    ADD CONSTRAINT fk_task_issue__learning_link_learner FOREIGN KEY (learning_link_id, learner_user_id) REFERENCES core.learning_link(id, learner_user_id) ON DELETE CASCADE;
+
+
+--
+-- Name: task_issue fk_task_issue__task; Type: FK CONSTRAINT; Schema: core; Owner: -
+--
+
+ALTER TABLE ONLY core.task_issue
+    ADD CONSTRAINT fk_task_issue__task FOREIGN KEY (task_id) REFERENCES core.task(id) ON DELETE CASCADE;
+
+
+--
 -- Name: task_target_word fk_task_target_word__task; Type: FK CONSTRAINT; Schema: core; Owner: -
 --
 
@@ -9422,6 +9587,15 @@ GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE core.support_material TO ilp_write;
 GRANT SELECT ON TABLE core.task TO ilp_read;
 GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE core.task TO ilp_write;
 GRANT ALL ON TABLE core.task TO ilp_admin;
+
+
+--
+-- Name: TABLE task_issue; Type: ACL; Schema: core; Owner: -
+--
+
+GRANT ALL ON TABLE core.task_issue TO ilp_admin;
+GRANT SELECT ON TABLE core.task_issue TO ilp_read;
+GRANT SELECT,INSERT,UPDATE ON TABLE core.task_issue TO ilp_write;
 
 
 --

@@ -148,6 +148,8 @@ class ArchitectureTest {
 
     private static final String MATERIALS = ROOT + ".materials";
 
+    private static final String PRACTICE = ROOT + ".practice";
+
     private static final Set<String> WITHOUT_A_BODY =
             Set.of("void", ResponseEntity.class.getName() + "<" + Void.class.getName() + ">");
 
@@ -238,8 +240,9 @@ class ArchitectureTest {
     }
 
     @Test
-    void theTableClassesOfTheMaterialsAreChangedOnlyByNamedActions() {
+    void theTableClassesOfTheMaterialsAndOfThePracticeAreChangedOnlyByNamedActions() {
         tableClassesChangeOnlyByNamedActions(MATERIALS).check(CODE);
+        tableClassesChangeOnlyByNamedActions(PRACTICE).check(CODE);
     }
 
     @Test
@@ -270,9 +273,11 @@ class ArchitectureTest {
     }
 
     @Test
-    void theRepositoriesOfTheMaterialsDeleteNothing() {
+    void theRepositoriesOfTheMaterialsAndOfThePracticeDeleteNothing() {
         repositoriesDeleteNothing(MATERIALS).check(CODE);
         namedQueriesAreNotDeclared(MATERIALS).check(CODE);
+        repositoriesDeleteNothing(PRACTICE).check(CODE);
+        namedQueriesAreNotDeclared(PRACTICE).check(CODE);
     }
 
     @Test

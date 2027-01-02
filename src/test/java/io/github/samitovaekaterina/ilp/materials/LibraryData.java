@@ -84,6 +84,21 @@ public final class LibraryData {
     }
 
     /**
+     * Writes the open learning link of the owner of a material with the course the material is in, begun when the
+     * material was uploaded, and gives the number of its row.
+     */
+    public long selfDirectedLink(long materialId) {
+        return owner.queryForObject(
+                "INSERT INTO core.learning_link (link_kind, learner_user_id, course_id, study_language_id, started_at,"
+                        + " level_decision_mode, adaptation_decision_mode, queue_decision_mode, public_code)"
+                        + " SELECT 'self_directed', owner_user_id, course_id, study_language_id, uploaded_at,"
+                        + " 'system', 'system', 'system', ? FROM core.material WHERE id = ? RETURNING id",
+                Long.class,
+                codes.publicCode(),
+                materialId);
+    }
+
+    /**
      * Writes an exercise of a run with the scale of grammar and gives the number of its row. The status is a word of
      * the database. The scale is written by the same statement, as the database refuses an approved exercise without
      * one when the statement ends.

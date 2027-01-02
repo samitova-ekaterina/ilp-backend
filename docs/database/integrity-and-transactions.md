@@ -6,12 +6,12 @@ The rule behind this database is that a wrong row should be impossible to store,
 
 | Kind of rule | How many | What it protects | Example |
 |---|---|---|---|
-| Primary key | 67, one per table | Every row can be addressed | `pk_answer` |
-| Foreign key | 130 | A row cannot point to something that does not exist | `fk_answer__task`: an answer always belongs to an existing task |
-| `NOT NULL` | 309 of 437 columns | A value that must be known is known | `answer.answered_at` |
-| Unique constraint | 55 | What is unique by meaning stays unique | `uq_app_user__email` |
-| Partial unique index | 8 | Uniqueness that holds only for some rows | `uq_group_membership__active`: one open membership per learner and group |
-| Check constraint | 124 | Values and combinations of values make sense | `ck_homework__due_after_assigned` |
+| Primary key | 68, one per table | Every row can be addressed | `pk_answer` |
+| Foreign key | 132 | A row cannot point to something that does not exist | `fk_answer__task`: an answer always belongs to an existing task |
+| `NOT NULL` | 315 of 445 columns | A value that must be known is known | `answer.answered_at` |
+| Unique constraint | 57 | What is unique by meaning stays unique | `uq_app_user__email` |
+| Partial unique index | 9 | Uniqueness that holds only for some rows | `uq_group_membership__active`: one open membership per learner and group |
+| Check constraint | 128 | Values and combinations of values make sense | `ck_homework__due_after_assigned` |
 | Constraint trigger | 2 | A rule that reads another table | `trg_exercise__approved_has_scale`: an approved exercise has a scale |
 
 ### Empty values have a meaning
@@ -60,6 +60,7 @@ Some rules cannot be written as an ordinary unique constraint, because they hold
 | `uq_learning_link__open_self_directed` | A self-directed learner has one open course per language. The previous index does not cover this, because the teacher is empty in such a link and empty values never collide |
 | `uq_material__folder_part` | Parts of a book are numbered without repetition inside a folder |
 | `uq_parsing_run__open` | A material has one run of parsing without an outcome; finished runs stay as history in any number |
+| `uq_task_issue__one_open` | A learner has at most one task open, in whichever learning link; closed ones stay as history in any number |
 | `uq_topic__catalogue_name` | A topic of the common catalogue has a unique name; private topics are unique per owner |
 
 A word of parsing is unique per language and purpose regardless of letter case: `uq_recognition_word__phrase` is a unique index on the lower-case text, because the words are searched without letter case and `Example` and `example` are one word.
@@ -72,7 +73,7 @@ Every foreign key states what happens when the row it points to is deleted. Ther
 
 | Action | How many | When it is used | Example |
 |---|---|---|---|
-| `CASCADE` | 73 | The child has no meaning without the parent | Tasks go with their exercise, answers with their learning link |
+| `CASCADE` | 75 | The child has no meaning without the parent | Tasks go with their exercise, answers with their learning link |
 | `RESTRICT` | 41 | The parent must not disappear while it is in use | A reference value, a word used by a task, a folder with subfolders |
 | `SET NULL` | 16 | The child keeps its meaning without the parent | An answer stays when its homework assignment is removed; a closed link stays when the teacher erases the account |
 
@@ -80,12 +81,13 @@ In everyday work nothing is deleted at all: an exercise is archived or excluded,
 
 ### Values repeated on purpose
 
-The structure is in the third normal form with four deliberate exceptions, each guarded so that the copies cannot diverge or are not meant to stay equal.
+The structure is in the third normal form with five deliberate exceptions, each guarded so that the copies cannot diverge or are not meant to stay equal.
 
 | Where | What is repeated | Why it is safe |
 |---|---|---|
 | `pronunciation_choice.language_id`, `word_pronunciation.language_id` | The language of the pronunciation variant and of the word | The column takes part in composite foreign keys, so the database rejects a British variant attached to a Russian word. The repetition also makes "one choice per language" enforceable |
 | `exercise_support_material.parsing_run_id`, `exercise_dependency.parsing_run_id` | The run of parsing of the two linked rows | Both foreign keys of each link take the column together with the row they point to, so the database refuses a link between a supporting material and an exercise, or a dependency between two exercises, of two different runs, also of the same document |
+| `task_issue.learner_user_id` | The learner of the learning link | The composite foreign key takes the column together with the link, so the database refuses a learner who is not the one of the link. The repetition makes "one open task per learner" enforceable across two links |
 | `stats.statistics_event` | Exercise type, scale and level at the moment of the event | An event is a snapshot. It must keep the level the learner had then, and it must not refer to the learning link at all |
 | `stats.mv_statistics_summary` | Aggregates of the events | A materialized view is derived data by definition and is rebuilt from the events |
 
@@ -108,7 +110,7 @@ A constraint protects one row or one relationship. A transaction protects a chan
 | The exclusion of an exercise and its return | The change writes the whole row of the exercise: a copy read before another change was saved would bring the earlier status back | The application locks the row of the material first, as above, and reads the exercise under the lock. Only this class and the one that approves exercises change them, each under the lock, and `ArchitectureTest` checks it. The flags of the exercise are not touched: the numbers leave them out while it is excluded |
 | Refreshing the statistics summary | Readers must not see an empty or half-built summary | `REFRESH MATERIALIZED VIEW CONCURRENTLY` replaces the content in one step without blocking readers |
 
-The default isolation level of PostgreSQL, read committed, is sufficient for these cases. The rule of the scales needs exactly this level: in a `REPEATABLE READ` or `SERIALIZABLE` transaction its function refuses to judge, see [database-objects.md](database-objects.md#the-rule-that-an-approved-exercise-has-a-scale). Four rules that could be broken by simultaneous sessions, one open link, one open membership, one invitation of a group that is not revoked and one run of parsing without an outcome per material, are also enforced by unique indexes, which hold under any isolation level: if the application ever failed to take its locks, the second session would receive an error instead of creating a duplicate.
+The default isolation level of PostgreSQL, read committed, is sufficient for these cases. The rule of the scales needs exactly this level: in a `REPEATABLE READ` or `SERIALIZABLE` transaction its function refuses to judge, see [database-objects.md](database-objects.md#the-rule-that-an-approved-exercise-has-a-scale). Five rules that could be broken by simultaneous sessions, one open link, one open membership, one invitation of a group that is not revoked, one run of parsing without an outcome per material and one open task of a learner, are also enforced by unique indexes, which hold under any isolation level: if the application ever failed to take its locks, the second session would receive an error instead of creating a duplicate.
 
 An answer to a request that changes nothing and is built from several reads is read in one read-only transaction at repeatable read. Such answers are the account of the signed-in user ("who am I", its roles included), the learning links of a learner, a group of a teacher with its members, the list of the groups, a page of the list of materials with the number of all of them, the report of parsing of a material, its flagged places and its exercises, and one exercise with its tasks. All its reads see one snapshot, and the answer never mixes states before and after a change.
 
