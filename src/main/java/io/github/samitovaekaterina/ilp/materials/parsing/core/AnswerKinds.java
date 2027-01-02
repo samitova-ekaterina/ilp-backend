@@ -6,7 +6,6 @@ import io.github.samitovaekaterina.ilp.materials.pdf.PdfDocument;
 import io.github.samitovaekaterina.ilp.materials.pdf.PdfFilledRectangle;
 import io.github.samitovaekaterina.ilp.materials.pdf.PdfPage;
 import io.github.samitovaekaterina.ilp.materials.pdf.PdfRect;
-import io.github.samitovaekaterina.ilp.materials.pdf.PdfWord;
 import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.List;
@@ -32,13 +31,12 @@ final class AnswerKinds {
     AnswerKinds(PdfDocument document, BooleanSupplier timeIsLeft) {
         this.timeIsLeft = timeIsLeft;
         for (PdfPage page : document.pages()) {
-            List<PdfRect> ofThePage = page.filledRectangles().stream()
-                    .filter(filled -> isColoured(filled.colour()))
-                    .map(PdfFilledRectangle::place)
-                    .toList();
-            if (!ofThePage.isEmpty()) {
-                marks.put(page.number(), ofThePage);
-            }
+            marks.put(
+                    page.number(),
+                    page.filledRectangles().stream()
+                            .filter(filled -> isColoured(filled.colour()))
+                            .map(PdfFilledRectangle::place)
+                            .toList());
         }
     }
 
@@ -98,31 +96,32 @@ final class AnswerKinds {
     // The words of the answer are found in the text in their order, and in one way only.
     private boolean standsOnceIn(String answer, String text) {
         String[] words = answer.split(" ");
-        // How many ways there are to find the first words of the answer, counted up to two.
-        int[] ways = new int[words.length + 1];
-        ways[0] = 1;
-        for (String word : text.split(" ")) {
+        String[] places = text.split(" ");
+        // The earliest place of each word; there is one way when the latest places are the same.
+        int[] earliest = new int[words.length];
+        int known = 0;
+        for (int place = 0; place < places.length && known < words.length; place++) {
             ParsingTimeExceededException.throwUnless(timeIsLeft);
-            for (int known = words.length; known > 0; known--) {
-                if (words[known - 1].equals(word)) {
-                    ways[known] = Math.min(2, ways[known] + ways[known - 1]);
-                }
+            if (words[known].equals(places[place])) {
+                earliest[known++] = place;
             }
         }
-        return !answer.isEmpty() && ways[words.length] == 1;
+        boolean one = !answer.isEmpty() && known == words.length;
+        for (int place = places.length - 1; one && known > 0; place--) {
+            if (words[known - 1].equals(places[place])) {
+                one = earliest[--known] == place;
+            }
+        }
+        return one;
     }
 
     private boolean isMarked(ExerciseAnswer answer) {
-        for (PageLine line : answer.lines()) {
-            List<PdfRect> ofThePage = marks.getOrDefault(line.page(), List.of());
-            for (PdfWord word : line.line().words()) {
-                ParsingTimeExceededException.throwUnless(timeIsLeft);
-                if (ofThePage.stream().anyMatch(mark -> ExerciseBlocks.holdsTheMiddle(mark, word.place()))) {
-                    return true;
-                }
-            }
-        }
-        return false;
+        return answer.lines().stream()
+                .anyMatch(line -> line.line().words().stream().anyMatch(word -> {
+                    ParsingTimeExceededException.throwUnless(timeIsLeft);
+                    return marks.get(line.page()).stream()
+                            .anyMatch(mark -> ExerciseBlocks.holdsTheMiddle(mark, word.place()));
+                }));
     }
 
     private static boolean isColoured(PdfColour colour) {

@@ -1,10 +1,10 @@
 package io.github.samitovaekaterina.ilp.materials.parsing.core;
 
 import io.github.samitovaekaterina.ilp.materials.pdf.PdfLine;
-import io.github.samitovaekaterina.ilp.materials.pdf.PdfWord;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
@@ -13,7 +13,11 @@ import java.util.stream.IntStream;
 final class KeyPartReader {
 
     // A hyphen after the first number of a range, as in 1-9 or 1.-9.
-    private static final Pattern RANGE = Pattern.compile("[" + LineText.DASHES + "]\\s?\\d.*");
+    private static final Pattern RANGE = Pattern.compile("[" + LineText.DASHES + "]\\s?(\\d{1,3}).*");
+
+    // What stands before the second number of a range, as 1 - before 2. or 1.- before 2.
+    private static final Pattern START_OF_A_RANGE =
+            Pattern.compile("^(?:\\S* )?\\(?(\\d{1,3})[.)]*\\s?[" + LineText.DASHES + "]");
 
     private static final Pattern NUMBER = Pattern.compile("\\d{1,3}");
 
@@ -25,33 +29,33 @@ final class KeyPartReader {
     // The place after the last word of the list of answers.
     private int endOfAll;
 
-    private KeyPartReader(Paragraphs paragraphs, List<PageLine> lines) {
+    private KeyPartReader(Paragraphs paragraphs, List<PageLine> lines, boolean underATitle) {
         this.paragraphs = paragraphs;
-        float size = lines.stream()
+        // The answer on the line of a title is set like the title, and a number may be larger than its answer.
+        List<PageLine> measured = lines.subList(underATitle ? 1 : 0, lines.size());
+        float size = measured.stream()
                 .filter(KeyPartReader::startsWithANumber)
                 .findFirst()
-                .or(() -> lines.stream().findFirst())
-                .map(line -> LineText.sizeOf(line.line()))
+                .or(() -> measured.stream().findFirst())
+                .map(line -> line.line().words())
+                .map(all -> LineText.sizeOf(new PdfLine(all.subList(all.size() > 1 ? 1 : 0, all.size()))))
                 .orElse(0f);
         for (PageLine line : lines) {
             // A line set smaller than the first answer is a note about the source, unless it starts with a number.
-            if (LineText.sizeOf(line.line()) < size - LineText.SAME_SIZE) {
-                if (startsWithANumber(line)) {
-                    unread.add(line.line().text());
-                }
-                continue;
-            }
-            for (int word = 0; word < line.line().words().size(); word++) {
-                words.add(new Word(line, word));
+            if (LineText.sizeOf(line.line()) >= size - LineText.SAME_SIZE) {
+                IntStream.range(0, line.line().words().size()).forEach(word -> words.add(new Word(line, word)));
+            } else if (startsWithANumber(line)) {
+                unread.add(line.line().text());
             }
         }
     }
 
-    static KeyPart read(String number, String title, int page, List<PageLine> lines, Paragraphs paragraphs) {
-        KeyPartReader reader = new KeyPartReader(paragraphs, lines);
+    static KeyPart read(
+            String number, String title, int page, List<PageLine> lines, boolean underATitle, Paragraphs paragraphs) {
+        KeyPartReader reader = new KeyPartReader(paragraphs, lines, underATitle);
         reader.read();
         // A title with a number may be the answers themselves, as in Exercise 1 - 1. a 2. b.
-        if (ItemSigns.standInside(title)) {
+        if (KeySection.holdsAnswers(title)) {
             reader.unread.addFirst(title);
         }
         return new KeyPart(number, title, page, AnswerKind.UNKNOWN, reader.answers, reader.unread);
@@ -59,12 +63,8 @@ final class KeyPartReader {
 
     private void read() {
         endOfAll = startOfAnotherList();
-        List<Integer> all = new ArrayList<>();
-        for (int word = 0; word < endOfAll; word++) {
-            if (isANumber(word)) {
-                all.add(word);
-            }
-        }
+        List<Integer> all =
+                IntStream.range(0, endOfAll).filter(this::isANumber).boxed().toList();
         List<Integer> atTheStart =
                 all.stream().filter(word -> words.get(word).at() == 0).toList();
         // When most of the numbers start a line, a number inside a line may be a word of an answer.
@@ -77,15 +77,11 @@ final class KeyPartReader {
 
     // The numbers that start again from one are those of something else.
     private int startOfAnotherList() {
-        boolean started = false;
-        for (int word = 0; word < words.size(); word++) {
-            boolean one = isANumber(word) && numberAt(word) == 1;
-            if (one && started) {
-                return word;
-            }
-            started = started || one;
-        }
-        return words.size();
+        return IntStream.range(0, words.size())
+                .filter(word -> isANumber(word) && numberAt(word) == 1)
+                .skip(1)
+                .findFirst()
+                .orElse(words.size());
     }
 
     // A number without a text after it is a word of the answer before it.
@@ -97,14 +93,16 @@ final class KeyPartReader {
         return ItemSigns.numberOf(word) > 0 && (!alone || followed) && !isTheEndOfARange(at);
     }
 
-    // As the second number in 1. - 2. or in 1.- 2. on one line.
+    // As the second number in 1. - 2. or in 1- 2. on one line.
     private boolean isTheEndOfARange(int at) {
-        int start = at > 0 && numberAt(at - 1) > 0 ? at - 1 : at - 2;
-        if (at - start > words.get(at).at() || numberAt(start) == 0) {
-            return false;
-        }
-        String between = ItemSigns.afterTheNumber(textOf(start, at));
-        return between.length() == 1 && LineText.startsWithADash(between);
+        int start = Math.max(at - 2, at - words.get(at).at());
+        Matcher before = START_OF_A_RANGE.matcher(textOf(start, at));
+        return before.matches() && Integer.parseInt(before.group(1)) < numberAt(at);
+    }
+
+    private static boolean isARange(int number, String text) {
+        Matcher range = RANGE.matcher(text);
+        return range.matches() && Integer.parseInt(range.group(1)) > number;
     }
 
     private int numberAt(int word) {
@@ -112,12 +110,7 @@ final class KeyPartReader {
     }
 
     private boolean goOnByOne(List<Integer> numbers) {
-        for (int next = 0; next < numbers.size(); next++) {
-            if (numberAt(numbers.get(next)) != next + 1) {
-                return false;
-            }
-        }
-        return true;
+        return IntStream.range(0, numbers.size()).allMatch(next -> numberAt(numbers.get(next)) == next + 1);
     }
 
     private List<Integer> theNextOnes(List<Integer> numbers) {
@@ -143,16 +136,19 @@ final class KeyPartReader {
         if (first > 0) {
             unread.add(textOf(0, first));
         }
-        boolean severalParagraphs = isMostInParagraphs(starts);
-        for (int next = 0; next < starts.size(); next++) {
-            int start = starts.get(next);
-            int until = next + 1 == starts.size() ? endOfAll : starts.get(next + 1);
+        // The end of the list stands after the last answer.
+        List<Integer> places = new ArrayList<>(starts);
+        places.add(endOfAll);
+        boolean severalParagraphs = isMostInParagraphs(places);
+        for (int next = 1; next < places.size(); next++) {
+            int start = places.get(next - 1);
+            int until = places.get(next);
             int whole = withoutTheSignsOfTheNext(until);
             int end = severalParagraphs ? whole : endOfTheParagraph(start, whole);
+            String text = ItemSigns.afterTheNumber(textOf(start, end));
             // Only the last answer may have a text of something else after it.
-            if ((end == whole || until == endOfAll) && isSure(start, end, until)) {
-                answers.add(new ExerciseAnswer(
-                        numberAt(start), ItemSigns.afterTheNumber(textOf(start, end)), linesOf(start, end)));
+            if ((end == whole || until == endOfAll) && isSure(start, end, until, text)) {
+                answers.add(new ExerciseAnswer(numberAt(start), text, linesOf(start, end)));
             } else {
                 unread.add(textOf(start, end));
             }
@@ -173,13 +169,13 @@ final class KeyPartReader {
         return end < words.size() && words.get(end).at() == 0 ? end : until;
     }
 
-    private boolean isMostInParagraphs(List<Integer> starts) {
+    private boolean isMostInParagraphs(List<Integer> places) {
         int several = 0;
-        for (int next = 0; next < starts.size(); next++) {
-            int until = next + 1 == starts.size() ? endOfAll : starts.get(next + 1);
-            several += endOfTheParagraph(starts.get(next), until) < until ? 1 : 0;
+        for (int next = 1; next < places.size(); next++) {
+            int end = withoutTheSignsOfTheNext(places.get(next));
+            several += endOfTheParagraph(places.get(next - 1), end) < end ? 1 : 0;
         }
-        return several > 1 && several * 2 > starts.size();
+        return several > 1 && several * 2 > places.size() - 1;
     }
 
     // An answer goes on to the next line when the next word had no room on this one.
@@ -198,10 +194,9 @@ final class KeyPartReader {
         return IntStream.range(start + 1, until).anyMatch(this::isANumber);
     }
 
-    private boolean isSure(int start, int end, int until) {
+    private boolean isSure(int start, int end, int until, String text) {
         int number = numberAt(start);
         int after = until == endOfAll ? 0 : numberAt(until);
-        String text = ItemSigns.afterTheNumber(textOf(start, end));
         // The other list starts on the line of this answer.
         boolean isCut =
                 until == endOfAll && until < words.size() && words.get(until).at() > 0;
@@ -213,14 +208,14 @@ final class KeyPartReader {
                 && !isCut
                 && !inARow
                 && !holdsAnotherNumber(start, until)
-                && !RANGE.matcher(text).matches()
-                && (after == number + 1 || mayHaveNoNext(start, end, after));
+                && !isARange(number, text)
+                && (after == number + 1 || mayHaveNoNext(start, end, after, text));
     }
 
     // A lost number leaves its answer in the one before, unless that one takes a line of its own.
-    private boolean mayHaveNoNext(int start, int end, int after) {
+    private boolean mayHaveNoNext(int start, int end, int after, String text) {
         int number = numberAt(start);
-        boolean aLostOne = NUMBER.matcher(ItemSigns.afterTheNumber(textOf(start, end)))
+        boolean aLostOne = NUMBER.matcher(text)
                 .results()
                 .map(found -> Integer.parseInt(found.group()))
                 .anyMatch(found -> after == 0 ? found == number + 1 : found > number && found < after);
@@ -246,10 +241,8 @@ final class KeyPartReader {
         int start = from;
         for (int word = from + 1; word <= to; word++) {
             if (word == to || words.get(word).at() == 0) {
-                PageLine line = words.get(start).line();
-                List<PdfWord> ofTheLine = line.line().words();
                 int first = words.get(start).at();
-                lines.add(new PageLine(line.page(), new PdfLine(ofTheLine.subList(first, first + word - start))));
+                lines.add(new Piece(words.get(start).line(), first, first + word - start).asALine());
                 start = word;
             }
         }

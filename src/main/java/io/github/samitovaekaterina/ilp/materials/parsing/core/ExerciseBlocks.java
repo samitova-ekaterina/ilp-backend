@@ -21,6 +21,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.BooleanSupplier;
+import java.util.regex.Pattern;
 
 /** Finds where each exercise of a document starts, by the way the book marks it, and where it ends. */
 final class ExerciseBlocks {
@@ -31,14 +32,15 @@ final class ExerciseBlocks {
     // A line stands to the right of the numbers of the items when it starts after them by more than this, in points.
     private static final float FURTHER_RIGHT = 2f;
 
-    // The words of a line stand in columns when a gap between two of them is wider than this many sizes of the font.
-    private static final float GAP_OF_COLUMNS = 1.5f;
-
     // The red, green and blue parts of a dark colour add up to less than this.
     private static final int DARK = 120;
 
     // A filled rectangle that is not higher than this, in points, is a rule under the text and not a background.
     private static final float RULE = 3f;
+
+    // A word with a small letter that is longer than those of a title, such as for or the, or the number of a page.
+    private static final Pattern WORD_OF_A_SENTENCE =
+            Pattern.compile("(?<!\\p{L})(\\p{Ll}{4}|[Pp]p?\\.\\s*\\d|pp?\\s*\\d)");
 
     private final List<Row> rows;
     private final List<Optional<Heading>> headings;
@@ -83,11 +85,6 @@ final class ExerciseBlocks {
         }
         List<TextPage> pages = TextPages.of(document);
         List<Row> rows = rowsOf(document, pages, timeIsLeft);
-        List<Integer> pagesWithoutText = document.pages().stream()
-                .filter(page ->
-                        page.lines().stream().allMatch(line -> line.words().isEmpty()))
-                .map(PdfPage::number)
-                .toList();
         Paragraphs paragraphs = new Paragraphs(pages);
         PhraseMatcher answers = new PhraseMatcher(wordsOfAnswers);
         List<ExerciseBlocks> found = new ArrayList<>();
@@ -99,7 +96,7 @@ final class ExerciseBlocks {
         }
         // Of two markings that find as many exercises the first one is taken.
         ExerciseBlocks best = Collections.max(found, Comparator.comparingInt(blocks -> blocks.blocks.size()));
-        return best.withTheAnswers(new AnswerKinds(document, timeIsLeft), pagesWithoutText, timeIsLeft);
+        return best.withTheAnswers(new AnswerKinds(document, timeIsLeft), document.pagesWithoutText(), timeIsLeft);
     }
 
     private void find(BooleanSupplier timeIsLeft) {
@@ -131,10 +128,10 @@ final class ExerciseBlocks {
             end = answers.nextClearBit(start);
             // No exercise starts in the answers, so the search gives the place before which all start earlier.
             int last = -Collections.binarySearch(starts, start) - 1;
-            List<KeyPart> parts =
-                    new ArrayList<>(KeySection.partsOf(rows.subList(start, end), marking, wordsOfAnswers, paragraphs));
+            List<KeyPart> parts = new ArrayList<>(KeySection.partsOf(
+                    rows.subList(start, end), titlesOfAnswers.get(start, end), marking, wordsOfAnswers, paragraphs));
             boolean named = parts.stream().anyMatch(part -> !part.number().isEmpty());
-            List<Integer> places = AnswerKey.partsFor(exercises.subList(first, last), parts);
+            List<Integer> places = named ? AnswerKey.partsFor(exercises.subList(first, last), parts) : List.of();
             for (int exercise = 0; exercise < places.size(); exercise++) {
                 int part = places.get(exercise);
                 if (part >= 0) {
@@ -147,8 +144,8 @@ final class ExerciseBlocks {
             parts.stream().filter(part -> !part.isNone()).forEach(others::add);
             // A title over nothing, as in a list of contents, leaves the exercises to the next section.
             first = named ? last : first;
-            ParsingTimeExceededException.throwUnless(timeIsLeft);
         }
+        ParsingTimeExceededException.throwUnless(timeIsLeft);
         return new DocumentStructure(marking, exercises, others, pagesWithoutText);
     }
 
@@ -175,23 +172,7 @@ final class ExerciseBlocks {
                 lines,
                 reader.read(lines, start, first, items),
                 KeyPart.none(),
-                isCutOffAt(end));
-    }
-
-    // A bold line in the size of the text ended the exercise, and the first number after that line is one.
-    private boolean isCutOffAt(int end) {
-        boolean sure = end == rows.size() || isASureEnd(end);
-        for (int next = end + 1; !sure && next < rows.size() && !isASureEnd(next); next++) {
-            int number = ItemSigns.numberOf(rows.get(next).text());
-            if (number > 0) {
-                return number == 1;
-            }
-        }
-        return false;
-    }
-
-    private boolean isASureEnd(int row) {
-        return headings.get(row).isPresent() || titlesOfAnswers.get(row) || isATitleByItself(rows.get(row));
+                open.isCutOffAt(end));
     }
 
     // Where the title ends: a large title may take several lines, and this is the one place that says which.
@@ -225,6 +206,7 @@ final class ExerciseBlocks {
                 && Math.abs(font.size() - heading.font().size()) < LineText.SAME_SIZE;
     }
 
+    // A larger line and a line with the number of a section always are, and the caption of an embedded video never.
     private static boolean isATitleByItself(Row row) {
         return row.look().marked()
                 && !row.look().caption()
@@ -286,16 +268,13 @@ final class ExerciseBlocks {
         }
 
         private boolean isATitle(int row, Row line) {
-            // The caption of an embedded video is never a title.
-            if (line.look().caption()) {
-                return false;
-            }
-            // A larger line and a line with the number of a section always are.
-            if (line.look().larger() || !line.section().isEmpty()) {
+            if (isATitleByItself(line)) {
                 return true;
             }
-            // A bold row of a table or of a word bank is not, nor is a sentence that had no room in the line before.
-            if (line.look().columns() || paragraphs.isBroken(rows.get(row - 1).inThePage(), line.inThePage())) {
+            // The caption of a video, a row of a table or of a word bank and the end of a sentence are not.
+            if (line.look().caption()
+                    || line.look().columns()
+                    || paragraphs.isBroken(rows.get(row - 1).inThePage(), line.inThePage())) {
                 return false;
             }
             // Before the first item a bold line away from the left edge of the exercise is.
@@ -308,9 +287,8 @@ final class ExerciseBlocks {
 
         // A given word stands to the right of the numbers, or right before a place to fill in.
         private boolean isGivenForTheItem(int row, Row line) {
-            boolean asBefore = boldLines < fewestBoldLines;
             boolean toTheRight = line.left() > numbersAt + FURTHER_RIGHT;
-            return asBefore
+            return boldLines < fewestBoldLines
                     && (toTheRight
                             || (row + 1 < rows.size()
                                     && ExerciseItem.holdsAGap(rows.get(row + 1).text())));
@@ -320,9 +298,7 @@ final class ExerciseBlocks {
         private boolean takesAsItsItem(int row, Row line) {
             int letter = ItemSigns.letterOf(line.text());
             if (hasTheNextNumber(line)) {
-                if (lastNumber == 0) {
-                    numbersAt = line.left();
-                }
+                numbersAt = lastNumber == 0 ? line.left() : numbersAt;
                 lastNumber = ItemSigns.numberOf(line.text());
                 items.add(new ItemStart(row, lastNumber));
                 lastInTheLine =
@@ -332,9 +308,7 @@ final class ExerciseBlocks {
             } else if (lastLetter == 0
                     ? letter == 1 && !line.look().larger() && !line.look().columns()
                     : hasTheNextLetter(line)) {
-                if (lastLetter == 0) {
-                    lettersAt = line.left();
-                }
+                lettersAt = lastLetter == 0 ? line.left() : lettersAt;
                 lastLetter = letter;
             } else {
                 return false;
@@ -371,6 +345,17 @@ final class ExerciseBlocks {
                 }
             }
             return knownToGoOn;
+        }
+
+        // A bold line in the size of the text ended the exercise, and the first number after that line is one.
+        private boolean isCutOffAt(int end) {
+            for (int next = end; next < rows.size() && !isPastTheExercise(next); next++) {
+                int number = ItemSigns.numberOf(rows.get(next).text());
+                if (next > end && number > 0) {
+                    return number == 1;
+                }
+            }
+            return false;
         }
 
         // A heading, a title of answers and a title that is not a part of the exercise end the search ahead.
@@ -436,9 +421,12 @@ final class ExerciseBlocks {
         }
         boolean first = text.substring(0, found.getFirst().start()).chars().noneMatch(Character::isLetter);
         boolean closes = text.substring(found.getFirst().end()).chars().noneMatch(Character::isLetter);
-        boolean sentence = Paragraphs.endsASentence(text) && !text.endsWith(":");
+        boolean answered = KeySection.firstAnswerAfter(wordsOfAnswers, text) < text.length();
+        boolean sentence = Paragraphs.endsASentence(text) && !text.endsWith(":") && !answered;
+        // A larger title may end with a dot, as Answer Key for Unit 1. does, but its words have capital letters.
+        boolean named = first && !WORD_OF_A_SENTENCE.matcher(text).find();
         boolean sends =
-                line.look().larger() ? sentence && !first : sentence || (!first && ItemSigns.numberOf(text) > 0);
+                line.look().larger() ? sentence && !named : sentence || (!first && ItemSigns.numberOf(text) > 0);
         // A larger line that ends with the words is a title even there, as in Unit 3 Answer Key.
         boolean capital = Character.isUpperCase(text.charAt(found.getFirst().start()));
         boolean likely = !between || (closes && capital && line.look().larger());
@@ -455,8 +443,8 @@ final class ExerciseBlocks {
         PhraseMatcher words = new PhraseMatcher(marking.words());
         List<Optional<Heading>> headings = new ArrayList<>();
         for (int row = 0; row < rows.size(); row++) {
-            ParsingTimeExceededException.throwUnless(timeIsLeft);
             headings.add(headingOf(rows.get(row), words, marking));
+            ParsingTimeExceededException.throwUnless(timeIsLeft);
         }
         return headings;
     }
@@ -534,22 +522,23 @@ final class ExerciseBlocks {
         for (int page = 0; page < pages.size(); page++) {
             PdfPage seen = document.pages().get(page);
             TextPage text = pages.get(page);
-            ParsingTimeExceededException.throwUnless(timeIsLeft);
             // The dark backgrounds of a page are picked once, not for every line.
             List<PdfRect> dark = seen.filledRectangles().stream()
                     .filter(filled -> isDark(filled.colour()) && filled.place().height() > RULE)
                     .map(PdfFilledRectangle::place)
                     .toList();
             for (PdfLine line : text.lines()) {
+                rows.add(rowOf(line, text, dark, seen.links()));
                 // A page may have so many links that the time is asked at every line.
                 ParsingTimeExceededException.throwUnless(timeIsLeft);
-                rows.add(rowOf(line, text, dark, seen.links()));
             }
+            ParsingTimeExceededException.throwUnless(timeIsLeft);
         }
         return rows;
     }
 
     private static Row rowOf(PdfLine line, TextPage page, List<PdfRect> dark, List<PdfLink> links) {
+        PageLine seen = new PageLine(page.number(), line);
         String text = line.text();
         String section = sectionOf(text);
         List<PdfWord> words = line.words();
@@ -563,8 +552,8 @@ final class ExerciseBlocks {
                 marked,
                 marked && size > page.mainSize() + LARGER,
                 isACaptionOfAVideo(line, dark, links),
-                isSetInColumns(words, size));
-        return new Row(new PageLine(page.number(), line), text, line.place().left(), look, section);
+                Piece.whole(seen).cells().size() > 1);
+        return new Row(seen, text, line.place().left(), look, section);
     }
 
     private static boolean isMarked(PdfFont font, float mainSize) {
@@ -594,16 +583,6 @@ final class ExerciseBlocks {
             end = ItemSigns.digitsFrom(end + 1, text);
         }
         return text.substring(0, end);
-    }
-
-    private static boolean isSetInColumns(List<PdfWord> words, float size) {
-        for (int word = 1; word < words.size(); word++) {
-            PdfRect before = words.get(word - 1).place();
-            if (words.get(word).place().left() - (before.left() + before.width()) > GAP_OF_COLUMNS * size) {
-                return true;
-            }
-        }
-        return false;
     }
 
     // The title of an embedded video is printed on a dark background that is a link.

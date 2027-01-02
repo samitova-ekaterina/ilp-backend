@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -378,6 +379,8 @@ class AnswerKeyTest extends DocumentOfLines {
                 "exercise 2: The Words / 1. fly",
                 "exercise 2 (page 3): 1. fly",
                 "exercise 2 (page 3):1.fly",
+                "exercise 2 (page 3) 1. fly",
+                "exercise 2, page 3 1. fly",
                 "exercise 2:1. fly"
             })
     void aNameWithASmallLetterAfterAFullLineStartsAPartWhenTheNumbersStartAgain(String name) {
@@ -409,7 +412,12 @@ class AnswerKeyTest extends DocumentOfLines {
                 "1.go - 2.went - 3.gone; 1. go -, 2. went -, 3. gone; ''",
                 "1.a - 2.b 3.c; 1. a -, 2. b, 3. c; ''",
                 "1. the 2. \u2013 3. a 4. \u2013; 1. the, 4. \u2013; 2. \u2013 3. a",
-                "1. / - 2. green 3. red; 2. green, 3. red; 1. / -"
+                "1. / - 2. green 3. red; 2. green, 3. red; 1. / -",
+                "1 - 2. green 3. red; 3. red; 1 - 2. green",
+                "1- 2. green 3. red; 3. red; 1- 2. green",
+                "1 - / 2. green 3. red; 2. green, 3. red; 1 -",
+                "1. 5 - 2. 4 3. 6; 1. 5 -, 2. 4, 3. 6; ''",
+                "1. 2 - 2. 4 3. 6; 1. 2 -, 2. 4, 3. 6; ''"
             })
     void aRangeMayHaveSpacesAroundItsDash(String lines, String answers, String unread) {
         exercise("1", "The Story", 3);
@@ -429,7 +437,13 @@ class AnswerKeyTest extends DocumentOfLines {
                 "1. 2. 3. a b c; 1. 2. / 3. a b c",
                 "1.; 1.",
                 "1-3. run; 1-3. run",
+                "1 - 2 run; 1 - 2 run",
+                "1 \u2013 2 run; 1 \u2013 2 run",
+                "See pages 3 - 5 of the book; ''",
                 "(1) red (2) blue; (1) red (2) blue",
+                "(1 - 2) run; (1 - 2) run",
+                "1 - a; ''",
+                "a. go b. come; a. go b. come",
                 "15; ''",
                 "15 pages; ''",
                 "2nd book; ''",
@@ -512,6 +526,56 @@ class AnswerKeyTest extends DocumentOfLines {
         assertThat(others()).isEmpty();
     }
 
+    @ParameterizedTest
+    @CsvSource(
+            delimiter = ';',
+            value = {
+                // A number of several parts goes to its last digit.
+                "Exercise 1.12 / 1. a; 1.12 on 1: 1. a; ''",
+                // A sign before the next number is not a paragraph of its own.
+                "Exercise 7 / 1. a / * 2. b / * 3. c / Good luck!; 7 on 1: 1. a, 2. b, 3. c; * / * / Good luck!",
+                "Exercise 7 1 - 3. red; 7 on 1: ; 1 - 3. red",
+                "Exercise 7 / 5. -3; 7 on 1: 5. -3; ''",
+                "Exercise 7 / 5. -9; 7 on 1: ; 5. -9",
+                "Exercise 7 / 5. -5; 7 on 1: 5. -5; ''",
+                "Exercise 7, page 3 1. am; 7 on 1: 1. am; ''",
+                "Exercise 7 - 5: 1. am / 2. is; 7 on 1: 2. is; 5: 1. am",
+                "Exercise 7 blue; 7 on 1: ; blue",
+                "Exercise 7 1. a: b 2. c; 7 on 1: 1. a: b, 2. c; ''",
+                "Exercise 7: The Story: 1. a; 7 on 1: 1. a; The Story:",
+                "Exercise 7 / 1. a 2- 3. b; 7 on 1: ; 1. a 2- 3. b",
+                "Exercise 7 / 3. -3 c; 7 on 1: 3. -3 c; ''",
+                "Exercise 7. / 1. a; 7 on 1: 1. a; ''",
+                "Exercise 7) 1. a; 7 on 1: 1. a; ''",
+                "Exercise 7. (page 3) 1. a; 7 on 1: 1. a; ''",
+                "Exercise 7. (page 3), 1. a; 7 on 1: 1. a; ''",
+                "Exercise 7. (1) red (2) blue; 7 on 1: ; 1) red (2) blue",
+                "Exercise 7 'red'; 7 on 1: ; '''red'''",
+                "Exercise 7 - 1-3. red; 7 on 1: ; 1-3. red",
+                "Exercise 7 - (1) red; 7 on 1: ; (1) red",
+                "Exercise 7 - Verbs 2.; 7 on 1: ; ''"
+            })
+    void everyPartOfTheKeyIsReadByTheSameRules(String lines, String answers, String unread) {
+        exercise("1", "The Story", 1);
+        key();
+        linesOf(lines).forEach(this::text);
+
+        assertThat(others()).extracting(String::strip).containsExactly(answers.strip());
+        assertThat(structure().answersWithoutAnExercise().getFirst().unread())
+                .containsExactlyElementsOf(linesOf(unread));
+    }
+
+    @Test
+    void anAnswerMayBeSetSmallerThanItsNumber() {
+        exercise("1", "The Story", 1);
+        key();
+        text("Exercise 1");
+        add(EDGE, sized("1.", 12), sized("a long answer", TEXT));
+        add(EDGE, sized("1999", 7));
+
+        assertThat(answers()).containsExactly("1: 1. a long answer");
+    }
+
     @Test
     void theTitleOfTheAnswersIsNotAPartOfThem() {
         exercise("1", "The Story", 1);
@@ -531,7 +595,11 @@ class AnswerKeyTest extends DocumentOfLines {
                 "1. Answer Key",
                 "Answer Key for Unit 1.",
                 "Answer Key for Unit 1. Present Simple",
-                "Answer Key for Units 1-3 and 4"
+                "Answer Key for Units 1-3 and 4",
+                "Answer Key 2.1",
+                "Answer Key 1-3",
+                "Answer Key (1.2)",
+                "Answer Key - A. Present Simple"
             })
     void theNumberOfAUnitInTheTitleOfTheAnswersIsNotThatOfAnAnswer(String title) {
         exercise("1", "The Story", 1);
@@ -544,20 +612,336 @@ class AnswerKeyTest extends DocumentOfLines {
     }
 
     @ParameterizedTest
+    @CsvSource(
+            delimiter = ';',
+            value = {
+                "Answer Key 1. am 2. is; 1. am, 2. is",
+                "Answer Key 5. so 6. be; 5. so, 6. be",
+                "Answer Key 1.am; 1. am",
+                "Answer Key:1.am; 1. am",
+                "Answer Key:1. am; 1. am",
+                "Answer Key:1.am 2.is; 1. am, 2. is",
+                "Answer Key: 1. I am.; 1. I am.",
+                "Answer Key: 1. I am. 2. You are.; 1. I am., 2. You are.",
+                "1. Answer Key: 2. is; 2. is",
+                "1. Answer Key: 1. am; 1. am",
+                "Answer Key for Unit 3: 1. am; 1. am",
+                "Answer Key for Unit 3 1. am 2. is; 1. am, 2. is",
+                "Answer Key (Unit 3) 1. am; 1. am"
+            })
+    void theAnswersMayFollowTheirTitleOnItsLine(String title, String answers) {
+        for (float size : new float[] {TEXT, TEXT + 4}) {
+            exercise("1", "The Story", 1);
+            add(EDGE, inBold(title, size));
+            add(EDGE, inBold("The next unit", TEXT + 4));
+        }
+
+        assertThat(others()).containsExactly(" on 1: " + answers, " on 1: " + answers);
+        assertThat(structure().answersWithoutAnExercise())
+                .allSatisfy(part -> assertThat(part.unread()).isEmpty());
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+        "Exercise 7. The Story, The Story",
+        "'Exercise 7, page 3', page 3",
+        "Exercise 7) The Story, The Story",
+        "Exercise 7.(page 3) The Story, The Story",
+        "'Exercise 7 (page 3), The Story', The Story",
+        "Exercise 7., ''"
+    })
+    void theSignAfterTheNumberIsNotAPartOfTheTitle(String name, String title) {
+        exercise("1", "The Story", 1);
+        key();
+        text(name);
+        text("1. a");
+
+        assertThat(structure().answersWithoutAnExercise())
+                .extracting(KeyPart::title)
+                .containsExactly(title);
+    }
+
+    @Test
+    void lettersOnTheLineOfTheTitleAreKeptToo() {
+        exercise("1", "The Story", 1);
+        add(EDGE, inBold("Answer Key: a. blue b. red", 14));
+        add(EDGE, inBold("Answer Key - a. go b. come", 14));
+        add(EDGE, inBold("Answer Key: A. cook B. doctor", 14));
+
+        assertThat(structure().answersWithoutAnExercise())
+                .flatExtracting(KeyPart::unread)
+                .containsExactly("a. blue b. red", "a. go b. come", "A. cook B. doctor");
+    }
+
+    @Test
+    void theLinesUnderALargerTitleWithAnAnswerAreNotNotes() {
+        exercise("1", "The Story", 1);
+        add(EDGE, sized("Answer Key 1. " + FULL_LINE, 14));
+        text("and the rest of it");
+        text("2. is");
+
+        assertThat(others()).containsExactly(" on 1: 1. " + FULL_LINE + " and the rest of it, 2. is");
+    }
+
+    @Test
+    void aNameWithADotIsNotATitleOfThePart() {
+        exercise("1", "The Story", 1);
+        exercise("1", "The Words", 1);
+        key();
+        text("Exercise 1.");
+        text("1. a");
+        text("Exercise 1.");
+        text("1. b");
+
+        assertThat(answers()).containsExactly("1: 1. a", "1: 1. b");
+    }
+
+    @ParameterizedTest
     @ValueSource(
             strings = {
-                "Answer Key 1. am 2. is",
-                "Answer Key 5. so 6. be",
-                "Answer Key 1.am",
-                "Answer Key for Unit 3: 1. am",
-                "Answer Key for Unit 3 1. am 2. is",
-                "Answer Key (Unit 3) 1. am"
+                "Exercise 1*",
+                "Exercise 1;",
+                "Exercise 1]",
+                "Exercise 1 (page 3)*",
+                "Exercise 1. \u2014",
+                "Exercise 1 - *"
             })
-    void theAnswersMayFollowTheirTitleOnItsLine(String title) {
+    void aSignAfterTheNumberIsNotATitleOfThePart(String name) {
         exercise("1", "The Story", 1);
-        add(EDGE, inBold(title, 14));
+        exercise("1", "The Words", 1);
+        key();
+        text(name);
+        text("1. a");
+        text(name);
+        text("1. b");
 
-        assertThat(structure().answersWithoutAnExercise()).hasSize(1);
+        assertThat(answers()).containsExactly("1: 1. a", "1: 1. b");
+    }
+
+    @Test
+    void theSignOfANoteIsNotTheSizeOfTheAnswers() {
+        exercise("1", "The Story", 3);
+        key();
+        text("Exercise 1");
+        add(EDGE, plain("1. red"), sized("1", 6));
+        text("2. blue");
+        add(EDGE, sized("* Or green.", 8));
+        text("3. c");
+
+        assertThat(answers()).containsExactly("1: 1. red 1, 2. blue, 3. c");
+        assertThat(only().key().unread()).isEmpty();
+    }
+
+    @ParameterizedTest
+    @CsvSource(
+            delimiter = ';',
+            value = {
+                "true; 10; Answer Key; 3. fly / 4. go; 1. travel, 2. goes, 3. fly, 4. go",
+                "true; 10; Answer Key 58; 3. fly; 1. travel, 2. goes, 3. fly",
+                "true; 10; ANSWER KEY (continued); 3. fly; 1. travel, 2. goes, 3. fly",
+                "true; 10; Answer Key; to the sea / 3. fly; 1. travel, 2. goes to the sea, 3. fly",
+                "true; 10; Answer Key; 1. fly; 1. travel, 2. goes",
+                "true; 10; Answer Key; a. fly; 1. travel, 2. goes",
+                "true; 10; Answer Key; 1-2. fly; 1. travel, 2. goes",
+                "true; 10; Answer Key 1. a; 3. fly; 1. travel, 2. goes",
+                "true; 14; Answer Key; 3. fly; 1. travel, 2. goes",
+                "false; 10; Answer Key; 3. fly; 1. travel, 2. goes, 3. fly",
+                "false; 10; Answer Key; 1. fly; 1. travel, 2. goes",
+                "false; 14; Answer Key; 3. fly; 1. travel, 2. goes"
+            })
+    void aTitleOfAnswersInTheMiddleOfAPartDoesNotEndIt(
+            boolean onTheNextPage, float size, String title, String after, String answers) {
+        exercise("1", "The Story", 4);
+        key();
+        text("Exercise 1");
+        text("1. travel");
+        add(EDGE + 200, plain("2. goes"));
+        if (onTheNextPage) {
+            newPage();
+        }
+        add(EDGE, inBold(title, size));
+        linesOf(after).forEach(this::text);
+
+        assertThat(answers()).containsExactly("1: " + answers);
+        assertThat(only().key().unread()).isEmpty();
+    }
+
+    @ParameterizedTest
+    @CsvSource(
+            delimiter = ';',
+            value = {
+                "3. be / 4. is; 3. be, 4. is",
+                "2. be / 3. is; 2. be, 3. is",
+            })
+    void aLargerTitleOfAnswersEndsThePart(String lines, String answers) {
+        exercise("1", "The Story", 4);
+        key();
+        text("Exercise 1");
+        text("1. travel");
+        text("2. goes");
+        add(EDGE, inBold("Answer Key for Unit 2", 14));
+        linesOf(lines).forEach(this::text);
+
+        assertThat(answers()).containsExactly("1: 1. travel, 2. goes");
+        assertThat(others()).containsExactly(" on 1: " + answers);
+    }
+
+    @Test
+    void theNumberOfAnExerciseMayHaveManyParts() {
+        exercise("1", "The Story", 1);
+        key();
+        text("Exercise 1" + ".1".repeat(20_000));
+        text("1. a");
+
+        assertThat(others()).containsExactly("1" + ".1".repeat(20_000) + " on 1: 1. a");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"/red/ or /blue/", "$5 a day", "+ go", "* red", "___ red", "[a] red", "\u201cred\u201d"})
+    void aSignThatStartsTheTextAfterTheNameIsKept(String text) {
+        exercise("1", "The Story", 1);
+        key();
+        text("Exercise 1. " + text);
+
+        assertThat(only().key().unread()).containsExactly(text);
+    }
+
+    @Test
+    void theSecondAnswerGoesOnAfterATitleToo() {
+        exercise("1", "The Story", 2);
+        key();
+        text("Exercise 1");
+        text("1. travel");
+        bold("Answer Key");
+        text("2. goes");
+
+        assertThat(answers()).containsExactly("1: 1. travel, 2. goes");
+    }
+
+    @Test
+    void lettersOnTheLineOfTheTitleAreNotATitleOfThePart() {
+        exercise("1", "The Story", 1);
+        add(EDGE, inBold("Answer Key: a. go b. come", 14));
+        text("1. x");
+
+        assertThat(structure().answersWithoutAnExercise())
+                .flatExtracting(KeyPart::unread)
+                .containsExactly("a. go b. come");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"1. am", "Exercise 1: 1. am"})
+    void aNoteUnderTheOnlyAnswerIsNotAPartOfIt(String line) {
+        exercise("1", "The Story", 1);
+        key();
+        text(line);
+        add(EDGE, sized("* a note", 8));
+
+        assertThat(Stream.concat(answers().stream(), others().stream())).anyMatch(part -> part.endsWith(": 1. am"));
+    }
+
+    @Test
+    void theNumberOfTheFirstAnswerMayBeLargerThanItsText() {
+        exercise("1", "The Story", 2);
+        key();
+        text("Exercise 1");
+        add(EDGE, sized("1.", 12), plain(FULL_LINE));
+        text("and the rest of it");
+        text("2. is");
+
+        assertThat(answers()).containsExactly("1: 1. " + FULL_LINE + " and the rest of it, 2. is");
+    }
+
+    @Test
+    void aTitleOfAnswersMayStandBetweenANameAndItsAnswers() {
+        exercise("1", "The Story", 1);
+        key();
+        text("Exercise 1");
+        newPage();
+        bold("Answer Key");
+        text("1. run");
+
+        assertThat(answers()).containsExactly("1: 1. run");
+        assertThat(others()).isEmpty();
+    }
+
+    @Test
+    void aLineOfWordsUnderATitleInsideTheAnswersIsKept() {
+        exercise("1", "The Story", 2);
+        key();
+        text("Exercise 1");
+        text("1. travel");
+        text("2. goes");
+        bold("Answer Key");
+        text("Some words");
+
+        assertThat(answers()).containsExactly("1: 1. travel, 2. goes");
+        assertThat(only().key().unread()).containsExactly("Some words");
+    }
+
+    @Test
+    void aNoteUnderTheTitleOfTheAnswersIsNotAnAnswer() {
+        exercise("1", "The Story", 1);
+        key();
+        text("5. blue");
+        add(EDGE, sized("* Or green.", 8));
+        text("6. c");
+
+        assertThat(others()).containsExactly(" on 1: 5. blue, 6. c");
+    }
+
+    @Test
+    void theSizeOfTheAnswersIsThatOfTheirTextAndOfTheirPage() {
+        exercise("1", "The Story", 2);
+        text("A line of the text.");
+        text("One more line of the text.");
+        key();
+        text("Exercise 1");
+        // The answers of this page are set smaller than its text, and the note is still smaller.
+        add(EDGE, sized("1. red", 8));
+        add(EDGE, sized("* See page 3.", 6));
+        add(EDGE, sized("2.", 10), sized("blue", 8));
+        newPage();
+        bold("Answer Key for Unit 2");
+        add(EDGE, sized("1. one", 12));
+        add(EDGE, sized("* See page 9.", 10));
+        add(EDGE, sized("2. two", 12));
+        add(EDGE, sized("3. three", 12));
+
+        assertThat(answers()).containsExactly("1: 1. red, 2. blue");
+        assertThat(others()).containsExactly(" on 2: 1. one, 2. two, 3. three");
+    }
+
+    @Test
+    void aLargerLineInsideTheAnswersEndsThePart() {
+        exercise("1", "The Story", 2);
+        key();
+        text("Exercise 1");
+        text("1. travel");
+        add(EDGE, inBold("1.1. Words", 14));
+        text("2. goes");
+
+        assertThat(answers()).containsExactly("1: 1. travel");
+        assertThat(others()).containsExactly(" on 1: 2. goes");
+    }
+
+    @ParameterizedTest
+    @ValueSource(floats = {10, 14})
+    void aTitleOfAnswersInsideThemIsNotAWordOfTheAnswerBefore(float size) {
+        exercise("1", "The Story", 2);
+        exercise("2", "The Words", 1);
+        key();
+        text("Exercise 1");
+        text("1. travel");
+        text("2. goes");
+        add(EDGE, inBold("Answer Key", size));
+        text("Exercise 2");
+        text("1. fly");
+
+        assertThat(answers()).containsExactly("1: 1. travel, 2. goes", "2: 1. fly");
+        assertThat(exercises())
+                .allSatisfy(exercise -> assertThat(exercise.key().unread()).isEmpty());
+        assertThat(others()).isEmpty();
     }
 
     @Test

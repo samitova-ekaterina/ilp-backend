@@ -373,12 +373,70 @@ class ExerciseReaderTest extends DocumentOfLines {
     }
 
     @Test
-    void theItemsGoOnAfterANumberThatStandsCloseToItsTextInALine() {
+    void smallOptionsMayStartAgainAfterATitleWithACapitalLetter() {
+        text("1. Who is Anna?");
+        text("A. People:");
+        add(EDGE, sized("a. a cook", 8));
+        add(EDGE, sized("b. a doctor", 8));
+
+        assertThat(items()).containsExactly("1. Who is Anna? A. People: [a cook | a doctor]");
+    }
+
+    @Test
+    void aTitleWithACapitalLetterAfterTwoOptionsIsNotAnOption() {
+        text("1. Who?");
+        add(EDGE + 20, plain("a. go"));
+        add(EDGE + 20, plain("b. goes"));
+        text("A. Translate.");
+        text("He is at home.");
+
+        assertThat(items()).containsExactly("1. Who? [go | goes]");
+        assertThat(unread()).containsExactly("A. Translate.", "He is at home.");
+    }
+
+    @Test
+    void aLargerWordOrNumberIsNotTheSizeOfTheItem() {
+        text("One line of the text.");
+        text("1. He ___ .");
+        add(EDGE, sized("2. I", TEXT), sized("____", 12), sized("home", TEXT));
+        text("and eat.");
+        add(EDGE, sized("3.", 12), sized("She ___ home", TEXT));
+        text("and sleeps.");
+
+        assertThat(items()).containsExactly("1. He ___ .", "2. I ____ home and eat.", "3. She ___ home and sleeps.");
+    }
+
+    @Test
+    void aNumberAloneIsLargerThanTheNoteUnderItOnAPageOfNotes() {
+        text("1. He ___ .");
+        text("2. She ___ .");
+        newPage();
+        add(EDGE, sized("3.", 9));
+        for (int line = 0; line < 3; line++) {
+            add(EDGE, sized("This page is shared under a licence.", 8));
+        }
+
+        assertThat(items()).hasSize(3).last().asString().startsWith("3.").doesNotContain("licence");
+    }
+
+    @Test
+    void oneOfTwoWordsOfAnItemMayBeLarger() {
+        text("1. He ___ .");
+        add(EDGE, plain("2. Look:"), sized("STOP", 12));
+        text("and go.");
+        add(EDGE, plain("3."), sized("____", 12));
+        text("is my friend.");
+
+        assertThat(items()).containsExactly("1. He ___ .", "2. Look: STOP and go.", "3. ____ is my friend.");
+    }
+
+    @Test
+    void anItemInsideALineMayStandCloseToItsNumber() {
         text("1.is ___ 2.go ___");
         text("3.red ___");
         text("4. x ___");
 
-        assertThat(items()).containsExactly("1. is ___ 2.go ___", "3. red ___", "4. x ___");
+        assertThat(items()).containsExactly("1. is ___", "2. go ___", "3. red ___", "4. x ___");
     }
 
     @Test

@@ -106,7 +106,8 @@ final class AnswerKey {
         }
         boolean theOnly = exercisesWithTheNumber.get(anyCase(block.number())) == 1
                 && partsWithTheNumber.get(anyCase(answers.number())) == 1;
-        boolean untitled = block.title().isEmpty() || answers.title().isEmpty();
-        return theOnly || untitled || titlesOfExercises.get(exercise - 1).equals(titlesOfParts.get(part - 1));
+        String title = titlesOfExercises.get(exercise - 1);
+        String other = titlesOfParts.get(part - 1);
+        return theOnly || title.isEmpty() || other.isEmpty() || title.equals(other);
     }
 }

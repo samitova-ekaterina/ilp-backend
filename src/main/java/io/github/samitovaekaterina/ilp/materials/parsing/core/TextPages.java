@@ -3,7 +3,6 @@ package io.github.samitovaekaterina.ilp.materials.parsing.core;
 import io.github.samitovaekaterina.ilp.materials.pdf.PdfDocument;
 import io.github.samitovaekaterina.ilp.materials.pdf.PdfLine;
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Predicate;
@@ -54,15 +53,17 @@ final class TextPages {
         }
         List<TextPage> text = new ArrayList<>();
         for (int page = 0; page < lines.size(); page++) {
-            List<PdfLine> left = new ArrayList<>(lines.get(page));
-            for (End end : ends.get(page)) {
-                if (isRunning(end, endsOfTheWords, mainSizes)) {
-                    left.remove(end.isFirst() ? 0 : left.size() - 1);
-                }
-            }
+            List<PdfLine> left =
+                    without(ends.get(page), end -> isRunning(end, endsOfTheWords, mainSizes), lines.get(page));
             text.add(new TextPage(document.pages().get(page).number(), mainSizes.get(page), left));
         }
         return text;
+    }
+
+    private static List<PdfLine> without(List<End> ends, Predicate<End> such, List<PdfLine> lines) {
+        List<PdfLine> left = new ArrayList<>(lines);
+        ends.stream().filter(such).forEach(end -> left.remove(end.isFirst() ? 0 : left.size() - 1));
+        return left;
     }
 
     private static boolean isRunning(End end, Map<String, List<End>> endsOfTheWords, List<Float> mainSizes) {
@@ -84,14 +85,11 @@ final class TextPages {
 
     // A page with one line has one end, and the line is the first one.
     private static List<End> endsOf(List<PdfLine> lines, int page) {
-        List<End> ends = new ArrayList<>();
-        if (!lines.isEmpty()) {
-            ends.add(endOf(lines.getFirst(), page, true));
+        if (lines.isEmpty()) {
+            return List.of();
         }
-        if (lines.size() > 1) {
-            ends.add(endOf(lines.getLast(), page, false));
-        }
-        return ends;
+        End first = endOf(lines.getFirst(), page, true);
+        return lines.size() == 1 ? List.of(first) : List.of(first, endOf(lines.getLast(), page, false));
     }
 
     private static End endOf(PdfLine line, int page, boolean isFirst) {
@@ -106,17 +104,10 @@ final class TextPages {
     // An end that other pages have too has no say; on a tie the size of the page before wins, then the largest.
     private static float mainSizeOf(
             List<PdfLine> lines, List<End> ends, Map<String, List<End>> endsOfTheWords, float mainSizeBefore) {
-        List<PdfLine> counted = new ArrayList<>(lines);
-        for (End end : ends) {
-            if (anotherPageHas(end, endsOfTheWords, other -> true)) {
-                counted.remove(end.isFirst() ? 0 : counted.size() - 1);
-            }
-        }
-        Map<Float, Integer> linesOfTheSize = new HashMap<>();
-        for (PdfLine line : counted.isEmpty() ? lines : counted) {
-            linesOfTheSize.merge(LineText.sizeOf(line), 1, Integer::sum);
-        }
-        int most = linesOfTheSize.values().stream().max(Integer::compare).orElse(0);
+        List<PdfLine> counted = without(ends, end -> anotherPageHas(end, endsOfTheWords, other -> true), lines);
+        Map<Float, Long> linesOfTheSize = (counted.isEmpty() ? lines : counted)
+                .stream().collect(Collectors.groupingBy(LineText::sizeOf, Collectors.counting()));
+        long most = linesOfTheSize.values().stream().max(Long::compare).orElse(0L);
         List<Float> mostFrequent = linesOfTheSize.keySet().stream()
                 .filter(size -> linesOfTheSize.get(size) == most)
                 .toList();

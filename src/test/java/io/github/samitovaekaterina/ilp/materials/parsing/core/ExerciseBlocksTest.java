@@ -390,6 +390,36 @@ class ExerciseBlocksTest extends DocumentOfLines {
         assertThat(megabytesOfTheParsing()).isLessThan(150);
     }
 
+    @Test
+    void theWorkOverManySectionsOfAnswersWithoutNamesGrowsWithTheirNumber() {
+        for (int exercise = 1; exercise <= 400; exercise++) {
+            bold("Exercise " + exercise + " - The Story");
+            text("1. x");
+            bold("Answer Key");
+            text("1. a");
+            add(EDGE, inBold("Index", TEXT + 4));
+        }
+        bold("Answer Key");
+        text("Exercise 1");
+        text("1. z");
+
+        assertThat(megabytesOfTheParsing()).isLessThan(100);
+        assertThat(structureOf(() -> true).answersWithoutAnExercise()).hasSize(400);
+        assertThat(exercises().getFirst().key().answers())
+                .extracting(ExerciseAnswer::text)
+                .containsExactly("z");
+    }
+
+    @Test
+    void theTimeIsAskedForAfterTheLastWorkOnAPageWithoutExercises() {
+        text("A line of the text.");
+        AtomicInteger asked = new AtomicInteger();
+
+        assertThat(structureOf(() -> asked.incrementAndGet() > 0).exercises()).isEmpty();
+        // After the line, after its page, after the search for a heading in it and before the result.
+        assertThat(asked).hasValue(4);
+    }
+
     private long megabytesOfTheParsing() {
         ThreadMXBean thread = (ThreadMXBean) ManagementFactory.getThreadMXBean();
         long before = thread.getCurrentThreadAllocatedBytes();
@@ -412,6 +442,7 @@ class ExerciseBlocksTest extends DocumentOfLines {
                 "Exercise 2: Check with the Answer Key",
                 "Check your answers in the Answer Key.",
                 "Look at the answer key",
+                "2. Answer Key is on page 60.",
                 "Answer Key is at the end of the book."
             })
     void aLineThatOnlySendsToTheAnswersBeforeTheNextExerciseDoesNotStartThem(String line) {
@@ -434,6 +465,17 @@ class ExerciseBlocksTest extends DocumentOfLines {
                 "Check the answer key.; 10",
                 "Exercise 7: See the answer key; 10",
                 "Check the answer key.; 14",
+                "Answer Key is at the end of the book.; 14",
+                "2. Answer Key is on page 60.; 14",
+                "Answer Key is on p. 60.; 14",
+                "Answer Key is on p 60.; 14",
+                "Answer Key: P. 60.; 14",
+                "Answer Key: p. 60.; 14",
+                "Answer Key (pp. 60-62).; 14",
+                "Use the Answer Key: 60-62.; 10",
+                "Answer Key (Unit 3): 12-14.; 10",
+                "Answer Key: 1.5 points.; 10",
+                "Answer Key is at the end of the book.; 10",
                 "Exercise 7: See the answer key; 14"
             })
     void aSentenceAnItemAndAHeadingDoNotStartTheAnswersWhateverExerciseFollows(String line, float size) {
@@ -492,6 +534,28 @@ class ExerciseBlocksTest extends DocumentOfLines {
         text("1. They ___.");
 
         assertThat(headings()).startsWith(one + " | ").endsWith(other + " | ");
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+            strings = {
+                "Answer Key for Units 1 and 2.",
+                "Answer Key for Units 1 to 5.",
+                "Answer Key for 2nd Unit.",
+                "Answer Key for 1.",
+                "Answer Key for Unit 1.",
+                "Answer Key P1.",
+                "ANSWER KEY FOR UNIT 1."
+            })
+    void aLargerTitleOfAnswersMayEndWithADot(String title) {
+        bold("Exercise 1");
+        text("1. I ___.");
+        add(EDGE, inBold(title, 14));
+        bold("Exercise 1");
+        text("1. am");
+
+        assertThat(headings()).containsExactly("1 | ");
+        assertThat(exercises().getFirst().key().answers()).hasSize(1);
     }
 
     @Test
@@ -1065,6 +1129,29 @@ class ExerciseBlocksTest extends DocumentOfLines {
         text("The last line.");
 
         assertThat(spans()).containsExactly("Exercise 1: Write. .. walk talk");
+    }
+
+    @Test
+    void theNumberOfTheLineThatEndedTheExerciseIsNotTheNextOne() {
+        bold("Exercise 1");
+        text("1. One");
+        text("2. Two");
+        bold("9. Words");
+        text("1. When?");
+
+        assertThat(exercises()).singleElement().matches(ExerciseBlock::isCutOff);
+    }
+
+    @Test
+    void aTitleInsideTheSectionOfTheExerciseDoesNotHideThatItWasCutOff() {
+        bold("1.2.5.1. Exercise 1");
+        text("1. One");
+        text("2. Two");
+        bold("Part B");
+        bold("1.2.5.1.1. Words");
+        text("1. When?");
+
+        assertThat(exercises()).singleElement().matches(ExerciseBlock::isCutOff);
     }
 
     @Test
@@ -2513,7 +2600,8 @@ class ExerciseBlocksTest extends DocumentOfLines {
         text("1. Two");
         PdfDocument document = document();
         // Every page and its lines are read, the lines are looked at as headings, and each of two exercises asks twice.
-        int questions = 2 + 5 + 5 + 2 * 2;
+        // The result asks too.
+        int questions = 2 + 5 + 5 + 2 * 2 + 1;
 
         for (int answers = 0; answers < questions; answers++) {
             AtomicInteger left = new AtomicInteger(answers);

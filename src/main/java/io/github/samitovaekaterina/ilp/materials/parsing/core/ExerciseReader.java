@@ -115,7 +115,7 @@ final class ExerciseReader {
         List<Piece> taken = new ArrayList<>();
         PageLine item = lines.get(start);
         boolean last = end == lines.size();
-        String firstLetter = "";
+        String optionBefore = "";
         PageLine before = item;
         double size = item.line().words().stream()
                 .mapToDouble(word -> word.font().size())
@@ -126,8 +126,8 @@ final class ExerciseReader {
             PageLine line = lines.get(next);
             String text = line.line().text();
             double largest = LineText.sizeOf(line.line());
-            boolean anOption = isAnOption(text, firstLetter);
-            firstLetter = anOption ? text : firstLetter;
+            boolean anOption = isAnOption(text, optionBefore);
+            optionBefore = anOption ? text : optionBefore;
             // The options may be set smaller than the item; any other smaller line is a note.
             if (largest < size - LineText.SAME_SIZE && !anOption) {
                 outside.notes().add(line);
@@ -145,9 +145,13 @@ final class ExerciseReader {
         return taken;
     }
 
-    // After the first option only a letter of the same case is an option.
-    private static boolean isAnOption(String text, String firstLetter) {
-        return ItemSigns.letterOf(text) > 0 && (firstLetter.isEmpty() || OptionList.areOfOneList(text, firstLetter));
+    // After an option only a letter of the same case is one, or the first letter again when no other came after it.
+    private static boolean isAnOption(String text, String optionBefore) {
+        int letter = ItemSigns.letterOf(text);
+        return letter > 0
+                && (optionBefore.isEmpty()
+                        || OptionList.areOfOneList(text, optionBefore)
+                        || (letter == 1 && ItemSigns.letterOf(optionBefore) == 1));
     }
 
     // Another number at the place of the items, a bold title, or after the last item a line further to the left.
@@ -239,11 +243,21 @@ final class ExerciseReader {
         List<Piece> pieces = new ArrayList<>();
         Piece whole = Piece.whole(line);
         int start = 0;
-        for (int word = 1; word + notLookedAt < whole.to(); word++) {
+        // The last place of each number that stands apart from its text.
+        Map<Integer, Integer> lastApart = new HashMap<>();
+        for (int word = 1; word < whole.to(); word++) {
+            lastApart.put(ItemSigns.numberAlone(whole.words().get(word).text()), word);
+        }
+        for (int word = 1; word < whole.to(); word++) {
             int next = number + pieces.size() + 1;
+            String text = whole.words().get(word).text();
             // In the last line a number without a gap before it may be a word of the text.
             boolean anItem = numberAfter == 0 ? whole.startsACell(word) : next < numberAfter;
-            if (anItem && ItemSigns.numberAlone(whole.words().get(word).text()) == next) {
+            // A number close to its text may be a word too, as in 2.nd book, when the same number stands apart later.
+            boolean sure = ItemSigns.numberAlone(text) == next
+                    ? word + notLookedAt < whole.to()
+                    : ItemSigns.numberOf(text) == next && lastApart.getOrDefault(next, word) <= word;
+            if (anItem && sure) {
                 pieces.add(new Piece(line, start, word));
                 start = word;
             }

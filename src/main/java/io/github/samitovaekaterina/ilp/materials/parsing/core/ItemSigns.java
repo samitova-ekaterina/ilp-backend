@@ -1,7 +1,5 @@
 package io.github.samitovaekaterina.ilp.materials.parsing.core;
 
-import java.util.stream.Stream;
-
 /** Reads the number or the letter that an item, an option or an answer starts with. */
 final class ItemSigns {
 
@@ -22,10 +20,6 @@ final class ItemSigns {
         boolean closed = digits >= 1 && digits <= 3 && isAClosingSign(text, digits);
         boolean partOfANumber = digits + 1 < text.length() && Character.isDigit(text.charAt(digits + 1));
         return closed && !partOfANumber ? Integer.parseInt(text.substring(0, digits)) : 0;
-    }
-
-    static boolean standInside(String text) {
-        return Stream.of(text.split(" ")).anyMatch(word -> numberOf(word) > 0);
     }
 
     // The text of an item without its number and the signs after it: a dot, a bracket or both.

@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.SortedMap;
 import java.util.TreeMap;
+import java.util.stream.IntStream;
 
 /** A list of options with letters and the lines around it. */
 final class OptionList {
@@ -171,10 +172,7 @@ final class OptionList {
     }
 
     private int firstMissingLetter() {
-        int letter = 1;
-        while (options.containsKey(letter)) {
-            letter++;
-        }
-        return letter;
+        IntStream letters = IntStream.rangeClosed(1, options.size() + 1);
+        return letters.filter(letter -> !options.containsKey(letter)).min().orElseThrow();
     }
 }

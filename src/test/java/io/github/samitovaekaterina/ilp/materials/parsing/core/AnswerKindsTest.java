@@ -6,6 +6,9 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import io.github.samitovaekaterina.ilp.materials.pdf.PdfColour;
 import io.github.samitovaekaterina.ilp.materials.pdf.PdfFilledRectangle;
 import io.github.samitovaekaterina.ilp.materials.pdf.PdfRect;
+import java.lang.management.ManagementFactory;
+import java.lang.management.ThreadMXBean;
+import java.time.Duration;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.BeforeEach;
@@ -242,6 +245,20 @@ class AnswerKindsTest extends DocumentOfLines {
 
     // The time
 
+    // The time of the processor does not depend on what else the computer does.
+    @Test
+    void aLongAnswerIsNotComparedWithEveryWordOfALongItem() {
+        text("1. " + "a ".repeat(100_000));
+        key();
+        text("1. " + "a ".repeat(100_000));
+        ThreadMXBean thread = ManagementFactory.getThreadMXBean();
+        long before = thread.getCurrentThreadCpuTime();
+
+        assertThat(only().key().kind()).isEqualTo(AnswerKind.MARKED_FRAGMENTS);
+        // A comparison of every two words takes about half a minute, and one look at each word a part of a second.
+        assertThat(Duration.ofNanos(thread.getCurrentThreadCpuTime() - before)).isLessThan(Duration.ofSeconds(8));
+    }
+
     @Test
     void theTimeIsAskedForWhileTheAnswersAreCompared() {
         text("1. She is a cook.");
@@ -262,7 +279,7 @@ class AnswerKindsTest extends DocumentOfLines {
         int questions = questionsOf();
         lines.removeLast();
         add(EDGE, inBold("Answer Key", TEXT + 4));
-        assertThat(questionsOf()).isEqualTo(questions + 2);
+        assertThat(questionsOf()).isEqualTo(questions + 1);
 
         text("Exercise 1");
         text("1. She is a cook. on");
