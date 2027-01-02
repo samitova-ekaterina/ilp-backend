@@ -45,6 +45,105 @@
         "required" : [ "approvedExerciseCount", "pendingFlagCount", "readyExerciseCount" ],
         "type" : "object"
       },
+      "AttemptBankWord" : {
+        "properties" : {
+          "id" : {
+            "type" : "string"
+          },
+          "text" : {
+            "type" : "string"
+          }
+        },
+        "required" : [ "id", "text" ],
+        "type" : "object"
+      },
+      "AttemptExercise" : {
+        "properties" : {
+          "bank" : {
+            "description" : "All the words of the bank in the order of the document.",
+            "items" : {
+              "$ref" : "#/components/schemas/AttemptBankWord"
+            },
+            "type" : "array"
+          },
+          "id" : {
+            "description" : "The short value that stands for the exercise.",
+            "type" : "string"
+          },
+          "instruction" : {
+            "description" : "Null when the document gives no instruction.",
+            "type" : [ "string", "null" ]
+          },
+          "type" : {
+            "description" : "The code of the type, such as gap_bank.",
+            "type" : "string"
+          }
+        },
+        "required" : [ "bank", "id", "instruction", "type" ],
+        "type" : "object"
+      },
+      "AttemptPart" : {
+        "properties" : {
+          "id" : {
+            "description" : "The id by which an answer names the gap.",
+            "type" : "string"
+          },
+          "position" : {
+            "description" : "The place of the gap in the text, in characters from zero, or null when it is not known.",
+            "format" : "int32",
+            "type" : [ "integer", "null" ]
+          },
+          "value" : {
+            "description" : "The answer of an example, or null in a gap to fill.",
+            "type" : [ "string", "null" ]
+          }
+        },
+        "required" : [ "id", "position", "value" ],
+        "type" : "object"
+      },
+      "AttemptResponse" : {
+        "properties" : {
+          "exercise" : {
+            "$ref" : "#/components/schemas/AttemptExercise"
+          },
+          "id" : {
+            "description" : "The short value that stands for the attempt in addresses.",
+            "type" : "string"
+          },
+          "issuedAt" : {
+            "description" : "The moment the task was given.",
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "task" : {
+            "$ref" : "#/components/schemas/AttemptTask"
+          }
+        },
+        "required" : [ "exercise", "id", "issuedAt", "task" ],
+        "type" : "object"
+      },
+      "AttemptTask" : {
+        "properties" : {
+          "number" : {
+            "description" : "The number of the task in its exercise, from one up.",
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "parts" : {
+            "description" : "The gaps of the task in their order.",
+            "items" : {
+              "$ref" : "#/components/schemas/AttemptPart"
+            },
+            "type" : "array"
+          },
+          "text" : {
+            "description" : "The text of the task as the document gives it.",
+            "type" : "string"
+          }
+        },
+        "required" : [ "number", "parts", "text" ],
+        "type" : "object"
+      },
       "CefrLevelResponse" : {
         "properties" : {
           "name" : {
@@ -1184,6 +1283,265 @@
   },
   "openapi" : "3.1.0",
   "paths" : {
+    "/api/v1/attempts" : {
+      "post" : {
+        "description" : "Opens an attempt at the first task the user has not answered, in the own courses. The materials go by the time of the upload, the tasks as in the document. An open attempt whose task cannot be answered any more is closed first.",
+        "operationId" : "start",
+        "parameters" : [ {
+          "description" : "The anti-forgery token, the value of the XSRF-TOKEN cookie that the server has given.",
+          "in" : "header",
+          "name" : "X-XSRF-TOKEN",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "201" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/AttemptResponse"
+                }
+              }
+            },
+            "description" : "The next task is given.",
+            "headers" : {
+              "Location" : {
+                "description" : "The address of the open attempt.",
+                "required" : true,
+                "schema" : {
+                  "format" : "uri-reference",
+                  "type" : "string"
+                },
+                "style" : "simple"
+              },
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "204" : {
+            "description" : "No task is left.",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "401" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "auth.unauthenticated: Sign in to continue.",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "403" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "auth.forbidden: This action is not allowed for the account. auth.csrf: The request has no valid anti-forgery token.",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "406" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "The client does not take JSON. common.bad-request: The request cannot be processed as it was sent.",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "409" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "practice.attempt-already-open: The user has a task that is not answered yet.",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any error, with the same body for every status.",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          }
+        },
+        "summary" : "Get the next task",
+        "tags" : [ "Practice" ]
+      }
+    },
+    "/api/v1/attempts/current" : {
+      "get" : {
+        "description" : "Returns the task that waits for an answer and changes nothing. An attempt whose task cannot be answered any more is not found. A request for the next task closes it.",
+        "operationId" : "current",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/AttemptResponse"
+                }
+              }
+            },
+            "description" : "The open attempt with its task.",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "401" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "auth.unauthenticated: Sign in to continue.",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "403" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "auth.forbidden: This action is not allowed for the account.",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "404" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "practice.attempt-not-found: The user has no task to answer.",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "default" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "Any error, with the same body for every status.",
+            "headers" : {
+              "X-Request-Id" : {
+                "description" : "The number the server gave to this request.",
+                "required" : true,
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          }
+        },
+        "summary" : "Show the open attempt",
+        "tags" : [ "Practice" ]
+      }
+    },
     "/api/v1/cefr-levels" : {
       "get" : {
         "description" : "Returns the levels of language proficiency a material may have.",

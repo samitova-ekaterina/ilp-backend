@@ -57,6 +57,9 @@ import io.github.samitovaekaterina.ilp.oneplaceexample.ExampleOnePlace;
 import io.github.samitovaekaterina.ilp.oneplaceexample.ExampleRow;
 import io.github.samitovaekaterina.ilp.oneplaceexample.ExampleRows;
 import io.github.samitovaekaterina.ilp.oneplaceexample.ExampleTwoLocks;
+import io.github.samitovaekaterina.ilp.practice.model.TaskIssue;
+import io.github.samitovaekaterina.ilp.practice.repository.TaskIssueRepository;
+import io.github.samitovaekaterina.ilp.practice.service.Attempts;
 import io.github.samitovaekaterina.ilp.reference.service.BodyValidator;
 import io.github.samitovaekaterina.ilp.refusalsexample.AddressesWithACommonRefusal;
 import io.github.samitovaekaterina.ilp.refusalsexample.AddressesWithoutAList;
@@ -414,6 +417,13 @@ class ArchitectureTest {
         changesOnlyUnderTheLock(ExerciseExclusion.class, Exercise.class, MaterialRepository.class)
                 .check(CODE);
         changesOnlyUnderTheLock(MaterialApproval.class, Exercise.class, MaterialRepository.class)
+                .check(CODE);
+    }
+
+    @Test
+    void anIssuedTaskIsChangedOnlyByTheAttemptsAndUnderTheLockOfItsRow() {
+        existingRowsChangedOnlyBy(List.of(Attempts.class), TaskIssue.class).check(CODE);
+        changesOnlyUnderTheLock(Attempts.class, TaskIssue.class, TaskIssueRepository.class)
                 .check(CODE);
     }
 

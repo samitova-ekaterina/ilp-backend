@@ -52,7 +52,8 @@ public class TaskIssue extends BaseEntity {
     public void close(CloseReason reason, Instant at) {
         Assert.state(closedAt == null, "The issue is closed already");
         this.closeReason = reason;
-        this.closedAt = at;
+        // A clock set back meanwhile must not end in a refusal of the database.
+        this.closedAt = at.isBefore(issuedAt) ? issuedAt : at;
     }
 
     public String getPublicCode() {

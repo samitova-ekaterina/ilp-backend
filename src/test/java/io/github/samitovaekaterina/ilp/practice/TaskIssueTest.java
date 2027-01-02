@@ -23,4 +23,13 @@ class TaskIssueTest {
         assertThat(issue.getCloseReason()).isEqualTo(CloseReason.ANSWERED);
         assertThat(issue.getClosedAt()).isEqualTo(ISSUED.plusSeconds(5));
     }
+
+    // The clock of a server may be set back between the two moments, and the database refuses a closing before the
+    // issue.
+    @Test
+    void anIssueIsNotClosedBeforeItWasGivenWhenTheClockWasSetBack() {
+        issue.close(CloseReason.WITHDRAWN, ISSUED.minusSeconds(2));
+
+        assertThat(issue.getClosedAt()).isEqualTo(ISSUED);
+    }
 }
