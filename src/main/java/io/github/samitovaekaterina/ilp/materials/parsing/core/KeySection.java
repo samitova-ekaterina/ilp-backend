@@ -10,6 +10,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.IntStream;
 
 /** Divides an answer section into the parts that are named by exercises. */
 final class KeySection {
@@ -19,10 +20,18 @@ final class KeySection {
             + "]\\s*\\d)|\\s\\(?\\d+([" + LineText.DASHES + ".)]\\S*\\s|[.)]\\p{Ll})");
     // The first answer on the line of a name or a title stands right after it, after another number or after a sign.
     private static final Pattern FIRST_ANSWER =
-            Pattern.compile("(^|[:)]|\\d,?\\s)[^\\p{L}\\d:)]*(?=\\d+([.)](\\s+\\S|[^\\s\\d])|\\s?[" + LineText.DASHES
-                    + "]\\s*(?!\\d+\\W*$)\\S)|(a|(?<!\\p{Pd}\\s)A)[.)]\\s)");
-    // The first two numbers on a line start its answers after any words, as in Verbs 1. Time: noon 2. green.
+            Pattern.compile("(^|[:)]|\\d\\s|\\d[,.)]\\s(?=1[.)]))[^\\p{L}\\d:)]*(?=\\d+([.)](\\s+\\S|[^\\s\\d])|\\s?["
+                    + LineText.DASHES + "]\\s*(?!\\d+\\W*$)\\S)|(a|(?<!\\p{Pd}\\s)A)[.)]\\s)");
+    // The first two answers after a word, as in Verbs 1. Time: noon 2. green.
     private static final Pattern FIRST_TWO = Pattern.compile("\\s(?=1[.)]\\D(?:(?!\\s[12][.)]).)*+\\s2[.)])");
+    // A range without a sign after its numbers, as 60-62 or 1 - 2.
+    private static final Pattern RANGE =
+            Pattern.compile("^(\\d++)\\s?[" + LineText.DASHES + "]\\s?(\\d{1,3}+)(?![.)])");
+    private static final Pattern NUMBER_WITH_A_SIGN = Pattern.compile("(?<!\\d)\\d{1,3}(?=[.)](?!\\d))");
+    // The number of the next answer after a word, as 3 in green 3. blue and in green, 3-4 blue.
+    private static final Pattern NEXT_ANSWER = Pattern.compile("(?<=\\p{L}[^\\p{L}\\d\\s]{0,2}\\s)\\d{1,3}(?=\\s?["
+            + LineText.DASHES + "]\\s?\\d|[.)](?!\\d)\\s*\\p{P}?[^\\s\\p{P}])");
+    private static final Pattern ENDS_WITH_A_NUMBER = Pattern.compile("\\d[.)]$");
     private static final Pattern MORE_PARTS = Pattern.compile("([" + LineText.DASHES + ".]\\d+)*+");
     private static final Pattern BEFORE_THE_NUMBER = Pattern.compile("[^\\p{L}\\p{Nd}:]*");
     private static final String SIGNS = "([\\p{P}&&[^(:]]*(\\s+|$|(?=\\()))?";
@@ -64,7 +73,7 @@ final class KeySection {
             }
             if (next.isPresent() || title || row.look().larger()) {
                 section.close();
-                section.name = next.orElse(new Name("", "", 0, answers));
+                section.name = next.orElse(new Name("", "", "", 0, answers));
                 answers.ifPresent(section.lines::add);
             } else {
                 section.lines.add(row.inThePage());
@@ -83,6 +92,23 @@ final class KeySection {
     // Where the first answer stands after the words of a title; the end of the text when none does.
     static int firstAnswerAfter(PhraseMatcher words, String title) {
         return first(FIRST_ANSWER, title, words.findIn(title).getFirst().end());
+    }
+
+    // A range alone, as 60-62, is that of the pages a title sends to, but where a range from one may be of answers.
+    static boolean isAnswered(PhraseMatcher words, String title, boolean mayStartFromOne) {
+        String answers = title.substring(firstAnswerAfter(words, title));
+        Matcher range = RANGE.matcher(answers);
+        if (answers.isEmpty() || !range.lookingAt()) {
+            return !answers.isEmpty();
+        }
+        // The next number after the range says that it is one of answers, as in 1 - 2 green 3. blue.
+        int next = Integer.parseInt(range.group(2)) + 1;
+        return (mayStartFromOne && range.group(1).equals("1"))
+                || numbersIn(NEXT_ANSWER, answers.substring(range.end())).anyMatch(number -> number == next);
+    }
+
+    private static IntStream numbersIn(Pattern pattern, String text) {
+        return pattern.matcher(text).results().mapToInt(found -> Integer.parseInt(found.group()));
     }
 
     private static int first(Pattern pattern, String text, int from) {
@@ -109,6 +135,7 @@ final class KeySection {
             int page = named ? name.page() : lines.getFirst().page();
             KeyPart part = KeyPartReader.read(
                     name.number(), title, page, lines, !named && name.answers().isPresent(), paragraphs);
+            part = name.unit().isEmpty() ? part : part.withUnread(name.unit());
             boolean unread =
                     part.unread().stream().anyMatch(text -> holdsAnswers(text) || ItemSigns.letterOf(text) > 0);
             if (named || unread || !part.answers().isEmpty()) {
@@ -143,7 +170,12 @@ final class KeySection {
                 && paragraphs.isBroken(lines.getLast(), row.inThePage());
         boolean apart = after.isEmpty() || !Character.isLetter(after.charAt(0));
         boolean titled = LineText.startsWithADash(after);
-        Optional<PageLine> answers = titled ? Optional.empty() : lineFrom(row, startOfTheAnswers(text, end));
+        int afterTheName = skip(AFTER_THE_NAME, text, end);
+        boolean numbered = !titled && isNumberedLikeAUnit(text, afterTheName, ItemSigns.numberOf(nextLine));
+        int start = titled || numbered ? text.length() : startOfTheAnswers(text, afterTheName);
+        Optional<PageLine> answers = lineFrom(row, start);
+        String unit =
+                titled ? "" : passedBefore(text.substring(afterTheName, start).strip(), numbered);
         int first = answers.map(line -> ItemSigns.numberOf(line.line().text())).orElse(0);
         boolean again = apart && (first == 1 || ItemSigns.numberOf(nextLine) == 1);
         if (goesOn && !again) {
@@ -152,8 +184,14 @@ final class KeySection {
         return Optional.of(new Name(
                 text.substring(number, end),
                 titled ? after.substring(1).strip() : "",
+                unit,
                 row.inThePage().page(),
                 answers));
+    }
+
+    // A number one before the answers, as in Unit 1. Verbs: 2. is, may be that of an answer, so its text is not lost.
+    private static String passedBefore(String passed, boolean numbered) {
+        return numbersIn(NUMBER_WITH_A_SIGN, passed).anyMatch(number -> numbered || number == 1) ? passed : "";
     }
 
     private static int startOfTheNumber(String text, List<PhraseMatcher.Match> words) {
@@ -175,12 +213,31 @@ final class KeySection {
         return taken.lookingAt() ? taken.end() : from;
     }
 
-    // The answers start after the first colon or with the first number, and without them right after the name.
-    private static int startOfTheAnswers(String text, int end) {
-        int name = skip(AFTER_THE_NAME, text, end);
-        int colon = text.indexOf(':', end) + 1;
-        int first = Math.min(first(FIRST_ANSWER, text, name), first(FIRST_TWO, text, name));
-        return first < (colon > 0 ? colon : text.length()) ? first : Math.max(colon, name);
+    // The answers start with the first number or after a colon, and without them right after the name.
+    private static int startOfTheAnswers(String text, int name) {
+        int first = first(FIRST_ANSWER, text, name);
+        int colon = text.indexOf(':', name) + 1;
+        // A colon right before the answers, here or on the next line, closes the name; another may stand in an answer.
+        int last = text.lastIndexOf(':', first) + 1;
+        boolean closes = text.substring(last, first).chars().noneMatch(Character::isLetterOrDigit);
+        int earliest = closes ? first : Math.min(first, first(FIRST_TWO, text, name));
+        return earliest < (colon > 0 ? colon : text.length()) ? earliest : Math.max(colon, name);
+    }
+
+    // The numbers after a name, as in Unit 2. Verbs, are no answers when the next line does not count on from them.
+    private static boolean isNumberedLikeAUnit(String text, int name, int next) {
+        int[] numbers = numbersIn(NUMBER_WITH_A_SIGN, text.substring(name)).toArray();
+        int last = IntStream.of(numbers).reduce(0, (counted, number) -> number == counted + 1 ? number : counted);
+        boolean countsOn = last > 0 && next > last;
+        // Two numbers with their texts may be answers of a list before another one.
+        boolean mayBeAList = first(FIRST_TWO, text, name) < text.length()
+                && !ENDS_WITH_A_NUMBER.matcher(text).find();
+        return next > 0
+                && numbers.length > 0
+                && !countsOn
+                && !mayBeAList
+                && !text.substring(name).contains(":")
+                && first(FIRST_ANSWER, text, name) == text.length();
     }
 
     // The words of a line from a place of its text on: an answer may stand right after a colon, as in 1:1.a.
@@ -198,9 +255,9 @@ final class KeySection {
         return Optional.of(new PageLine(row.inThePage().page(), new PdfLine(words)));
     }
 
-    /** The name of an exercise in the key and the answers on the same line. */
-    private record Name(String number, String title, int page, Optional<PageLine> answers) {
+    /** The name of an exercise in the key, the unit or page after it and the answers on its line. */
+    private record Name(String number, String title, String unit, int page, Optional<PageLine> answers) {
 
-        private static final Name NONE = new Name("", "", 0, Optional.empty());
+        private static final Name NONE = new Name("", "", "", 0, Optional.empty());
     }
 }

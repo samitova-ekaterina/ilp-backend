@@ -411,6 +411,31 @@ class ExerciseBlocksTest extends DocumentOfLines {
     }
 
     @Test
+    void theWorkOverTheNumberOfASectionDoesNotGrowWithEveryLineAfterIt() {
+        String section = "1.".repeat(8000) + "1";
+        add(EDGE, inBold(section + " Answer Key", TEXT));
+        text("word");
+        for (int line = 0; line < 8000; line++) {
+            add(EDGE, inBold("2.2 abc", TEXT + 4));
+            text("word");
+        }
+
+        assertThat(megabytesOfTheParsing()).isLessThan(250);
+    }
+
+    @Test
+    void theWorkOverTheLinesOfAnItemDoesNotGrowWithItsFirstLine() {
+        bold("Exercise 1");
+        text("1. " + "a ".repeat(8000) + "end.");
+        for (int line = 0; line < 8000; line++) {
+            text("Hi.");
+        }
+        text("2. Second.");
+
+        assertThat(megabytesOfTheParsing()).isLessThan(200);
+    }
+
+    @Test
     void theTimeIsAskedForAfterTheLastWorkOnAPageWithoutExercises() {
         text("A line of the text.");
         AtomicInteger asked = new AtomicInteger();
@@ -483,6 +508,12 @@ class ExerciseBlocksTest extends DocumentOfLines {
                 "Answer Key is on Pages 60-62.; 14",
                 "answer key is in Unit 1.; 14",
                 "See Answer Key: 5 - 7 in your book.; 10",
+                "See Answer Key: 1-3 in your book.; 10",
+                "See Answer Key: 1 - 3 in your book.; 14",
+                "Check the Answer Key: 1-3 (workbook).; 10",
+                "Answer Key: 1-3 in your book.; 10",
+                "Answer Key: 1-3 in your book.; 14",
+                "See Answer Key 1-3 in your book; 10",
                 "Answer Key is at the end of the book.; 10",
                 "Exercise 7: See the answer key; 14"
             })
@@ -492,10 +523,86 @@ class ExerciseBlocksTest extends DocumentOfLines {
         add(EDGE, inBold(line, size));
         bold("Exercise 1");
         text("1. They ___.");
+        text("2. We ___.");
 
         assertThat(headings()).startsWith("1 | ").endsWith("1 | ");
         assertThat(exercises())
                 .allSatisfy(exercise -> assertThat(exercise.key().isNone()).isTrue());
+    }
+
+    @ParameterizedTest
+    @CsvSource(
+            delimiter = ';',
+            value = {
+                "See Answer Key: 1-3 in your book.; 10",
+                "See Answer Key: 1-3 in your book.; 14",
+                "See Answer Key: 60-62 in your book.; 10",
+                "See Answer Key: 1-3 in Unit 5. Check it.; 10",
+                "See Answer Key: 1-3 (from 2004).; 10",
+                "See Answer Key: 1-3 in Unit 4.5 now.; 10",
+                "See Answer Key: 1-3 in Unit 4.; 10",
+                "See Answer Key: 60-62, 63-64.; 10",
+                "Check the Answer Key: 1-3 (workbook).; 10",
+                "Answer Key: 1-3 in your book.; 10",
+                "Answer Key: 60-62 in your book.; 14",
+                "Answer Key is on p. 60.; 14",
+                "Answer Key is on pp 60.; 14"
+            })
+    void aSentenceWithPagesDoesNotStartTheAnswersBeforeAnExerciseWithoutGapsToo(String line, float size) {
+        bold("Exercise 1");
+        text("1. I ___.");
+        add(EDGE, inBold(line, size));
+        bold("Exercise 1");
+        text("1. He go to school.");
+
+        assertThat(headings()).hasSize(2);
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+            strings = {
+                "Answer Key: 1 - 2 green 3. blue.",
+                "Answer Key: 1-2 green, 3-4 blue.",
+                "Answer Key: 1-2 (am) 3. (is)."
+            })
+    void aTitleWithSeveralAnswersStartsThemInTheSizeOfTheTextToo(String title) {
+        bold("Exercise 1");
+        text("1. I ___.");
+        bold(title);
+        bold("Exercise 1");
+        text("1. am");
+
+        assertThat(headings()).hasSize(1);
+    }
+
+    @Test
+    void onlyTheGapsOfTheExerciseRightAfterTheLineTellThatItSends() {
+        bold("Exercise 1");
+        text("1. I ___.");
+        bold("Unit 3 Answer Key");
+        bold("Exercise 1");
+        text("1. am");
+        add(EDGE, inBold("Unit 4", 14));
+        text("Fill in: ___");
+
+        assertThat(headings()).containsExactly("1 | ");
+        assertThat(exercises().getFirst().key().answers()).hasSize(1);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"Felori is Daz 1.", "Felori iz Daz 1.", "Felori on Daz 1."})
+    void aTitleOfAnswersIsToldWithoutTheWordsOfOneLanguage(String title) {
+        bold("Zadanko 1");
+        text("1. I ___.");
+        add(EDGE, inBold(title, 14));
+        bold("Zadanko 1");
+        text("1. am");
+
+        DocumentStructure structure = ExerciseBlocks.of(
+                document(), List.of(ExerciseMarking.wordWithNumber(List.of("Zadanko"))), List.of("Felori"), () -> true);
+        assertThat(structure.exercises())
+                .singleElement()
+                .satisfies(exercise -> assertThat(exercise.key().answers()).hasSize(1));
     }
 
     @ParameterizedTest
@@ -523,12 +630,92 @@ class ExerciseBlocksTest extends DocumentOfLines {
         add(EDGE, inBold("Unit 3 Answer Key", size));
         text("1. am");
         bold("Exercise 2");
-        text("1. They ___.");
+        text("1. are");
 
         assertThat(exercises()).hasSize(1);
         assertThat(structureOf(() -> true).answersWithoutAnExercise())
                 .extracting(KeyPart::number)
                 .containsExactly("", "2");
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+            strings = {
+                "1. They ___ ready. / 2. We ___ happy.",
+                "1. ___ they ready? / 2. ___, are we?",
+                "1. They .... ready. / 2. We ..... happy.",
+                "1. They \u2026\u2026 ready. / 2. We \u2026\u2026.",
+                "1. ----- they ready? / 2. ----- he ready?",
+                "1. They ----- ready. / 2. ----- you? / 3. Are ---------------?",
+                "1. They ___ ready. / 2. We are happy. / 3. You ___, he and I.",
+                "1. Ready, ___ / 2. Happy: ___",
+                "1. They ___ ready, / and so / are they. / 2. We ___ happy.",
+                "Write am or are. / 1. They ___ ready. / 2. We ___ happy. / 1. a / 2. b / 3. c"
+            })
+    void anExerciseWithPlacesToFillInEndsTheAnswersBeforeIt(String items) {
+        bold("Exercise 1");
+        text("1. I ___.");
+        bold("Answer Key");
+        bold("Exercise 1");
+        text("1. am");
+        bold("Exercise 1");
+        List.of(items.split(" / ")).forEach(this::text);
+
+        assertThat(headings()).containsExactly("1 | ", "1 | ");
+        assertThat(exercises().getFirst().key().answers())
+                .extracting(ExerciseAnswer::text)
+                .containsExactly("am");
+        assertThat(exercises().getLast().key().isNone()).isTrue();
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+            strings = {
+                "1. I __am__ here. / 2. You ___are___ there.",
+                "1. I ___am___ here. / 2. You ___are___ there.",
+                "1. a 2. ---- 3. the / 4. an 5. ------ 6. the",
+                "1. go --- went / 2. be --- was",
+                "1. go __ went / 2. be __ was",
+                "1. go ... went / 2. be ... was",
+                "1. go \u2026 went / 2. be \u2026 was",
+                "1. Who ____ am / 2. is / 3. are",
+                "1. ____ / 2. ____",
+                "1. the, ---- / 2. ----, a",
+                "1. the, ----- / 2. a, -----",
+                "1. the ---- a / 2. ---- the",
+                "1. Open answer ____",
+                "1. am....1 / 2. are....1",
+                "1. am / 2. Answers vary: ____",
+                "1. am / 2. are / 1. Write ____ / 2. Write ____",
+                "Write ____ here / Write ____ there / 1. am / 2. are",
+                "1. Who ____ am / 2. Who ____ is / 3. are / 4. be",
+                "am / are / Write ____"
+            })
+    void answersThatOnlyLookLikePlacesToFillInStayInTheKey(String answers) {
+        bold("Exercise 1");
+        text("1. I ___ here.");
+        bold("Answer Key");
+        bold("Exercise 1");
+        List.of(answers.split(" / ")).forEach(this::text);
+
+        assertThat(headings()).containsExactly("1 | ");
+        assertThat(exercises().getFirst().key().isNone()).isFalse();
+    }
+
+    @Test
+    void aPlaceToFillInUnderTheNextNameIsNotOfThePartBeforeIt() {
+        bold("Exercise 1");
+        text("1. I ___.");
+        bold("Answer Key");
+        bold("Exercise 1");
+        text("am");
+        bold("Exercise 2");
+        text("Write ____ here");
+        text("Write ____ there");
+        text("1. so");
+        text("2. no");
+
+        assertThat(headings()).containsExactly("1 | ");
     }
 
     @ParameterizedTest
@@ -553,6 +740,7 @@ class ExerciseBlocksTest extends DocumentOfLines {
                 "Answer Key for 1.",
                 "Answer Key for Unit 1.",
                 "Answer Key P1.",
+                "Answer Key, Part B. 2.",
                 "answer key for Unit 1.",
                 "Answer Key, Page 60.",
                 "ANSWER KEY, PAGES 60-62.",
@@ -560,7 +748,10 @@ class ExerciseBlocksTest extends DocumentOfLines {
                 "Answer Key: 3-4. green.",
                 "Answer Key: 11. green 12. blue.",
                 "Answer Key: 1-a 2-b.",
+                "Answer Key for Unit 1. 1-a 2-b.",
                 "Answer Key: 1 - 2 green 3. blue.",
+                "Answer Key: 1-2 green, 3-4 blue.",
+                "Answer Key: 1-3 green.",
                 "ANSWER KEY FOR UNIT 1."
             })
     void aLargerTitleOfAnswersMayEndWithADot(String title) {

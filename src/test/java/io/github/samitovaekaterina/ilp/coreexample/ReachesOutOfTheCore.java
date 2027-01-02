@@ -4,6 +4,7 @@ import io.github.samitovaekaterina.ilp.common.error.ErrorCode;
 import io.github.samitovaekaterina.ilp.materials.pdf.PdfReader;
 import jakarta.persistence.EntityManager;
 import java.io.File;
+import java.io.UncheckedIOException;
 import java.lang.management.ManagementFactory;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -13,6 +14,7 @@ import java.util.Calendar;
 import java.util.Date;
 import java.util.Formatter;
 import java.util.GregorianCalendar;
+import java.util.Properties;
 import java.util.Random;
 import java.util.ResourceBundle;
 import java.util.Scanner;
@@ -83,6 +85,30 @@ public class ReachesOutOfTheCore {
         return Thread.currentThread().getName();
     }
 
+    public int countsTheThreadsOfAGroup(ThreadGroup group) {
+        return group.activeCount();
+    }
+
+    public Thread preparesAThread(Thread.Builder builder) {
+        return builder.unstarted(() -> {});
+    }
+
+    public Thread preparesAThreadOfTheSystem(Thread.Builder.OfPlatform builder) {
+        return builder.unstarted(() -> {});
+    }
+
+    public Thread preparesAVirtualThread(Thread.Builder.OfVirtual builder) {
+        return builder.unstarted(() -> {});
+    }
+
+    public boolean takesAValueOfTheThread(ScopedValue<String> value) {
+        return value.isBound();
+    }
+
+    public void givesAValueToTheThread(ScopedValue.Carrier values) {
+        values.run(() -> {});
+    }
+
     public boolean remembersForAThread(ThreadLocal<String> memory) {
         return memory.get() == null;
     }
@@ -97,6 +123,26 @@ public class ReachesOutOfTheCore {
 
     public long asksItsProcess() {
         return ProcessHandle.current().pid();
+    }
+
+    public boolean asksAboutAProcess(ProcessHandle.Info process) {
+        return process.command().isPresent();
+    }
+
+    public boolean writesToALog(System.Logger log) {
+        return log.isLoggable(System.Logger.Level.INFO);
+    }
+
+    public boolean looksForALog(System.LoggerFinder finder) {
+        return finder != null;
+    }
+
+    public Throwable takesAFailureOfAFile(UncheckedIOException failure) {
+        return failure.getCause();
+    }
+
+    public boolean readsSettings(Properties settings) {
+        return settings.isEmpty();
     }
 
     public boolean asksTheClassPath() {

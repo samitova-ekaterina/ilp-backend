@@ -903,7 +903,7 @@
       "instruction": "Match the phrasal verb to its meaning.",
       "page": 10,
       "layout": "two_columns",
-      "answerKind": "no_key",
+      "answerKind": "pairs",
       "wordBank": [],
       "commonOptions": [
         "learn new information",
@@ -1000,7 +1000,6 @@
           "options": []
         }
       ],
-      "answersNotMatched": "the answers of the next book stand in the same section under the same number",
       "keyPage": 18,
       "answers": [
         {
@@ -1063,7 +1062,7 @@
       "instruction": "Match the phrasal verb to its meaning.",
       "page": 11,
       "layout": "two_columns",
-      "answerKind": "no_key",
+      "answerKind": "pairs",
       "wordBank": [],
       "commonOptions": [
         "tolerate",
@@ -1174,7 +1173,6 @@
           "options": []
         }
       ],
-      "answersNotMatched": "the answers of the next book stand in the same section under the same number",
       "keyPage": 18,
       "answers": [
         {
@@ -1245,7 +1243,7 @@
       "instruction": "Read the sentences that have a noun used with a phrasal verb. Rewrite the sentence using a pronoun. Use the example as a guide.",
       "page": 12,
       "layout": "sentences",
-      "answerKind": "no_key",
+      "answerKind": "sentence_per_item",
       "wordBank": [],
       "commonOptions": [],
       "items": [
@@ -1280,7 +1278,6 @@
           "options": []
         }
       ],
-      "answersNotMatched": "the answers of the next book stand in the same section under the same number",
       "keyPage": 18,
       "answers": [
         {
@@ -1311,7 +1308,7 @@
       "instruction": "Read the sentences and determine which phrasal verb would be the most appropriate considering its meaning.",
       "page": 12,
       "layout": "question_with_options",
-      "answerKind": "no_key",
+      "answerKind": "option_label",
       "wordBank": [],
       "commonOptions": [],
       "items": [
@@ -1426,7 +1423,6 @@
           ]
         }
       ],
-      "answersNotMatched": "the answers of the next book stand in the same section under the same number",
       "keyPage": 19,
       "answers": [
         {
@@ -1476,35 +1472,885 @@
       "title": "",
       "instruction": "Fill in the blanks with the correct form of whose or who’s, please.",
       "page": 20,
-      "missed": "no title ends the answers of the first book, so the heading is taken for a line of these answers"
+      "layout": "text_with_gaps",
+      "answerKind": "word_per_gap",
+      "wordBank": [],
+      "commonOptions": [],
+      "items": [
+        {
+          "number": 1,
+          "page": 20,
+          "text": "The man --- wife bought a brand new car without telling him was very angry.",
+          "options": []
+        },
+        {
+          "number": 2,
+          "page": 20,
+          "text": "My son --- going to go to a classical music concert tonight knows many musicians.",
+          "options": []
+        },
+        {
+          "number": 3,
+          "page": 20,
+          "text": "--- brother is going to help you fix your car this weekend?",
+          "options": []
+        },
+        {
+          "number": 4,
+          "page": 20,
+          "text": "The old man --- front yard is a mess and --- lying on the sofa is lazy.",
+          "options": []
+        },
+        {
+          "number": 5,
+          "page": 20,
+          "text": "--- the student who sits next to you in class and --- hair is red?",
+          "options": []
+        },
+        {
+          "number": 6,
+          "page": 20,
+          "text": "My sons’ friends --- parents are immigrants went to high school with them.",
+          "options": []
+        },
+        {
+          "number": 7,
+          "page": 20,
+          "text": "My next-door neighbor --- written many books is also a good gardener.",
+          "options": []
+        },
+        {
+          "number": 8,
+          "page": 20,
+          "text": "The door --- handle doesn’t work properly will be expensive to fix.",
+          "options": []
+        },
+        {
+          "number": 9,
+          "page": 20,
+          "text": "I know --- stolen a lot of computers from the computer lab.",
+          "options": []
+        },
+        {
+          "number": 10,
+          "page": 20,
+          "text": "--- children were on the bus? In other words, --- their mother?",
+          "options": []
+        },
+        {
+          "number": 11,
+          "page": 20,
+          "text": "I can’t comprehend the woman from Florida --- killed her two teenage children.",
+          "options": []
+        },
+        {
+          "number": 12,
+          "page": 20,
+          "text": "--- office is in Room 211 in Cascade Court?",
+          "options": []
+        },
+        {
+          "number": 13,
+          "page": 20,
+          "text": "The dog --- fur is brown and --- fought with my dog is dangerous.",
+          "options": []
+        },
+        {
+          "number": 14,
+          "page": 20,
+          "text": "The woman --- husband speaks French but --- parents are Italian is nice.",
+          "options": []
+        },
+        {
+          "number": 15,
+          "page": 20,
+          "text": "My son --- playing the piano but --- passion is composition is not here.",
+          "options": []
+        },
+        {
+          "number": 16,
+          "page": 20,
+          "text": "--- the student --- leg is broken but --- finished his homework?",
+          "options": []
+        },
+        {
+          "number": 17,
+          "page": 21,
+          "text": "The book --- title is unknown and --- author is not famous cost me $1.00.",
+          "options": []
+        },
+        {
+          "number": 18,
+          "page": 21,
+          "text": "Doug, --- a teacher at BCC and --- son teaches at SSC, is my friend.",
+          "options": []
+        },
+        {
+          "number": 19,
+          "page": 21,
+          "text": "My sister, --- worked as a hairdresser all her life, has a husband --- sick.",
+          "options": []
+        },
+        {
+          "number": 20,
+          "page": 21,
+          "text": "America, --- first president was George Washington, has had 44 presidents in all.",
+          "options": []
+        },
+        {
+          "number": 21,
+          "page": 21,
+          "text": "My friend --- flown airplanes for 20 years but --- only 40 years old wants to get different job.",
+          "options": []
+        }
+      ],
+      "alsoTaken": "It Right Now shopping We You are not (aren’t) writing They I don’t speak Chinese. I am not speaking Chinese right now. He doesn’t go to movies very often. He isn’t going to a movie right now. We don’t play with guns. We aren’t playing with guns now. She doesn’t help her mother in the house. She isn’t helping her mother in the house this morning. They don’t do their homework on Friday nights. They aren’t doing their homework right now.",
+      "keyPage": 25,
+      "answers": [
+        {
+          "number": 1,
+          "text": "Whose"
+        },
+        {
+          "number": 2,
+          "text": "Who is"
+        },
+        {
+          "number": 3,
+          "text": "Whose"
+        },
+        {
+          "number": 4,
+          "text": "Whose ,,, who is"
+        },
+        {
+          "number": 5,
+          "text": "Who is … whose"
+        },
+        {
+          "number": 6,
+          "text": "Whose"
+        },
+        {
+          "number": 7,
+          "text": "Who has"
+        },
+        {
+          "number": 8,
+          "text": "Whose"
+        },
+        {
+          "number": 9,
+          "text": "Who has"
+        },
+        {
+          "number": 10,
+          "text": "Whose … who is"
+        },
+        {
+          "number": 11,
+          "text": "Who has"
+        },
+        {
+          "number": 12,
+          "text": "Whose"
+        },
+        {
+          "number": 13,
+          "text": "Whose … who has"
+        },
+        {
+          "number": 14,
+          "text": "Whose … whose"
+        },
+        {
+          "number": 15,
+          "text": "Who is … whose"
+        },
+        {
+          "number": 16,
+          "text": "Who is … whose … who has"
+        },
+        {
+          "number": 17,
+          "text": "Whose … whose"
+        },
+        {
+          "number": 18,
+          "text": "Who is …whose"
+        },
+        {
+          "number": 19,
+          "text": "Who has … who is"
+        },
+        {
+          "number": 20,
+          "text": "Whose"
+        },
+        {
+          "number": 21,
+          "text": "Who has … who is"
+        }
+      ]
     },
     {
       "number": "17",
       "title": "",
       "instruction": "Fill in the blanks with simple present tense verbs, please.",
       "page": 22,
-      "missed": "no title ends the answers of the first book, so the heading is taken for a line of these answers"
+      "layout": "text_with_gaps",
+      "answerKind": "word_per_gap",
+      "wordBank": [],
+      "commonOptions": [],
+      "items": [
+        {
+          "number": 1,
+          "page": 22,
+          "text": "Most boys --- (want) to play sports.",
+          "options": []
+        },
+        {
+          "number": 2,
+          "page": 22,
+          "text": "My son --- (like) to play music.",
+          "options": []
+        },
+        {
+          "number": 3,
+          "page": 22,
+          "text": "A girl usually --- (help) to do housework.",
+          "options": []
+        },
+        {
+          "number": 4,
+          "page": 22,
+          "text": "My elder son --- (communicate) with his friends in America by Facebook.",
+          "options": []
+        },
+        {
+          "number": 5,
+          "page": 22,
+          "text": "Both of my sons --- (love) to eat my wife’s food.",
+          "options": []
+        },
+        {
+          "number": 6,
+          "page": 22,
+          "text": "Talking on the phone --- (bother) me when I am working.",
+          "options": []
+        },
+        {
+          "number": 7,
+          "page": 22,
+          "text": "Smoking cigarettes --- (make) a person stink.",
+          "options": []
+        },
+        {
+          "number": 8,
+          "page": 22,
+          "text": "Old people --- (walk) slowly down the street.",
+          "options": []
+        },
+        {
+          "number": 9,
+          "page": 22,
+          "text": "My dog --- (enjoy) going for walks with my wife and my sons.",
+          "options": []
+        },
+        {
+          "number": 10,
+          "page": 22,
+          "text": "My wife --- (wash) the kitchen floor every day.",
+          "options": []
+        },
+        {
+          "number": 11,
+          "page": 22,
+          "text": "All of you --- (want) to learn English quickly.",
+          "options": []
+        },
+        {
+          "number": 12,
+          "page": 22,
+          "text": "My wife --- (do) the shopping for fruit and vegetables.",
+          "options": []
+        },
+        {
+          "number": 13,
+          "page": 22,
+          "text": "A mechanic --- (repair) cars for a living.",
+          "options": []
+        },
+        {
+          "number": 14,
+          "page": 22,
+          "text": "Students --- (have) to learn irregular verbs.",
+          "options": []
+        },
+        {
+          "number": 15,
+          "page": 22,
+          "text": "My cat --- (sleep) in the basement.",
+          "options": []
+        },
+        {
+          "number": 16,
+          "page": 22,
+          "text": "Some friends of mine --- (go) to restaurants every night.",
+          "options": []
+        },
+        {
+          "number": 17,
+          "page": 22,
+          "text": "Not studying --- (hurt) students’ grades.",
+          "options": []
+        },
+        {
+          "number": 18,
+          "page": 22,
+          "text": "Cold beer --- (taste) good on a hot day.",
+          "options": []
+        },
+        {
+          "number": 19,
+          "page": 22,
+          "text": "My younger son --- (write) music at work and at home.",
+          "options": []
+        },
+        {
+          "number": 20,
+          "page": 22,
+          "text": "Old men --- (enjoy) the company of other old men.",
+          "options": []
+        },
+        {
+          "number": 21,
+          "page": 22,
+          "text": "A young man --- (live) across the street from me.",
+          "options": []
+        },
+        {
+          "number": 22,
+          "page": 22,
+          "text": "I usually --- (listen to) music in my office.",
+          "options": []
+        }
+      ],
+      "itemsOfAnother": [
+        {
+          "number": 23,
+          "page": 23,
+          "text": "I swim in the Atlantic Ocean every summer.",
+          "options": []
+        },
+        {
+          "number": 24,
+          "page": 23,
+          "text": "We open the windows in our house every summer.",
+          "options": []
+        },
+        {
+          "number": 25,
+          "page": 23,
+          "text": "My sister smokes cigarettes all day long.",
+          "options": []
+        },
+        {
+          "number": 26,
+          "page": 23,
+          "text": "I have to spend lots of money every week.",
+          "options": []
+        },
+        {
+          "number": 27,
+          "page": 23,
+          "text": "Mr. McDonald teaches me history in the eighth grade.",
+          "options": []
+        },
+        {
+          "number": 28,
+          "page": 23,
+          "text": "My dog sleeps all day long.",
+          "options": []
+        },
+        {
+          "number": 29,
+          "page": 23,
+          "text": "Students always do their homework in the evening.",
+          "options": []
+        },
+        {
+          "number": 30,
+          "page": 23,
+          "text": "Some students pray five times a day.",
+          "options": []
+        }
+      ],
+      "keyPage": 26,
+      "answers": [
+        {
+          "number": 1,
+          "text": "Want"
+        },
+        {
+          "number": 2,
+          "text": "Likes"
+        },
+        {
+          "number": 3,
+          "text": "Helps"
+        },
+        {
+          "number": 4,
+          "text": "Communicates"
+        },
+        {
+          "number": 5,
+          "text": "Love"
+        },
+        {
+          "number": 6,
+          "text": "Bothers"
+        },
+        {
+          "number": 7,
+          "text": "Makes"
+        },
+        {
+          "number": 8,
+          "text": "Walk"
+        },
+        {
+          "number": 9,
+          "text": "Enjoys"
+        },
+        {
+          "number": 10,
+          "text": "Washes"
+        },
+        {
+          "number": 11,
+          "text": "Want"
+        },
+        {
+          "number": 12,
+          "text": "Does"
+        },
+        {
+          "number": 13,
+          "text": "Repairs"
+        },
+        {
+          "number": 14,
+          "text": "Have"
+        },
+        {
+          "number": 15,
+          "text": "Sleeps"
+        },
+        {
+          "number": 16,
+          "text": "Go"
+        },
+        {
+          "number": 17,
+          "text": "Hurts"
+        },
+        {
+          "number": 18,
+          "text": "Tastes"
+        },
+        {
+          "number": 19,
+          "text": "Writes"
+        },
+        {
+          "number": 20,
+          "text": "Enjoy"
+        },
+        {
+          "number": 21,
+          "text": "Lives"
+        },
+        {
+          "number": 22,
+          "text": "Listen to"
+        }
+      ]
     },
     {
       "number": "33",
       "title": "",
       "instruction": "Change the following sentences to the Past Tense Negative, please.",
       "page": 23,
-      "missed": "no title ends the answers of the first book, so the heading is taken for a line of these answers"
+      "layout": "sentences",
+      "answerKind": "sentence_per_item",
+      "wordBank": [],
+      "commonOptions": [],
+      "items": [
+        {
+          "number": 1,
+          "page": 23,
+          "text": "We intended to buy a new car last week.",
+          "options": []
+        },
+        {
+          "number": 2,
+          "page": 23,
+          "text": "He had a sandwich for lunch.",
+          "options": []
+        },
+        {
+          "number": 3,
+          "page": 23,
+          "text": "My brother let my sons play video games.",
+          "options": []
+        },
+        {
+          "number": 4,
+          "page": 23,
+          "text": "He remembered to take his wife to the market.",
+          "options": []
+        },
+        {
+          "number": 5,
+          "page": 23,
+          "text": "She borrowed $100 from her brother.",
+          "options": []
+        },
+        {
+          "number": 6,
+          "page": 24,
+          "text": "The police arrested the thief last night.",
+          "options": []
+        },
+        {
+          "number": 7,
+          "page": 24,
+          "text": "I forgot to pick up the milk on my way home.",
+          "options": []
+        },
+        {
+          "number": 8,
+          "page": 24,
+          "text": "Friday was the last time for class.",
+          "options": []
+        },
+        {
+          "number": 9,
+          "page": 24,
+          "text": "Tom brought a book to the class.",
+          "options": []
+        },
+        {
+          "number": 10,
+          "page": 24,
+          "text": "He helped his friend fix the car.",
+          "options": []
+        },
+        {
+          "number": 11,
+          "page": 24,
+          "text": "The girls made dinner for their father.",
+          "options": []
+        },
+        {
+          "number": 12,
+          "page": 24,
+          "text": "I wished to see the old man.",
+          "options": []
+        },
+        {
+          "number": 13,
+          "page": 24,
+          "text": "He invented the electric light bulb.",
+          "options": []
+        },
+        {
+          "number": 14,
+          "page": 24,
+          "text": "The teacher corrected the students’ homework assignment.",
+          "options": []
+        },
+        {
+          "number": 15,
+          "page": 24,
+          "text": "The businessman flew to Chicago on a business trip.",
+          "options": []
+        }
+      ],
+      "keyPage": 27,
+      "answers": [
+        {
+          "number": 1,
+          "text": "Didn’t intend"
+        },
+        {
+          "number": 2,
+          "text": "Didn’t have"
+        },
+        {
+          "number": 3,
+          "text": "Didn’t let"
+        },
+        {
+          "number": 4,
+          "text": "Didn’t remember"
+        },
+        {
+          "number": 5,
+          "text": "Didn’t borrow"
+        },
+        {
+          "number": 6,
+          "text": "Didn’t arrest"
+        },
+        {
+          "number": 7,
+          "text": "Didn’t forget"
+        },
+        {
+          "number": 8,
+          "text": "Wasn’t"
+        },
+        {
+          "number": 9,
+          "text": "Didn’t bring"
+        },
+        {
+          "number": 10,
+          "text": "Didn’t help"
+        },
+        {
+          "number": 11,
+          "text": "Didn’t make"
+        },
+        {
+          "number": 12,
+          "text": "Didn’t wish"
+        },
+        {
+          "number": 13,
+          "text": "Didn’t invent"
+        },
+        {
+          "number": 14,
+          "text": "Didn’t correct"
+        },
+        {
+          "number": 15,
+          "text": "Didn’t fly"
+        }
+      ]
     },
     {
       "number": "34",
       "title": "",
       "instruction": "Change these sentences from the affirmative to the negative, please.",
       "page": 24,
-      "missed": "no title ends the answers of the first book, so the heading is taken for a line of these answers"
+      "layout": "sentences",
+      "answerKind": "sentence_per_item",
+      "wordBank": [],
+      "commonOptions": [],
+      "items": [
+        {
+          "number": 1,
+          "page": 24,
+          "text": "The old man fell on the floor.",
+          "options": []
+        },
+        {
+          "number": 2,
+          "page": 24,
+          "text": "The housewife froze the meat that she bought at the store.",
+          "options": []
+        },
+        {
+          "number": 3,
+          "page": 24,
+          "text": "I lost my briefcase at the meeting.",
+          "options": []
+        },
+        {
+          "number": 4,
+          "page": 24,
+          "text": "The tire on my car blew out last week.",
+          "options": []
+        },
+        {
+          "number": 5,
+          "page": 24,
+          "text": "The army invaded a peaceful country.",
+          "options": []
+        },
+        {
+          "number": 6,
+          "page": 24,
+          "text": "The government collected taxes from all American people last April 15th.",
+          "options": []
+        },
+        {
+          "number": 7,
+          "page": 24,
+          "text": "We saw the bank robber get away in his car.",
+          "options": []
+        },
+        {
+          "number": 8,
+          "page": 24,
+          "text": "The soldiers fought bravely against their enemy.",
+          "options": []
+        }
+      ],
+      "keyPage": 27,
+      "answers": [
+        {
+          "number": 1,
+          "text": "Didn’t fall"
+        },
+        {
+          "number": 2,
+          "text": "Didn’t freeze"
+        },
+        {
+          "number": 3,
+          "text": "Didn’t lose"
+        },
+        {
+          "number": 4,
+          "text": "Didn’t blow out"
+        },
+        {
+          "number": 5,
+          "text": "Didn’t invade"
+        },
+        {
+          "number": 6,
+          "text": "Didn’t collect"
+        },
+        {
+          "number": 7,
+          "text": "Didn’t see"
+        },
+        {
+          "number": 8,
+          "text": "Didn’t fight"
+        },
+        {
+          "number": 9,
+          "text": "Didn’t hate"
+        },
+        {
+          "number": 10,
+          "text": "Didn’t interview"
+        },
+        {
+          "number": 11,
+          "text": "Didn’t wear"
+        },
+        {
+          "number": 12,
+          "text": "Didn’t shop"
+        },
+        {
+          "number": 13,
+          "text": "Didn’t release"
+        },
+        {
+          "number": 14,
+          "text": "Didn’t hear"
+        },
+        {
+          "number": 15,
+          "text": "Didn’t reject"
+        }
+      ]
     },
     {
       "number": "21",
       "title": "Fill in the Blank",
       "instruction": "Read the sentences from the story. Can you fill in the blanks with the correct AWL vocabulary word without looking back at the story?",
       "page": 28,
-      "missed": "no title ends the answers of the first book, so the heading is taken for a line of these answers"
+      "layout": "text_with_gaps",
+      "answerKind": "no_key",
+      "wordBank": [
+        "affected",
+        "construction",
+        "creative",
+        "insecure",
+        "items",
+        "positive",
+        "required",
+        "resource",
+        "response",
+        "selected"
+      ],
+      "commonOptions": [],
+      "items": [
+        {
+          "number": 1,
+          "page": 28,
+          "text": "Molly was pulling ___ out of the refrigerator. Mia, the two year old, was holding on to her leg and saying, “Up. Up. Up, Mommy!” over and over.",
+          "options": []
+        },
+        {
+          "number": 2,
+          "page": 28,
+          "text": "We’ll combine all of our ideas to come up with a problem-solving ___ list that we can pass on to other students to help them problem solve too.",
+          "options": []
+        },
+        {
+          "number": 3,
+          "page": 28,
+          "text": "She wasn’t mad at me; she was mad at him. We had a long talk, it was really ___. I can’t believe my brother. He let me believe that he’d talked to her, and they had agreed together. Now, we are both mad at him.",
+          "options": []
+        },
+        {
+          "number": 4,
+          "page": 28,
+          "text": "Juan Carlos was already showered and changed out of his work clothes. He was a foreman for a very good ___ company.",
+          "options": []
+        },
+        {
+          "number": 5,
+          "page": 28,
+          "text": "She missed a ___ appointment with her instructor.",
+          "options": []
+        },
+        {
+          "number": 6,
+          "page": 28,
+          "text": "She felt so lonely and___. She wanted a friend more than anything, but she didn’t have any idea how to get one.",
+          "options": []
+        },
+        {
+          "number": 7,
+          "page": 28,
+          "text": "Today, we are going to work with partners on a problem solving activity. I have already ___ and assigned partners. I’m pairing you up with Violeta.",
+          "options": []
+        },
+        {
+          "number": 8,
+          "page": 28,
+          "text": "Violeta’s eyes opened wide. She was a bit surprised about this calm ___ from her brother. She was also proud.",
+          "options": []
+        },
+        {
+          "number": 9,
+          "page": 28,
+          "text": "She couldn’t sleep at night, which meant she had a hard time waking up in the morning. Everything in her life was ___ by it. She was always forgetting homework assignments and arriving late to class. She forgot to study for a quiz in grammar class.",
+          "options": []
+        },
+        {
+          "number": 10,
+          "page": 28,
+          "text": "Make sure you really discuss your answers and try to think of some ___ solutions together.",
+          "options": []
+        }
+      ],
+      "alsoTaken": "Now look back at the story and check your answers. Did you choose the correct words?",
+      "keyPage": 0,
+      "answers": []
     }
   ]
 }

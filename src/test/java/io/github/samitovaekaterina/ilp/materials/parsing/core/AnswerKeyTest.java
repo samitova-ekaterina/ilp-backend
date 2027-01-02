@@ -344,6 +344,24 @@ class AnswerKeyTest extends DocumentOfLines {
         assertThat(answers()).containsExactly(expected.split(", "));
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"1 2 3", "1 3 2", "2 1 3", "2 3 1", "3 1 2", "3 2 1"})
+    void aPartWithOneExerciseForItIsTakenInAnyOrder(String order) {
+        List<String> numbers = List.of("1", "2", "3");
+        List<String> texts = List.of("am", "is", "are");
+        numbers.forEach(number -> exercise(number, "", 1));
+        numbers.forEach(number -> exercise("7", "T" + number, 1));
+        key();
+        for (String number : order.split(" ")) {
+            part(number, "", texts.get(numbers.indexOf(number)));
+        }
+        for (String number : order.split(" ")) {
+            part("7", "T" + number, texts.get(numbers.indexOf(number)));
+        }
+
+        assertThat(answers()).containsExactly("1: 1. am", "2: 1. is", "3: 1. are", "7: 1. am", "7: 1. is", "7: 1. are");
+    }
+
     @Test
     void anExerciseWithoutATitleDoesNotTakeOneOfTwoPartsWithItsNumber() {
         bold("Exercise 1");
@@ -1043,7 +1061,14 @@ class AnswerKeyTest extends DocumentOfLines {
                 "Exercise 1, page 1. Verbs: / 1. am / 2. is; 1. am, 2. is",
                 "Exercise 1, Unit 2. Verbs: 1. 7 2. 9; 1. 7, 2. 9",
                 "Exercise 1, Unit 1. Verbs: 1. 7 2. 9; 1. 7, 2. 9",
-                "Exercise 1, page 3. Answers: am, is; ''"
+                "Exercise 1, page 3. Answers: am, is; ''",
+                "Exercise 1, page 1. Answers: 2. are; 2. are",
+                "Exercise 1, Unit 1. Verbs: 2. are; 2. are",
+                "Exercise 1, Unit 1. Section 2. Verbs: / 1. am / 2. are; 1. am, 2. are",
+                "Exercise 1, Unit 1. Section 2. Verbs: 1. am 2. are; 1. am, 2. are",
+                "Exercise 1, pages 1, 2. Answers: / 1. am / 2. are; 1. am, 2. are",
+                "Exercise 1, pages 1, 2. Answers: 1. am / 2. are; 1. am, 2. are",
+                "Exercise 1, pages 2, 3. Answers: 1. am 2. are; 1. am, 2. are"
             })
     void aColonOrANumberInsideAnAnswerIsNotItsStart(String line, String answers) {
         exercise("1", "The Story", 2);
@@ -1051,6 +1076,89 @@ class AnswerKeyTest extends DocumentOfLines {
         linesOf(line).forEach(this::text);
 
         assertThat(answers()).containsExactly(answers.isEmpty() ? "1:" : "1: " + answers);
+    }
+
+    @ParameterizedTest
+    @CsvSource(
+            delimiter = ';',
+            value = {
+                "Exercise 1, page 1. Answers: 2. are; 2. are; page 1. Answers:",
+                "Exercise 1, Unit 1. Section 2. Verbs: / 1. am / 2. are; 1. am, 2. are; Unit 1. Section 2. Verbs:",
+                "Exercise 1, pages 1, 2. Answers: 1. am / 2. are; 1. am, 2. are; ''",
+                "Exercise 1, Unit 1. Verbs / 1. am / 2. are; 1. am, 2. are; Unit 1. Verbs",
+                "Exercise 1, Unit 1. Section 2. / 1. am / 2. are; 1. am, 2. are; Unit 1. Section 2.",
+                "Exercise 1, Unit 1. Section 2. / 2. are; 2. are; Unit 1. Section 2.",
+                "Exercise 1, page 3. 1. am / 2. are; 1. am, 2. are; ''",
+                "Exercise 1, pages 2, 3. 1. Time: noon / 2. are; 1. Time: noon, 2. are; ''",
+                "Exercise 1 Verbs 1. 7 2. 9; 1. 7, 2. 9; ''",
+                "Exercise 1 Verbs 1. So: 2. go; 2. go; Verbs 1. So:",
+                "Exercise 1, Unit 2. Verbs: 1. am 2. is; 1. am, 2. is; ''",
+                "Exercise 1 Verbs 1. I am 5. / 2. is; 1. I am 5., 2. is; Verbs",
+                "Exercise 1 Verbs 1. went 2. I am 5. / 3. is; 1. went, 2. I am 5., 3. is; ''",
+                "Exercise 1 Verbs 1. am / 3. is; 3. is; Verbs 1. am",
+                "Exercise 1, page 3, 1. am / 1. so; 1. am; 1. so",
+                "Exercise 1 Verbs 1. (a) 2. is; 1. (a), 2. is; ''",
+                "Exercise 1, Unit 1. Verbs 1. am 2. is; 1. am, 2. is; Unit 1. Verbs",
+                "Exercise 1 Verbs 1. went 2. go / 1. red 2. blue; 1. went, 2. go; 1. red 2. blue",
+                "Exercise 1, Unit 2. Verbs / 2. are; 2. are; Unit 2. Verbs",
+                "Exercise 1, pages 2, 3. Verbs / 1. am / 2. are; 1. am, 2. are; pages 2, 3. Verbs",
+                "Exercise 1, Unit 1.2. Verbs / 1. am / 2. are; 1. am, 2. are; Unit 1.2. Verbs",
+                "Exercise 1, page 3, 1. am 2. are / 1. so; 1. am, 2. are; 1. so",
+                "Exercise 1 Verbs 1. am / 2. are; 1. am, 2. are; Verbs",
+                "Exercise 1 Verbs 2. are; 2. are; Verbs",
+                "Exercise 1 Verbs 1. am 2. Time: noon; 1. am, 2. Time: noon; ''"
+            })
+    void theNumbersInANameAreNotThoseOfItsAnswers(String line, String answers, String unread) {
+        exercise("1", "The Story", 2);
+        key();
+        linesOf(line).forEach(this::text);
+
+        assertThat(answers()).containsExactly("1: " + answers);
+        assertThat(only().itemsWithoutAnAnswer())
+                .hasSize((answers.contains("1. ") ? 0 : 1) + (answers.contains("2. ") ? 0 : 1));
+        assertThat(String.join(" ", only().key().unread())).isEqualTo(unread);
+    }
+
+    @Test
+    void theWordsAfterAPageWithoutASignAreATitle() {
+        exercise("1", "The Story", 1);
+        key();
+        text("Exercise 1, page 3, Verbs");
+        text("1. am");
+
+        assertThat(only().key().title()).isEqualTo("page 3, Verbs");
+    }
+
+    @Test
+    void ofThreeExercisesAndTwoPartsWithOneNumberNoneIsSure() {
+        List.of("1", "1", "1").forEach(number -> exercise(number, "", 1));
+        key();
+        part("1", "", "am");
+        part("1", "", "is");
+
+        assertThat(answers()).containsExactly("1:", "1:", "1:");
+    }
+
+    @Test
+    void aPartOfNoExerciseAfterTwoPartsWithOneNumberLeavesThemToTheirExercises() {
+        List.of("1", "1").forEach(number -> exercise(number, "", 1));
+        key();
+        part("1", "", "am");
+        part("1", "", "is");
+        part("2", "", "are");
+
+        assertThat(answers()).containsExactly("1: 1. am", "1: 1. is");
+    }
+
+    @Test
+    void thePageInANameIsNotATitleOfThePart() {
+        exercise("1", "Verbs", 1);
+        exercise("1", "Nouns", 1);
+        key();
+        part("1, page 3. Verbs", "", "am");
+        part("1, page 4. Nouns", "", "is");
+
+        assertThat(answers()).containsExactly("1: 1. am", "1: 1. is");
     }
 
     @Test

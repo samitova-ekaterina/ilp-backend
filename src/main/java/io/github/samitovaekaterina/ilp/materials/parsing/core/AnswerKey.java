@@ -6,6 +6,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 
 /** Finds which part of an answer section answers which of the exercises before it. */
 final class AnswerKey {
@@ -17,6 +18,8 @@ final class AnswerKey {
     private final List<KeyPart> parts;
     private final List<String> titlesOfExercises;
     private final List<String> titlesOfParts;
+    private final List<String> numbersOfExercises;
+    private final List<String> numbersOfParts;
     private final Map<String, Long> exercisesWithTheNumber;
     private final Map<String, Long> partsWithTheNumber;
 
@@ -29,16 +32,19 @@ final class AnswerKey {
         this.titlesOfParts = parts.stream()
                 .map(part -> PhraseMatcher.normalized(part.title()))
                 .toList();
-        this.exercisesWithTheNumber = exercises.stream()
-                .collect(Collectors.groupingBy(exercise -> anyCase(exercise.number()), Collectors.counting()));
+        this.numbersOfExercises =
+                exercises.stream().map(exercise -> anyCase(exercise.number())).toList();
+        this.numbersOfParts = parts.stream().map(part -> anyCase(part.number())).toList();
+        this.exercisesWithTheNumber =
+                numbersOfExercises.stream().collect(Collectors.groupingBy(number -> number, Collectors.counting()));
         this.partsWithTheNumber =
-                parts.stream().collect(Collectors.groupingBy(part -> anyCase(part.number()), Collectors.counting()));
+                numbersOfParts.stream().collect(Collectors.groupingBy(number -> number, Collectors.counting()));
     }
 
     /**
      * Gives every exercise the place of its part or -1, and nothing when there are too many. Both sides go in the
-     * same order, so the longest common ones are looked for. A pair that all of them hold is taken. So is a pair of
-     * one of them when neither side has another.
+     * same order, so the longest common ones are looked for. A pair that all of them hold is taken. So is a pair in
+     * any order when neither side has another.
      */
     static List<Integer> partsFor(List<ExerciseBlock> exercises, List<KeyPart> parts) {
         if (Math.max(exercises.size(), parts.size()) > MOST) {
@@ -51,31 +57,45 @@ final class AnswerKey {
         int[][] before = longestOrders(1);
         int[][] after = longestOrders(-1);
         int longest = before[exercises.size()][parts.size()];
-        // How many pairs may stand at each place of the order, and how many each side has at all.
+        // How many pairs may stand at each place of the order, and the part and the place of one pair of each exercise.
         int[] atThePlace = new int[longest + 1];
-        int[] ofTheExercise = new int[exercises.size() + 1];
-        int[] ofThePart = new int[parts.size() + 1];
-        // The part and the place of a pair of each exercise.
         int[][] found = new int[exercises.size() + 1][2];
         for (int exercise = 1; exercise <= exercises.size(); exercise++) {
             for (int part = 1; part <= parts.size(); part++) {
-                if (areNamedAlike(exercise, part)) {
-                    ofTheExercise[exercise]++;
-                    ofThePart[part]++;
-                    int place = before[exercise - 1][part - 1] + 1;
-                    if (place + after[exercise + 1][part + 1] == longest) {
-                        atThePlace[place]++;
-                        found[exercise] = new int[] {part, place};
-                    }
+                int place = before[exercise - 1][part - 1] + 1;
+                if (areNamedAlike(exercise, part) && place + after[exercise + 1][part + 1] == longest) {
+                    atThePlace[place]++;
+                    found[exercise] = new int[] {part, place};
                 }
             }
         }
+        int[] partOf = onlyPairs();
         List<Integer> sure = new ArrayList<>();
         for (int exercise = 1; exercise <= exercises.size(); exercise++) {
-            int ofBoth = Math.max(ofTheExercise[exercise], ofThePart[found[exercise][0]]);
-            sure.add(Math.min(atThePlace[found[exercise][1]], ofBoth) == 1 ? found[exercise][0] - 1 : -1);
+            if (partOf[exercise] == 0 && atThePlace[found[exercise][1]] == 1) {
+                partOf[exercise] = found[exercise][0];
+            }
+            sure.add(partOf[exercise] - 1);
         }
         return sure;
+    }
+
+    // The part of each exercise when neither of the two may be paired with another one, and zero when there is none.
+    private int[] onlyPairs() {
+        int[] partOf = new int[exercises.size() + 1];
+        int[] ofThePart = new int[parts.size() + 1];
+        for (int exercise = 1; exercise <= exercises.size(); exercise++) {
+            int ofTheExercise = 0;
+            for (int part = 1; part <= parts.size(); part++) {
+                if (areNamedAlike(exercise, part)) {
+                    ofTheExercise++;
+                    ofThePart[part]++;
+                    partOf[exercise] = part;
+                }
+            }
+            partOf[exercise] = ofTheExercise == 1 ? partOf[exercise] : 0;
+        }
+        return IntStream.of(partOf).map(part -> ofThePart[part] == 1 ? part : 0).toArray();
     }
 
     // The length of the longest common order up to each pair: from the start with the step 1, from the end with -1.
@@ -99,13 +119,11 @@ final class AnswerKey {
 
     // The title is asked only when the number alone does not name one exercise.
     private boolean areNamedAlike(int exercise, int part) {
-        ExerciseBlock block = exercises.get(exercise - 1);
-        KeyPart answers = parts.get(part - 1);
-        if (!block.number().equalsIgnoreCase(answers.number())) {
+        String number = numbersOfExercises.get(exercise - 1);
+        if (!number.equals(numbersOfParts.get(part - 1))) {
             return false;
         }
-        boolean theOnly = exercisesWithTheNumber.get(anyCase(block.number())) == 1
-                && partsWithTheNumber.get(anyCase(answers.number())) == 1;
+        boolean theOnly = exercisesWithTheNumber.get(number) == 1 && partsWithTheNumber.get(number) == 1;
         String title = titlesOfExercises.get(exercise - 1);
         String other = titlesOfParts.get(part - 1);
         return theOnly || title.isEmpty() || other.isEmpty() || title.equals(other);

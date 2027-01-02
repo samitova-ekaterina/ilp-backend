@@ -38,12 +38,17 @@ final class ExerciseBlocks {
     // A filled rectangle that is not higher than this, in points, is a rule under the text and not a background.
     private static final float RULE = 3f;
 
-    // A word with a small letter that is longer than those of a title, such as for or the, or the number of a page.
+    // A word with a small letter longer than those of a title, such as for or the, or a short sign of a page, as p. 60.
     private static final Pattern WORD_OF_A_SENTENCE =
-            Pattern.compile("(?<!\\p{L})(\\p{Ll}{4}|is\\s|[Pp]p?\\.\\s*\\d|pp?\\s*\\d)");
+            Pattern.compile("(?<!\\p{L})\\p{Ll}{4}|(?<![^\\s(])(\\p{Ll})\\1?\\.?\\s*\\d");
 
-    // The pages that a line sends to, as 60-62: answers start from one or have a sign after their numbers.
-    private static final Pattern PAGES = Pattern.compile("^(?!1\\D)\\d+\\s?[" + LineText.DASHES + "]\\s?\\d++(?![.)])");
+    // A place to fill in next to a word: not an answer written on its line, as __am__, and not an empty one.
+    private static final String PLACE = "(_{3,}+|\\.{4,}+|\\u2026{2,}+)";
+    private static final Pattern PLACE_TO_FILL_IN = Pattern.compile(
+            "(?<=\\p{L}[^\\p{L}_]?\\s)" + PLACE + "(?!\\p{L})|(?<![\\p{L}_.\\u2026])" + PLACE + "(?=\\p{P}?\\s\\p{L})");
+    // In a key a few hyphens say that no word is needed, so only a longer row of them next to a word is a place.
+    private static final Pattern HYPHENS_TO_FILL_IN =
+            Pattern.compile("(?<=\\p{L}\\s)-{5,}+(?!\\p{L})|(?<!\\S)-{5,}+(?=\\s\\p{L})");
 
     private final List<Row> rows;
     private final List<Optional<Heading>> headings;
@@ -410,12 +415,32 @@ final class ExerciseBlocks {
                 section = numberAtTheStartOf(line.text());
             }
             // The answers end at a title that is not smaller than their own and is not a part of them.
-            boolean ends = line.look().larger() && line.look().size() >= sizeOfTheTitle && !isAPartOf(section, line);
+            boolean large = line.look().larger() && line.look().size() >= sizeOfTheTitle;
+            boolean exercise = inside && headings.get(row).isPresent() && isToFillIn(rows, headings, row);
+            boolean ends = exercise || (large && !isAPartOf(section, line));
             inside = title || (inside && !ends);
             titles.set(row, title);
             answers.set(row, inside);
         }
         return answers;
+    }
+
+    // Two items or more, and most of its first list, have a place to fill in, so the exercise is no part of a key.
+    private static boolean isToFillIn(List<Row> rows, List<Optional<Heading>> headings, int heading) {
+        int items = 0;
+        int places = 0;
+        for (int row = heading + 1; row < rows.size() && headings.get(row).isEmpty(); row++) {
+            String text = rows.get(row).text();
+            int number = ItemSigns.numberOf(text);
+            if (isATitleByItself(rows.get(row)) || (number == 1 && items > 0)) {
+                break;
+            }
+            items += number > 0 ? 1 : 0;
+            boolean toFillIn = PLACE_TO_FILL_IN.matcher(text).find()
+                    || HYPHENS_TO_FILL_IN.matcher(text).find();
+            places += items > 0 && toFillIn ? 1 : 0;
+        }
+        return places > 1 && places * 2 > items;
     }
 
     // The words alone are a title; an exercise, an item or a sentence with them only sends to the answers.
@@ -429,8 +454,8 @@ final class ExerciseBlocks {
         boolean first = text.substring(0, found.getFirst().start()).chars().noneMatch(Character::isLetter);
         String after = text.substring(found.getFirst().end());
         boolean closes = after.chars().noneMatch(Character::isLetter);
-        String answers = text.substring(KeySection.firstAnswerAfter(wordsOfAnswers, text));
-        boolean answered = !answers.isEmpty() && !PAGES.matcher(answers).lookingAt();
+        boolean answered =
+                KeySection.isAnswered(wordsOfAnswers, text, first && line.look().larger());
         boolean sentence = Paragraphs.endsASentence(text) && !text.endsWith(":") && !answered;
         // A larger title may end with a dot, as Answer Key for Unit 1. does, but its words have capital letters.
         boolean named = first && !WORD_OF_A_SENTENCE.matcher(after).find();
@@ -444,7 +469,8 @@ final class ExerciseBlocks {
 
     // Under a title without a number every numbered title is a part; under a numbered one, those that continue it.
     private static boolean isAPartOf(String section, Row line) {
-        return !line.section().isEmpty() && (section.isEmpty() || line.section().startsWith(section + "."));
+        boolean goesOn = line.section().startsWith(section) && line.section().startsWith(".", section.length());
+        return !line.section().isEmpty() && (section.isEmpty() || goesOn);
     }
 
     private static List<Optional<Heading>> headingsOf(

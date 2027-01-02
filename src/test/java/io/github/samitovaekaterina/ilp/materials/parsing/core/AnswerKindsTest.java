@@ -224,25 +224,6 @@ class AnswerKindsTest extends DocumentOfLines {
         assertThat(exercises()).extracting(ExerciseBlock::isCutOff).containsExactly(false, false, false);
     }
 
-    @ParameterizedTest
-    @CsvSource(
-            delimiter = ';',
-            value = {
-                "1. Who? / 2. Why? / so; true",
-                "1. Who? / and / 2. Why? / so; false",
-                "1. Who? / and / 2. Why?; false",
-                "1. Who? / 2. Why? / a. yes / b. no; true",
-                "1. Who? / so; false",
-                "no items; false"
-            })
-    void theTailIsLongWhenTheLastItemTakesMoreLinesThanAnyOther(String lines, boolean isLong) {
-        for (String line : lines.split(" / ")) {
-            text(line);
-        }
-
-        assertThat(only().body().hasALongTail()).isEqualTo(isLong);
-    }
-
     // The time
 
     // The time of the processor does not depend on what else the computer does.

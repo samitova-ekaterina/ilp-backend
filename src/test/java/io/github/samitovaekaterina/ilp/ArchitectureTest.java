@@ -1,7 +1,6 @@
 package io.github.samitovaekaterina.ilp;
 
 import static com.tngtech.archunit.base.DescribedPredicate.describe;
-import static com.tngtech.archunit.base.DescribedPredicate.not;
 import static com.tngtech.archunit.core.domain.JavaClass.Predicates.resideInAPackage;
 import static com.tngtech.archunit.core.domain.JavaClass.Predicates.resideInAnyPackage;
 import static com.tngtech.archunit.core.domain.properties.CanBeAnnotated.Predicates.annotatedWith;
@@ -89,25 +88,28 @@ import java.time.Instant;
 import java.time.InstantSource;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.BitSet;
 import java.util.Calendar;
+import java.util.Collection;
+import java.util.Collections;
+import java.util.Comparator;
 import java.util.Date;
-import java.util.Formatter;
+import java.util.EnumMap;
+import java.util.EnumSet;
 import java.util.GregorianCalendar;
+import java.util.HashMap;
 import java.util.HashSet;
+import java.util.Iterator;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
-import java.util.Random;
-import java.util.ResourceBundle;
-import java.util.Scanner;
-import java.util.ServiceLoader;
+import java.util.OptionalDouble;
+import java.util.OptionalInt;
 import java.util.Set;
-import java.util.SplittableRandom;
-import java.util.TimeZone;
-import java.util.Timer;
-import java.util.TimerTask;
-import java.util.UUID;
+import java.util.SortedMap;
+import java.util.TreeMap;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import org.hibernate.annotations.CreationTimestamp;
@@ -177,29 +179,45 @@ class ArchitectureTest {
 
     private static final JavaClasses CORE_EXAMPLE = new ClassFileImporter().importPackages(CORE_EXAMPLE_PACKAGE);
 
-    // The classes of the language that give a core the time, a thread, a process, a file or chance.
-    private static final Set<Class<?>> NOT_FOR_A_CORE = Set.of(
-            System.class,
-            Runtime.class,
-            Thread.class,
-            ThreadLocal.class,
-            Process.class,
-            ProcessBuilder.class,
-            ProcessHandle.class,
-            ClassLoader.class,
-            Random.class,
-            SplittableRandom.class,
-            UUID.class,
-            Timer.class,
-            TimerTask.class,
-            Date.class,
-            Calendar.class,
-            TimeZone.class,
-            Scanner.class,
-            Formatter.class,
-            IO.class,
-            ResourceBundle.class,
-            ServiceLoader.class);
+    // What a core may use of java.lang and java.util: a class that only holds or computes values, and never its heirs.
+    private static final Set<Class<?>> FOR_A_CORE = Set.of(
+            Object.class,
+            Record.class,
+            Enum.class,
+            String.class,
+            StringBuilder.class,
+            CharSequence.class,
+            Character.class,
+            Boolean.class,
+            Integer.class,
+            Long.class,
+            Float.class,
+            Double.class,
+            Math.class,
+            Comparable.class,
+            Iterable.class,
+            Collection.class,
+            Collections.class,
+            Comparator.class,
+            Iterator.class,
+            List.class,
+            ArrayList.class,
+            Arrays.class,
+            Set.class,
+            HashSet.class,
+            EnumSet.class,
+            BitSet.class,
+            Map.class,
+            Map.Entry.class,
+            SortedMap.class,
+            HashMap.class,
+            TreeMap.class,
+            EnumMap.class,
+            Locale.class,
+            Objects.class,
+            Optional.class,
+            OptionalInt.class,
+            OptionalDouble.class);
 
     private static final Set<String> WITHOUT_A_BODY =
             Set.of("void", ResponseEntity.class.getName() + "<" + Void.class.getName() + ">");
@@ -420,21 +438,12 @@ class ArchitectureTest {
                 .map(method -> "." + method.getName() + "(")
                 .toList();
 
-        assertThat(waysOut).hasSizeGreaterThan(NOT_FOR_A_CORE.size());
+        assertThat(waysOut).isNotEmpty();
         assertThatThrownBy(() -> rule.check(CORE_EXAMPLE))
                 .isInstanceOf(AssertionError.class)
                 .message()
                 .contains(waysOut)
                 .doesNotContain(KeepsTheBorder.class.getSimpleName());
-    }
-
-    @Test
-    void theRuleOfTheCoreNamesEveryClassOfTheLanguageThatLeadsOutOfACore() {
-        ArchRule rule = aCoreOnlyComputes(CORE_EXAMPLE_PACKAGE);
-
-        assertThat(NOT_FOR_A_CORE)
-                .allSatisfy(wayOut -> assertThatThrownBy(() -> rule.check(CORE_EXAMPLE))
-                        .hasMessageFindingMatch(Pattern.quote("<" + wayOut.getName()) + "[.>]"));
     }
 
     @Test
@@ -856,16 +865,22 @@ class ArchitectureTest {
         DescribedPredicate<JavaClass> ofTheCommonText = resideInAPackage(ROOT + ".common.text..");
         DescribedPredicate<JavaClass> recordOfTheReaderOfPdf =
                 resideInAPackage(PdfBoxReader.class.getPackageName()).and(describe("are records", JavaClass::isRecord));
-        DescribedPredicate<JavaClass> wayOut =
-                describe("lead out of a core", type -> NOT_FOR_A_CORE.stream().anyMatch(type::isAssignableTo));
         DescribedPredicate<JavaClass> ofTheLanguage = resideInAnyPackage(
-                        "java.lang", "java.util", "java.util.function", "java.util.regex", "java.util.stream")
-                .and(not(wayOut));
+                        "java.util.function", "java.util.regex", "java.util.stream")
+                .or(describe("hold or compute values", ArchitectureTest::isForACore));
         return classes()
                 .that(ofTheCore)
                 .should()
                 .onlyDependOnClassesThat(
                         ofTheCore.or(ofTheCommonText).or(recordOfTheReaderOfPdf).or(ofTheLanguage));
+    }
+
+    private static boolean isForACore(JavaClass type) {
+        return type.isPrimitive()
+                || type.isArray()
+                || (type.isAssignableTo(RuntimeException.class)
+                        && resideInAnyPackage("java.lang", "java.util").test(type))
+                || FOR_A_CORE.stream().anyMatch(type::isEquivalentTo);
     }
 
     private static ArchRule timeComesFromTheCommonClock() {

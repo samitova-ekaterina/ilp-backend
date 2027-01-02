@@ -1,5 +1,6 @@
 package io.github.samitovaekaterina.ilp.materials.parsing.core;
 
+import java.util.ArrayList;
 import java.util.List;
 
 /** What the answer key says under the name of one exercise. */
@@ -19,6 +20,12 @@ record KeyPart(
 
     KeyPart of(AnswerKind kindOfTheAnswers) {
         return new KeyPart(number, title, page, kindOfTheAnswers, answers, unread);
+    }
+
+    KeyPart withUnread(String textBefore) {
+        List<String> all = new ArrayList<>(List.of(textBefore));
+        all.addAll(unread);
+        return new KeyPart(number, title, page, kind, answers, all);
     }
 
     boolean isNone() {

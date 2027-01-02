@@ -52,7 +52,8 @@ final class ExerciseReader {
                 start,
                 lines.getFirst(),
                 common.before().subList(0, Math.min(common.before().size(), bank.start())));
-        List<PageLine> unread = new ArrayList<>(isTheFirstItem(start) ? lines.subList(0, 1) : List.of());
+        boolean startsWithAnItem = isTheFirstItem(start);
+        List<PageLine> unread = new ArrayList<>(startsWithAnItem ? lines.subList(0, 1) : List.of());
         for (int piece = paragraph.size(); piece < others.size(); piece++) {
             if (piece < bank.start() || piece >= bank.end()) {
                 unread.add(others.get(piece).line());
@@ -60,7 +61,7 @@ final class ExerciseReader {
         }
         unread.addAll(outside.unread());
         return new ExerciseBody(
-                isTheFirstItem(start) ? "" : joined(start, paragraph),
+                startsWithAnItem ? "" : joined(start, paragraph),
                 bank.lines().stream().flatMap(piece -> piece.cells().stream()).toList(),
                 common.texts(),
                 items,
@@ -69,8 +70,11 @@ final class ExerciseReader {
     }
 
     private List<Piece> instructionIn(String start, PageLine heading, List<Piece> pieces) {
+        if (isTheFirstItem(start)) {
+            return List.of();
+        }
         int taken = 0;
-        while (taken < pieces.size() && !isTheFirstItem(start)) {
+        while (taken < pieces.size()) {
             Piece piece = pieces.get(taken);
             // The heading is a line of the paragraph when the paragraph starts after its colon.
             int known = taken + (start.isEmpty() ? 0 : 1);
@@ -96,7 +100,10 @@ final class ExerciseReader {
         for (int next = 1; next < places.size(); next++) {
             ItemStart start = places.get(next - 1);
             ItemStart after = places.get(next);
-            List<Piece> more = linesOfAnItem(lines, start.line(), after.line(), boldInside, outside);
+            // A bold line inside an item that is bold itself, or as most of the items have, is no title.
+            boolean boldIsNoTitle =
+                    boldInside || LineText.isBold(lines.get(start.line()).line());
+            List<Piece> more = linesOfAnItem(lines, start.line(), after.line(), boldIsNoTitle, outside);
             // The last word of the line may be a number only when its item goes on after it.
             List<Piece> inTheLine =
                     piecesByNumbers(lines.get(start.line()), start.number(), after.number(), more.isEmpty() ? 1 : 0);
@@ -111,12 +118,14 @@ final class ExerciseReader {
     }
 
     // All the lines up to the next item belong to the item, but for notes and for what starts something else.
-    private List<Piece> linesOfAnItem(List<PageLine> lines, int start, int end, boolean boldInside, Outside outside) {
+    private List<Piece> linesOfAnItem(
+            List<PageLine> lines, int start, int end, boolean boldIsNoTitle, Outside outside) {
         List<Piece> taken = new ArrayList<>();
         PageLine item = lines.get(start);
         boolean last = end == lines.size();
         String optionBefore = "";
         PageLine before = item;
+        float left = item.line().place().left();
         double size = item.line().words().stream()
                 .mapToDouble(word -> word.font().size())
                 .min()
@@ -133,7 +142,7 @@ final class ExerciseReader {
                 outside.notes().add(line);
                 continue;
             }
-            over = over || (!anOption && startsSomethingElse(item, before, line, boldInside, last));
+            over = over || (!anOption && startsSomethingElse(item.page(), left, before, line, boldIsNoTitle, last));
             if (over || isTheNumberOfAPage(lines, next)) {
                 outside.unread().add(line);
             } else {
@@ -156,14 +165,14 @@ final class ExerciseReader {
 
     // Another number at the place of the items, a bold title, or after the last item a line further to the left.
     private boolean startsSomethingElse(
-            PageLine item, PageLine before, PageLine line, boolean boldInside, boolean afterTheLast) {
+            int page, float left, PageLine before, PageLine line, boolean boldIsNoTitle, boolean afterTheLast) {
         if (paragraphs.isBroken(before, line)) {
             return false;
         }
-        float further = item.line().place().left() - line.line().place().left();
+        float further = left - line.line().place().left();
         boolean aNumber = ItemSigns.numberOf(line.line().text()) > 0 && Math.abs(further) <= LineText.SAME_EDGE;
-        boolean aTitle = LineText.isBold(line.line()) && !LineText.isBold(item.line()) && !boldInside;
-        return aNumber || aTitle || (afterTheLast && line.page() == item.page() && further > FURTHER_LEFT);
+        boolean aTitle = !boldIsNoTitle && LineText.isBold(line.line());
+        return aNumber || aTitle || (afterTheLast && line.page() == page && further > FURTHER_LEFT);
     }
 
     // A number alone on the first or the last line of a page or of the exercise.
