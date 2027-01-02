@@ -60,7 +60,7 @@ A user may erase one learning link or the whole account. The request is stored i
 |---|---|
 | The account, the e-mail address, the name and the password hash | Immediately |
 | The sessions of the account and its one-time links | Immediately |
-| Everything that belongs to a learner: answers, revision records, levels, notes about the learner, consents | Immediately |
+| Everything that belongs to a learner: issued tasks, answers, revision records, levels, notes about the learner, consents | Immediately |
 | The row that links a learning link to its statistics code | Immediately |
 | Materials of a teacher that nobody else worked with | Immediately |
 
@@ -74,7 +74,7 @@ A material of a teacher that learners worked with is the one exception, and it i
 | For how long | Seven days by default. The teacher may choose from 0 to 365 days in the erasure request; 0 means "erase at once" |
 | What the learner can do meanwhile | See the history and go on revising what was already studied; the links closed by the erasure receive the same period of access |
 | How the learner knows | The view `core.v_material_expiring` lists, for every learning link, the materials that will be deleted, the last day and the number of answers and revision records that go with them |
-| What happens afterwards | The procedure `core.purge_retained_materials`, meant to run once a day, deletes the materials whose period is over together with their exercises, answers and revision records. The levels of the learner remain |
+| What happens afterwards | The procedure `core.purge_retained_materials`, meant to run once a day, deletes the materials whose period is over together with their exercises, the issues of their tasks, answers and revision records. The levels of the learner remain |
 
 Two limits of this mechanism should be stated plainly. The material loses its owner in the database, but the PDF file is not rewritten: if the author's name is printed on a page, it stays there until the file is deleted. And homework that the teacher assigned and the learner had not finished is removed at once, because it is recorded on the teacher.
 

@@ -2,23 +2,23 @@
 
 ILP is a web system that turns PDF study materials into interactive exercises and repeats them at growing intervals, adapting to each learner. Its users are private language teachers and learners from the age of 14, with a teacher or alone. This folder documents the database of the system: what it stores, why it is built this way and how to check it.
 
-The database runs on PostgreSQL 17 and is created only by Liquibase migrations kept in Git. Everything below describes the state after the last migration, `0064`.
+The database runs on PostgreSQL 17 and is created only by Liquibase migrations kept in Git. Everything below describes the state after the last migration, `0065`.
 
 ## The database in numbers
 
 | What | How many |
 |---|---|
 | Schemas | 2: `core` for operational data and `stats` for anonymous statistics |
-| Tables | 67 |
-| Columns | 437, of which 309 do not accept an empty value |
-| Foreign keys | 130 |
-| Check constraints | 124 |
-| Unique constraints and unique indexes | 64 |
-| Indexes added for performance | 77 |
+| Tables | 68 |
+| Columns | 445, of which 315 do not accept an empty value |
+| Foreign keys | 132 |
+| Check constraints | 128 |
+| Unique constraints and unique indexes | 67 |
+| Indexes added for performance | 79 |
 | Views | 5 and 1 materialized view |
 | Functions, procedures, triggers | 3 functions, 3 procedures, 3 triggers |
 | Roles | 3 |
-| Migrations | 64 files, 176 changesets |
+| Migrations | 65 files, 179 changesets |
 
 The numbers are counted in a database built by the migrations: the command `./gradlew databaseDocs` prints them, see [`tools/database-docs`](../../tools/database-docs/README.md).
 

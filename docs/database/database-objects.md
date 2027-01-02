@@ -88,7 +88,7 @@ When a whole account is erased, the procedure also deletes the sessions of the u
 
 ## The clean-up of retained materials
 
-`core.purge_retained_materials()` deletes the materials of erased owners whose retention period is over; their exercises, answers and revision records go with them through the foreign keys. It is meant to be called once a day by the application. The partial index `ix_material__retained_until` keeps this call cheap however many materials the system has.
+`core.purge_retained_materials()` deletes the materials of erased owners whose retention period is over; their exercises, the issues of their tasks, answers and revision records go with them through the foreign keys. It is meant to be called once a day by the application. The partial index `ix_material__retained_until` keeps this call cheap however many materials the system has.
 
 ## Who may use what
 

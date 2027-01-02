@@ -16,13 +16,13 @@ No index was added "just in case" on text, dates or flags.
 
 | What | How many |
 |---|---|
-| Foreign keys in the database | 130 |
+| Foreign keys in the database | 132 |
 | Already served by the index of a primary key or a unique constraint whose first column is the foreign key | 26 |
-| Indexed by an `ix_` index | 70 |
+| Indexed by an `ix_` index | 72 |
 | Served by a unique index besides the constraints whose first column is the foreign key: `uq_recognition_word__phrase` serves `recognition_word.language_id` | 1 |
 | Left without an index on purpose: references to reference tables | 33 |
 | Indexes for queries | 8 |
-| All `ix_` indexes | 77 |
+| All `ix_` indexes | 79 |
 
 A check against the catalogue confirms that no foreign key to a working table is left without an index and that no `ix_` index repeats an index that already exists.
 
@@ -41,7 +41,7 @@ A check against the catalogue confirms that no foreign key to a working table is
 
 ## The cost on the busiest table
 
-The table with the most indexes is `core.answer`: six, five of them added for performance. It is also the table that is written most often, one row per action of a learner, and read most often: on every opening of the history, for every calculation of a level and for adaptation. For a table written once per human action and read many times, this ratio is accepted. The other tables have from two to five indexes.
+Together with the indexes of the keys, `core.learning_link` has the most: eight. `core.material` has seven, and `core.answer` and `core.exercise` have six each. The busiest of them is `core.answer`, with five indexes added for performance. It is the table that is written most often, one row per action of a learner, and read most often: on every opening of the history, for every calculation of a level and for adaptation. For a table written once per human action and read many times, this ratio is accepted. The other tables have from one to five indexes.
 
 ## What can and cannot be claimed
 
@@ -119,6 +119,8 @@ Indexes are the part of a database most worth revisiting with real data. When th
 | `core.study_group` | `ix_study_group__teacher_user` | `teacher_user_id` | `core.app_user` |
 | `core.summary_link` | `ix_summary_link__learning_link` | `learning_link_id` | `core.learning_link` |
 | `core.support_material` | `ix_support_material__parsing_run` | `parsing_run_id` | `core.parsing_run` |
+| `core.task_issue` | `ix_task_issue__link_task` | `learning_link_id`, then `task_id` | `core.learning_link`, together with the learner |
+| `core.task_issue` | `ix_task_issue__task` | `task_id` | `core.task` |
 | `core.task_target_word` | `ix_task_target_word__word` | `word_id` | `core.word` |
 | `core.topic_priority` | `ix_topic_priority__learning_link` | `learning_link_id` | `core.learning_link` |
 | `core.topic_priority` | `ix_topic_priority__topic` | `topic_id` | `core.topic` |

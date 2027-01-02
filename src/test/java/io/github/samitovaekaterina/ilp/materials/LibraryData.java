@@ -73,6 +73,15 @@ public final class LibraryData {
         owner.update("UPDATE core.parsing_run SET pages_without_text = ? WHERE id = ?", pages, runId);
     }
 
+    /** Gives a material another language than English, one that is open for materials. An own course has one language. */
+    public void inLanguage(long materialId, String code) {
+        owner.update(
+                "UPDATE core.material SET study_language_id = (SELECT l.id FROM core.language l WHERE l.code = ?"
+                        + " AND EXISTS (SELECT 1 FROM core.recognition_word w WHERE w.language_id = l.id)) WHERE id = ?",
+                code,
+                materialId);
+    }
+
     /** Moves a material into a new course of its owner: such a material is for the owner alone. */
     public void placeInAnOwnCourse(long materialId) {
         owner.update(
@@ -80,6 +89,21 @@ public final class LibraryData {
                         + " SELECT 'English', owner_user_id, uploaded_at FROM core.material WHERE id = ? RETURNING id)"
                         + " UPDATE core.material SET course_id = (SELECT id FROM new_course) WHERE id = ?",
                 materialId,
+                materialId);
+    }
+
+    /**
+     * Writes the open learning link of the owner of a material with the course the material is in, begun when the
+     * material was uploaded, and gives the number of its row.
+     */
+    public long selfDirectedLink(long materialId) {
+        return owner.queryForObject(
+                "INSERT INTO core.learning_link (link_kind, learner_user_id, course_id, study_language_id, started_at,"
+                        + " level_decision_mode, adaptation_decision_mode, queue_decision_mode, public_code)"
+                        + " SELECT 'self_directed', owner_user_id, course_id, study_language_id, uploaded_at,"
+                        + " 'system', 'system', 'system', ? FROM core.material WHERE id = ? RETURNING id",
+                Long.class,
+                codes.publicCode(),
                 materialId);
     }
 
@@ -226,6 +250,25 @@ public final class LibraryData {
                 target,
                 status,
                 codes.publicCode());
+    }
+
+    /** Puts an exercise away at the moment its run began. */
+    public void archiveExercise(long exerciseId) {
+        owner.update(
+                "UPDATE core.exercise e SET archived_at = r.started_at FROM core.parsing_run r"
+                        + " WHERE r.id = e.parsing_run_id AND e.id = ?",
+                exerciseId);
+    }
+
+    /** Writes an answer to a task, given in a learning link. The result is a word of the database. */
+    public void answer(long taskId, long linkId, String result) {
+        owner.update(
+                "INSERT INTO core.answer (task_id, learning_link_id, content, result, attempt_number,"
+                        + " response_time_ms, active_time_ms, answered_at) VALUES (?, ?, '{}'::jsonb, ?, 1, 5000,"
+                        + " 5000, TIMESTAMPTZ '2026-12-01 10:15:30+00')",
+                taskId,
+                linkId,
+                result);
     }
 
     public void archive(long materialId) {

@@ -26,6 +26,7 @@ public enum ErrorCode {
     EXERCISE_NOT_FOUND(
             HttpStatus.NOT_FOUND, "exercise.not-found", "The user has no such exercise, or it has no such task."),
     FLAG_NOT_FOUND(HttpStatus.NOT_FOUND, "flag.not-found", "The user has no such flag."),
+    ATTEMPT_NOT_FOUND(HttpStatus.NOT_FOUND, "practice.attempt-not-found", "The user has no task to answer."),
     METHOD_NOT_ALLOWED(
             HttpStatus.METHOD_NOT_ALLOWED,
             "common.method-not-allowed",
@@ -49,6 +50,8 @@ public enum ErrorCode {
             HttpStatus.CONFLICT,
             "exercise.not-correctable",
             "The answers of an exercise of this type cannot be corrected."),
+    ATTEMPT_ALREADY_OPEN(
+            HttpStatus.CONFLICT, "practice.attempt-already-open", "The user has a task that is not answered yet."),
     EMAIL_TAKEN(HttpStatus.CONFLICT, "user.email-taken", "An account with this e-mail address already exists."),
     EMAIL_ALREADY_CONFIRMED(
             HttpStatus.CONFLICT, "user.email-already-confirmed", "The e-mail address is already confirmed."),

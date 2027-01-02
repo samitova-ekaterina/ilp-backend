@@ -424,6 +424,15 @@ public final class TestGroups {
         }
 
         @Override
+        public List<LearningLink> findOpenSelfDirected(Long learnerId) {
+            return savedLinks.stream()
+                    .filter(link -> link.getKind() == LinkKind.SELF_DIRECTED
+                            && link.getLearnerUserId().equals(learnerId)
+                            && link.getEndedAt() == null)
+                    .toList();
+        }
+
+        @Override
         public Optional<Long> findIdByPublicCode(String publicCode) {
             return savedLinks.stream()
                     .filter(link -> link.getPublicCode().equals(publicCode))
