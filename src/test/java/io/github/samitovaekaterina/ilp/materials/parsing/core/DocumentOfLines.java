@@ -24,6 +24,8 @@ abstract class DocumentOfLines {
     // As long as the line above, and with a sign after it a little longer, so it is full too.
     static final String FULL_SENTENCE = "Read the story about the two friends and then speak about it";
     static final ExerciseMarking MARKING = ExerciseMarking.wordWithNumber(List.of("Exercise"));
+    static final List<String> WORDS_OF_ANSWERS = List.of("Answer Key");
+    static final List<String> WORDS_OF_A_REFERENCE = List.of("is", "are", "see", "p", "pp");
 
     private final List<PdfPage> pages = new ArrayList<>();
     List<PdfLine> lines = new ArrayList<>();
@@ -36,7 +38,7 @@ abstract class DocumentOfLines {
     }
 
     List<ExerciseBlock> exercises(ExerciseMarking marking) {
-        return ExerciseBlocks.of(document(), List.of(marking), List.of("Answer Key"), () -> true)
+        return ExerciseBlocks.of(document(), List.of(marking), WORDS_OF_ANSWERS, WORDS_OF_A_REFERENCE, () -> true)
                 .exercises();
     }
 

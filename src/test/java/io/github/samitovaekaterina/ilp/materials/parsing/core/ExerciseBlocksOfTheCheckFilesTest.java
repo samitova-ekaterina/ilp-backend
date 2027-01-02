@@ -1,14 +1,18 @@
 package io.github.samitovaekaterina.ilp.materials.parsing.core;
 
+import static io.github.samitovaekaterina.ilp.materials.parsing.core.DocumentOfLines.WORDS_OF_ANSWERS;
+import static io.github.samitovaekaterina.ilp.materials.parsing.core.DocumentOfLines.WORDS_OF_A_REFERENCE;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import io.github.samitovaekaterina.ilp.materials.parsing.ParsingCheckFiles;
+import io.github.samitovaekaterina.ilp.materials.pdf.TestPdfs;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import org.apache.pdfbox.pdmodel.font.Standard14Fonts.FontName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -32,7 +36,11 @@ class ExerciseBlocksOfTheCheckFilesTest {
         JsonNode reference = ParsingCheckFiles.reference(name);
 
         DocumentStructure structure = ExerciseBlocks.of(
-                ParsingCheckFiles.documentOf(reference, folder), List.of(MARKING), List.of("Answer Key"), () -> true);
+                ParsingCheckFiles.documentOf(reference, folder),
+                List.of(MARKING),
+                WORDS_OF_ANSWERS,
+                WORDS_OF_A_REFERENCE,
+                () -> true);
 
         List<String> expected = new ArrayList<>();
         for (JsonNode exercise : reference.get("exercises")) {
@@ -62,7 +70,8 @@ class ExerciseBlocksOfTheCheckFilesTest {
         List<ExerciseBlock> exercises = ExerciseBlocks.of(
                         ParsingCheckFiles.documentOf(reference, folder),
                         List.of(MARKING),
-                        List.of("Answer Key"),
+                        WORDS_OF_ANSWERS,
+                        WORDS_OF_A_REFERENCE,
                         () -> true)
                 .exercises();
 
@@ -88,7 +97,8 @@ class ExerciseBlocksOfTheCheckFilesTest {
         List<ExerciseBlock> exercises = ExerciseBlocks.of(
                         ParsingCheckFiles.documentOf(reference, folder),
                         List.of(MARKING),
-                        List.of("Answer Key"),
+                        WORDS_OF_ANSWERS,
+                        WORDS_OF_A_REFERENCE,
                         () -> true)
                 .exercises();
 
@@ -115,7 +125,8 @@ class ExerciseBlocksOfTheCheckFilesTest {
         List<ExerciseBlock> exercises = ExerciseBlocks.of(
                         ParsingCheckFiles.documentOf(reference, folder),
                         List.of(MARKING),
-                        List.of("Answer Key"),
+                        WORDS_OF_ANSWERS,
+                        WORDS_OF_A_REFERENCE,
                         () -> true)
                 .exercises();
 
@@ -124,6 +135,80 @@ class ExerciseBlocksOfTheCheckFilesTest {
         assertThat(exercises.get(0).lines())
                 .allSatisfy(line -> assertThat(line.page()).isEqualTo(1))
                 .noneSatisfy(line -> assertThat(line.line().text()).startsWith("Exercise 21:"));
+    }
+
+    @Test
+    void twoExercisesWithAWordBankKeepTheirWordsAndGetTheirAnswers() throws IOException {
+        Path file = TestPdfs.pdf(
+                folder,
+                page(
+                        "*Exercise 1: Daily life",
+                        "Complete the sentences. Use the words from the box.",
+                        "gets   makes   takes   goes",
+                        "1. She ____ up early.",
+                        "2. He ____ tea.",
+                        "3. She ____ a bus.",
+                        "4. He ____ home late.",
+                        "*Exercise 2: Food",
+                        "Complete the sentences. Use the words from the box.",
+                        "sweet   fresh   cold",
+                        "1. The cake is ____.",
+                        "2. The bread is ____.",
+                        "3. The water is ____."),
+                page(
+                        "*Answer Key",
+                        "*Exercise 1: Daily life",
+                        "1. gets",
+                        "2. makes",
+                        "3. takes",
+                        "*Exercise 2: Food",
+                        "1. sweet",
+                        "2. fresh",
+                        "3. cold"));
+
+        DocumentStructure structure = ExerciseBlocks.of(
+                ParsingCheckFiles.read(file), List.of(MARKING), WORDS_OF_ANSWERS, WORDS_OF_A_REFERENCE, () -> true);
+
+        assertThat(structure.exercises())
+                .flatExtracting(ExerciseBlocksOfTheCheckFilesTest::bodyOf)
+                .containsExactly(
+                        "exercise 1, text_with_gaps, bank [<gets>, <makes>, <takes>, <goes>], options []",
+                        "1 | page 1 | She ___ up early. | []",
+                        "2 | page 1 | He ___ tea. | []",
+                        "3 | page 1 | She ___ a bus. | []",
+                        "4 | page 1 | He ___ home late. | []",
+                        "exercise 2, text_with_gaps, bank [<sweet>, <fresh>, <cold>], options []",
+                        "1 | page 1 | The cake is ___. | []",
+                        "2 | page 1 | The bread is ___. | []",
+                        "3 | page 1 | The water is ___. | []");
+        assertThat(structure.exercises())
+                .flatExtracting(ExerciseBlocksOfTheCheckFilesTest::answersOf)
+                .containsExactly(
+                        "exercise 1, key on page 2, word_per_gap",
+                        "1 | gets",
+                        "2 | makes",
+                        "3 | takes",
+                        "exercise 2, key on page 2, word_per_gap",
+                        "1 | sweet",
+                        "2 | fresh",
+                        "3 | cold");
+        assertThat(structure.exercises().getFirst().itemsWithoutAnAnswer()).containsExactly(4);
+        assertThat(structure.exercises().getLast().itemsWithoutAnAnswer()).isEmpty();
+        assertThat(structure.answersWithoutAnExercise()).isEmpty();
+    }
+
+    // Each text is a line of the page, in bold after a star; three spaces stand for the space between two cells.
+    private static TestPdfs.Drawing page(String... lines) {
+        List<TestPdfs.Drawing> drawings = new ArrayList<>();
+        for (int line = 0; line < lines.length; line++) {
+            boolean bold = lines[line].startsWith("*");
+            FontName font = bold ? FontName.HELVETICA_BOLD : FontName.HELVETICA;
+            String[] cells = lines[line].substring(bold ? 1 : 0).split(" {3}");
+            for (int cell = 0; cell < cells.length; cell++) {
+                drawings.add(TestPdfs.text(cells[cell], font, 11, 40 + 80 * cell, 560 - 24 * line));
+            }
+        }
+        return TestPdfs.together(drawings.toArray(TestPdfs.Drawing[]::new));
     }
 
     private static List<String> bodyIn(JsonNode exercise) {

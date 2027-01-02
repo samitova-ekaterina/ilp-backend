@@ -28,6 +28,8 @@ final class KeySection {
     private static final Pattern RANGE =
             Pattern.compile("^(\\d++)\\s?[" + LineText.DASHES + "]\\s?(\\d{1,3}+)(?![.)])");
     private static final Pattern NUMBER_WITH_A_SIGN = Pattern.compile("(?<!\\d)\\d{1,3}(?=[.)](?!\\d))");
+    // The number of an answer right after another number, as 2 in page 3, 2. are.
+    private static final Pattern NUMBER_AFTER_A_PAGE = Pattern.compile("(?<=\\d[,.)]\\s)\\d{1,3}(?=[.)]\\s*\\p{Ll})");
     // The number of the next answer after a word, as 3 in green 3. blue and in green, 3-4 blue.
     private static final Pattern NEXT_ANSWER = Pattern.compile("(?<=\\p{L}[^\\p{L}\\d\\s]{0,2}\\s)\\d{1,3}(?=\\s?["
             + LineText.DASHES + "]\\s?\\d|[.)](?!\\d)\\s*\\p{P}?[^\\s\\p{P}])");
@@ -227,8 +229,11 @@ final class KeySection {
     // The numbers after a name, as in Unit 2. Verbs, are no answers when the next line does not count on from them.
     private static boolean isNumberedLikeAUnit(String text, int name, int next) {
         int[] numbers = numbersIn(NUMBER_WITH_A_SIGN, text.substring(name)).toArray();
-        int last = IntStream.of(numbers).reduce(0, (counted, number) -> number == counted + 1 ? number : counted);
-        boolean countsOn = last > 0 && next > last;
+        // The first answers may be missing, so the count may start from a number after that of a page.
+        int missing =
+                numbersIn(NUMBER_AFTER_A_PAGE, text.substring(name)).findFirst().orElse(1) - 1;
+        int last = IntStream.of(numbers).reduce(missing, (counted, number) -> number == counted + 1 ? number : counted);
+        boolean countsOn = last > missing && next > last;
         // Two numbers with their texts may be answers of a list before another one.
         boolean mayBeAList = first(FIRST_TWO, text, name) < text.length()
                 && !ENDS_WITH_A_NUMBER.matcher(text).find();

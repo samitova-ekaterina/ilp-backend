@@ -21,6 +21,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.BooleanSupplier;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /** Finds where each exercise of a document starts, by the way the book marks it, and where it ends. */
@@ -41,6 +42,9 @@ final class ExerciseBlocks {
     // A word with a small letter longer than those of a title, such as for or the, or a short sign of a page, as p. 60.
     private static final Pattern WORD_OF_A_SENTENCE =
             Pattern.compile("(?<!\\p{L})\\p{Ll}{4}|(?<![^\\s(])(\\p{Ll})\\1?\\.?\\s*\\d");
+
+    private static final Pattern AFTER_A_SMALL_WORD = Pattern.compile("\\.?\\s?\\d|\\s\\p{L}");
+    private static final Pattern AFTER_A_CAPITAL_WORD = Pattern.compile("\\.\\s?\\d");
 
     // A place to fill in next to a word: not an answer written on its line, as __am__, and not an empty one.
     private static final String PLACE = "(_{3,}+|\\.{4,}+|\\u2026{2,}+)";
@@ -64,13 +68,13 @@ final class ExerciseBlocks {
     private ExerciseBlocks(
             List<Row> rows,
             List<Optional<Heading>> headings,
-            PhraseMatcher wordsOfAnswers,
+            WordsOfAKey words,
             Paragraphs paragraphs,
             ExerciseMarking marking) {
         this.rows = rows;
         this.headings = headings;
-        this.wordsOfAnswers = wordsOfAnswers;
-        this.answers = answersOf(rows, headings, wordsOfAnswers, titlesOfAnswers);
+        this.wordsOfAnswers = words.ofTheTitle();
+        this.answers = answersOf(rows, headings, words, titlesOfAnswers);
         answers.stream().forEach(row -> headings.set(row, Optional.empty()));
         this.paragraphs = paragraphs;
         this.reader = new ExerciseReader(paragraphs);
@@ -79,14 +83,15 @@ final class ExerciseBlocks {
 
     /**
      * Splits the document into its exercises by the marking that finds the most of them. Refuses a call without a
-     * marking. The words of answers are those of the title of an answer section, whose lines are no headings. An
-     * exercise ends before the next heading, a title of answers, a larger line or a numbered title. Stops with
-     * {@link ParsingTimeExceededException} and no result when no time is left.
+     * marking. The words of answers are in the title of an answer section, whose lines are no headings. Those of a
+     * reference, as is, tell a sentence that sends to it. An exercise ends before the next heading, a title of answers,
+     * a larger line or a numbered title. Stops with {@link ParsingTimeExceededException} when no time is left.
      */
     static DocumentStructure of(
             PdfDocument document,
             List<ExerciseMarking> markings,
             Collection<String> wordsOfAnswers,
+            Collection<String> wordsOfAReference,
             BooleanSupplier timeIsLeft) {
         if (markings.isEmpty()) {
             throw new IllegalArgumentException("No marking of exercises is given");
@@ -94,11 +99,11 @@ final class ExerciseBlocks {
         List<TextPage> pages = TextPages.of(document);
         List<Row> rows = rowsOf(document, pages, timeIsLeft);
         Paragraphs paragraphs = new Paragraphs(pages);
-        PhraseMatcher answers = new PhraseMatcher(wordsOfAnswers);
+        WordsOfAKey words = new WordsOfAKey(new PhraseMatcher(wordsOfAnswers), new PhraseMatcher(wordsOfAReference));
         List<ExerciseBlocks> found = new ArrayList<>();
         for (ExerciseMarking marking : markings) {
             List<Optional<Heading>> headings = headingsOf(rows, marking, timeIsLeft);
-            ExerciseBlocks next = new ExerciseBlocks(rows, headings, answers, paragraphs, marking);
+            ExerciseBlocks next = new ExerciseBlocks(rows, headings, words, paragraphs, marking);
             next.find(timeIsLeft);
             found.add(next);
         }
@@ -395,11 +400,12 @@ final class ExerciseBlocks {
 
     // Marks the lines of the answer sections and, apart, their titles.
     private static BitSet answersOf(
-            List<Row> rows, List<Optional<Heading>> headings, PhraseMatcher wordsOfAnswers, BitSet titles) {
+            List<Row> rows, List<Optional<Heading>> headings, WordsOfAKey words, BitSet titles) {
         BitSet answers = new BitSet();
         Set<String> seen = new HashSet<>();
         boolean inside = false;
         float sizeOfTheTitle = 0;
+        boolean afterAReference = false;
         String section = "";
         for (int row = 0; row < rows.size(); row++) {
             Row line = rows.get(row);
@@ -408,7 +414,7 @@ final class ExerciseBlocks {
                     ? headings.get(row + 1).map(Heading::number).orElse("")
                     : "";
             boolean between = !inside && !next.isEmpty() && !seen.contains(AnswerKey.anyCase(next));
-            boolean title = line.look().marked() && isATitleOfAnswers(line, headings.get(row), wordsOfAnswers, between);
+            boolean title = line.look().marked() && isATitleOfAnswers(line, headings.get(row), words, between);
             headings.get(row).ifPresent(heading -> seen.add(AnswerKey.anyCase(heading.number())));
             if (title && !inside) {
                 sizeOfTheTitle = line.look().size();
@@ -416,7 +422,11 @@ final class ExerciseBlocks {
             }
             // The answers end at a title that is not smaller than their own and is not a part of them.
             boolean large = line.look().larger() && line.look().size() >= sizeOfTheTitle;
-            boolean exercise = inside && headings.get(row).isPresent() && isToFillIn(rows, headings, row);
+            boolean exercise =
+                    inside && headings.get(row).isPresent() && isToFillIn(rows, headings, row, afterAReference);
+            afterAReference = title
+                    && line.text().endsWith(".")
+                    && WORD_OF_A_SENTENCE.matcher(line.text()).find();
             boolean ends = exercise || (large && !isAPartOf(section, line));
             inside = title || (inside && !ends);
             titles.set(row, title);
@@ -425,40 +435,78 @@ final class ExerciseBlocks {
         return answers;
     }
 
-    // Two items or more, and most of its first list, have a place to fill in, so the exercise is no part of a key.
-    private static boolean isToFillIn(List<Row> rows, List<Optional<Heading>> headings, int heading) {
+    // Several places to fill in, in most items of its first list, tell that the exercise is no part of a key. One place
+    // tells it only in a sentence right after a line that sends, since an open answer may have such a place too.
+    private static boolean isToFillIn(
+            List<Row> rows, List<Optional<Heading>> headings, int heading, boolean afterAReference) {
+        List<String> parts = partsOfTheFirstList(rows, headings, heading);
         int items = 0;
         int places = 0;
+        Set<Integer> filled = new HashSet<>();
+        for (String part : parts) {
+            items += ItemSigns.numberOf(part) > 0 ? 1 : 0;
+            if (items > 0 && hasAPlaceToFillIn(part)) {
+                places++;
+                filled.add(items);
+            }
+        }
+        boolean several = places > 1 || (afterAReference && places == 1 && Paragraphs.endsASentence(parts.getLast()));
+        return several && filled.size() * 2 > items;
+    }
+
+    // The items under a heading up to the next title or the next list, each from its number, and the lines around them.
+    private static List<String> partsOfTheFirstList(List<Row> rows, List<Optional<Heading>> headings, int heading) {
+        List<String> parts = new ArrayList<>();
+        boolean started = false;
         for (int row = heading + 1; row < rows.size() && headings.get(row).isEmpty(); row++) {
-            String text = rows.get(row).text();
-            int number = ItemSigns.numberOf(text);
-            if (isATitleByItself(rows.get(row)) || (number == 1 && items > 0)) {
+            int number = ItemSigns.numberOf(rows.get(row).text());
+            if (isATitleByItself(rows.get(row)) || (number == 1 && started)) {
                 break;
             }
-            items += number > 0 ? 1 : 0;
-            boolean toFillIn = PLACE_TO_FILL_IN.matcher(text).find()
-                    || HYPHENS_TO_FILL_IN.matcher(text).find();
-            places += items > 0 && toFillIn ? 1 : 0;
+            started |= number > 0;
+            parts.addAll(partsByNumbers(rows.get(row), number));
         }
-        return places > 1 && places * 2 > items;
+        return parts;
+    }
+
+    // The text of a line cut before each word that carries the next number.
+    private static List<String> partsByNumbers(Row row, int first) {
+        List<String> parts = new ArrayList<>();
+        int next = first + 1;
+        int start = 0;
+        int at = 0;
+        for (PdfWord word : row.inThePage().line().words()) {
+            if (ItemSigns.numberOf(word.text()) == next) {
+                parts.add(row.text().substring(start, at));
+                start = at;
+                next++;
+            }
+            at += word.text().length() + 1;
+        }
+        parts.add(row.text().substring(start));
+        return parts;
+    }
+
+    private static boolean hasAPlaceToFillIn(String text) {
+        return PLACE_TO_FILL_IN.matcher(text).find()
+                || HYPHENS_TO_FILL_IN.matcher(text).find();
     }
 
     // The words alone are a title; an exercise, an item or a sentence with them only sends to the answers.
-    private static boolean isATitleOfAnswers(
-            Row line, Optional<Heading> name, PhraseMatcher wordsOfAnswers, boolean between) {
+    private static boolean isATitleOfAnswers(Row line, Optional<Heading> name, WordsOfAKey words, boolean between) {
         String text = name.map(Heading::text).orElse(line.text());
-        List<PhraseMatcher.Match> found = wordsOfAnswers.findIn(text);
+        List<PhraseMatcher.Match> found = words.ofTheTitle().findIn(text);
         if (found.isEmpty()) {
             return false;
         }
         boolean first = text.substring(0, found.getFirst().start()).chars().noneMatch(Character::isLetter);
         String after = text.substring(found.getFirst().end());
         boolean closes = after.chars().noneMatch(Character::isLetter);
-        boolean answered =
-                KeySection.isAnswered(wordsOfAnswers, text, first && line.look().larger());
+        boolean answered = KeySection.isAnswered(
+                words.ofTheTitle(), text, first && line.look().larger());
         boolean sentence = Paragraphs.endsASentence(text) && !text.endsWith(":") && !answered;
         // A larger title may end with a dot, as Answer Key for Unit 1. does, but its words have capital letters.
-        boolean named = first && !WORD_OF_A_SENTENCE.matcher(after).find();
+        boolean named = first && !WORD_OF_A_SENTENCE.matcher(after).find() && !words.refersIn(after);
         boolean sends =
                 line.look().larger() ? sentence && !named : sentence || (!first && ItemSigns.numberOf(text) > 0);
         // A larger line that ends with the words is a title even there, as in Unit 3 Answer Key.
@@ -639,6 +687,20 @@ final class ExerciseBlocks {
                 && x <= place.left() + place.width()
                 && y >= place.top()
                 && y <= place.top() + place.height();
+    }
+
+    /** The words of the title of an answer section, and those of a sentence that sends to it. */
+    private record WordsOfAKey(PhraseMatcher ofTheTitle, PhraseMatcher ofAReference) {
+
+        // A word with a capital letter may be of a title, as Is or Part P, so it refers only as P. 60.
+        boolean refersIn(String text) {
+            Matcher small = AFTER_A_SMALL_WORD.matcher(text);
+            Matcher capital = AFTER_A_CAPITAL_WORD.matcher(text);
+            return ofAReference.findIn(text).stream()
+                    .anyMatch(word -> (Character.isLowerCase(text.charAt(word.start())) ? small : capital)
+                            .region(word.end(), text.length())
+                            .lookingAt());
+        }
     }
 
     /** A line of the text with what the rules ask about it. */

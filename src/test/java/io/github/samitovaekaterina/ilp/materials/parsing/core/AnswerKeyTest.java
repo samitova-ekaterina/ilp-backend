@@ -1106,6 +1106,12 @@ class AnswerKeyTest extends DocumentOfLines {
                 "Exercise 1, page 3, 1. am 2. are / 1. so; 1. am, 2. are; 1. so",
                 "Exercise 1 Verbs 1. am / 2. are; 1. am, 2. are; Verbs",
                 "Exercise 1 Verbs 2. are; 2. are; Verbs",
+                "Exercise 1, page 3, 2. are / 3. is; 2. are, 3. is; page 3,",
+                "Exercise 1, p. 3, 2. are / 3. is; 2. are, 3. is; p. 3,",
+                "Exercise 1, Unit 3, 2. are / 3. is; 2. are, 3. is; Unit 3,",
+                "Exercise 1 Verbs 2. are / 3. is; 3. is; Verbs 2. are",
+                "Exercise 1, Unit 2. verbs / 3. is; 3. is; Unit 2. verbs",
+                "Exercise 1, Unit 2. Verbs / 3. is; 3. is; Unit 2. Verbs",
                 "Exercise 1 Verbs 1. am 2. Time: noon; 1. am, 2. Time: noon; ''"
             })
     void theNumbersInANameAreNotThoseOfItsAnswers(String line, String answers, String unread) {
@@ -1414,7 +1420,8 @@ class AnswerKeyTest extends DocumentOfLines {
         return ExerciseBlocks.of(
                 document(),
                 List.of(ExerciseMarking.wordWithNumber(List.of("Exercise", "EX"))),
-                List.of("Answer Key"),
+                WORDS_OF_ANSWERS,
+                WORDS_OF_A_REFERENCE,
                 () -> true);
     }
 

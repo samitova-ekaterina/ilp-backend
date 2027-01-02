@@ -278,11 +278,11 @@ class ExerciseBlocksTest extends DocumentOfLines {
         PdfDocument document = document();
 
         DocumentStructure structure =
-                ExerciseBlocks.of(document, List.of(exercise, task, taskAgain), List.of(), () -> true);
+                ExerciseBlocks.of(document, List.of(exercise, task, taskAgain), List.of(), List.of(), () -> true);
 
         assertThat(structure.marking()).isSameAs(task);
         assertThat(structure.exercises()).extracting(ExerciseBlock::number).containsExactly("1", "2");
-        assertThat(ExerciseBlocks.of(document, List.of(taskAgain, exercise, task), List.of(), () -> true)
+        assertThat(ExerciseBlocks.of(document, List.of(taskAgain, exercise, task), List.of(), List.of(), () -> true)
                         .marking())
                 .isSameAs(taskAgain);
     }
@@ -293,7 +293,8 @@ class ExerciseBlocksTest extends DocumentOfLines {
         text("Text two.");
         ExerciseMarking task = ExerciseMarking.wordWithNumber(List.of("Task"));
 
-        DocumentStructure structure = ExerciseBlocks.of(document(), List.of(MARKING, task), List.of(), () -> true);
+        DocumentStructure structure =
+                ExerciseBlocks.of(document(), List.of(MARKING, task), List.of(), List.of(), () -> true);
 
         assertThat(structure.exercises()).isEmpty();
         assertThat(structure.marking()).isSameAs(MARKING);
@@ -301,7 +302,7 @@ class ExerciseBlocksTest extends DocumentOfLines {
 
     @Test
     void aDocumentWithoutPagesGivesNoExercises() {
-        assertThat(ExerciseBlocks.of(new PdfDocument(List.of()), List.of(MARKING), List.of(), () -> true)
+        assertThat(ExerciseBlocks.of(new PdfDocument(List.of()), List.of(MARKING), List.of(), List.of(), () -> true)
                         .exercises())
                 .isEmpty();
     }
@@ -312,7 +313,7 @@ class ExerciseBlocksTest extends DocumentOfLines {
         List<ExerciseMarking> none = List.of();
         List<String> words = List.of();
 
-        assertThatThrownBy(() -> ExerciseBlocks.of(document, none, words, () -> true))
+        assertThatThrownBy(() -> ExerciseBlocks.of(document, none, words, words, () -> true))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessage("No marking of exercises is given");
     }
@@ -513,7 +514,6 @@ class ExerciseBlocksTest extends DocumentOfLines {
                 "Check the Answer Key: 1-3 (workbook).; 10",
                 "Answer Key: 1-3 in your book.; 10",
                 "Answer Key: 1-3 in your book.; 14",
-                "See Answer Key 1-3 in your book; 10",
                 "Answer Key is at the end of the book.; 10",
                 "Exercise 7: See the answer key; 14"
             })
@@ -523,11 +523,79 @@ class ExerciseBlocksTest extends DocumentOfLines {
         add(EDGE, inBold(line, size));
         bold("Exercise 1");
         text("1. They ___.");
-        text("2. We ___.");
 
         assertThat(headings()).startsWith("1 | ").endsWith("1 | ");
         assertThat(exercises())
                 .allSatisfy(exercise -> assertThat(exercise.key().isNone()).isTrue());
+    }
+
+    @ParameterizedTest
+    @CsvSource(
+            delimiter = ';',
+            value = {
+                "Answer Key: 1-3 in your book.; 14; 1. They ___. / 2. We ___.",
+                "See Answer Key: 1-3 in your book.; 14; 1. They ___. / 2. We ___.",
+                "Answer Key is on Page 60.; 14; 1. They ___. / 2. We ___.",
+                "Answer Key: P. 60.; 14; 1. They ___. / 2. We ___.",
+                "Answer Key is on P 60.; 14; 1. They ___. / 2. We ___.",
+                "Answer Key is on Pages 60-62.; 14; 1. They ___. / 2. We ___.",
+                "answer key is in Unit 1.; 14; 1. They ___. / 2. We ___.",
+                "Answer Key: 1-3 in your book.; 14; 1. They ____.",
+                "See Answer Key 1-3 in your book; 10; 1. They ___. / 2. We ___.",
+                "Answer Key is on Page 60.; 14; 1. He go to school.",
+                "Answer Key: P. 60.; 14; 1. He go to school.",
+                "Answer Key, see Page 60.; 14; 1. He go to school.",
+                "answer key is in Unit 1.; 14; 1. He go to school."
+            })
+    void aSentenceThatSendsToTheAnswersLeavesTheNextExerciseWithItsItems(String line, float size, String items) {
+        bold("Exercise 1");
+        text("1. I ___.");
+        add(EDGE, inBold(line, size));
+        bold("Exercise 1");
+        List.of(items.split(" / ")).forEach(this::text);
+
+        assertThat(exercises())
+                .hasSize(2)
+                .allSatisfy(exercise -> assertThat(exercise.key().isNone()).isTrue());
+        assertThat(exercises().getLast().body().items())
+                .extracting(item -> item.number() + ". " + item.text())
+                .containsExactly(items.split(" / "));
+        assertThat(structureOf(() -> true).answersWithoutAnExercise())
+                .allSatisfy(part -> assertThat(part.number()).isEmpty());
+    }
+
+    @ParameterizedTest
+    @CsvSource(
+            delimiter = ';',
+            value = {
+                "Answer Key for Unit 1.; am",
+                "Answer Key for Unit 1.; Open answer ____",
+                "Answer Key for Unit 1.; My name is ____.",
+                "Answer Key:; My name is ____.",
+                "Answer Key with the notes:; My name is ____.",
+                "Answer Key with the notes; My name is ____.",
+                "Answer Key: Is or Are.; am",
+                "Answer Key: To Be (is, are).; am",
+                "Answer Key: There Is, There Are.; am",
+                "Answer Key: Who Is Who?; am",
+                "Answer Key, Part P. Unit 2.; am",
+                "Answer Key, Part P 2.; am",
+                "Answer Key by P. Smith.; am",
+                "Answer Key, Part P.; am",
+                "Answer Key P. 1. so 2. no; am"
+            })
+    void aLargerTitleKeepsTheAnswersUnderItWhateverItsLastWordIs(String title, String answer) {
+        bold("Exercise 1");
+        text("1. I ___.");
+        add(EDGE, inBold(title, 14));
+        bold("Exercise 1");
+        text("1. " + answer);
+
+        assertThat(exercises())
+                .singleElement()
+                .satisfies(exercise -> assertThat(exercise.key().answers())
+                        .extracting(ExerciseAnswer::text)
+                        .containsExactly(answer));
     }
 
     @ParameterizedTest
@@ -599,7 +667,11 @@ class ExerciseBlocksTest extends DocumentOfLines {
         text("1. am");
 
         DocumentStructure structure = ExerciseBlocks.of(
-                document(), List.of(ExerciseMarking.wordWithNumber(List.of("Zadanko"))), List.of("Felori"), () -> true);
+                document(),
+                List.of(ExerciseMarking.wordWithNumber(List.of("Zadanko"))),
+                List.of("Felori"),
+                List.of(),
+                () -> true);
         assertThat(structure.exercises())
                 .singleElement()
                 .satisfies(exercise -> assertThat(exercise.key().answers()).hasSize(1));
@@ -650,7 +722,10 @@ class ExerciseBlocksTest extends DocumentOfLines {
                 "1. They ___ ready. / 2. We are happy. / 3. You ___, he and I.",
                 "1. Ready, ___ / 2. Happy: ___",
                 "1. They ___ ready, / and so / are they. / 2. We ___ happy.",
-                "Write am or are. / 1. They ___ ready. / 2. We ___ happy. / 1. a / 2. b / 3. c"
+                "Write am or are. / 1. They ___ ready. / 2. We ___ happy. / 1. a / 2. b / 3. c",
+                "1. They ___ ready. 2. We ___ happy.",
+                "1. They / ___ ready. / 2. We / ___ happy.",
+                "1. A: Hi, I ___ Tom. / B: Hello, I ___ Ann. / A: How ___ you?"
             })
     void anExerciseWithPlacesToFillInEndsTheAnswersBeforeIt(String items) {
         bold("Exercise 1");
@@ -689,6 +764,14 @@ class ExerciseBlocksTest extends DocumentOfLines {
                 "1. am / 2. are / 1. Write ____ / 2. Write ____",
                 "Write ____ here / Write ____ there / 1. am / 2. are",
                 "1. Who ____ am / 2. Who ____ is / 3. are / 4. be",
+                "1. My name is ____. / I live in ____. / 2. are / 3. is",
+                "1. My name is ____ and I live in ____. / 2. are / 3. is",
+                "1. My name is ____ and I live in ____. 2. are",
+                "1. am 2. Open ____ or ____",
+                "1. Who ____ am 2. is 3. are 4. Who ____ be",
+                "Write ____ here / Write ____ there / 1. am",
+                "1. am / 2. My name is ____ and I live in ____. / 3. is",
+                "1. Who ____ am 2. is / I live in ____. / I am from ____. / 3. are / 4. be",
                 "am / are / Write ____"
             })
     void answersThatOnlyLookLikePlacesToFillInStayInTheKey(String answers) {
@@ -949,7 +1032,7 @@ class ExerciseBlocksTest extends DocumentOfLines {
     }
 
     private DocumentStructure structureOf(BooleanSupplier timeIsLeft) {
-        return ExerciseBlocks.of(document(), List.of(MARKING), List.of("Answer Key"), timeIsLeft);
+        return ExerciseBlocks.of(document(), List.of(MARKING), WORDS_OF_ANSWERS, WORDS_OF_A_REFERENCE, timeIsLeft);
     }
 
     @ParameterizedTest
@@ -2812,14 +2895,15 @@ class ExerciseBlocksTest extends DocumentOfLines {
 
         for (int answers = 0; answers < questions; answers++) {
             AtomicInteger left = new AtomicInteger(answers);
-            assertThatThrownBy(() ->
-                            ExerciseBlocks.of(document, List.of(MARKING), List.of(), () -> left.getAndDecrement() > 0))
+            assertThatThrownBy(() -> ExerciseBlocks.of(
+                            document, List.of(MARKING), List.of(), List.of(), () -> left.getAndDecrement() > 0))
                     .as("the time is over after %d questions", answers)
                     .isInstanceOf(ParsingTimeExceededException.class)
                     .hasMessage("The time for parsing the document is over");
         }
         AtomicInteger enough = new AtomicInteger(questions);
-        assertThat(ExerciseBlocks.of(document, List.of(MARKING), List.of(), () -> enough.getAndDecrement() > 0)
+        assertThat(ExerciseBlocks.of(
+                                document, List.of(MARKING), List.of(), List.of(), () -> enough.getAndDecrement() > 0)
                         .exercises())
                 .hasSize(2);
     }
@@ -2833,7 +2917,7 @@ class ExerciseBlocksTest extends DocumentOfLines {
         newPage();
         text("Another line of the text.");
 
-        DocumentStructure structure = ExerciseBlocks.of(document(), List.of(MARKING), List.of(), () -> true);
+        DocumentStructure structure = ExerciseBlocks.of(document(), List.of(MARKING), List.of(), List.of(), () -> true);
 
         assertThat(structure.pagesWithoutText()).containsExactly(2, 3);
     }

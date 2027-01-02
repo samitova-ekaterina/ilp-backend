@@ -274,7 +274,7 @@ class AnswerKindsTest extends DocumentOfLines {
 
     private int questionsOf() {
         int[] asked = new int[1];
-        ExerciseBlocks.of(document(), List.of(MARKING), List.of("Answer Key"), () -> {
+        ExerciseBlocks.of(document(), List.of(MARKING), WORDS_OF_ANSWERS, WORDS_OF_A_REFERENCE, () -> {
             asked[0]++;
             return true;
         });
