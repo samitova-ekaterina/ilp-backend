@@ -20,6 +20,6 @@ public record PdfPage(
     }
 
     public boolean hasText() {
-        return !lines.isEmpty();
+        return lines.stream().anyMatch(line -> !line.words().isEmpty());
     }
 }

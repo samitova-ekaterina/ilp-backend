@@ -1,11 +1,15 @@
 package io.github.samitovaekaterina.ilp;
 
+import static com.tngtech.archunit.base.DescribedPredicate.describe;
+import static com.tngtech.archunit.core.domain.JavaClass.Predicates.resideInAPackage;
+import static com.tngtech.archunit.core.domain.JavaClass.Predicates.resideInAnyPackage;
 import static com.tngtech.archunit.core.domain.properties.CanBeAnnotated.Predicates.annotatedWith;
 import static com.tngtech.archunit.core.domain.properties.CanBeAnnotated.Predicates.metaAnnotatedWith;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.methods;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
 import static com.tngtech.archunit.library.Architectures.layeredArchitecture;
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.tngtech.archunit.base.DescribedPredicate;
@@ -29,6 +33,8 @@ import io.github.samitovaekaterina.ilp.common.error.ErrorCode;
 import io.github.samitovaekaterina.ilp.common.time.ClockConfig;
 import io.github.samitovaekaterina.ilp.common.web.ApiDescriptionCustomizer;
 import io.github.samitovaekaterina.ilp.common.web.Refuses;
+import io.github.samitovaekaterina.ilp.coreexample.KeepsTheBorder;
+import io.github.samitovaekaterina.ilp.coreexample.ReachesOutOfTheCore;
 import io.github.samitovaekaterina.ilp.groups.model.GroupMembership;
 import io.github.samitovaekaterina.ilp.groups.model.LearningLink;
 import io.github.samitovaekaterina.ilp.groups.repository.LearningLinkRepository;
@@ -82,15 +88,28 @@ import java.time.Instant;
 import java.time.InstantSource;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.BitSet;
 import java.util.Calendar;
+import java.util.Collection;
+import java.util.Collections;
+import java.util.Comparator;
 import java.util.Date;
+import java.util.EnumMap;
+import java.util.EnumSet;
 import java.util.GregorianCalendar;
+import java.util.HashMap;
 import java.util.HashSet;
+import java.util.Iterator;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.OptionalDouble;
+import java.util.OptionalInt;
 import java.util.Set;
+import java.util.SortedMap;
+import java.util.TreeMap;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import org.hibernate.annotations.CreationTimestamp;
@@ -152,6 +171,53 @@ class ArchitectureTest {
     private static final String MATERIALS = ROOT + ".materials";
 
     private static final String PRACTICE = ROOT + ".practice";
+
+    private static final String CORE_OF_THE_PARSING = MATERIALS + ".parsing.core";
+
+    // A core that keeps its border and one that leaves it in every forbidden way; they lie with the tests too.
+    private static final String CORE_EXAMPLE_PACKAGE = ReachesOutOfTheCore.class.getPackageName();
+
+    private static final JavaClasses CORE_EXAMPLE = new ClassFileImporter().importPackages(CORE_EXAMPLE_PACKAGE);
+
+    // What a core may use of java.lang and java.util: a class that only holds or computes values, and never its heirs.
+    private static final Set<Class<?>> FOR_A_CORE = Set.of(
+            Object.class,
+            Record.class,
+            Enum.class,
+            String.class,
+            StringBuilder.class,
+            CharSequence.class,
+            Character.class,
+            Boolean.class,
+            Integer.class,
+            Long.class,
+            Float.class,
+            Double.class,
+            Math.class,
+            Comparable.class,
+            Iterable.class,
+            Collection.class,
+            Collections.class,
+            Comparator.class,
+            Iterator.class,
+            List.class,
+            ArrayList.class,
+            Arrays.class,
+            Set.class,
+            HashSet.class,
+            EnumSet.class,
+            BitSet.class,
+            Map.class,
+            Map.Entry.class,
+            SortedMap.class,
+            HashMap.class,
+            TreeMap.class,
+            EnumMap.class,
+            Locale.class,
+            Objects.class,
+            Optional.class,
+            OptionalInt.class,
+            OptionalDouble.class);
 
     private static final Set<String> WITHOUT_A_BODY =
             Set.of("void", ResponseEntity.class.getName() + "<" + Void.class.getName() + ">");
@@ -356,6 +422,28 @@ class ArchitectureTest {
         assertThatThrownBy(() -> rule.check(neighbour))
                 .isInstanceOf(AssertionError.class)
                 .hasMessageContaining(TestPdfs.class.getSimpleName());
+    }
+
+    @Test
+    void theCoreOfTheParsingOnlyComputes() {
+        aCoreOnlyComputes(CORE_OF_THE_PARSING).check(CODE);
+    }
+
+    @Test
+    void theRuleOfTheCoreNamesEveryWayOutOfACoreAndNothingThatACoreMayUse() {
+        ArchRule rule = aCoreOnlyComputes(CORE_EXAMPLE_PACKAGE);
+        // Every method of the example is one way out, so a way that the rule stops naming is noticed.
+        List<String> waysOut = Arrays.stream(ReachesOutOfTheCore.class.getDeclaredMethods())
+                .filter(method -> !method.isSynthetic())
+                .map(method -> "." + method.getName() + "(")
+                .toList();
+
+        assertThat(waysOut).isNotEmpty();
+        assertThatThrownBy(() -> rule.check(CORE_EXAMPLE))
+                .isInstanceOf(AssertionError.class)
+                .message()
+                .contains(waysOut)
+                .doesNotContain(KeepsTheBorder.class.getSimpleName());
     }
 
     @Test
@@ -769,6 +857,30 @@ class ArchitectureTest {
                 .should()
                 .dependOnClassesThat()
                 .resideInAnyPackage("org.apache.pdfbox..", "org.apache.fontbox..");
+    }
+
+    // A core gets the document and the words and asks nothing itself: no file, database, clock, thread or library.
+    private static ArchRule aCoreOnlyComputes(String core) {
+        DescribedPredicate<JavaClass> ofTheCore = resideInAPackage(core + "..");
+        DescribedPredicate<JavaClass> ofTheCommonText = resideInAPackage(ROOT + ".common.text..");
+        DescribedPredicate<JavaClass> recordOfTheReaderOfPdf =
+                resideInAPackage(PdfBoxReader.class.getPackageName()).and(describe("are records", JavaClass::isRecord));
+        DescribedPredicate<JavaClass> ofTheLanguage = resideInAnyPackage(
+                        "java.util.function", "java.util.regex", "java.util.stream")
+                .or(describe("hold or compute values", ArchitectureTest::isForACore));
+        return classes()
+                .that(ofTheCore)
+                .should()
+                .onlyDependOnClassesThat(
+                        ofTheCore.or(ofTheCommonText).or(recordOfTheReaderOfPdf).or(ofTheLanguage));
+    }
+
+    private static boolean isForACore(JavaClass type) {
+        return type.isPrimitive()
+                || type.isArray()
+                || (type.isAssignableTo(RuntimeException.class)
+                        && resideInAnyPackage("java.lang", "java.util").test(type))
+                || FOR_A_CORE.stream().anyMatch(type::isEquivalentTo);
     }
 
     private static ArchRule timeComesFromTheCommonClock() {
