@@ -381,6 +381,8 @@ class AnswerKeyTest extends DocumentOfLines {
                 "exercise 2 (page 3):1.fly",
                 "exercise 2 (page 3) 1. fly",
                 "exercise 2, page 3 1. fly",
+                "exercise 2, page 3, 1. fly",
+                "exercise 2, p. 3, 1. fly",
                 "exercise 2:1. fly"
             })
     void aNameWithASmallLetterAfterAFullLineStartsAPartWhenTheNumbersStartAgain(String name) {
@@ -417,7 +419,13 @@ class AnswerKeyTest extends DocumentOfLines {
                 "1- 2. green 3. red; 3. red; 1- 2. green",
                 "1 - / 2. green 3. red; 2. green, 3. red; 1 -",
                 "1. 5 - 2. 4 3. 6; 1. 5 -, 2. 4, 3. 6; ''",
-                "1. 2 - 2. 4 3. 6; 1. 2 -, 2. 4, 3. 6; ''"
+                "1. 2 - 2. 4 3. 6; 1. 2 -, 2. 4, 3. 6; ''",
+                "1. 1 - 2. 4 3. 6; 1. 1 -, 2. 4, 3. 6; ''",
+                "1. 1 - 2. 2 - 3. 3; 1. 1 -, 2. 2 -, 3. 3; ''",
+                "1. 5 - 2. 1 - 3. 6; 1. 5 -, 2. 1 -, 3. 6; ''",
+                "1. I was 1 - 2. She was 3 - 3. We were 6; 1. I was 1 -, 2. She was 3 -, 3. We were 6; ''",
+                "1. red 2 - 3. green 4. blue; 4. blue; 1. red 2 - 3. green",
+                "1 - 2. green 3 - 4. red 5. blue; 5. blue; 1 - 2. green 3 - 4. red"
             })
     void aRangeMayHaveSpacesAroundItsDash(String lines, String answers, String unread) {
         exercise("1", "The Story", 3);
@@ -1008,16 +1016,52 @@ class AnswerKeyTest extends DocumentOfLines {
         assertThat(answers()).containsExactly(answers);
     }
 
-    @Test
-    void theFirstLineOfAnswersIsNotATitleWhenItHoldsANumber() {
+    @ParameterizedTest
+    @ValueSource(strings = {"see 2. b", "see 2.b", "see 2)b"})
+    void theFirstLineOfAnswersIsNotATitleWhenItHoldsANumber(String line) {
         exercise("1", "The Story", 1);
         key();
-        text("Exercise 1: see 2. b");
+        text("Exercise 1: " + line);
         text("1. a");
 
         assertThat(only().key().title()).isEmpty();
         assertThat(answers()).containsExactly("1: 1. a");
-        assertThat(only().key().unread()).containsExactly("see 2. b");
+        assertThat(only().key().unread()).containsExactly(line);
+    }
+
+    @ParameterizedTest
+    @CsvSource(
+            delimiter = ';',
+            value = {
+                "Exercise 1, page 3, 1. Time: noon 2. green; 1. Time: noon, 2. green",
+                "Exercise 1, p. 3, 1. Time: noon 2. green; 1. Time: noon, 2. green",
+                "Exercise 1, page 3, 1. The time is 9:30 2. green; 1. The time is 9:30, 2. green",
+                "Exercise 1, page 3, 1. 2025 2. green; 1. 2025, 2. green",
+                "Exercise 1 Verbs 1. Time: noon 2. green; 1. Time: noon, 2. green",
+                "Exercise 1 Verbs 1) Time: noon 2) green; 1. Time: noon, 2. green",
+                "Exercise 1 Verbs 1.Time: noon 2.green; 1. Time: noon, 2. green",
+                "Exercise 1, page 1. Verbs: / 1. am / 2. is; 1. am, 2. is",
+                "Exercise 1, Unit 2. Verbs: 1. 7 2. 9; 1. 7, 2. 9",
+                "Exercise 1, Unit 1. Verbs: 1. 7 2. 9; 1. 7, 2. 9",
+                "Exercise 1, page 3. Answers: am, is; ''"
+            })
+    void aColonOrANumberInsideAnAnswerIsNotItsStart(String line, String answers) {
+        exercise("1", "The Story", 2);
+        key();
+        linesOf(line).forEach(this::text);
+
+        assertThat(answers()).containsExactly(answers.isEmpty() ? "1:" : "1: " + answers);
+    }
+
+    @Test
+    void aLetterAfterANumberInATitleIsNotAnAnswer() {
+        exercise("1", "Test 1.A", 1);
+        exercise("1", "Test 1.B", 1);
+        key();
+        text("Exercise 1: Test 1.B");
+        text("1. am");
+
+        assertThat(answers()).containsExactly("1:", "1: 1. am");
     }
 
     @Test

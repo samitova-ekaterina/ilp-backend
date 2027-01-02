@@ -147,6 +147,10 @@ public class ReachesOutOfTheCore {
         formatter.flush();
     }
 
+    public void writesToTheConsole() {
+        IO.println("a line");
+    }
+
     public boolean readsABundle(ResourceBundle bundle) {
         return bundle.containsKey("key");
     }

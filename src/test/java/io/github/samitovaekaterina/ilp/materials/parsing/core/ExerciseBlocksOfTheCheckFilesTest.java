@@ -205,7 +205,8 @@ class ExerciseBlocksOfTheCheckFilesTest {
 
     private static List<String> textsOf(JsonNode texts) {
         List<String> all = new ArrayList<>();
-        texts.forEach(text -> all.add(text.asText()));
+        // A comma may stand inside a text too, so each text has its own brackets.
+        texts.forEach(text -> all.add("<" + text.asText() + ">"));
         return all;
     }
 
@@ -213,13 +214,17 @@ class ExerciseBlocksOfTheCheckFilesTest {
         ExerciseBody body = exercise.body();
         List<String> lines = new ArrayList<>();
         lines.add("exercise " + exercise.number() + ", "
-                + exercise.layout().name().toLowerCase(Locale.ROOT) + ", bank " + body.wordBank() + ", options "
-                + body.commonOptions());
+                + exercise.layout().name().toLowerCase(Locale.ROOT) + ", bank " + each(body.wordBank()) + ", options "
+                + each(body.commonOptions()));
         for (ExerciseItem item : body.items()) {
             lines.add(item.number() + " | page " + item.page() + " | " + withShortGaps(item.text()) + " | "
-                    + item.options());
+                    + each(item.options()));
         }
         return lines;
+    }
+
+    private static List<String> each(List<String> texts) {
+        return texts.stream().map(text -> "<" + text + ">").toList();
     }
 
     private static List<String> answersOf(ExerciseBlock exercise) {

@@ -16,11 +16,13 @@ final class KeySection {
 
     // As 1. red, 1-3. red, 1 - 3 red or (1) red, but not as the number of a page; after other words only with a text.
     private static final Pattern NUMBERED = Pattern.compile("^\\(?\\d+([^\\d\\s\\p{L}]|\\s[" + LineText.DASHES
-            + "]\\s*\\d)|\\s\\(?\\d+[" + LineText.DASHES + ".)]\\S*\\s");
+            + "]\\s*\\d)|\\s\\(?\\d+([" + LineText.DASHES + ".)]\\S*\\s|[.)]\\p{Ll})");
     // The first answer on the line of a name or a title stands right after it, after another number or after a sign.
     private static final Pattern FIRST_ANSWER =
-            Pattern.compile("(^|[:)]|\\d\\s)[^\\p{L}\\d:)]*(?=\\d+([.)](\\s+\\S|[^\\s\\d])|\\s?[" + LineText.DASHES
+            Pattern.compile("(^|[:)]|\\d,?\\s)[^\\p{L}\\d:)]*(?=\\d+([.)](\\s+\\S|[^\\s\\d])|\\s?[" + LineText.DASHES
                     + "]\\s*(?!\\d+\\W*$)\\S)|(a|(?<!\\p{Pd}\\s)A)[.)]\\s)");
+    // The first two numbers on a line start its answers after any words, as in Verbs 1. Time: noon 2. green.
+    private static final Pattern FIRST_TWO = Pattern.compile("\\s(?=1[.)]\\D(?:(?!\\s[12][.)]).)*+\\s2[.)])");
     private static final Pattern MORE_PARTS = Pattern.compile("([" + LineText.DASHES + ".]\\d+)*+");
     private static final Pattern BEFORE_THE_NUMBER = Pattern.compile("[^\\p{L}\\p{Nd}:]*");
     private static final String SIGNS = "([\\p{P}&&[^(:]]*(\\s+|$|(?=\\()))?";
@@ -80,12 +82,12 @@ final class KeySection {
 
     // Where the first answer stands after the words of a title; the end of the text when none does.
     static int firstAnswerAfter(PhraseMatcher words, String title) {
-        return firstAnswer(title, words.findIn(title).getFirst().end());
+        return first(FIRST_ANSWER, title, words.findIn(title).getFirst().end());
     }
 
-    private static int firstAnswer(String text, int from) {
-        Matcher answer = FIRST_ANSWER.matcher(text).region(from, text.length());
-        return answer.find() ? answer.end() : text.length();
+    private static int first(Pattern pattern, String text, int from) {
+        Matcher found = pattern.matcher(text).region(from, text.length());
+        return found.find() ? found.end() : text.length();
     }
 
     static boolean holdsAnswers(String text) {
@@ -177,7 +179,7 @@ final class KeySection {
     private static int startOfTheAnswers(String text, int end) {
         int name = skip(AFTER_THE_NAME, text, end);
         int colon = text.indexOf(':', end) + 1;
-        int first = firstAnswer(text, name);
+        int first = Math.min(first(FIRST_ANSWER, text, name), first(FIRST_TWO, text, name));
         return first < (colon > 0 ? colon : text.length()) ? first : Math.max(colon, name);
     }
 

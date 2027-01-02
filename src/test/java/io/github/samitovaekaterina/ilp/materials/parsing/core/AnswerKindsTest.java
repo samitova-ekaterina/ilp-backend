@@ -253,6 +253,7 @@ class AnswerKindsTest extends DocumentOfLines {
         text("1. " + "a ".repeat(100_000));
         ThreadMXBean thread = ManagementFactory.getThreadMXBean();
         long before = thread.getCurrentThreadCpuTime();
+        assertThat(before).as("the time of the processor is counted").isPositive();
 
         assertThat(only().key().kind()).isEqualTo(AnswerKind.MARKED_FRAGMENTS);
         // A comparison of every two words takes about half a minute, and one look at each word a part of a second.

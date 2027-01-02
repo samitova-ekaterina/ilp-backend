@@ -1,11 +1,14 @@
 package io.github.samitovaekaterina.ilp;
 
+import com.zaxxer.hikari.HikariConfig;
+import com.zaxxer.hikari.HikariDataSource;
 import io.github.samitovaekaterina.ilp.mail.TestMailConfiguration;
 import io.github.samitovaekaterina.ilp.users.TestLeakedPasswordConfiguration;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import javax.sql.DataSource;
 import org.junit.jupiter.api.Tag;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
@@ -31,6 +34,7 @@ public abstract class IntegrationTestBase {
 
     private static TestDatabase database;
     private static String applicationPassword;
+    private static DataSource ownerConnections;
     private static Path storageFolder;
 
     @DynamicPropertySource
@@ -50,7 +54,18 @@ public abstract class IntegrationTestBase {
 
     /** For a test that prepares reference data: the account of the application may not change it. */
     protected static JdbcTemplate asOwner() {
-        return new JdbcTemplate(database().ownerDataSource());
+        return new JdbcTemplate(ownerConnections());
+    }
+
+    // One pool for the whole run: with a new connection for every statement Windows may run out of free ports.
+    private static synchronized DataSource ownerConnections() {
+        if (ownerConnections == null) {
+            HikariConfig pool = new HikariConfig();
+            pool.setDataSource(database().ownerDataSource());
+            pool.setMinimumIdle(0);
+            ownerConnections = new HikariDataSource(pool);
+        }
+        return ownerConnections;
     }
 
     // One database for the whole run: starting PostgreSQL for every test class would take most of the time.

@@ -40,7 +40,10 @@ final class ExerciseBlocks {
 
     // A word with a small letter that is longer than those of a title, such as for or the, or the number of a page.
     private static final Pattern WORD_OF_A_SENTENCE =
-            Pattern.compile("(?<!\\p{L})(\\p{Ll}{4}|[Pp]p?\\.\\s*\\d|pp?\\s*\\d)");
+            Pattern.compile("(?<!\\p{L})(\\p{Ll}{4}|is\\s|[Pp]p?\\.\\s*\\d|pp?\\s*\\d)");
+
+    // The pages that a line sends to, as 60-62: answers start from one or have a sign after their numbers.
+    private static final Pattern PAGES = Pattern.compile("^(?!1\\D)\\d+\\s?[" + LineText.DASHES + "]\\s?\\d++(?![.)])");
 
     private final List<Row> rows;
     private final List<Optional<Heading>> headings;
@@ -298,7 +301,9 @@ final class ExerciseBlocks {
         private boolean takesAsItsItem(int row, Row line) {
             int letter = ItemSigns.letterOf(line.text());
             if (hasTheNextNumber(line)) {
-                numbersAt = lastNumber == 0 ? line.left() : numbersAt;
+                if (lastNumber == 0) {
+                    numbersAt = line.left();
+                }
                 lastNumber = ItemSigns.numberOf(line.text());
                 items.add(new ItemStart(row, lastNumber));
                 lastInTheLine =
@@ -308,7 +313,9 @@ final class ExerciseBlocks {
             } else if (lastLetter == 0
                     ? letter == 1 && !line.look().larger() && !line.look().columns()
                     : hasTheNextLetter(line)) {
-                lettersAt = lastLetter == 0 ? line.left() : lettersAt;
+                if (lastLetter == 0) {
+                    lettersAt = line.left();
+                }
                 lastLetter = letter;
             } else {
                 return false;
@@ -420,11 +427,13 @@ final class ExerciseBlocks {
             return false;
         }
         boolean first = text.substring(0, found.getFirst().start()).chars().noneMatch(Character::isLetter);
-        boolean closes = text.substring(found.getFirst().end()).chars().noneMatch(Character::isLetter);
-        boolean answered = KeySection.firstAnswerAfter(wordsOfAnswers, text) < text.length();
+        String after = text.substring(found.getFirst().end());
+        boolean closes = after.chars().noneMatch(Character::isLetter);
+        String answers = text.substring(KeySection.firstAnswerAfter(wordsOfAnswers, text));
+        boolean answered = !answers.isEmpty() && !PAGES.matcher(answers).lookingAt();
         boolean sentence = Paragraphs.endsASentence(text) && !text.endsWith(":") && !answered;
         // A larger title may end with a dot, as Answer Key for Unit 1. does, but its words have capital letters.
-        boolean named = first && !WORD_OF_A_SENTENCE.matcher(text).find();
+        boolean named = first && !WORD_OF_A_SENTENCE.matcher(after).find();
         boolean sends =
                 line.look().larger() ? sentence && !named : sentence || (!first && ItemSigns.numberOf(text) > 0);
         // A larger line that ends with the words is a title even there, as in Unit 3 Answer Key.

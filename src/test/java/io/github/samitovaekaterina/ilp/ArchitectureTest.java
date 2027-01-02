@@ -192,6 +192,7 @@ class ArchitectureTest {
             TimeZone.class,
             Scanner.class,
             Formatter.class,
+            IO.class,
             ResourceBundle.class,
             ServiceLoader.class);
 

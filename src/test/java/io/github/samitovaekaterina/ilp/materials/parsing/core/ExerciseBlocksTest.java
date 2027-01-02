@@ -423,6 +423,7 @@ class ExerciseBlocksTest extends DocumentOfLines {
     private long megabytesOfTheParsing() {
         ThreadMXBean thread = (ThreadMXBean) ManagementFactory.getThreadMXBean();
         long before = thread.getCurrentThreadAllocatedBytes();
+        assertThat(before).as("the memory is counted").isPositive();
         assertThat(structureOf(() -> true)).isNotNull();
         return (thread.getCurrentThreadAllocatedBytes() - before) / 1_000_000;
     }
@@ -475,6 +476,13 @@ class ExerciseBlocksTest extends DocumentOfLines {
                 "Use the Answer Key: 60-62.; 10",
                 "Answer Key (Unit 3): 12-14.; 10",
                 "Answer Key: 1.5 points.; 10",
+                "See Answer Key: 60-62 in your book.; 10",
+                "See Answer Key: 60-62 (workbook).; 14",
+                "Answer Key is on Page 60.; 14",
+                "Answer Key is on P 60.; 14",
+                "Answer Key is on Pages 60-62.; 14",
+                "answer key is in Unit 1.; 14",
+                "See Answer Key: 5 - 7 in your book.; 10",
                 "Answer Key is at the end of the book.; 10",
                 "Exercise 7: See the answer key; 14"
             })
@@ -545,6 +553,14 @@ class ExerciseBlocksTest extends DocumentOfLines {
                 "Answer Key for 1.",
                 "Answer Key for Unit 1.",
                 "Answer Key P1.",
+                "answer key for Unit 1.",
+                "Answer Key, Page 60.",
+                "ANSWER KEY, PAGES 60-62.",
+                "Answer Key: 2. green 3. blue.",
+                "Answer Key: 3-4. green.",
+                "Answer Key: 11. green 12. blue.",
+                "Answer Key: 1-a 2-b.",
+                "Answer Key: 1 - 2 green 3. blue.",
                 "ANSWER KEY FOR UNIT 1."
             })
     void aLargerTitleOfAnswersMayEndWithADot(String title) {

@@ -2,6 +2,7 @@ package io.github.samitovaekaterina.ilp.materials.parsing.core;
 
 import io.github.samitovaekaterina.ilp.materials.pdf.PdfLine;
 import java.util.ArrayList;
+import java.util.BitSet;
 import java.util.List;
 import java.util.Map;
 import java.util.regex.Matcher;
@@ -17,12 +18,14 @@ final class KeyPartReader {
 
     // What stands before the second number of a range, as 1 - before 2. or 1.- before 2.
     private static final Pattern START_OF_A_RANGE =
-            Pattern.compile("^(?:\\S* )?\\(?(\\d{1,3})[.)]*\\s?[" + LineText.DASHES + "]");
+            Pattern.compile("^(?:\\S* )?\\(?(\\d{1,3})([.)]*)\\s?[" + LineText.DASHES + "]");
 
     private static final Pattern NUMBER = Pattern.compile("\\d{1,3}");
 
     private final Paragraphs paragraphs;
     private final List<Word> words = new ArrayList<>();
+    // The words that are the number of an answer.
+    private final BitSet numbers = new BitSet();
     private final List<ExerciseAnswer> answers = new ArrayList<>();
     private final List<String> unread = new ArrayList<>();
     private boolean oneUnderAnother;
@@ -62,42 +65,63 @@ final class KeyPartReader {
     }
 
     private void read() {
+        markTheNumbers();
         endOfAll = startOfAnotherList();
-        List<Integer> all =
-                IntStream.range(0, endOfAll).filter(this::isANumber).boxed().toList();
+        List<Integer> all = numbers.get(0, endOfAll).stream().boxed().toList();
         List<Integer> atTheStart =
                 all.stream().filter(word -> words.get(word).at() == 0).toList();
         // When most of the numbers start a line, a number inside a line may be a word of an answer.
-        oneUnderAnother = !goOnByOne(all) && atTheStart.size() * 2 > all.size();
+        boolean goOnByOne = IntStream.range(0, all.size()).allMatch(next -> numberAt(all.get(next)) == next + 1);
+        oneUnderAnother = !goOnByOne && atTheStart.size() * 2 > all.size();
         take(theNextOnes(oneUnderAnother ? atTheStart : all));
-        if (endOfAll < words.size()) {
-            unread.add(textOf(endOfAll, words.size()));
+        leaveUnread(endOfAll, words.size());
+    }
+
+    // The order matters: whether a number starts a range depends on the number before it.
+    private void markTheNumbers() {
+        int last = 0;
+        for (int word = 0; word < words.size(); word++) {
+            if (isANumberWithAText(word) && !isTheEndOfARange(word, last)) {
+                numbers.set(word);
+                last = numberAt(word);
+            }
+        }
+    }
+
+    private void leaveUnread(int from, int to) {
+        if (from < to) {
+            unread.add(textOf(from, to));
         }
     }
 
     // The numbers that start again from one are those of something else.
     private int startOfAnotherList() {
-        return IntStream.range(0, words.size())
-                .filter(word -> isANumber(word) && numberAt(word) == 1)
+        return numbers.stream()
+                .filter(word -> numberAt(word) == 1)
                 .skip(1)
                 .findFirst()
                 .orElse(words.size());
     }
 
     // A number without a text after it is a word of the answer before it.
-    private boolean isANumber(int at) {
+    private boolean isANumberWithAText(int at) {
         String word = words.get(at).text();
         boolean alone = ItemSigns.numberAlone(word) > 0;
         boolean followed =
                 at + 1 < words.size() && ItemSigns.numberOf(words.get(at + 1).text()) == 0;
-        return ItemSigns.numberOf(word) > 0 && (!alone || followed) && !isTheEndOfARange(at);
+        return ItemSigns.numberOf(word) > 0 && (!alone || followed);
     }
 
-    // As the second number in 1. - 2. or in 1- 2. on one line.
-    private boolean isTheEndOfARange(int at) {
+    // As the second number in 1. - 2. or in 1- 2. on one line; a 1 in the text of an answer after 1. starts no range.
+    private boolean isTheEndOfARange(int at, int last) {
         int start = Math.max(at - 2, at - words.get(at).at());
         Matcher before = START_OF_A_RANGE.matcher(textOf(start, at));
-        return before.matches() && Integer.parseInt(before.group(1)) < numberAt(at);
+        if (!before.matches()) {
+            return false;
+        }
+        int first = Integer.parseInt(before.group(1));
+        boolean hasASign = !before.group(2).isEmpty();
+        return first < numberAt(at) && (first > last || hasASign);
     }
 
     private static boolean isARange(int number, String text) {
@@ -107,10 +131,6 @@ final class KeyPartReader {
 
     private int numberAt(int word) {
         return ItemSigns.numberOf(words.get(word).text());
-    }
-
-    private boolean goOnByOne(List<Integer> numbers) {
-        return IntStream.range(0, numbers.size()).allMatch(next -> numberAt(numbers.get(next)) == next + 1);
     }
 
     private List<Integer> theNextOnes(List<Integer> numbers) {
@@ -132,13 +152,10 @@ final class KeyPartReader {
     }
 
     private void take(List<Integer> starts) {
-        int first = starts.isEmpty() ? endOfAll : starts.getFirst();
-        if (first > 0) {
-            unread.add(textOf(0, first));
-        }
         // The end of the list stands after the last answer.
         List<Integer> places = new ArrayList<>(starts);
         places.add(endOfAll);
+        leaveUnread(0, places.getFirst());
         boolean severalParagraphs = isMostInParagraphs(places);
         for (int next = 1; next < places.size(); next++) {
             int start = places.get(next - 1);
@@ -152,9 +169,7 @@ final class KeyPartReader {
             } else {
                 unread.add(textOf(start, end));
             }
-            if (end < until) {
-                unread.add(textOf(end, until));
-            }
+            leaveUnread(end, until);
         }
     }
 
@@ -190,10 +205,6 @@ final class KeyPartReader {
         return end;
     }
 
-    private boolean holdsAnotherNumber(int start, int until) {
-        return IntStream.range(start + 1, until).anyMatch(this::isANumber);
-    }
-
     private boolean isSure(int start, int end, int until, String text) {
         int number = numberAt(start);
         int after = until == endOfAll ? 0 : numberAt(until);
@@ -204,10 +215,11 @@ final class KeyPartReader {
         boolean inARow = start > 0
                 && number > 1
                 && ItemSigns.numberAlone(words.get(start - 1).text()) == number - 1;
+        boolean holdsAnotherNumber = !numbers.get(start + 1, until).isEmpty();
         return !text.isEmpty()
                 && !isCut
                 && !inARow
-                && !holdsAnotherNumber(start, until)
+                && !holdsAnotherNumber
                 && !isARange(number, text)
                 && (after == number + 1 || mayHaveNoNext(start, end, after, text));
     }
