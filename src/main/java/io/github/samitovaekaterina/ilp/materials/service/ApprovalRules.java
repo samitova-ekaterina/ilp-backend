@@ -31,10 +31,10 @@ class ApprovalRules {
     }
 
     /**
-     * Gives the scales of exercises of one language, whose tasks are given by the numbers of their rows. Reads each
+     * Gives the scales of exercises of one language. They and the tasks go by the numbers of the rows of exercises. Reads each
      * type once. Refuses them all when one has no tasks or does not fit the schema of its type. Names every such one.
      */
-    Map<Exercise, Set<ScaleInfo>> scalesOf(List<Exercise> exercises, Map<Long, List<TaskRow>> tasks, Long languageId) {
+    Map<Long, Set<ScaleInfo>> scalesOf(List<Exercise> exercises, Map<Long, List<TaskRow>> tasks, Long languageId) {
         Map<Long, ExerciseTypeInfo> known = new HashMap<>();
         List<String> damaged = new ArrayList<>();
         for (Exercise exercise : exercises) {
@@ -47,10 +47,11 @@ class ApprovalRules {
             throw new RefusalException(ErrorCode.EXERCISE_BODY_INVALID, Map.of("exercises", List.copyOf(damaged)));
         }
         ScalesOfExercises.Catalogue catalogue = scales.ofLanguage(languageId);
-        Map<Exercise, Set<ScaleInfo>> found = new HashMap<>();
+        // By the number: all exercises have one hash code, and a map of them compares each with each.
+        Map<Long, Set<ScaleInfo>> found = new HashMap<>();
         for (Exercise exercise : exercises) {
             String code = known.get(exercise.getExerciseTypeId()).code();
-            found.put(exercise, catalogue.of(exercise, code, tasksOf(exercise, tasks)));
+            found.put(exercise.getId(), catalogue.of(exercise, code, tasksOf(exercise, tasks)));
         }
         return found;
     }

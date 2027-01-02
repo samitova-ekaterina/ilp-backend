@@ -75,6 +75,7 @@ class AnswerCorrectionTest {
         correct(key("g1", "boots"));
 
         assertCorrected(onThePart, "boots/scarf");
+        assertThat(check.readsForNewFlags).isEmpty();
         assertThat(onAnotherPart.getStatus()).isEqualTo(FlagStatus.PENDING);
         assertThat(onTheExercise.getStatus()).isEqualTo(FlagStatus.PENDING);
         assertThat(check.flags).hasSize(3);
@@ -243,6 +244,104 @@ class AnswerCorrectionTest {
         assertThat(faults(key("g1", "BOOTS", "Boots"))).containsExactly(new Violation("parts[0].key", "duplicate"));
     }
 
+    // Parsing gave two forms of one word and the bank has two: the pair that neither of them has is a repeat.
+    @Test
+    void threeFormsOfOneWordAreJudgedTheSameInEveryOrder() {
+        ReflectionTestUtils.setField(
+                check.exercise,
+                "sharedBody",
+                Map.of("bank", List.of(Map.of("text", "boots"), Map.of("text", "BOOTS"))));
+        check.task.correct(body(part("g1", false, "boots", "Boots")));
+
+        for (List<String> order : List.of(
+                List.of("boots", "Boots", "BOOTS"),
+                List.of("boots", "BOOTS", "Boots"),
+                List.of("Boots", "boots", "BOOTS"),
+                List.of("Boots", "BOOTS", "boots"),
+                List.of("BOOTS", "boots", "Boots"),
+                List.of("BOOTS", "Boots", "boots"))) {
+            assertThat(faults(new PartCorrection("g1", order, null)))
+                    .as("%s", order)
+                    .containsExactly(new Violation("parts[0].key", "duplicate"));
+        }
+    }
+
+    // Counted as a reader counts: the last letter takes two units of a Java string.
+    @Test
+    void anAnswerIsMeasuredInCharacters() {
+        String longest = "b".repeat(299) + "\uD835\uDC00";
+
+        assertThat(faults(key("g1", longest))).containsExactly(new Violation("parts[0].key", "not-in-bank"));
+        assertThat(faults(key("g1", longest + "b"))).containsExactly(new Violation("parts[0].key", "size"));
+        assertThat(faults(key("g1", "hat", longest + "b")))
+                .containsExactly(new Violation("parts[0].key", "not-in-bank"), new Violation("parts[0].key", "size"));
+    }
+
+    // To bring millions of characters to the compared form takes seconds, and the whole material would wait for them.
+    @Test
+    void aTextLongerThanAnAnswerIsNotComparedByItsForm() {
+        ReflectionTestUtils.setField(check.exercise, "sharedBody", Map.of("bank", List.of(Map.of("text", "a boot"))));
+        String spread = "a" + " ".repeat(300) + "boot";
+
+        assertThat(faults(key("g1", "a  boot", spread))).containsExactly(new Violation("parts[0].key", "size"));
+        assertThat(faults(key("g1", spread, spread))).containsExactly(new Violation("parts[0].key", "size"));
+    }
+
+    // The answer given out by the API is sent back as it is when another one is added beside it.
+    @Test
+    void aWordOfTheBankOrOfParsingHasNoLimitOfLength() {
+        String ofTheBank = "a".repeat(300) + "!";
+        String ofParsing = "c".repeat(301);
+        ReflectionTestUtils.setField(
+                check.exercise,
+                "sharedBody",
+                Map.of("bank", List.of(Map.of("text", ofTheBank), Map.of("text", "scarf"))));
+        check.task.correct(body(part("g1", false, ofParsing)));
+
+        correct(key("g1", ofParsing, ofTheBank));
+        correct(key("g1", ofParsing, ofTheBank, "scarf"));
+
+        assertThat(check.task.getBody()).isEqualTo(body(part("g1", false, ofParsing, ofTheBank, "scarf")));
+    }
+
+    @Test
+    void twoPartsChangedByOneRequestEachCloseTheirOwnPlace() {
+        for (List<PartCorrection> order : List.of(
+                List.of(key("g1", "scarf"), key("g2", "boots")), List.of(key("g2", "boots"), key("g1", "scarf")))) {
+            check.flags.clear();
+            check.exerciseOf("gap_bank", body(part("g1", false, "boots"), part("g2", false, "slippers")));
+            Flag onTheFirst = check.flagOnTask("multiple_answers", "g1", null);
+            Flag onTheTask = check.flagOnTask("text_in_image", null, null);
+
+            correct(order.toArray(PartCorrection[]::new));
+
+            assertThat(check.task.getBody()).isEqualTo(body(part("g1", false, "scarf"), part("g2", false, "boots")));
+            assertThat(check.flags).hasSize(3).startsWith(onTheFirst, onTheTask);
+            assertCorrected(onTheFirst, "boots");
+            assertCorrected(onTheTask, null);
+            assertThat(check.flags.getLast().getPlaceInTask()).isEqualTo("g2");
+            assertCorrected(check.flags.getLast(), "slippers");
+        }
+    }
+
+    // The other requests of the material wait all this time.
+    @ParameterizedTest
+    @ValueSource(ints = {1, 20, 200})
+    void theNumberOfReadsDoesNotGrowWithTheChangedParts(int count) {
+        List<Map<String, Object>> parts = new ArrayList<>();
+        List<PartCorrection> corrections = new ArrayList<>();
+        for (int i = 0; i < count; i++) {
+            parts.add(part("p" + i, false, "boots"));
+            corrections.add(key("p" + i, "scarf"));
+        }
+        check.exerciseOf("gap_bank", Map.of("parts", parts));
+
+        correct(corrections.toArray(PartCorrection[]::new));
+
+        assertThat(check.readsForNewFlags).containsExactly("reason", "codes");
+        assertThat(check.flags).hasSize(count).extracting(Flag::getPublicCode).doesNotHaveDuplicates();
+    }
+
     // The dash stands for "no article", and two words of a bank may differ in the case alone.
     @Test
     void aWordOfTheBankIsTakenByItsVeryTextFirst() {
@@ -319,7 +418,7 @@ class AnswerCorrectionTest {
                         key("g1", "boots"),
                         key("g3", "boots", " "),
                         new PartCorrection("g4", Arrays.asList("boots", null), null),
-                        key("g5", "b".repeat(301)),
+                        key("g5", "\u00A0\u200B"),
                         new PartCorrection("g6", Collections.nCopies(101, "boots"), null)))
                 .containsExactly(
                         new Violation("parts[0]", "missing"),
@@ -328,7 +427,7 @@ class AnswerCorrectionTest {
                         new Violation("parts[3].id", "duplicate"),
                         new Violation("parts[4].key", "not-blank"),
                         new Violation("parts[5].key", "not-blank"),
-                        new Violation("parts[6].key", "size"),
+                        new Violation("parts[6].key", "not-blank"),
                         new Violation("parts[7].key", "size"));
         assertThat(check.steps).isEmpty();
     }

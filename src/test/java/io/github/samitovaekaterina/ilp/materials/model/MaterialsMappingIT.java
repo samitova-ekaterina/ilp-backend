@@ -394,6 +394,8 @@ class MaterialsMappingIT extends IntegrationTestBase {
         assertThat(onExercise.getTask()).isNull();
         assertThat(onExercise.getPlaceInTask()).isNull();
         assertThat(onExercise.getOriginalValue()).isEqualTo("12. boots");
+        assertThat(flags.findTaken(List.of(codeOfFirst, codes.publicCode(), codeOfSecond)))
+                .containsExactlyInAnyOrder(codeOfFirst, codeOfSecond);
         assertThat(onExercise.getFlagReasonId()).isEqualTo(reason);
         assertThat(onExercise.getPublicCode()).isEqualTo(codeOfSecond);
         assertThat(onExercise.getPlacedAt()).isEqualTo(UPLOADED);

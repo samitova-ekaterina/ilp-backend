@@ -58,8 +58,8 @@ public class MaterialApproval {
     /**
      * Approves the exercises of a material of the user that are ready, and writes their scales. The mode is the word
      * of the request, or null for all exercises. Refuses an unknown mode and a material that is not the user's own or
-     * not parsed. Refuses all exercises while a place is not checked, and tells how many are ready. Refuses when none
-     * is ready or one is damaged, and then approves nothing.
+     * not parsed. For all exercises, refuses while a place is not checked, and tells how many are ready. In each mode
+     * refuses when none is ready or one is damaged, and then approves nothing.
      */
     @Transactional
     public ApprovalNumbers approve(Long userId, String publicCode, String mode) {
@@ -86,10 +86,10 @@ public class MaterialApproval {
         }
         Map<Long, List<TaskRow>> tasksOfExercise =
                 tasks.findOfReadyExercises(runId).stream().collect(Collectors.groupingBy(TaskRow::exerciseRowId));
-        Map<Exercise, Set<ScaleInfo>> scales = rules.scalesOf(ready, tasksOfExercise, languageId);
+        Map<Long, Set<ScaleInfo>> scales = rules.scalesOf(ready, tasksOfExercise, languageId);
         for (Exercise exercise : ready) {
             exercise.approve();
-            for (ScaleInfo scale : scales.get(exercise)) {
+            for (ScaleInfo scale : scales.get(exercise.getId())) {
                 links.save(new ExerciseScale(exercise, scale.id()));
             }
         }

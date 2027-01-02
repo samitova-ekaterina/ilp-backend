@@ -8,9 +8,11 @@
             "items" : {
               "$ref" : "#/components/schemas/CorrectedPart"
             },
+            "minItems" : 1,
             "type" : "array"
           }
         },
+        "required" : [ "parts" ],
         "type" : "object"
       },
       "ApprovalRequest" : {
@@ -70,6 +72,7 @@
             "type" : "array"
           }
         },
+        "required" : [ "id" ],
         "type" : "object"
       },
       "CountryResponse" : {

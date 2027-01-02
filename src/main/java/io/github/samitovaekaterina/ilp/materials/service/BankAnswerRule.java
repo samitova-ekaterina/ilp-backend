@@ -3,6 +3,7 @@ package io.github.samitovaekaterina.ilp.materials.service;
 import io.github.samitovaekaterina.ilp.common.error.InvalidInputException;
 import io.github.samitovaekaterina.ilp.common.error.InvalidInputException.Violation;
 import io.github.samitovaekaterina.ilp.common.text.PhraseMatcher;
+import io.github.samitovaekaterina.ilp.materials.pdf.VisibleText;
 import io.github.samitovaekaterina.ilp.materials.service.CorrectedBody.ChangedPart;
 import io.github.samitovaekaterina.ilp.reference.service.BodySection;
 import io.github.samitovaekaterina.ilp.reference.service.BodyValidator;
@@ -11,9 +12,9 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Stream;
 import org.springframework.stereotype.Component;
@@ -124,11 +125,10 @@ class BankAnswerRule {
         if (key.isEmpty()) {
             faults.add(new Violation(field, MISSING));
         }
-        if (key.stream().anyMatch(answer -> answer == null || answer.isBlank())) {
+        if (key.stream().anyMatch(answer -> answer == null || !VisibleText.isVisible(answer))) {
             faults.add(new Violation(field, "not-blank"));
         }
-        if (key.size() > MOST_ANSWERS
-                || key.stream().filter(Objects::nonNull).anyMatch(answer -> answer.length() > LONGEST_ANSWER)) {
+        if (key.size() > MOST_ANSWERS) {
             faults.add(new Violation(field, SIZE));
         }
     }
@@ -154,35 +154,46 @@ class BankAnswerRule {
     private static List<String> inTheSpellingOfTheBank(
             List<String> key, List<String> before, Bank bank, List<String> faults) {
         List<String> spelled = new ArrayList<>();
-        boolean isOneMissingInTheBank = false;
+        // A set: a fault is named once, whatever number of answers has it.
+        Set<String> unknown = new LinkedHashSet<>();
         for (String answer : key) {
-            String ofTheBank = before.contains(answer) ? answer : bank.spellingOf(answer);
-            isOneMissingInTheBank |= ofTheBank == null;
+            boolean isTooLong = isTooLong(answer);
+            String ofTheBank = before.contains(answer) ? answer : bank.spellingOf(answer, isTooLong);
+            if (ofTheBank == null) {
+                unknown.add(isTooLong ? SIZE : "not-in-bank");
+            }
             spelled.add(ofTheBank == null ? answer : ofTheBank);
         }
-        if (isOneMissingInTheBank) {
-            faults.add("not-in-bank");
-        }
-        if (hasANewTwin(spelled, before, bank)) {
+        faults.addAll(unknown);
+        if (!unknown.contains(SIZE) && hasANewTwin(spelled, before, bank)) {
             faults.add(DUPLICATE);
         }
         return spelled;
     }
 
+    // In characters as a reader counts them, not in the units Java stores a string in.
+    private static boolean isTooLong(String answer) {
+        return answer.codePointCount(0, answer.length()) > LONGEST_ANSWER;
+    }
+
     // Two answers of one form are no fault when both come from parsing or both are words of the bank: polish, Polish.
     private static boolean hasANewTwin(List<String> key, List<String> before, Bank bank) {
         Set<String> given = new HashSet<>();
-        Map<String, String> byForm = new HashMap<>();
+        Map<String, List<String>> byForm = new HashMap<>();
         for (String answer : key) {
             if (!given.add(answer)) {
                 return true;
             }
             String form = PhraseMatcher.normalized(answer);
             // Signs without a letter have no form to be equal in: they repeat only each other's text.
-            String twin = form.isEmpty() ? null : byForm.putIfAbsent(form, answer);
-            if (twin != null && !before.containsAll(List.of(twin, answer)) && !bank.hasBoth(twin, answer)) {
+            List<String> twins =
+                    form.isEmpty() ? new ArrayList<>() : byForm.computeIfAbsent(form, f -> new ArrayList<>());
+            // With each of them and not with the first alone: else the order of the answers would decide.
+            if (twins.stream()
+                    .anyMatch(twin -> !before.containsAll(List.of(twin, answer)) && !bank.hasBoth(twin, answer))) {
                 return true;
             }
+            twins.add(answer);
         }
         return false;
     }
@@ -281,12 +292,13 @@ class BankAnswerRule {
             return new Bank(texts, byForm);
         }
 
-        // The very text goes first: a bank may hold polish and Polish.
-        String spellingOf(String answer) {
+        // The very text goes first: a bank may hold polish and Polish. The form of a long text is not looked for, as
+        // millions of characters would take seconds under the lock.
+        String spellingOf(String answer, boolean isTooLong) {
             return Stream.of(answer, answer.strip())
                     .filter(texts::contains)
                     .findFirst()
-                    .orElseGet(() -> byForm.get(PhraseMatcher.normalized(answer)));
+                    .orElseGet(() -> isTooLong ? null : byForm.get(PhraseMatcher.normalized(answer)));
         }
 
         boolean hasBoth(String one, String other) {

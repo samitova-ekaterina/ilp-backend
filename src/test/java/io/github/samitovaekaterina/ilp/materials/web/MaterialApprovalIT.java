@@ -333,6 +333,30 @@ class MaterialApprovalIT extends IntegrationTestBase {
         }
     }
 
+    // No place waits, so nothing but the body of the second task tells that its answer is missing.
+    @Test
+    void theSecondTaskIsCheckedAndGivesItsScaleAsTheFirstOneDoes() throws Exception {
+        long exercise = gaps(ANSWERED);
+        long second = data.task(exercise, "He ___ (like) it.", NOT_ANSWERED, 1, 2);
+        data.share(
+                exercise, "{\"bank\": [{\"id\": \"w1\", \"text\": \"boots\"}, {\"id\": \"w2\", \"text\": \"likes\"}]}");
+
+        approve(Map.of())
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.exercises").value(data.codeOfExercise(exercise)));
+        assertThat(statusesOf(exercise)).containsExactly("draft");
+        assertThat(scalesOf(exercise)).isEmpty();
+
+        asOwner()
+                .update(
+                        "UPDATE core.task SET body = ?::jsonb WHERE id = ?",
+                        ANSWERED.replace("boots", "likes"),
+                        second);
+        approve(Map.of()).andExpect(status().isOk());
+
+        assertThat(scalesOf(exercise)).containsExactly("grammar", "vocabulary");
+    }
+
     // The words of such gaps are typed: a bank may stand beside them, and the catalogue does not demand one.
     @Test
     void anExerciseWithoutABankThatItsTypeDoesNotDemandIsApproved() throws Exception {

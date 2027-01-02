@@ -68,7 +68,7 @@ The exercise shares a bank of words in `exercise.shared_body`:
 {"bank": [{"id": "w1", "text": "scarf"}, {"id": "w2", "text": "gloves"}, {"id": "w3", "text": "belt"}, {"id": "w4", "text": "boots"}, {"id": "w5", "text": "slippers"}]}
 ```
 
-A task with two gaps has two parts in `task.body`. The key is a list: the answer from the document comes first, and further accepted variants may follow. The position is the place of the gap in the text of the task, which is stored in its own column exactly as in the document.
+A task with two gaps has two parts in `task.body`. The key is a list: as parsing writes it, the answer from the document comes first, and further accepted variants may follow. After a correction the list holds the answers of the author in their order. The position is the place of the gap in the text of the task, which is stored in its own column exactly as in the document.
 
 ```json
 {"parts": [{"id": "g1", "key": ["boots"], "position": 10, "isExample": false}, {"id": "g2", "key": ["slippers"], "position": 46, "isExample": false}]}

@@ -3,6 +3,7 @@ package io.github.samitovaekaterina.ilp.materials.repository;
 import io.github.samitovaekaterina.ilp.materials.model.Flag;
 import io.github.samitovaekaterina.ilp.materials.model.FlagRow;
 import io.github.samitovaekaterina.ilp.materials.model.ReasonCount;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import org.springframework.data.jpa.repository.Query;
@@ -57,7 +58,9 @@ public interface FlagRepository extends Repository<Flag, Long> {
 
     Flag save(Flag flag);
 
-    boolean existsByPublicCode(String publicCode);
+    /** Gives those of the codes that stand at a flag already. */
+    @Query("SELECT f.publicCode FROM Flag f WHERE f.publicCode IN :publicCodes")
+    List<String> findTaken(@Param("publicCodes") Collection<String> publicCodes);
 
     Optional<Flag> findById(Long id);
 

@@ -206,7 +206,7 @@ public final class TestParsingCheck {
         }
 
         @Override
-        public boolean existsByPublicCode(String publicCode) {
+        public List<String> findTaken(Collection<String> publicCodes) {
             throw new AssertionError("The check of parsing makes no flag");
         }
 

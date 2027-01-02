@@ -18,14 +18,19 @@ import io.github.samitovaekaterina.ilp.TestUsers;
 import io.github.samitovaekaterina.ilp.materials.LibraryData;
 import io.github.samitovaekaterina.ilp.materials.LibraryData.Details;
 import io.github.samitovaekaterina.ilp.materials.repository.MaterialRepository;
+import io.github.samitovaekaterina.ilp.materials.service.AnswerCorrection;
+import io.github.samitovaekaterina.ilp.materials.service.PartCorrection;
 import io.github.samitovaekaterina.ilp.materials.service.WholeExercises;
 import jakarta.persistence.EntityManagerFactory;
 import jakarta.servlet.http.Cookie;
+import java.time.Clock;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 import org.hibernate.SessionFactory;
 import org.hibernate.stat.Statistics;
 import org.junit.jupiter.api.AfterEach;
@@ -43,6 +48,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.transaction.PlatformTransactionManager;
+import tools.jackson.databind.ObjectMapper;
 
 /** What the author confirms and corrects in a parsed material, through the API and with the real database. */
 @ExtendWith(OutputCaptureExtension.class)
@@ -76,7 +82,14 @@ class AuthorCheckIT extends IntegrationTestBase {
     private WholeExercises exercises;
 
     @Autowired
+    private AnswerCorrection correction;
+
+    @Autowired
     private EntityManagerFactory entityManagerFactory;
+
+    // The moments are written by this clock, and the clock of the database may go apart from it.
+    @Autowired
+    private Clock clock;
 
     private final LibraryData data = new LibraryData(asOwner());
 
@@ -117,15 +130,12 @@ class AuthorCheckIT extends IntegrationTestBase {
         long flag = flagOn(data.task(exercise), "multiple_answers", "g1", null);
         expectNumbers(1, 0);
 
+        Instant asked = clock.instant();
         confirm(flag).andExpect(status().isNoContent()).andExpect(content().string(""));
 
         assertThat(rowOf(flag)).containsEntry("status", "confirmed");
-        assertThat(asOwner()
-                        .queryForObject(
-                                "SELECT closed_at > placed_at AND closed_at <= now() FROM core.flag WHERE id = ?",
-                                Boolean.class,
-                                flag))
-                .isTrue();
+        assertThat(momentOf("SELECT closed_at FROM core.flag WHERE id = ?", flag))
+                .isBetween(asked, clock.instant());
         expectNumbers(0, 1);
         Object closedAt = rowOf(flag).get("closed_at");
         confirm(flag)
@@ -211,6 +221,93 @@ class AuthorCheckIT extends IntegrationTestBase {
                 .containsExactly(10, 18);
         mockMvc.perform(get(addressOfTheMaterial("flagged-places")).cookie(anna))
                 .andExpect(jsonPath("$.places").isEmpty());
+    }
+
+    // Both tasks have a part g1: only the one of the address is changed, with its own flag.
+    @Test
+    void theSecondTaskIsCorrectedAndTheFirstStaysAsItWas() throws Exception {
+        long first = data.task(exercise, "one", TWO_GAPS, 3, 1);
+        long second = data.task(exercise, "two", NO_ANSWERS, 3, 2);
+        long onTheFirst = flagOn(first, "multiple_answers", "g1", null);
+        long onTheSecond = flagOn(second, "key_not_matched", "g1", null);
+        String before = bodyOf(first);
+
+        correct(2, key("g1", "scarf"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.number").value(2))
+                .andExpect(jsonPath("$.body.parts[0].key").value("scarf"));
+
+        assertThat(bodyOf(first)).isEqualTo(before);
+        assertThat(rowOf(onTheFirst)).containsEntry("status", "pending");
+        assertThat(JsonPath.<List<String>>read(bodyOf(second), "$.parts[*].key[*]"))
+                .containsExactly("scarf");
+        assertThat(rowOf(onTheSecond)).containsEntry("status", "corrected");
+    }
+
+    @Test
+    void twoPartsAreCorrectedByOneRequestWithAllTheirPlaces() throws Exception {
+        long task = data.task(exercise, "She wears ___ and ___.", TWO_GAPS, 3, 1);
+        flagOn(task, "multiple_answers", "g1", null);
+        flagOn(task, "text_in_image", null, null);
+        expectNumbers(2, 0);
+
+        correct(1, parts(part("g1", List.of("scarf")), part("g2", List.of("boots"))))
+                .andExpect(status().isOk());
+
+        assertThat(JsonPath.<List<String>>read(bodyOf(task), "$.parts[*].key[*]"))
+                .containsExactly("scarf", "boots");
+        assertThat(asOwner()
+                        .queryForList(
+                                "SELECT concat_ws(' ', place_in_task, status, original_value) FROM core.flag"
+                                        + " WHERE task_id = ?",
+                                String.class,
+                                task))
+                .containsExactlyInAnyOrder("g1 corrected boots", "corrected", "g2 corrected slippers");
+        expectNumbers(0, 1);
+    }
+
+    // Jackson alone would read 2 as true and 1 as "1", and a wrong request would change the task.
+    @ParameterizedTest
+    @ValueSource(
+            strings = {
+                "{\"id\": \"g1\", \"isExample\": 2}",
+                "{\"id\": \"g1\", \"isExample\": \"true\"}",
+                "{\"id\": \"g1\", \"key\": [true]}",
+                "{\"id\": \"g1\", \"key\": [2]}",
+                "{\"id\": 1, \"key\": [\"scarf\"]}"
+            })
+    void aValueOfAnotherKindIsRefusedAndNothingIsChanged(String part) throws Exception {
+        data.share(exercise, "{\"bank\": [{\"text\": \"true\"}, {\"text\": \"2\"}, {\"text\": \"scarf\"}]}");
+        long task = data.task(exercise, "one", TWO_GAPS.replace("g2", "1"), 3, 1);
+        long flag = flagOn(task, "multiple_answers", "g1", null);
+        String before = bodyOf(task);
+
+        correct(1, json("{\"parts\": [" + part + "]}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("common.bad-request"));
+
+        assertThat(bodyOf(task)).isEqualTo(before);
+        assertThat(rowOf(flag)).containsEntry("status", "pending");
+        // The same request with the right kinds is taken, so the kind alone was the fault.
+        correct(1, json("{\"parts\": [{\"id\": \"1\", \"key\": [\"2\", \"true\"], \"isExample\": true}]}"))
+                .andExpect(status().isOk());
+    }
+
+    private static Map<?, ?> json(String body) {
+        return new ObjectMapper().readValue(body, Map.class);
+    }
+
+    @Test
+    void theNumberOfReadsDoesNotGrowWithTheChangedParts() {
+        long first = data.task(exercise, "one", gapsWithoutFlags(1), 3, 1);
+        long second = data.task(exercise, "two", gapsWithoutFlags(20), 3, 2);
+
+        long ofOne = readsOfACorrection(1, 1);
+        long ofTwenty = readsOfACorrection(2, 20);
+
+        assertThat(ofTwenty).isEqualTo(ofOne);
+        assertThat(flagsOn(first)).isEqualTo(1);
+        assertThat(flagsOn(second)).isEqualTo(20);
     }
 
     @Test
@@ -333,6 +430,32 @@ class AuthorCheckIT extends IntegrationTestBase {
                 .andExpect(jsonPath("$.tasks.length()").value(2));
     }
 
+    // The author looks at the exercise after the approval too, and while it is excluded.
+    @Test
+    void anApprovedExerciseIsShownWholeWhenItIsExcludedAndReturnedToo() throws Exception {
+        exercise = data.typedExercise(run, "approved");
+        data.share(exercise, BANK);
+        data.task(exercise, "one", TWO_GAPS, 3, 1);
+        data.task(exercise, "two", TWO_GAPS, 3, 2);
+        correct(2, key("g2", "scarf")).andExpect(status().isOk());
+
+        expectTheApprovedOne(false);
+        send(put(exclusion()), null).andExpect(status().isNoContent());
+        expectTheApprovedOne(true);
+        send(delete(exclusion()), null).andExpect(status().isNoContent());
+        expectTheApprovedOne(false);
+    }
+
+    private void expectTheApprovedOne(boolean excluded) throws Exception {
+        whole().andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("approved"))
+                .andExpect(jsonPath("$.excluded").value(excluded))
+                .andExpect(jsonPath("$.sharedBody.bank[*].text").value(contains("boots", "slippers", "scarf")))
+                .andExpect(jsonPath("$.tasks[*].number").value(contains(1, 2)))
+                .andExpect(jsonPath("$.tasks[*].body.parts[*].key[*]")
+                        .value(contains("boots", "slippers", "boots", "scarf")));
+    }
+
     @Test
     void anExerciseWithoutATypeAndWithoutASharedPartIsShownToo() throws Exception {
         exercise = data.exercise(run, "draft");
@@ -393,7 +516,7 @@ class AuthorCheckIT extends IntegrationTestBase {
                         "UPDATE core.task SET body = jsonb_set(body, '{parts,0,key}', '[\"slippers\"]') WHERE id = ?",
                         task);
         asOwner().update("UPDATE core.exercise SET status = 'approved' WHERE id = ?", exercise);
-        Instant released = asOwner().queryForObject("SELECT clock_timestamp()", Instant.class);
+        Instant released = clock.instant();
         locks.letTheFirstFinish();
         first.get(TestLocks.AT_MOST.toSeconds(), TimeUnit.SECONDS);
         ResultActions answer = second.get(TestLocks.AT_MOST.toSeconds(), TimeUnit.SECONDS);
@@ -407,18 +530,15 @@ class AuthorCheckIT extends IntegrationTestBase {
                 assertThat(rowOf(flag))
                         .containsEntry("status", "corrected")
                         .containsEntry("original_value", "slippers");
-                assertThat(asOwner()
-                                .queryForObject("SELECT closed_at FROM core.flag WHERE id = ?", Instant.class, flag))
-                        .isAfterOrEqualTo(released);
+                assertThat(momentOf("SELECT closed_at FROM core.flag WHERE id = ?", flag))
+                        .isBetween(released, clock.instant());
             }
             case EXCLUSION -> {
                 answer.andExpect(status().isNoContent());
                 // The status that the first request has given is not written over by the one read before the wait.
                 assertThat(rowOfTheExercise()).containsEntry("status", "approved");
-                assertThat(asOwner()
-                                .queryForObject(
-                                        "SELECT excluded_at FROM core.exercise WHERE id = ?", Instant.class, exercise))
-                        .isAfterOrEqualTo(released);
+                assertThat(momentOf("SELECT excluded_at FROM core.exercise WHERE id = ?", exercise))
+                        .isBetween(released, clock.instant());
             }
         }
     }
@@ -511,6 +631,36 @@ class AuthorCheckIT extends IntegrationTestBase {
         return "/api/v1/materials/" + data.codeOf(material) + "/" + part;
     }
 
+    private static String gapsWithoutFlags(int count) {
+        return IntStream.rangeClosed(1, count)
+                .mapToObj("{\"id\": \"g%d\", \"key\": [\"boots\"], \"isExample\": false}"::formatted)
+                .collect(Collectors.joining(", ", "{\"parts\": [", "]}"));
+    }
+
+    private static int flagsOn(long task) {
+        return asOwner().queryForObject("SELECT count(*) FROM core.flag WHERE task_id = ?", Integer.class, task);
+    }
+
+    // The rows written are left out: each new flag is a row of its own.
+    private long readsOfACorrection(int number, int parts) {
+        List<PartCorrection> corrections = IntStream.rangeClosed(1, parts)
+                .mapToObj(i -> new PartCorrection("g" + i, List.of("scarf"), null))
+                .toList();
+        Statistics statistics =
+                entityManagerFactory.unwrap(SessionFactory.class).getStatistics();
+        boolean before = statistics.isStatisticsEnabled();
+        statistics.setStatisticsEnabled(true);
+        try {
+            statistics.clear();
+            correction.correct(users.idOf("anna"), data.codeOfExercise(exercise), number, corrections);
+            return statistics.getPrepareStatementCount()
+                    - statistics.getEntityInsertCount()
+                    - statistics.getEntityUpdateCount();
+        } finally {
+            statistics.setStatisticsEnabled(before);
+        }
+    }
+
     private static Map<String, Object> key(String id, String... answers) {
         return parts(part(id, List.of(answers)));
     }
@@ -526,6 +676,10 @@ class AuthorCheckIT extends IntegrationTestBase {
 
     private static Map<String, Object> rowOf(long flag) {
         return asOwner().queryForMap("SELECT * FROM core.flag WHERE id = ?", flag);
+    }
+
+    private static Instant momentOf(String question, long id) {
+        return asOwner().queryForObject(question, Instant.class, id);
     }
 
     private static String bodyOf(long task) {

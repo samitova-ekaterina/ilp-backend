@@ -14,6 +14,7 @@ import io.github.samitovaekaterina.ilp.materials.repository.TaskRepository;
 import io.github.samitovaekaterina.ilp.materials.service.CorrectedBody.ChangedPart;
 import java.time.Clock;
 import java.time.Instant;
+import java.util.Iterator;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
@@ -79,17 +80,15 @@ public class AnswerCorrection {
                 for (Flag flag : openOn(onTask, part.id())) {
                     flag.correct(part.earlierAnswer(), now);
                 }
-                if (hasNoFlag(onTask, part.id())) {
-                    // Without an earlier answer too: else the next correction would take this one for the document's.
-                    flags.save(Flag.ofCorrection(
-                            task,
-                            part.id(),
-                            part.earlierAnswer(),
-                            rules.reasonOfTheAuthor(),
-                            userId,
-                            randomCodes.free(randomCodes::publicCode, flags::existsByPublicCode),
-                            now));
-                }
+            }
+            List<ChangedPart> withoutAFlag = partsWithoutAFlag(corrected, onTask);
+            // Read once for all of them: every other request of this material waits meanwhile.
+            Long reasonId = withoutAFlag.isEmpty() ? null : rules.reasonOfTheAuthor();
+            Iterator<String> codes = codesFor(withoutAFlag).iterator();
+            for (ChangedPart part : withoutAFlag) {
+                // Without an earlier answer too: else the next correction would take this one for the document's.
+                flags.save(
+                        Flag.ofCorrection(task, part.id(), part.earlierAnswer(), reasonId, userId, codes.next(), now));
             }
             if (corrected.isEveryPartAnswered()) {
                 // The earlier answer stands at the part: a flag on all of the task has none of its own.
@@ -106,16 +105,22 @@ public class AnswerCorrection {
                 task.getSourcePage());
     }
 
+    private List<String> codesFor(List<ChangedPart> parts) {
+        return parts.isEmpty() ? List.of() : randomCodes.free(parts.size(), randomCodes::publicCode, flags::findTaken);
+    }
+
+    private static List<ChangedPart> partsWithoutAFlag(CorrectedBody corrected, List<Flag> onTask) {
+        return corrected.changed().stream()
+                .filter(part -> onTask.stream().noneMatch(flag -> part.id().equals(flag.getPlaceInTask())))
+                .toList();
+    }
+
     // The flags that a correction of the place closes, the confirmed ones too; null is the place of all of the task.
     private static List<Flag> openOn(List<Flag> onTask, String place) {
         return onTask.stream()
                 .filter(flag -> Objects.equals(place, flag.getPlaceInTask()))
                 .filter(flag -> flag.getStatus() != FlagStatus.CORRECTED)
                 .toList();
-    }
-
-    private static boolean hasNoFlag(List<Flag> onTask, String place) {
-        return onTask.stream().noneMatch(flag -> place.equals(flag.getPlaceInTask()));
     }
 
     private static RefusalException notFound() {

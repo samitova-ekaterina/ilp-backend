@@ -30,6 +30,7 @@ import io.github.samitovaekaterina.ilp.reference.service.ExerciseTypeService;
 import io.github.samitovaekaterina.ilp.reference.service.FlagReasonService;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -104,6 +105,9 @@ public final class TestAuthorCheck {
     /** What is asked for, in the order of asking: the lock must come between the number and the rows. */
     public final List<String> steps = new ArrayList<>();
 
+    /** What is read to place new flags of the author. */
+    public final List<String> readsForNewFlags = new ArrayList<>();
+
     public final List<Flag> flags = new ArrayList<>();
 
     public Exercise exercise;
@@ -167,7 +171,7 @@ public final class TestAuthorCheck {
         return new WholeExercises(new Exercises(), new Tasks());
     }
 
-    private static FlagReasonService reasons() {
+    private FlagReasonService reasons() {
         return new FlagReasonService(new Reasons());
     }
 
@@ -375,8 +379,9 @@ public final class TestAuthorCheck {
         }
 
         @Override
-        public boolean existsByPublicCode(String publicCode) {
-            return byCode(publicCode) != null;
+        public List<String> findTaken(Collection<String> publicCodes) {
+            readsForNewFlags.add("codes");
+            return publicCodes.stream().filter(code -> byCode(code) != null).toList();
         }
 
         @Override
@@ -421,7 +426,7 @@ public final class TestAuthorCheck {
         }
     }
 
-    private static final class Reasons implements FlagReasonRepository {
+    private final class Reasons implements FlagReasonRepository {
 
         @Override
         public Optional<FlagReason> findById(Long id) {
@@ -430,6 +435,7 @@ public final class TestAuthorCheck {
 
         @Override
         public Optional<FlagReason> findByCode(String code) {
+            readsForNewFlags.add("reason");
             return Optional.of(reason(idOf(REASONS, code)));
         }
 
