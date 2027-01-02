@@ -1,28 +1,37 @@
 package io.github.samitovaekaterina.ilp.materials.parsing.core;
 
+import java.util.stream.Stream;
+
 /** Reads the number or the letter that an item, an option or an answer starts with. */
 final class ItemSigns {
 
     private ItemSigns() {}
 
+    // Where the digits end that start at a place of the text.
+    static int digitsFrom(int start, String text) {
+        int end = start;
+        while (end < text.length() && Character.isDigit(text.charAt(end))) {
+            end++;
+        }
+        return end;
+    }
+
     // The number of an item starts a text: up to three digits, then a dot or a bracket; zero when none.
     static int numberOf(String text) {
-        int digits = 0;
-        while (digits < text.length() && Character.isDigit(text.charAt(digits))) {
-            digits++;
-        }
+        int digits = digitsFrom(0, text);
         boolean closed = digits >= 1 && digits <= 3 && isAClosingSign(text, digits);
         boolean partOfANumber = digits + 1 < text.length() && Character.isDigit(text.charAt(digits + 1));
         return closed && !partOfANumber ? Integer.parseInt(text.substring(0, digits)) : 0;
     }
 
+    static boolean standInside(String text) {
+        return Stream.of(text.split(" ")).anyMatch(word -> numberOf(word) > 0);
+    }
+
     // The text of an item without its number and the signs after it: a dot, a bracket or both.
     static String afterTheNumber(String text) {
-        int sign = 0;
-        while (Character.isDigit(text.charAt(sign))) {
-            sign++;
-        }
-        boolean both = text.startsWith(".)", sign);
+        int sign = digitsFrom(0, text);
+        boolean both = text.startsWith(".)", sign) || text.startsWith(").", sign);
         return text.substring(sign + (both ? 2 : 1)).strip();
     }
 
@@ -37,7 +46,7 @@ final class ItemSigns {
 
     // A word that is a number with its sign and nothing else; zero when it is not.
     static int numberAlone(String word) {
-        return word.endsWith(".") || word.endsWith(")") ? numberOf(word) : 0;
+        return numberOf(word) > 0 && afterTheNumber(word).isEmpty() ? numberOf(word) : 0;
     }
 
     static boolean isAnEnglishLetter(char sign) {

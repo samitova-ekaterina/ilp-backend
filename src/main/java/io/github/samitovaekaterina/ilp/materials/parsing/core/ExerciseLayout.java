@@ -15,14 +15,13 @@ enum ExerciseLayout {
         long withOptions =
                 items.stream().filter(item -> !item.options().isEmpty()).count();
         long withGaps = items.stream().filter(ExerciseItem::hasAGap).count();
-        boolean common = !body.commonOptions().isEmpty();
         if (items.isEmpty()) {
             return UNKNOWN;
         }
         if (isMost(withOptions, items)) {
             return QUESTION_WITH_OPTIONS;
         }
-        if (common) {
+        if (!body.commonOptions().isEmpty()) {
             return TWO_COLUMNS;
         }
         if (isMost(withGaps, items)) {

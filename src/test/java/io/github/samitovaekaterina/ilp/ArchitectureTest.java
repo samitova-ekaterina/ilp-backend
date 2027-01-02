@@ -80,6 +80,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Calendar;
 import java.util.Date;
+import java.util.Formatter;
 import java.util.GregorianCalendar;
 import java.util.HashSet;
 import java.util.List;
@@ -163,7 +164,7 @@ class ArchitectureTest {
 
     private static final JavaClasses CORE_EXAMPLE = new ClassFileImporter().importPackages(CORE_EXAMPLE_PACKAGE);
 
-    // The classes of the language that give a core the time, a thread, a process, a file of the class path or chance.
+    // The classes of the language that give a core the time, a thread, a process, a file or chance.
     private static final Set<Class<?>> NOT_FOR_A_CORE = Set.of(
             System.class,
             Runtime.class,
@@ -182,6 +183,7 @@ class ArchitectureTest {
             Calendar.class,
             TimeZone.class,
             Scanner.class,
+            Formatter.class,
             ResourceBundle.class,
             ServiceLoader.class);
 

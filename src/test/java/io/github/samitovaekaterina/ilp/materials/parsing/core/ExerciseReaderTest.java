@@ -363,6 +363,25 @@ class ExerciseReaderTest extends DocumentOfLines {
     }
 
     @Test
+    void theOptionsOfTwoListsAreNotOneList() {
+        add(EDGE, plain("1. Who is Anna?"), plain("B. two cats").after(GAP));
+        text("a. a cook");
+        text("c. a dog");
+
+        assertThat(items()).containsExactly("1. Who is Anna?");
+        assertThat(unread()).contains("a. a cook", "c. a dog");
+    }
+
+    @Test
+    void theItemsGoOnAfterANumberThatStandsCloseToItsTextInALine() {
+        text("1.is ___ 2.go ___");
+        text("3.red ___");
+        text("4. x ___");
+
+        assertThat(items()).containsExactly("1. is ___ 2.go ___", "3. red ___", "4. x ___");
+    }
+
+    @Test
     void theOptionsMayStartToTheLeftOfTheLastItem() {
         add(EDGE + 20, plain("1. Who is Anna?"));
         text("a. a cook");
@@ -423,6 +442,16 @@ class ExerciseReaderTest extends DocumentOfLines {
     }
 
     @Test
+    void aBoldLineInsideTwoOfThreeItemsIsAPartOfThem() {
+        for (int number = 1; number <= 3; number++) {
+            text(number + ". I am sorry.");
+            add(EDGE + 40, number == 3 ? plain("No") : inBold("WISH"));
+        }
+
+        assertThat(items()).containsExactly("1. I am sorry. WISH", "2. I am sorry. WISH", "3. I am sorry. No");
+    }
+
+    @Test
     void aBoldLineIsATitleWhenTheOtherItemsHaveOnlyPlainLinesInside() {
         for (int number = 1; number <= 3; number++) {
             text(number + ". I am sorry.");
@@ -438,6 +467,37 @@ class ExerciseReaderTest extends DocumentOfLines {
                         "3. I am sorry. I ____ you.",
                         "4. Who is Dan?");
         assertThat(unread()).containsExactly("The friends of Anna");
+    }
+
+    @Test
+    void anItemMayStartAtTheEndOfTheLineOfTheItemBefore() {
+        text("1. I ____ 2.");
+        text("You ____");
+        text("3. He ____");
+
+        assertThat(items()).containsExactly("1. I ____", "2. You ____", "3. He ____");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"b.", "/ b."})
+    void aLetterOfTheOtherCaseInTheFirstLineOfOptionsIsNotAnOption(String second) {
+        text("1. Who?");
+        List<String> lines = List.of(("a. cook " + second + " doctor C. teacher").split(" / "));
+        lines.forEach(this::text);
+        text("2. Where?");
+
+        assertThat(items()).containsExactly("1. Who? [cook | doctor C. teacher]", "2. Where?");
+    }
+
+    @Test
+    void aLineWithALetterOfTheOtherCaseIsNotAnOptionOfTheListBeforeTheItems() {
+        text("a. cook.");
+        text("b. doctor.");
+        text("C. teacher.");
+        text("1. Who?");
+
+        assertThat(exercises().getFirst().body().commonOptions()).containsExactly("cook.", "doctor.");
+        assertThat(unread()).containsExactly("C. teacher.");
     }
 
     @Test

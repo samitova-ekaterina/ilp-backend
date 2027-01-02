@@ -117,10 +117,7 @@ final class AnswerKinds {
             List<PdfRect> ofThePage = marks.getOrDefault(line.page(), List.of());
             for (PdfWord word : line.line().words()) {
                 ParsingTimeExceededException.throwUnless(timeIsLeft);
-                PdfRect place = word.place();
-                float x = place.left() + place.width() / 2;
-                float y = place.top() + place.height() / 2;
-                if (ofThePage.stream().anyMatch(mark -> ExerciseBlocks.holds(mark, x, y))) {
+                if (ofThePage.stream().anyMatch(mark -> ExerciseBlocks.holdsTheMiddle(mark, word.place()))) {
                     return true;
                 }
             }

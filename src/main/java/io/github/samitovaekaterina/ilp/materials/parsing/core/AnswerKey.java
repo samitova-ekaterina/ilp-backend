@@ -37,7 +37,8 @@ final class AnswerKey {
 
     /**
      * Gives every exercise the place of its part or -1, and nothing when there are too many. Both sides go in the
-     * same order, so the longest common one is looked for. A pair is taken when neither side has another in it.
+     * same order, so the longest common ones are looked for. A pair that all of them hold is taken. So is a pair of
+     * one of them when neither side has another.
      */
     static List<Integer> partsFor(List<ExerciseBlock> exercises, List<KeyPart> parts) {
         if (Math.max(exercises.size(), parts.size()) > MOST) {
@@ -47,41 +48,52 @@ final class AnswerKey {
     }
 
     private List<Integer> surePairs() {
-        int[][] before = new int[exercises.size() + 2][parts.size() + 2];
-        int[][] after = new int[exercises.size() + 2][parts.size() + 2];
-        for (int exercise = 1; exercise <= exercises.size(); exercise++) {
-            for (int part = 1; part <= parts.size(); part++) {
-                int pair = areNamedAlike(exercise, part) ? before[exercise - 1][part - 1] + 1 : 0;
-                before[exercise][part] =
-                        Math.max(pair, Math.max(before[exercise - 1][part], before[exercise][part - 1]));
-            }
-        }
-        for (int exercise = exercises.size(); exercise > 0; exercise--) {
-            for (int part = parts.size(); part > 0; part--) {
-                int pair = areNamedAlike(exercise, part) ? after[exercise + 1][part + 1] + 1 : 0;
-                after[exercise][part] = Math.max(pair, Math.max(after[exercise + 1][part], after[exercise][part + 1]));
-            }
-        }
+        int[][] before = longestOrders(1);
+        int[][] after = longestOrders(-1);
         int longest = before[exercises.size()][parts.size()];
-        List<Integer> pairs = new ArrayList<>();
-        int[] exercisesOfThePart = new int[parts.size() + 1];
+        // How many pairs may stand at each place of the order, and how many each side has at all.
+        int[] atThePlace = new int[longest + 1];
+        int[] ofTheExercise = new int[exercises.size() + 1];
+        int[] ofThePart = new int[parts.size() + 1];
+        // The part and the place of a pair of each exercise.
+        int[][] found = new int[exercises.size() + 1][2];
         for (int exercise = 1; exercise <= exercises.size(); exercise++) {
-            List<Integer> found = new ArrayList<>();
             for (int part = 1; part <= parts.size(); part++) {
-                boolean inTheOrder = before[exercise - 1][part - 1] + 1 + after[exercise + 1][part + 1] == longest;
-                if (inTheOrder && areNamedAlike(exercise, part)) {
-                    found.add(part);
-                    exercisesOfThePart[part]++;
+                if (areNamedAlike(exercise, part)) {
+                    ofTheExercise[exercise]++;
+                    ofThePart[part]++;
+                    int place = before[exercise - 1][part - 1] + 1;
+                    if (place + after[exercise + 1][part + 1] == longest) {
+                        atThePlace[place]++;
+                        found[exercise] = new int[] {part, place};
+                    }
                 }
             }
-            pairs.add(found.size() == 1 ? found.getFirst() : 0);
         }
-        return pairs.stream()
-                .map(part -> exercisesOfThePart[part] == 1 ? part - 1 : -1)
-                .toList();
+        List<Integer> sure = new ArrayList<>();
+        for (int exercise = 1; exercise <= exercises.size(); exercise++) {
+            int ofBoth = Math.max(ofTheExercise[exercise], ofThePart[found[exercise][0]]);
+            sure.add(Math.min(atThePlace[found[exercise][1]], ofBoth) == 1 ? found[exercise][0] - 1 : -1);
+        }
+        return sure;
     }
 
-    private static String anyCase(String number) {
+    // The length of the longest common order up to each pair: from the start with the step 1, from the end with -1.
+    private int[][] longestOrders(int step) {
+        int[][] orders = new int[exercises.size() + 2][parts.size() + 2];
+        for (int exercise = step == 1 ? 1 : exercises.size();
+                exercise > 0 && exercise <= exercises.size();
+                exercise += step) {
+            for (int part = step == 1 ? 1 : parts.size(); part > 0 && part <= parts.size(); part += step) {
+                int pair = areNamedAlike(exercise, part) ? orders[exercise - step][part - step] + 1 : 0;
+                orders[exercise][part] =
+                        Math.max(pair, Math.max(orders[exercise - step][part], orders[exercise][part - step]));
+            }
+        }
+        return orders;
+    }
+
+    static String anyCase(String number) {
         return number.toLowerCase(Locale.ROOT);
     }
 

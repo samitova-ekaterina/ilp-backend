@@ -23,6 +23,7 @@
       "instruction": "Underline the adjectives and the nouns they modify in the following sentences.",
       "page": 1,
       "layout": "sentences",
+      "answerKind": "marked_fragments",
       "wordBank": [],
       "commonOptions": [],
       "items": [
@@ -137,6 +138,7 @@
       "instruction": "Underline the verbs and adverbs of manner in the following sentences, please.",
       "page": 1,
       "layout": "sentences",
+      "answerKind": "marked_fragments",
       "wordBank": [],
       "commonOptions": [],
       "items": [

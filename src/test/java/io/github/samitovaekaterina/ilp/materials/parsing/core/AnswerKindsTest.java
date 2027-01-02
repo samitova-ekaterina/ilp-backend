@@ -262,7 +262,7 @@ class AnswerKindsTest extends DocumentOfLines {
         int questions = questionsOf();
         lines.removeLast();
         add(EDGE, inBold("Answer Key", TEXT + 4));
-        assertThat(questionsOf()).isEqualTo(questions + 1);
+        assertThat(questionsOf()).isEqualTo(questions + 2);
 
         text("Exercise 1");
         text("1. She is a cook. on");

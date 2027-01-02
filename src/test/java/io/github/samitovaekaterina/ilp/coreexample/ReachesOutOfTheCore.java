@@ -11,6 +11,7 @@ import java.time.Clock;
 import java.time.Instant;
 import java.util.Calendar;
 import java.util.Date;
+import java.util.Formatter;
 import java.util.GregorianCalendar;
 import java.util.Random;
 import java.util.ResourceBundle;
@@ -140,6 +141,10 @@ public class ReachesOutOfTheCore {
 
     public boolean readsByAScanner(Scanner scanner) {
         return scanner.hasNext();
+    }
+
+    public void writesByAFormatter(Formatter formatter) {
+        formatter.flush();
     }
 
     public boolean readsABundle(ResourceBundle bundle) {

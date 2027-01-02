@@ -8,13 +8,12 @@ import java.util.Map;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
-import java.util.stream.Stream;
 
 /** Takes the answers under the name of one exercise apart by their numbers. */
 final class KeyPartReader {
 
     // A hyphen after the first number of a range, as in 1-9 or 1.-9.
-    private static final Pattern RANGE = Pattern.compile("[-\u2010-\u2014]\\s?\\d.*");
+    private static final Pattern RANGE = Pattern.compile("[" + LineText.DASHES + "]\\s?\\d.*");
 
     private static final Pattern NUMBER = Pattern.compile("\\d{1,3}");
 
@@ -52,7 +51,7 @@ final class KeyPartReader {
         KeyPartReader reader = new KeyPartReader(paragraphs, lines);
         reader.read();
         // A title with a number may be the answers themselves, as in Exercise 1 - 1. a 2. b.
-        if (Stream.of(title.split(" ")).anyMatch(word -> ItemSigns.numberOf(word) > 0)) {
+        if (ItemSigns.standInside(title)) {
             reader.unread.addFirst(title);
         }
         return new KeyPart(number, title, page, AnswerKind.UNKNOWN, reader.answers, reader.unread);
@@ -95,7 +94,17 @@ final class KeyPartReader {
         boolean alone = ItemSigns.numberAlone(word) > 0;
         boolean followed =
                 at + 1 < words.size() && ItemSigns.numberOf(words.get(at + 1).text()) == 0;
-        return ItemSigns.numberOf(word) > 0 && (!alone || followed);
+        return ItemSigns.numberOf(word) > 0 && (!alone || followed) && !isTheEndOfARange(at);
+    }
+
+    // As the second number in 1. - 2. or in 1.- 2. on one line.
+    private boolean isTheEndOfARange(int at) {
+        int start = at > 0 && numberAt(at - 1) > 0 ? at - 1 : at - 2;
+        if (at - start > words.get(at).at() || numberAt(start) == 0) {
+            return false;
+        }
+        String between = ItemSigns.afterTheNumber(textOf(start, at));
+        return between.length() == 1 && LineText.startsWithADash(between);
     }
 
     private int numberAt(int word) {
@@ -200,7 +209,8 @@ final class KeyPartReader {
         boolean inARow = start > 0
                 && number > 1
                 && ItemSigns.numberAlone(words.get(start - 1).text()) == number - 1;
-        return !isCut
+        return !text.isEmpty()
+                && !isCut
                 && !inARow
                 && !holdsAnotherNumber(start, until)
                 && !RANGE.matcher(text).matches()

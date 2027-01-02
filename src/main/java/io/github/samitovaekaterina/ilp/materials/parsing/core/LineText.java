@@ -12,7 +12,7 @@ final class LineText {
     static final float SAME_SIZE = 0.5f;
 
     // A hyphen, the longer dashes and the hyphen that does not let a line break.
-    static final String DASHES = "-\u2010\u2011\u2012\u2013\u2014";
+    static final String DASHES = "-\u2010\u2011\u2012\u2013\u2014\u2212";
 
     private LineText() {}
 
@@ -25,6 +25,17 @@ final class LineText {
 
     static boolean isBold(PdfLine line) {
         return line.words().stream().allMatch(word -> word.font().bold());
+    }
+
+    // The word that stands at a place of the text of the line.
+    static int wordAt(PdfLine line, int place) {
+        int word = 0;
+        int next = line.words().getFirst().text().length() + 1;
+        while (next <= place) {
+            word++;
+            next += line.words().get(word).text().length() + 1;
+        }
+        return word;
     }
 
     static boolean startsWithADash(String text) {

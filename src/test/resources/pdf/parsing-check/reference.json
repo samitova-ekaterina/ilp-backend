@@ -139,6 +139,7 @@
       "instruction": "Watch the video 5 Unhealthy Coping Mechanisms You Shouldn’t Ignore and build a basic understanding to prepare you for this chapter’s reading. Answer the questions to check your comprehension.",
       "page": 1,
       "layout": "question_with_options",
+      "answerKind": "option_label",
       "wordBank": [],
       "commonOptions": [],
       "items": [
@@ -213,6 +214,7 @@
       "instruction": "Read the passage below and answer the questions that follow.",
       "page": 2,
       "layout": "question_with_options",
+      "answerKind": "option_label",
       "wordBank": [],
       "commonOptions": [],
       "items": [
@@ -302,6 +304,7 @@
       "instruction": "Read the sentences below from this chapter’s readings. Determine the function of the gerund in the sentences as either a subject, object, or object of a preposition. Be careful! I’ve put some -ing words that are verbs or adjectives. In that case, select “not a gerund.”",
       "page": 5,
       "layout": "question_with_options",
+      "answerKind": "option_label",
       "wordBank": [],
       "commonOptions": [],
       "items": [
@@ -466,6 +469,7 @@
       "instruction": "Complete the sentences below with a gerund or infinitive. Use the tables from the gerund and infinitive sections to guide you.",
       "page": 7,
       "layout": "question_with_options",
+      "answerKind": "option_label",
       "wordBank": [],
       "commonOptions": [],
       "items": [
@@ -742,6 +746,7 @@
       "instruction": "All of the following sentences contain a mistake. Find the mistakes, highlight and correct them. The first one is done for you as an example.",
       "page": 9,
       "layout": "sentences",
+      "answerKind": "fragment_and_correction",
       "wordBank": [],
       "commonOptions": [],
       "items": [
@@ -907,6 +912,7 @@
       "instruction": "Match the phrasal verb to its meaning.",
       "page": 10,
       "layout": "two_columns",
+      "answerKind": "pairs",
       "wordBank": [],
       "commonOptions": [
         "learn new information",
@@ -1065,6 +1071,7 @@
       "instruction": "Match the phrasal verb to its meaning.",
       "page": 11,
       "layout": "two_columns",
+      "answerKind": "pairs",
       "wordBank": [],
       "commonOptions": [
         "tolerate",
@@ -1245,6 +1252,7 @@
       "instruction": "Read the sentences that have a noun used with a phrasal verb. Rewrite the sentence using a pronoun. Use the example as a guide.",
       "page": 12,
       "layout": "sentences",
+      "answerKind": "sentence_per_item",
       "wordBank": [],
       "commonOptions": [],
       "items": [
@@ -1309,6 +1317,7 @@
       "instruction": "Read the sentences and determine which phrasal verb would be the most appropriate considering its meaning.",
       "page": 12,
       "layout": "question_with_options",
+      "answerKind": "option_label",
       "wordBank": [],
       "commonOptions": [],
       "items": [
@@ -1473,6 +1482,7 @@
       "instruction": "Fill in the blanks with the correct form of whose or who’s, please.",
       "page": 21,
       "layout": "text_with_gaps",
+      "answerKind": "word_per_gap",
       "wordBank": [],
       "commonOptions": [],
       "items": [
@@ -1698,6 +1708,7 @@
       "instruction": "Fill in the blanks with simple present tense verbs, please.",
       "page": 23,
       "layout": "text_with_gaps",
+      "answerKind": "word_per_gap",
       "wordBank": [],
       "commonOptions": [],
       "items": [
@@ -1982,6 +1993,7 @@
       "instruction": "Change the following sentences to the Past Tense Negative, please.",
       "page": 24,
       "layout": "sentences",
+      "answerKind": "sentence_per_item",
       "wordBank": [],
       "commonOptions": [],
       "items": [
@@ -2146,6 +2158,7 @@
       "instruction": "Change these sentences from the affirmative to the negative, please.",
       "page": 25,
       "layout": "sentences",
+      "answerKind": "sentence_per_item",
       "wordBank": [],
       "commonOptions": [],
       "items": [
@@ -2268,6 +2281,7 @@
       "instruction": "Read the sentences from the story. Can you fill in the blanks with the correct AWL vocabulary word without looking back at the story?",
       "page": 30,
       "layout": "text_with_gaps",
+      "answerKind": "no_key",
       "wordBank": [
         "affected",
         "construction",

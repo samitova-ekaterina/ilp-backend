@@ -105,7 +105,6 @@ final class OptionList {
             (options.isEmpty() ? before : after).add(piece.cut(0, first));
         }
         startsInsideALine = options.isEmpty() ? first > 0 : startsInsideALine;
-        firstLetter = options.isEmpty() ? piece.words().get(first).text() : firstLetter;
         lines.add(piece.line());
         sinceTheStart.add(piece.cut(first, piece.words().size()));
         for (int sign = 0; sign < signs.size(); sign++) {
@@ -130,6 +129,10 @@ final class OptionList {
             int letter = letterAt(piece, word);
             boolean atTheStart = word == 0 || piece.startsACell(word);
             if (isTaken(letter, previous, word == 0, atTheStart)) {
+                // The first letter of the list says whether its letters are small or capital.
+                firstLetter = signs.isEmpty() && (options.isEmpty() || letter == 1)
+                        ? piece.words().get(word).text()
+                        : firstLetter;
                 signs.add(word);
                 previous = letter;
             } else if (atTheStart && options.containsKey(letter)) {
@@ -152,7 +155,7 @@ final class OptionList {
     private int letterAt(Piece piece, int word) {
         String text = piece.words().get(word).text();
         int letter = ItemSigns.letterOf(text);
-        if (letter == 0 || options.isEmpty() || isTheFirstLetterAgain(letter)) {
+        if (letter == 0 || firstLetter.isEmpty() || isTheFirstLetterAgain(letter)) {
             return letter;
         }
         return areOfOneList(text, firstLetter) ? letter : 0;

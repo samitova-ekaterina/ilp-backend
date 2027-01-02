@@ -89,18 +89,22 @@ final class ExerciseReader {
 
     private List<ExerciseItem> itemsOf(List<PageLine> lines, List<ItemStart> starts, Outside outside) {
         List<ExerciseItem> items = new ArrayList<>();
-        boolean boldInside = isBoldInsideMost(lines, starts);
-        for (int next = 0; next < starts.size(); next++) {
-            ItemStart start = starts.get(next);
-            boolean last = next + 1 == starts.size();
-            int numberAfter = last ? 0 : starts.get(next + 1).number();
-            List<Piece> inTheLine = piecesByNumbers(lines.get(start.line()), start.number(), numberAfter);
+        // After the last item stands the end of the exercise, which has no number.
+        List<ItemStart> places = new ArrayList<>(starts);
+        places.add(new ItemStart(lines.size(), 0));
+        boolean boldInside = isBoldInsideMost(lines, places);
+        for (int next = 1; next < places.size(); next++) {
+            ItemStart start = places.get(next - 1);
+            ItemStart after = places.get(next);
+            List<Piece> more = linesOfAnItem(lines, start.line(), after.line(), boldInside, outside);
+            // The last word of the line may be a number only when its item goes on after it.
+            List<Piece> inTheLine =
+                    piecesByNumbers(lines.get(start.line()), start.number(), after.number(), more.isEmpty() ? 1 : 0);
             for (int piece = 0; piece + 1 < inTheLine.size(); piece++) {
                 items.add(itemOf(start.number() + piece, List.of(inTheLine.get(piece)), outside));
             }
-            int end = last ? lines.size() : starts.get(next + 1).line();
             List<Piece> ofTheLastOne = new ArrayList<>(List.of(inTheLine.getLast()));
-            ofTheLastOne.addAll(linesOfAnItem(lines, start.line(), end, boldInside, outside));
+            ofTheLastOne.addAll(more);
             items.add(itemOf(start.number() + inTheLine.size() - 1, ofTheLastOne, outside));
         }
         return items;
@@ -168,18 +172,16 @@ final class ExerciseReader {
     }
 
     // When most of the items have a bold line inside, it is a word given for the item and not a title.
-    private static boolean isBoldInsideMost(List<PageLine> lines, List<ItemStart> starts) {
+    private static boolean isBoldInsideMost(List<PageLine> lines, List<ItemStart> places) {
         int withABoldLine = 0;
-        for (int next = 0; next < starts.size(); next++) {
-            int start = starts.get(next).line();
-            int end = next + 1 == starts.size()
-                    ? lines.size()
-                    : starts.get(next + 1).line();
+        for (int next = 1; next < places.size(); next++) {
+            int start = places.get(next - 1).line();
             boolean bold = !LineText.isBold(lines.get(start).line())
-                    && lines.subList(start + 1, end).stream().anyMatch(inside -> LineText.isBold(inside.line()));
+                    && lines.subList(start + 1, places.get(next).line()).stream()
+                            .anyMatch(inside -> LineText.isBold(inside.line()));
             withABoldLine += bold ? 1 : 0;
         }
-        return withABoldLine * 2 > starts.size();
+        return withABoldLine * 2 > places.size() - 1;
     }
 
     private ExerciseItem itemOf(int number, List<Piece> pieces, Outside outside) {
@@ -233,11 +235,11 @@ final class ExerciseReader {
     }
 
     // Cuts the line of an item before the next numbers in it, when the next line goes on after them.
-    private static List<Piece> piecesByNumbers(PageLine line, int number, int numberAfter) {
+    private static List<Piece> piecesByNumbers(PageLine line, int number, int numberAfter, int notLookedAt) {
         List<Piece> pieces = new ArrayList<>();
         Piece whole = Piece.whole(line);
         int start = 0;
-        for (int word = 1; word + 1 < whole.to(); word++) {
+        for (int word = 1; word + notLookedAt < whole.to(); word++) {
             int next = number + pieces.size() + 1;
             // In the last line a number without a gap before it may be a word of the text.
             boolean anItem = numberAfter == 0 ? whole.startsACell(word) : next < numberAfter;

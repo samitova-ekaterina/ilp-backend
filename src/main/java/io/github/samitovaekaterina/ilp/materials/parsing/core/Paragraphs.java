@@ -111,7 +111,7 @@ final class Paragraphs {
         return !endsASentence(line.text()) && isFull(page, line, next);
     }
 
-    private static boolean endsASentence(String text) {
+    static boolean endsASentence(String text) {
         int last = text.length() - 1;
         while (last > 0 && CLOSING_SIGNS.indexOf(text.charAt(last)) >= 0) {
             last--;
@@ -125,8 +125,8 @@ final class Paragraphs {
     }
 
     private static boolean hasTheSizeOf(PdfLine line, PdfLine before) {
-        return before.words().stream()
-                .anyMatch(word -> Math.abs(word.font().size() - LineText.sizeOf(line)) < LineText.SAME_SIZE);
+        float size = LineText.sizeOf(line);
+        return before.words().stream().anyMatch(word -> Math.abs(word.font().size() - size) < LineText.SAME_SIZE);
     }
 
     private static float stepBetween(PdfLine before, PdfLine line) {

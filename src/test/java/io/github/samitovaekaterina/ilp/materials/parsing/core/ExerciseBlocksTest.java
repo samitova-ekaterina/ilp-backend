@@ -3,6 +3,7 @@ package io.github.samitovaekaterina.ilp.materials.parsing.core;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.sun.management.ThreadMXBean;
 import io.github.samitovaekaterina.ilp.materials.parsing.core.ExerciseMarking.After;
 import io.github.samitovaekaterina.ilp.materials.pdf.PdfColour;
 import io.github.samitovaekaterina.ilp.materials.pdf.PdfDocument;
@@ -10,6 +11,7 @@ import io.github.samitovaekaterina.ilp.materials.pdf.PdfFilledRectangle;
 import io.github.samitovaekaterina.ilp.materials.pdf.PdfLine;
 import io.github.samitovaekaterina.ilp.materials.pdf.PdfLink;
 import io.github.samitovaekaterina.ilp.materials.pdf.PdfRect;
+import java.lang.management.ManagementFactory;
 import java.lang.reflect.Array;
 import java.lang.reflect.RecordComponent;
 import java.util.ArrayList;
@@ -358,6 +360,321 @@ class ExerciseBlocksTest extends DocumentOfLines {
                     .isInstanceOf(ParsingTimeExceededException.class);
             assertThat(asked).hasValue(last);
         }
+    }
+
+    @Test
+    void aPageWithoutTextAndTheLastExerciseAreNotGivenWhenTheTimeIsOver() {
+        assertThatThrownBy(() -> structureOf(() -> false)).isInstanceOf(ParsingTimeExceededException.class);
+
+        text("1");
+        newPage();
+        text("2");
+        newPage();
+        assertThatThrownBy(() -> structureOf(() -> false)).isInstanceOf(ParsingTimeExceededException.class);
+    }
+
+    // The memory grows with the work, and unlike the time it is the same on every computer.
+    @Test
+    void theWorkOverTwoLongLinesGrowsWithTheirLength() {
+        add(EDGE, sized("x ".repeat(4000), 10));
+        add(EDGE, sized("y ".repeat(4000), 11));
+
+        assertThat(megabytesOfTheParsing()).isLessThan(100);
+    }
+
+    @Test
+    void theWorkOverALongLineOfTheKeyGrowsWithItsLength() {
+        add(EDGE, inBold("Answer Key", TEXT + 4));
+        text("Exercise 1: 1. " + "exercise ".repeat(8000));
+
+        assertThat(megabytesOfTheParsing()).isLessThan(150);
+    }
+
+    private long megabytesOfTheParsing() {
+        ThreadMXBean thread = (ThreadMXBean) ManagementFactory.getThreadMXBean();
+        long before = thread.getCurrentThreadAllocatedBytes();
+        assertThat(structureOf(() -> true)).isNotNull();
+        return (thread.getCurrentThreadAllocatedBytes() - before) / 1_000_000;
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+            strings = {
+                "2. Check the answer key.",
+                "2. Check Answer Key",
+                "Answer key on page 90",
+                "Check your work (answer key, page 90)",
+                "Check your work (Answer Key, page 90)",
+                "Answer Key on page 90",
+                "See Answer Key",
+                "CHECK THE ANSWER KEY",
+                "Exercise 2: Check with the answer key.",
+                "Exercise 2: Check with the Answer Key",
+                "Check your answers in the Answer Key.",
+                "Look at the answer key",
+                "Answer Key is at the end of the book."
+            })
+    void aLineThatOnlySendsToTheAnswersBeforeTheNextExerciseDoesNotStartThem(String line) {
+        bold("Exercise 1");
+        text("1. I ___.");
+        bold(line);
+        bold("Exercise 2");
+        text("1. They ___.");
+
+        assertThat(headings()).startsWith("1 | ").endsWith("2 | ");
+        assertThat(exercises())
+                .allSatisfy(exercise -> assertThat(exercise.key().isNone()).isTrue());
+    }
+
+    @ParameterizedTest
+    @CsvSource(
+            delimiter = ';',
+            value = {
+                "2. Check the Answer Key; 10",
+                "Check the answer key.; 10",
+                "Exercise 7: See the answer key; 10",
+                "Check the answer key.; 14",
+                "Exercise 7: See the answer key; 14"
+            })
+    void aSentenceAnItemAndAHeadingDoNotStartTheAnswersWhateverExerciseFollows(String line, float size) {
+        bold("Exercise 1");
+        text("1. I ___.");
+        add(EDGE, inBold(line, size));
+        bold("Exercise 1");
+        text("1. They ___.");
+
+        assertThat(headings()).startsWith("1 | ").endsWith("1 | ");
+        assertThat(exercises())
+                .allSatisfy(exercise -> assertThat(exercise.key().isNone()).isTrue());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"Exercise 1 (page 3)", "Exercise 1, page 3:", "Exercise 1a", "Exercise 1"})
+    void aDoubtfulTitleStartsTheAnswersWhateverTheirNamesLookLike(String name) {
+        bold("Exercise 1");
+        text("1. I ___.");
+        bold("Unit 3 Answer Key");
+        text("Exercise 5");
+        text("1. so");
+        text(name);
+        text("1. am");
+
+        assertThat(exercises()).hasSize(1);
+        assertThat(structureOf(() -> true).answersWithoutAnExercise())
+                .extracting(KeyPart::number)
+                .startsWith("5");
+    }
+
+    @ParameterizedTest
+    @ValueSource(floats = {10, 14})
+    void aDoubtfulTitleWithAnswersUnderItStartsThemBeforeTheNextExerciseToo(float size) {
+        bold("Exercise 1");
+        text("1. I ___.");
+        add(EDGE, inBold("Unit 3 Answer Key", size));
+        text("1. am");
+        bold("Exercise 2");
+        text("1. They ___.");
+
+        assertThat(exercises()).hasSize(1);
+        assertThat(structureOf(() -> true).answersWithoutAnExercise())
+                .extracting(KeyPart::number)
+                .containsExactly("", "2");
+    }
+
+    @ParameterizedTest
+    @CsvSource({"Use the Answer Key to check yourself, 1, 2", "See Answer Key, 1a, 1b", "See Answer Key, 1, 3"})
+    void aLineThatSendsToTheAnswersMayStandBeforeAnyNewExercise(String line, String one, String other) {
+        bold(line);
+        bold("Exercise " + one);
+        text("1. I ___.");
+        bold(line);
+        bold("Exercise " + other);
+        text("1. They ___.");
+
+        assertThat(headings()).startsWith(one + " | ").endsWith(other + " | ");
+    }
+
+    @Test
+    void aLargerLineThatEndsWithTheWordsStartsTheAnswersBeforeANewExerciseToo() {
+        bold("Exercise 4");
+        text("1. I ___.");
+        add(EDGE, inBold("Unit 3 Answer Key", 14));
+        bold("Exercise 5");
+        text("1. so");
+        bold("Exercise 4");
+        text("1. am");
+
+        assertThat(headings()).containsExactly("4 | ");
+        assertThat(exercises().getFirst().key().isNone()).isFalse();
+    }
+
+    @Test
+    void aLargerLineThatGoesOnAfterTheWordsSendsToTheAnswersBeforeANewExercise() {
+        bold("Exercise 1");
+        text("1. I ___.");
+        add(EDGE, inBold("Answer Key Notes", 14));
+        bold("Exercise 2");
+        text("1. They ___.");
+
+        assertThat(headings()).startsWith("1 | ").endsWith("2 | ");
+    }
+
+    @ParameterizedTest
+    @CsvSource({"1A, 1a", "1a, 1A"})
+    void theNumberOfAnExerciseIsNotNewInAnotherCase(String one, String other) {
+        bold("Exercise " + one);
+        text("1. I ___.");
+        bold("Unit 3 Answer Key");
+        bold("Exercise " + other);
+        text("1. am");
+
+        assertThat(headings()).containsExactly(one + " | ");
+    }
+
+    @Test
+    void insideTheAnswersALineWithTheirWordsIsATitleBeforeANewExerciseToo() {
+        bold("Exercise 1");
+        text("1. I ___.");
+        bold("Answer Key");
+        text("Exercise 1");
+        text("1. am");
+        add(EDGE, inBold("Answer Key for Unit 2", 14));
+        bold("Exercise 2");
+        text("1. are");
+
+        assertThat(headings()).containsExactly("1 | ");
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+            strings = {
+                "Check with the answer key.",
+                "See Answer Key",
+                "CHECK WITH THE ANSWER KEY",
+                "Complete the sentences (answer key on page 90)",
+                "Fill in the gaps - answer key on page 90"
+            })
+    void theHeadingOfAnExerciseMaySendToTheAnswers(String instruction) {
+        bold("Exercise 1");
+        text("1. I ___.");
+        bold("Exercise 2: " + instruction);
+        text("1. They ___.");
+
+        assertThat(headings()).containsExactly("1 | ", "2 | ");
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+            strings = {
+                "Grammar and Vocabulary Answer Key",
+                "Parts of Speech answer key",
+                "Units 1 to 3 Grammar Answer Key",
+                "12. Grammar Answer Key",
+                "Workbook: full answer key",
+                "Answer Key for Unit 1."
+            })
+    void aLargerTitleWithTheWordsOfAnswersStartsTheAnswersWhateverItSays(String title) {
+        bold("Exercise 1");
+        text("1. I ___.");
+        add(EDGE, inBold(title, 14));
+        text("Exercise 1");
+        text("1. am");
+
+        assertThat(exercises())
+                .singleElement()
+                .satisfies(exercise -> assertThat(exercise.key().answers()).hasSize(1));
+    }
+
+    @Test
+    void aLargerTitleOfAnswersNeedsNoNamesAfterItAndNoExercisesBefore() {
+        add(EDGE, inBold("Parts of Speech Answer Key", 14));
+        text("Exercise 4");
+        text("1. am");
+        assertThat(structureOf(() -> true).answersWithoutAnExercise())
+                .extracting(KeyPart::number)
+                .containsExactly("4");
+
+        lines = new ArrayList<>();
+        bold("Exercise 1");
+        text("1. I ___.");
+        add(EDGE, inBold("Parts of Speech Answer Key", 14));
+        text("1. am");
+        assertThat(exercises().getFirst().body().items()).hasSize(1);
+        assertThat(structureOf(() -> true).answersWithoutAnExercise()).hasSize(1);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"Exercise 1 - Answer Key", "Exercise 1: Answer Key"})
+    void theNameOfAnExerciseMayBeATitleOfItsAnswers(String title) {
+        bold("Exercise 1");
+        text("1. I ___.");
+        bold(title);
+        text("1. am");
+
+        assertThat(exercises())
+                .singleElement()
+                .satisfies(exercise -> assertThat(exercise.key().answers()).hasSize(1));
+    }
+
+    @Test
+    void insideTheAnswersAnotherTitleWithTheirWordsGoesOnWithThem() {
+        bold("Exercise 1");
+        text("1. I ___.");
+        add(EDGE, inBold("Answer Key", 14));
+        text("Exercise 1");
+        text("1. am");
+        add(EDGE, inBold("Listening and Reading Answer Key", 14));
+        text("Exercise 2");
+        text("1. fly");
+
+        assertThat(structureOf(() -> true).answersWithoutAnExercise())
+                .extracting(KeyPart::number)
+                .containsExactly("2");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"Check the answer key.", "Check with the answer key"})
+    void aLargerSentenceThatSendsToTheAnswersIsNotTheirTitle(String line) {
+        bold("Exercise 1");
+        text("1. I ___.");
+        add(EDGE, inBold(line, 14));
+        bold("Exercise 2");
+        text("1. They ___.");
+
+        assertThat(headings()).containsExactly("1 | ", "2 | ");
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+            strings = {
+                "Answer Key",
+                "ANSWER KEY",
+                "answer key",
+                "Answer Key.",
+                "5. Answer Key",
+                "2.11: Answer Key",
+                "Appendix C: Answer Key",
+                "Unit 3 Answer Key",
+                "Grammar Exercises Answer Key",
+                "Units 2 and 3: Answer Key",
+                "Unit 3 Answer Key:",
+                "Appendix C: Answer key",
+                "Unit 3 answer key",
+                "Answer key for Unit 1",
+                "Answer key - Unit 1",
+                "3. Answer Key for Unit 1",
+                "Answer Key for the Exercises"
+            })
+    void aTitleWithTheWordsOfAnswersStartsTheAnswers(String title) {
+        bold("Exercise 1");
+        text("1. I ___.");
+        bold(title);
+        bold("Exercise 1");
+        text("1. am");
+
+        assertThat(exercises())
+                .singleElement()
+                .satisfies(exercise -> assertThat(exercise.key().answers()).hasSize(1));
     }
 
     private DocumentStructure structureOf(BooleanSupplier timeIsLeft) {
@@ -2195,8 +2512,8 @@ class ExerciseBlocksTest extends DocumentOfLines {
         bold("Exercise 2-The Words");
         text("1. Two");
         PdfDocument document = document();
-        // Every line is read and then looked at as a heading, and there are two exercises.
-        int questions = 5 + 5 + 2;
+        // Every page and its lines are read, the lines are looked at as headings, and each of two exercises asks twice.
+        int questions = 2 + 5 + 5 + 2 * 2;
 
         for (int answers = 0; answers < questions; answers++) {
             AtomicInteger left = new AtomicInteger(answers);

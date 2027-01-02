@@ -100,10 +100,12 @@ class ExerciseBlocksOfTheCheckFilesTest {
         List<String> expected = new ArrayList<>();
         for (JsonNode exercise : reference.get("exercises")) {
             if (exercise.has("answersNotMatched")) {
-                expected.add("exercise " + exercise.get("number").asText() + ", key on page 0");
+                expected.add("exercise " + exercise.get("number").asText() + ", key on page 0, "
+                        + exercise.get("answerKind").asText());
             } else if (!exercise.has("missed")) {
                 expected.add("exercise " + exercise.get("number").asText() + ", key on page "
-                        + exercise.get("keyPage").asInt());
+                        + exercise.get("keyPage").asInt() + ", "
+                        + exercise.get("answerKind").asText());
                 exercise.get("answers")
                         .forEach(answer -> expected.add(answer.get("number").asInt() + " | "
                                 + answer.get("text").asText()));
@@ -122,6 +124,41 @@ class ExerciseBlocksOfTheCheckFilesTest {
         assertThat(missed(ParsingCheckFiles.REFERENCE_OF_MARKS)).isEmpty();
         assertThat(missed(ParsingCheckFiles.REFERENCE_OF_CUT_PAGES))
                 .containsExactly("7 on page 20", "17 on page 22", "33 on page 23", "34 on page 24", "21 on page 28");
+    }
+
+    @Test
+    void nothingOfTheMissedExercisesAndOfTheAnswersWithoutAnExerciseIsLostInAFileOfCutPages() throws IOException {
+        JsonNode reference = ParsingCheckFiles.reference(ParsingCheckFiles.REFERENCE_OF_CUT_PAGES);
+
+        List<KeyPart> parts = ExerciseBlocks.of(
+                        ParsingCheckFiles.documentOf(reference, folder),
+                        List.of(MARKING),
+                        List.of("Answer Key"),
+                        () -> true)
+                .answersWithoutAnExercise();
+
+        assertThat(parts)
+                .extracting(part -> part.number() + " on page " + part.page())
+                .containsAll(missed(ParsingCheckFiles.REFERENCE_OF_CUT_PAGES));
+        for (JsonNode exercise : reference.get("exercises")) {
+            if (exercise.has("answersNotMatched")) {
+                List<String> expected = new ArrayList<>();
+                exercise.get("answers")
+                        .forEach(answer -> expected.add(answer.get("number").asInt() + " | "
+                                + answer.get("text").asText()));
+                assertThat(parts)
+                        .filteredOn(part -> part.title()
+                                        .equals(exercise.get("title").asText())
+                                && part.number().equals(exercise.get("number").asText()))
+                        .singleElement()
+                        .satisfies(part -> assertThat(part.page())
+                                .isEqualTo(exercise.get("keyPage").asInt()))
+                        .extracting(part -> part.answers().stream()
+                                .map(answer -> answer.number() + " | " + answer.text())
+                                .toList())
+                        .isEqualTo(expected);
+            }
+        }
     }
 
     @Test
@@ -188,7 +225,7 @@ class ExerciseBlocksOfTheCheckFilesTest {
     private static List<String> answersOf(ExerciseBlock exercise) {
         List<String> lines = new ArrayList<>();
         lines.add("exercise " + exercise.number() + ", key on page "
-                + exercise.key().page());
+                + exercise.key().page() + ", " + exercise.key().kind().name().toLowerCase(Locale.ROOT));
         exercise.key().answers().forEach(answer -> lines.add(answer.number() + " | " + answer.text()));
         return lines;
     }
